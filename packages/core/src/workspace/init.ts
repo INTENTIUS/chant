@@ -53,7 +53,7 @@ import {
 import { expandGlob } from "./glob";
 import { setProperty } from "./json-edit";
 import { dataExportTarget } from "./class-data";
-import { holdsChantProject, loadKindRegistry, resolveKind } from "./kinds";
+import { holdsChantProject, loadKindRegistry, resolveKind, type MemberKind } from "./kinds";
 import { gitTop, skippedDir, workingTree, type WorkspaceTree } from "./tree";
 
 const USAGE = "chant workspace init [dir] [--name <name>] [--yes] [--verbose]\n       chant workspace init --profile ideation|app|infra [dir] [--name <name>] [--param name=<display name>] [--from <repo>@<ref>|<chant checkout>] [--yes]\n       chant workspace init --from tfc|spacelift|backstage [dir] [--org <organization>] [--endpoint <url>] [--input <export.json>] [--token <token>] [--yes]";
@@ -100,6 +100,8 @@ export interface ProposedEntry {
   name: string;
   dir?: string;
   kind: string;
+  /** The pinned package that supplies the kind, when two pinned packages supply its name (#5598). */
+  kindPackage?: string;
   because?: string;
   glob?: string | string[];
 }
@@ -492,15 +494,15 @@ export function proposeWorkspace(root: string, options: { name?: string } = {}):
   const packageDirs = outermost([...pkgDirs].filter((d) => d !== "" && !claimed(d)));
   const kindPins = installedKindPins(root);
   const kindRegistry = kindPins.length > 0 ? loadKindRegistry(kindPins.map((p) => ({ ...p, path: null, integrity: null })), root).registry : undefined;
-  const typed = new Map<string, string>();
+  const typed = new Map<string, MemberKind>();
   if (kindRegistry) {
-    const winners = new Map<string, string>();
+    const winners = new Map<string, MemberKind>();
     const others = [...configDirs, ...nested, ...packageDirs];
     for (const d of new Set(files.map(dirOf))) {
       if (d === "" || claimed(d) || configDirs.has(d) || nested.includes(d)) continue;
       if (others.some((o) => o !== d && isInside(d, o))) continue;
       const winner = resolveKind(kindRegistry, tree, d).winner;
-      if (winner && winner.source !== "builtin") winners.set(d, winner.name);
+      if (winner && winner.source !== "builtin") winners.set(d, winner);
     }
     for (const d of outermost(winners.keys())) typed.set(d, winners.get(d)!);
   }
@@ -530,7 +532,9 @@ export function proposeWorkspace(root: string, options: { name?: string } = {}):
     });
   }
   for (const [d, kind] of typed) {
-    entries.push({ sort: d, name: uniqueName(memberName(tree, d, name), taken), dir: d, kind });
+    // A kind name two installed packages supply needs the one that reads it (#5598).
+    const shared = kindRegistry!.suppliers(kind.name).length > 1;
+    entries.push({ sort: d, name: uniqueName(memberName(tree, d, name), taken), dir: d, kind: kind.name, ...(shared ? { kindPackage: kind.source } : {}) });
   }
   entries.sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0));
   taken.delete(name);
@@ -545,7 +549,7 @@ export function proposeWorkspace(root: string, options: { name?: string } = {}):
     .map(([n, globs]) => ({ name: uniqueName(n, taken), kind: "examples", glob: globs.length === 1 ? globs[0] : globs }))
     .sort((a, b) => ([a.glob].flat()[0] < [b.glob].flat()[0] ? -1 : 1));
 
-  const usedSources = new Set([...typed.values()].map((k) => kindRegistry!.get(k)!.source));
+  const usedSources = new Set([...typed.values()].map((k) => k.source));
   const pins = kindPins.filter((p) => usedSources.has(p.package));
   const declaration = {
     name,

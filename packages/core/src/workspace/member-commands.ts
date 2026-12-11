@@ -208,7 +208,7 @@ export function planMembers(verb: WorkspaceVerb, root: string, options: PlanOpti
       }
       continue;
     }
-    const byKind = verb === "graph" && entry.kind !== "chant" ? kinds.get(entry.kind) : undefined;
+    const byKind = verb === "graph" && entry.kind !== "chant" ? kinds.forMember(entry) : undefined;
     if (byKind?.graph && byKind.packageDir) {
       const reason = memberReason(entry, tree, kinds);
       if (reason) {
@@ -231,7 +231,7 @@ export function planMembers(verb: WorkspaceVerb, root: string, options: PlanOpti
     // the read leaves out (#4380): a terraform member whose pinned lexicon is
     // missing or at another version said kind-not-run before, as if the graph
     // never read its kind. Say why, the pin's problem included.
-    if (verb === "graph" && !kinds.get(entry.kind)) {
+    if (verb === "graph" && !kinds.forMember(entry)) {
       const reason = memberReason(entry, tree, kinds) ?? { code: "unknown-kind", message: `no built-in kind or pinned package supplies kind ${entry.kind}` };
       const problems = reason.code === "unknown-kind" ? (options.kindProblems ?? []) : [];
       unreadable.push({ name: entry.name, dir: entry.dir, kind: entry.kind, reason: problems.length ? { ...reason, message: `${reason.message}; ${problems.join("; ")}` } : reason });

@@ -80,7 +80,7 @@ import type { ComponentStatusRow } from "../lifecycle/status";
 import { readDeclaration, readerVersion, WORKSPACE_ERROR_CODES, WorkspaceReadError } from "./declaration";
 import { readDriftWithModule } from "./drift-reader";
 import { prepareKindReaders } from "./kind-readers";
-import { loadKindRegistry, substituteGraphConfig, type KindDrift, type KindRegistry } from "./kinds";
+import { loadKindRegistry, reportedKindProblems, substituteGraphConfig, type KindDrift, type KindRegistry } from "./kinds";
 import { memberReason } from "./ls";
 import { emitDocument, executePlan, planMembers, type UnitResult } from "./member-commands";
 import type { ReasonCode } from "./reason-codes";
@@ -190,7 +190,7 @@ async function kindReaderLines(query: DriftQuery, entry: { name: string; dir: st
 
 /** The kinds `workspace drift` reads, for the no-drift-read message: the table's, and each loaded kind with a drift reader. */
 function driftKinds(kinds: KindRegistry): string {
-  const readers = kinds.names().filter((k) => kinds.get(k)?.drift?.readerFile && !DRIFT_READS_BY_KIND[k]);
+  const readers = kinds.names().filter((k) => kinds.suppliers(k).some((s) => s.drift?.readerFile) && !DRIFT_READS_BY_KIND[k]);
   return [...Object.keys(DRIFT_READS_BY_KIND), ...readers].join(", ");
 }
 
@@ -284,8 +284,10 @@ export async function readWorkspaceDrift(query: DriftQuery): Promise<DriftReadRe
     if (!entry) {
       throw new DriftReadFailure("member-required", `--member ${query.member} is not a member of ${declaration.name}; it declares ${declaration.members.map((m) => m.name).join(", ")}`);
     }
-    const { registry: kinds, problems } = loadKindRegistry(declaration.pins, located.rootOnDisk);
-    const drift = kinds.get(entry.kind)?.drift;
+    const loaded = loadKindRegistry(declaration.pins, located.rootOnDisk);
+    const { registry: kinds } = loaded;
+    const problems = reportedKindProblems(loaded);
+    const drift = kinds.forMember(entry)?.drift;
     if (drift?.readerFile) {
       // A kind's own drift reader (#5068), imported here: no reader project, and the member's graph places its records as for any member.
       const reason = memberReason(entry, located.tree, kinds);

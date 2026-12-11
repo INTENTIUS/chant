@@ -159,7 +159,7 @@ export const LINK_READERS: Record<KindLinkReaderName, KindLinkReader> = {
 export function readKindLinks(declaration: Declaration, tree: WorkspaceTree, kinds: KindRegistry): Map<string, KindLinkRead> {
   const out = new Map<string, KindLinkRead>();
   for (const m of declaration.members) {
-    const kind = kinds.get(m.kind);
+    const kind = kinds.forMember(m);
     if (!kind?.reader) continue;
     const dir = m.dir === "." ? "" : m.dir;
     if (tree.stat(dir) !== "dir") continue;

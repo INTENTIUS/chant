@@ -56,7 +56,8 @@ export async function gatherLiveLinkFacts(cwd: string, declaration: Declaration,
     const row: LinkRow = { ...r, resolves: "live" };
     if (row.status !== "invalid") {
       const producer = read.get(row.producer);
-      const kind = kinds.get(declaration.members.find((m) => m.name === row.producer)?.kind ?? "");
+      const producerEntry = declaration.members.find((m) => m.name === row.producer);
+      const kind = producerEntry ? kinds.forMember(producerEntry) : undefined;
       if (!producer || producer.status !== "composed") {
         row.status = "unresolved";
         row.reason =

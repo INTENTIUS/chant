@@ -822,6 +822,12 @@ export interface Member {
    */
   dir: string;
   kind: string;
+  /**
+   * The pinned package that supplies the member's kind (#5598), as the entry
+   * names it: a package name, or a path pin's path. Set only when the entry
+   * names one; it picks between pinned packages that supply one kind name.
+   */
+  kindPackage?: string;
   /** For a member of kind `repo`, the other repository's workspace it names (#3168); null for every other kind. */
   repo: RepoRef | null;
   roles: MemberRole[];
@@ -1165,6 +1171,7 @@ export function parseDeclaration(text: string, file: string, reader: string = re
       name: e.name as string,
       dir,
       kind: e.kind as string,
+      ...(typeof e.kindPackage === "string" ? { kindPackage: e.kindPackage } : {}),
       repo: repoRaw ? { url: repoRaw.url, rev: repoRaw.rev, workspace: repoRaw.workspace ?? "." } : null,
       roles,
       generated,

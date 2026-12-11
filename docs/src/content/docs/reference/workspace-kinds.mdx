@@ -236,7 +236,7 @@ Kinds come only from the declaration's [`pins`](/chant/reference/workspace-decla
 | `{ "package": "...", "version": "..." }` | `node_modules/<package>` in the workspace root or the nearest directory above it that has one, the way Node resolves a bare import. The installed version must equal the pinned one |
 | `{ "path": "..." }` | That directory inside the workspace |
 
-A pin that isn't installed, is installed at another version, or publishes a kinds file that doesn't validate is a `WSP002` error. Its kinds are left out, so members of those kinds also fail with `WSP003`. A pin on a package with no subpath (`@intentius/chant` itself, for one) supplies no kinds and is no error. A kind name that two pins both supply is an error, and neither package's version of it is used.
+A pin that isn't installed, is installed at another version, or publishes a kinds file that doesn't validate is a `WSP002` error. Its kinds are left out, so members of those kinds also fail with `WSP003`. A pin on a package with no subpath (`@intentius/chant` itself, for one) supplies no kinds and is no error. A kind name that two pins both supply keeps both packages' versions of it, and a member of that kind names the one that reads it in [`kindPackage`](/chant/reference/workspace-declaration/#kind-package). A member that leaves `kindPackage` out fails with `WSP003`, which names both packages, and no version is picked for it. A package can't supply a built-in name, so a name a pin and the built-in kinds both supply is refused.
 
 `chant workspace ls --at <rev>` reads kinds from the packages installed in the working tree, not from the revision.
 
@@ -328,7 +328,7 @@ The chant repo pins both by path and declares `examples/terraform-carve-out/terr
 
 [Forges, CI systems and wardens](/chant/concepts/forges-ci-and-wardens/) says what a warden is and why only forges have one.
 
-The three wardens, [github-warden](https://github.com/INTENTIUS/github-warden), [gitlab-warden](https://github.com/INTENTIUS/gitlab-warden) and [forgejo-warden](https://github.com/INTENTIUS/forgejo-warden), each ship a `forge-governance` kind as a data-only kinds file ([#3180](https://github.com/INTENTIUS/chant/issues/3180)). A repo that holds a warden policy declares the policy's directory as a member of that kind, so the forge state the warden keeps appears in `chant workspace ls` and `chant workspace graph` with the rest of the estate. It needs no new field: the kind uses a probe, `outputs` and a [`memberFile`](#a-members-own-file), and a workspace pins the one warden whose forge it governs.
+The three wardens, [github-warden](https://github.com/INTENTIUS/github-warden), [gitlab-warden](https://github.com/INTENTIUS/gitlab-warden) and [forgejo-warden](https://github.com/INTENTIUS/forgejo-warden), each ship a `forge-governance` kind as a data-only kinds file ([#3180](https://github.com/INTENTIUS/chant/issues/3180)). A repo that holds a warden policy declares the policy's directory as a member of that kind, so the forge state the warden keeps appears in `chant workspace ls` and `chant workspace graph` with the rest of the estate. The kind uses a probe, `outputs` and a [`memberFile`](#a-members-own-file).
 
 | Warden | Probe and member file | Outputs |
 |---|---|---|
@@ -336,12 +336,22 @@ The three wardens, [github-warden](https://github.com/INTENTIUS/github-warden), 
 | `@intentius/gitlab-warden` | `governance.yaml` | `repos`, `teams` |
 | `@intentius/forgejo-warden` | `governance.yml` | `repos`, `teams` |
 
+Every warden names its kind `forge-governance`, so a workspace that governs more than one forge pins more than one warden, and each member says which warden reads it in [`kindPackage`](/chant/reference/workspace-declaration/#kind-package). Here one workspace holds the policy for a GitHub organization and for a GitLab group:
+
 ```json
 {
-  "pins": [{ "package": "@intentius/github-warden", "version": "<release with the kind>" }],
-  "members": [{ "name": "forge", "dir": ".github", "kind": "forge-governance" }]
+  "pins": [
+    { "package": "@intentius/github-warden", "version": "<release with the kind>" },
+    { "package": "@intentius/gitlab-warden", "version": "<release with the kind>" }
+  ],
+  "members": [
+    { "name": "github", "dir": ".github", "kind": "forge-governance", "kindPackage": "@intentius/github-warden" },
+    { "name": "gitlab", "dir": "governance/gitlab", "kind": "forge-governance", "kindPackage": "@intentius/gitlab-warden" }
+  ]
 }
 ```
+
+Each member reads as its own warden's kind. Its probe and member-file schema come from the package `kindPackage` names, and so do the outputs a link can point at and the readers that draw and drift-check it. `chant workspace graph` draws both members' nodes. A workspace that pins one warden may leave `kindPackage` out. With two pinned, a `forge-governance` member that leaves it out fails `chant workspace check` with `WSP003`, and the message names both wardens and the field. When `chant workspace graph --discover` or `chant workspace init` finds a directory the probes of both wardens claim, it is a tie, and the directory gets neither warden's kind.
 
 Each package checks its file against a JSON Schema it ships, so `chant workspace check` fails a policy with a misspelled or misplaced field as `WSP012` before the warden reconciles it. `repos` and `teams` are the names a [member link](/chant/reference/workspace-declaration/#member-links) can point at. For gitlab-warden, `repos` stands for projects and `teams` for groups.
 
@@ -555,6 +565,7 @@ Several kinds can claim one directory. A chant project that also holds a `main.t
 |---|---|
 | One kind has the highest precedence among those that claim the directory | That kind is the directory's kind. A member declared as another kind fails with `WSP007` |
 | Two or more claiming kinds share the highest precedence | A tie. The member fails with `WSP006`, and one of the kinds needs a different precedence |
+| The kind with the highest precedence has a name two pins supply, and both packages' probes claim the directory | A tie between the packages. A member of that kind picks one with `kindPackage` and does not fail. A member declared as another kind fails with `WSP006`. `chant workspace graph --discover` and `chant workspace init` give the directory neither package's kind |
 | No kind's probe claims the directory | Only `other` fits |
 
 The root member `"."` always holds the workspace's own declaration, so the `workspace` kind never claims it.

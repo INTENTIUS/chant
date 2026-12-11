@@ -208,7 +208,7 @@ export const LINK_CHECKS: readonly WorkspaceCheck[] = [
       return ctx.declaration.members
         .filter((m): m is Member & { outputs: string[] } => m.outputs !== null)
         .flatMap((m) => {
-          const kind = ctx.kinds.get(m.kind);
+          const kind = ctx.kinds.forMember(m);
           if (!kind || kind.outputs.from === "declared") return [];
           const why = kind.outputs.from === "chant-source" ? "reads a member's outputs from its source" : "exposes no outputs";
           return [

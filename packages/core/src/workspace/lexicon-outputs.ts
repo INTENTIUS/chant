@@ -165,7 +165,7 @@ export async function gatherLexiconOutputs(
   }
   for (const m of declaration.members) {
     if (!targets.has(m.name)) continue;
-    const kind = kinds.get(m.kind);
+    const kind = kinds.forMember(m);
     if (!kind || kindHandles(m, kind) || tree.stat(memberDir(m.dir)) !== "dir") continue;
     const read = await readMemberLexiconOutputs(root, declaration, tree, groups, m, options);
     if (read) out.set(m.name, read);
@@ -370,7 +370,7 @@ export async function gatherLexiconLinks(
 ): Promise<Map<string, KindLinkRead>> {
   const out = new Map<string, KindLinkRead>();
   for (const m of declaration.members) {
-    const kind = kinds.get(m.kind);
+    const kind = kinds.forMember(m);
     if (!kind || kindHandles(m, kind) || tree.stat(memberDir(m.dir)) !== "dir") continue;
     const member = await foldMember(root, declaration, tree, groups, m, options, "workspaceLinks");
     if (member.status === "none") continue;

@@ -72,6 +72,8 @@ A workspace is identified by its declared `name` and a git revision ([ws-016](ht
 
 `ls`, `graph`, `check` and `status` also say which repository a document came from, as `workspace.repo` ([#3168](https://github.com/INTENTIUS/chant/issues/3168)). It is the URL of the `origin` remote of the git repository that holds the workspace, with any user name or password removed, or `null` when there is no `origin` or no git. Workspaces in different repositories can share a name, so a reader that gathers several repositories' documents, such as the [repo members](/chant/reference/workspace-declaration/#repo-members-and-org-workspaces) of an org workspace, tells them apart by `repo`. `repo` is a contract 1 field added in chant 0.124.47, so a document from an older chant has none, and a reader takes the repository as unknown.
 
+In `ls`, a member's `kindPackage` is the pinned package that supplies its kind, or `null` for a built-in kind and when no supplier is picked ([#5598](https://github.com/INTENTIUS/chant/issues/5598)). Two forge wardens both supply `forge-governance`, so the kind's name alone does not say which pin reads a member. This field does. Older chant versions leave it out of their contract 1 documents.
+
 `ls`, `graph`, `check` and `records` take `--at <rev>` and read from the local git object store. They need no checkout, no clean working tree and no network.
 
 | Command | What `--at` reads |
@@ -194,7 +196,7 @@ One closed list covers every command. It lives in `packages/core/src/workspace/r
 | `member-chant-too-old` | member, `search` | The member's chant prints no search document of the read contract: it predates `workspace member-run`, has no such command or flag, or prints `search --json` from before the contract. For a query with a capability term, the member's chant printed no [capability view](/chant/cli/workspace-graph/#the-capability-view) ([#4378](https://github.com/INTENTIUS/chant/issues/4378)), so nothing mapped its nodes. |
 | `environment-invalid` | error, `status` | The environment name can't name a ledger directory. |
 | `dir-missing` | member, `ls` and `graph` | The member's directory does not exist. |
-| `unknown-kind` | member, `ls` and `graph` | No built-in kind or pinned package supplies the member's kind. |
+| `unknown-kind` | member, `ls` and `graph` | No built-in kind or pinned package supplies the member's kind. Also when two pinned packages supply the kind's name and the entry's `kindPackage` picks neither, or names one that doesn't supply it ([#5598](https://github.com/INTENTIUS/chant/issues/5598)). |
 | `kind-probe-failed` | member, `ls` and `graph` | The member's directory is not what its kind reads. |
 | `no-matches` | group, `ls` | The example group matches no chant project. |
 | `kind-not-run` | member, `graph` and `search` | The member's kind is one the per-member commands don't run, such as `other`. |
