@@ -48,7 +48,7 @@ On GitLab, `ci serve` is refused: `--forge` takes `github`, `forgejo` or `git`. 
 
 With `supply-chain` on, a host that publishes must sign with `kms` or `key`, and `ci serve --release` refuses to start otherwise. It also refuses to start without a trusted runner key, and the key can be Ed25519 or ECDSA P-256 ([Signatures and crypto modules](/chant/reference/crypto-modules/)). `--require-provenance` is met on every row that signs with `kms` or `key` by the signed SLSA statement, since the run has no OIDC token.
 
-The warden for each forge is [github-warden](https://intentius.io/github-warden/), [gitlab-warden](https://intentius.io/gitlab-warden/) and [forgejo-warden](https://intentius.io/forgejo-warden/). Prow with GitHub is governed by github-warden. The chant-native git forge has no forge API and no warden; its policy is in the repository.
+The warden for each forge is [github-warden](https://intentius.io/github-warden/), [gitlab-warden](https://intentius.io/gitlab-warden/) and [forgejo-warden](https://intentius.io/forgejo-warden/). Prow with GitHub is governed by github-warden. An Azure DevOps organization has [azure-devops-warden](https://intentius.io/azure-devops-warden/), though chant renders no pipeline for Azure DevOps. The chant-native git forge has no forge API and no warden; its policy is in the repository.
 
 [`chant ci forge-check`](/chant/cli/ci/#ci-forge-check) compares the forge's branch protection and each cloud's trust with what the pipeline needs. On GitLab and Forgejo, set `ci.green.source` to `runs`, because they have no check-run reader. [Green commits](/chant/guide/green-commits/).
 
