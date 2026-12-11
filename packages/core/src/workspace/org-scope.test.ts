@@ -99,6 +99,53 @@ describe("repoKey and credentials", () => {
   });
 });
 
+describe("Azure DevOps URLs", () => {
+  const forms = [
+    "https://dev.azure.com/acme/Platform/_git/api",
+    "https://acme@dev.azure.com/acme/Platform/_git/api",
+    "git@ssh.dev.azure.com:v3/acme/Platform/api",
+    "ssh://git@ssh.dev.azure.com/v3/acme/Platform/api",
+    "https://acme.visualstudio.com/Platform/_git/api",
+    "https://acme.visualstudio.com/DefaultCollection/Platform/_git/api",
+    "acme@vs-ssh.visualstudio.com:v3/acme/Platform/api",
+  ];
+
+  test("every URL form of one repository has one key", () => {
+    expect(new Set(forms.map((u) => repoKey(u)))).toEqual(new Set(["dev.azure.com/acme/platform/_git/api"]));
+  });
+
+  test("a space in a name gives one key whether encoded or not", () => {
+    const keys = [
+      "https://dev.azure.com/acme/My%20Project/_git/My%20Repo",
+      "https://dev.azure.com/acme/My Project/_git/My Repo",
+      "git@ssh.dev.azure.com:v3/acme/My Project/My Repo",
+      "git@ssh.dev.azure.com:v3/acme/My%20Project/My%20Repo",
+    ].map((u) => repoKey(u));
+    expect(new Set(keys)).toEqual(new Set(["dev.azure.com/acme/my project/_git/my repo"]));
+  });
+
+  test("a trailing .git or slash does not change the key", () => {
+    const want = repoKey(forms[0]!);
+    for (const u of [...forms.map((f) => `${f}.git`), ...forms.map((f) => `${f}/`), ...forms.map((f) => `${f}.git/`)]) expect(repoKey(u), u).toBe(want);
+  });
+
+  test("a user equal to the organization is a name; any other https user or a password is a credential", () => {
+    expect(urlCredential("https://acme@dev.azure.com/acme/Platform/_git/api")).toBe(false);
+    expect(urlCredential("https://ACME@dev.azure.com/acme/Platform/_git/api")).toBe(false);
+    expect(urlCredential("https://someone:secret@dev.azure.com/acme/Platform/_git/api")).toBe(true);
+    expect(urlCredential("https://acme:secret@dev.azure.com/acme/Platform/_git/api")).toBe(true);
+    expect(urlCredential("https://secret@dev.azure.com/acme/Platform/_git/api")).toBe(true);
+    expect(urlCredential("https://acme@forge.example/acme/Platform/_git/api")).toBe(true);
+  });
+
+  test("an org workspace mixing https and ssh forms passes WSP014, WSP015 and WSP016 against an https forge list", async () => {
+    const root = orgWorkspace([repoMember("api", "https://acme@dev.azure.com/acme/Platform/_git/api"), repoMember("web", "git@ssh.dev.azure.com:v3/acme/My Project/web.git")]);
+    const forge = parseForgeRepos(JSON.stringify(["https://dev.azure.com/acme/Platform/_git/api", "https://dev.azure.com/acme/My%20Project/_git/web"]), "forge.json");
+    const r = await runDeclarationChecks(root, (f) => f, { forgeRepos: forge });
+    expect(r.diagnostics.filter((d) => /^WSP01[456]$/.test(d.ruleId))).toEqual([]);
+  });
+});
+
 describe("parseForgeRepos", () => {
   test("reads an object with repos, a bare array, strings and objects", () => {
     expect(parseForgeRepos(JSON.stringify({ forge: "github", org: "acme", repos: ["https://f/a/x", { url: "https://f/a/y", archived: true }] }), "f.json").repos).toEqual([

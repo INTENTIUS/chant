@@ -64,6 +64,13 @@ export function parseForgeRepos(text: string, source: string): ForgeRepoList {
  * `host/owner/repo`, lowercased, with no scheme, user, port, `.git` or
  * trailing slash. A local path or file URL becomes its absolute path,
  * resolved from `base`.
+ *
+ * An Azure DevOps repository has one key whatever the URL form:
+ * `dev.azure.com/{org}/{project}/_git/{repo}`, lowercased and percent-decoded.
+ * The forms read are `https://dev.azure.com/{org}/...` (with or without
+ * `{org}@`), `git@ssh.dev.azure.com:v3/{org}/{project}/{repo}` and its
+ * `ssh://` form, `https://{org}.visualstudio.com/[DefaultCollection/]{project}/_git/{repo}`
+ * and `{org}@vs-ssh.visualstudio.com:v3/{org}/{project}/{repo}`.
  */
 export function repoKey(url: string, base: string = process.cwd()): string {
   const trimmed = url.trim();
@@ -77,13 +84,47 @@ export function repoKey(url: string, base: string = process.cwd()): string {
       return trimmed.toLowerCase();
     }
     if (u.protocol === "file:") return stripGit(decodeURIComponent(u.pathname));
-    hostPath = `${u.hostname}${u.pathname}`;
+    hostPath = azureKey(u.hostname, u.pathname) ?? `${u.hostname}${u.pathname}`;
   } else if (scp && !isAbsolute(trimmed) && !/^[a-z]:[\\/]/i.test(trimmed)) {
-    hostPath = `${scp[1]}/${scp[2]}`;
+    hostPath = azureKey(scp[1], scp[2]) ?? `${scp[1]}/${scp[2]}`;
   } else {
     return stripGit(resolve(base, trimmed));
   }
   return stripGit(hostPath.replace(/\/+/g, "/")).toLowerCase();
+}
+
+function decodeSegment(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+/** The canonical Azure DevOps key for a host and path, or undefined when the host is not Azure DevOps or the path is not a repository. */
+function azureKey(hostname: string, path: string): string | undefined {
+  const host = hostname.toLowerCase();
+  const segs = path.split("/").filter((s) => s !== "").map(decodeSegment);
+  if (segs.length > 0) segs[segs.length - 1] = segs[segs.length - 1]!.replace(/\.git$/, "");
+  let org: string | undefined;
+  let project: string | undefined;
+  let repo: string | undefined;
+  if (host === "ssh.dev.azure.com" || host === "vs-ssh.visualstudio.com") {
+    if (segs.length === 4 && segs[0]!.toLowerCase() === "v3") [, org, project, repo] = segs;
+  } else {
+    let rest: string[] | undefined;
+    if (host === "dev.azure.com") {
+      org = segs[0];
+      rest = segs.slice(1);
+    } else if (host.endsWith(".visualstudio.com") && host !== "vs-ssh.visualstudio.com" && host.split(".").length === 3) {
+      org = host.split(".")[0];
+      rest = segs[0]?.toLowerCase() === "defaultcollection" ? segs.slice(1) : segs;
+    }
+    if (rest?.length === 3 && rest[1] === "_git") [project, , repo] = rest;
+    else if (rest?.length === 2 && rest[0] === "_git") [project, repo] = [rest[1], rest[1]];
+  }
+  if (!org || !project || !repo) return undefined;
+  return `dev.azure.com/${org}/${project}/_git/${repo}`;
 }
 
 function stripGit(path: string): string {
@@ -95,6 +136,11 @@ export function urlCredential(url: string): boolean {
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return false;
   try {
     const u = new URL(url);
+    // On an Azure DevOps https URL a bare user equal to the organization is a name, not a secret.
+    if (u.protocol === "https:" && u.hostname.toLowerCase() === "dev.azure.com" && u.password === "" && u.username !== "") {
+      const org = decodeSegment(u.pathname.split("/").filter((x) => x !== "")[0] ?? "");
+      if (org !== "" && decodeSegment(u.username).toLowerCase() === org.toLowerCase()) return false;
+    }
     // ssh://git@host is a user name, not a secret; a password, or any user on http(s), is one.
     return u.password !== "" || (u.username !== "" && /^https?:$/.test(u.protocol));
   } catch {
