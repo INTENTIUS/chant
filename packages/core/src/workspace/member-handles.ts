@@ -221,7 +221,7 @@ export function sourceMemberHandles(
 ): Map<string, MemberHandles> {
   const out = new Map<string, MemberHandles>();
   for (const m of declaration.members) {
-    const kind = kinds.get(m.kind);
+    const kind = kinds.forMember(m);
     if (!kind || tree.stat(memberDir(m.dir)) !== "dir") continue;
     const listed = kindHandles(m, kind);
     if (listed) {

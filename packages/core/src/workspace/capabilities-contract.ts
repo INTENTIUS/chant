@@ -124,7 +124,7 @@ export async function workspaceLexicons(cwd: string): Promise<string[]> {
   const kinds = doc.members.some((m) => m.kind !== "chant" && m.readable) ? loadKindRegistry(doc.workspace.pins, located.dir).registry : undefined;
   for (const m of doc.members) {
     if (!m.readable) continue;
-    const reader = m.kind === "chant" ? undefined : kinds?.get(m.kind)?.graph?.lexicon;
+    const reader = m.kind === "chant" ? undefined : kinds?.forMember({ kind: m.kind, kindPackage: m.kindPackage })?.graph?.lexicon;
     if (reader) out.add(reader);
     if (m.kind !== "chant") continue;
     try {

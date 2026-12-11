@@ -135,6 +135,10 @@
         "name": { "type": "string" },
         "dir": { "type": "string", "description": "Relative to the workspace root, with / separators; \".\" is the root member." },
         "kind": { "type": "string" },
+        "kindPackage": {
+          "description": "Added in contract 1 by #5598. The pinned package that supplies the member's kind: a package name, or a path pin's path. Null for a built-in kind, and for a kind no pinned package supplies or one two pinned packages supply that the entry's kindPackage does not pick.",
+          "type": ["string", "null"]
+        },
         "roles": {
           "type": "array",
           "items": {

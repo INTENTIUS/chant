@@ -522,7 +522,7 @@ export function irMemberHandles(graph: ComposedHandles): Map<string, MemberHandl
 export function graphLinks(declaration: Declaration, graph: ComposedHandles, kinds?: KindRegistry, readLinks?: ReadonlyMap<string, KindLinkRead>): LinkTableRow[] {
   const handles = irMemberHandles(graph);
   for (const m of declaration.members) {
-    const kind = kinds?.get(m.kind);
+    const kind = kinds?.forMember(m);
     if (handles.has(m.name) || !kind) continue;
     const listed = kindHandles(m, kind);
     if (listed) handles.set(m.name, listed);

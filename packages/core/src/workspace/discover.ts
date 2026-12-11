@@ -14,7 +14,8 @@
  * A claimed directory is a member unless one of these holds, and each case is
  * listed in `discovered` with its outcome:
  *
- * - `tie`: two or more kinds share the highest precedence. It is not read.
+ * - `tie`: two or more kinds share the highest precedence, or two packages'
+ *   kinds of one name both claim it (#5598). It is not read.
  * - `module`: a `.tf` file under `<dir>` calls it through a local `source`
  *   (`./` or `../`) in a `module` block, so it is a module, read with the root
  *   that calls it.
@@ -35,7 +36,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { CHANT_INSTALL, dataExportTarget } from "./class-data";
 import { DECLARATION_FILES, isInside, WorkspaceReadError } from "./declaration";
-import { createKindRegistry, KINDS_SUBPATH, readPackageKinds, resolveKind, type KindProbe, type KindRegistry, type MemberKind } from "./kinds";
+import { createKindRegistry, isSharedNameTie, KINDS_SUBPATH, readPackageKinds, resolveKind, type KindProbe, type KindRegistry, type MemberKind } from "./kinds";
 import { gitTop, gitTree, joinPath, resolveCommit, skippedDir, workingTree, type WorkspaceTree } from "./tree";
 import type { LocatedWorkspace } from "./which-chant";
 
@@ -114,29 +115,20 @@ export function kindPackagesBeside(from: string = CHANT_INSTALL): KindPackage[] 
 /**
  * The registry a discovery reads with: the built-in kinds and every kind the
  * packages beside the running chant supply. A name two packages both supply
- * is left out, as `loadKindRegistry` leaves it out. Never throws.
+ * is kept once for each, as `loadKindRegistry` keeps it (#5598): a directory
+ * the probes of both claim is a tie, and one that only one of them claims is a
+ * member with `kindPackage` naming that package. Never throws.
  */
 export function discoveryKinds(from: string = CHANT_INSTALL): DiscoveryKinds {
   const packages = kindPackagesBeside(from);
   const problems: string[] = [];
-  const owner = new Map<string, string>();
-  const clashing = new Set<string>();
   const extra: MemberKind[] = [];
   for (const p of packages) {
     const read = readPackageKinds(p.dir, p.package);
     problems.push(...read.problems);
-    for (const k of read.kinds) {
-      const first = owner.get(k.name);
-      if (first) {
-        clashing.add(k.name);
-        problems.push(`kind ${k.name} is supplied by both ${first} and ${p.package}; a kind name has one source`);
-        continue;
-      }
-      owner.set(k.name, p.package);
-      extra.push(k);
-    }
+    extra.push(...read.kinds);
   }
-  return { registry: createKindRegistry(extra.filter((k) => !clashing.has(k.name))), packages, problems };
+  return { registry: createKindRegistry(extra), packages, problems };
 }
 
 /** Text with HCL comments removed and string contents kept, so a brace in a comment doesn't count. */
@@ -258,13 +250,13 @@ function probeOf(k: MemberKind): KindProbe {
  * (#5101), as `--runs-on` does. Reads the tree only.
  */
 export function discover(tree: WorkspaceTree, kinds: DiscoveryKinds, name: string, runsOn: Readonly<Record<string, string>> = {}): Discovery {
-  const claimed: { dir: string; claims: MemberKind[]; winner: MemberKind | undefined }[] = [];
+  const claimed: { dir: string; claims: MemberKind[]; winner: MemberKind | undefined; tie: MemberKind[] }[] = [];
   const modules = new Map<string, Set<string>>();
   const walk = (dir: string) => {
     const entries = tree.list(dir) ?? [];
     // The root's own declaration would make it a nested workspace of itself; a declared root never gets here, but --at may hold one below.
     const r = resolveKind(kinds.registry, tree, dir, dir === "" ? ["workspace"] : []);
-    if (r.claims.length > 0) claimed.push({ dir, claims: r.claims, winner: r.winner });
+    if (r.claims.length > 0) claimed.push({ dir, claims: r.claims, winner: r.winner, tie: r.tie });
     for (const e of entries) {
       if (e.type !== "file" || !e.name.endsWith(".tf")) continue;
       let text: string;
@@ -308,6 +300,10 @@ export function discover(tree: WorkspaceTree, kinds: DiscoveryKinds, name: strin
       continue;
     }
     if (!c.winner) {
+      if (isSharedNameTie(c.tie)) {
+        entries.push({ ...base, outcome: "tie", note: `kind ${c.tie[0].name} from ${c.tie.map((k) => k.source).join(" and ")} claims it; name its kind and kindPackage in a declaration to read it` });
+        continue;
+      }
       const tied = c.claims.filter((k) => k.precedence === c.claims[0].precedence);
       entries.push({ ...base, outcome: "tie", note: `kinds ${tied.map((k) => k.name).join(" and ")} claim it at precedence ${tied[0].precedence}; name its kind in a declaration to read it` });
       continue;
@@ -328,7 +324,11 @@ export function discover(tree: WorkspaceTree, kinds: DiscoveryKinds, name: strin
   if (unknown.length > 0) {
     throw new WorkspaceReadError("declaration-invalid", `--runs-on names ${unknown.map((m) => JSON.stringify(m)).join(", ")}, which is not a discovered member${known.length > 0 ? ` (the members are ${known.join(", ")})` : ""}`);
   }
-  const members = entries.filter((e) => e.outcome === "member").map((e) => ({ name: e.member!, dir: e.dir, kind: e.kind!, ...(runsOn[e.member!] !== undefined ? { runsOn: runsOn[e.member!] } : {}) }));
+  // A kind name two packages supply needs the one that reads it (#5598).
+  const shared = (kind: string) => kinds.registry.suppliers(kind).length > 1;
+  const members = entries
+    .filter((e) => e.outcome === "member")
+    .map((e) => ({ name: e.member!, dir: e.dir, kind: e.kind!, ...(shared(e.kind!) ? { kindPackage: e.source! } : {}), ...(runsOn[e.member!] !== undefined ? { runsOn: runsOn[e.member!] } : {}) }));
   const used = new Set(entries.filter((e) => e.outcome === "member").map((e) => e.source));
   const pins = kinds.packages.filter((p) => used.has(p.package)).map((p) => ({ package: p.package, version: p.version }));
   const declaration = { name, schema: 1, ...(pins.length > 0 ? { pins } : {}), members };

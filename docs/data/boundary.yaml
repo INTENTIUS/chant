@@ -2390,7 +2390,7 @@ rows:
     name: "kind-unknown"
     owner: "chant"
     carrier: "check.schema.json"
-    what: "Every member's kind is built in or supplied by a pinned package, and so is every principal class writeScope names (#3080). Unknown kinds and classes fail closed."
+    what: "Every member's kind is built in or supplied by a pinned package, and so is every principal class writeScope names (#3080). Unknown kinds and classes fail closed. A member whose kind name two pinned packages both supply names the one that reads it in kindPackage, and a kindPackage names a pinned package that supplies the member's kind (#5598)."
   - category: "wsp-check"
     concept: "WSP004"
     name: "member-dir-missing"

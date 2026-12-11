@@ -52,7 +52,7 @@ import type { PostSynthDiagnostic } from "../lint/post-synth";
 import { readDeclaration, resolveGroups, WorkspaceReadError, type Declaration, type Entry, type ErrorLocation, type ResolvedGroup } from "./declaration";
 import type { ReasonCode } from "./reason-codes";
 import { parseJsonText, pointerToken, type TextLocation } from "./jsonc";
-import { checkMemberFile, loadKindRegistry, probeKind, REPO_KIND, resolveKind, resolveMemberFields, type KindLoadProblem, type KindRegistry } from "./kinds";
+import { checkMemberFile, isSharedNameTie, loadKindRegistry, memberKindProblem, probeKind, REPO_KIND, reportedKindProblems, resolveKind, resolveMemberFields, type KindLoadProblem, type KindRegistry } from "./kinds";
 import { coreClassRegistry, loadClassRegistry, unknownScopeClasses, type ClassRegistry } from "./principal-classes";
 import { gitTop, workingTree, type WorkspaceTree } from "./tree";
 import { LINK_CHECKS, linkTable } from "./checks/links";
@@ -189,7 +189,7 @@ function entryFinding(check: WorkspaceCheck, entry: Entry, field: string | null,
 
 /** The dir exists and the kind is known: the members every probe check reads. A repo member has no directory here (#3168). */
 function readableMembers(ctx: WorkspaceCheckContext) {
-  return ctx.declaration.members.filter((m) => m.kind !== REPO_KIND && ctx.tree.stat(memberDir(m.dir)) === "dir" && ctx.kinds.get(m.kind) !== undefined);
+  return ctx.declaration.members.filter((m) => m.kind !== REPO_KIND && ctx.tree.stat(memberDir(m.dir)) === "dir" && ctx.kinds.forMember(m) !== undefined);
 }
 
 /** The first id of the read failure, used by {@link runDeclarationChecks} when the declaration can't be read. */
@@ -227,13 +227,18 @@ export const WORKSPACE_CHECKS: readonly WorkspaceCheck[] = [
   {
     id: "WSP003",
     name: "kind-unknown",
-    description: "Every member's kind is built in or supplied by a pinned package, and so is every principal class writeScope names (#3080). Unknown kinds and classes fail closed.",
+    description:
+      "Every member's kind is built in or supplied by a pinned package, and so is every principal class writeScope names (#3080). Unknown kinds and classes fail closed. A member whose kind name two pinned packages both supply names the one that reads it in kindPackage, and a kindPackage names a pinned package that supplies the member's kind (#5598).",
     severity: "error",
     configurable: false,
     check(ctx) {
-      const members = ctx.declaration.members
-        .filter((m) => ctx.kinds.get(m.kind) === undefined)
-        .map((m) => entryFinding(this, m, "kind", `member ${m.name} has kind ${m.kind}, which no built-in kind or pinned package supplies; known kinds: ${ctx.kinds.names().join(", ")}`));
+      const pinned = ctx.declaration.pins.flatMap((p) => [p.package, p.path].filter((x): x is string => typeof x === "string"));
+      const members = ctx.declaration.members.flatMap((m) => {
+        const problem = memberKindProblem(ctx.kinds, m, pinned);
+        if (problem) return [entryFinding(this, m, problem.field, problem.message)];
+        if (ctx.kinds.forMember(m) !== undefined) return [];
+        return [entryFinding(this, m, "kind", `member ${m.name} has kind ${m.kind}, which no built-in kind or pinned package supplies; known kinds: ${ctx.kinds.names().join(", ")}`)];
+      });
       const classes = ctx.classes ?? coreClassRegistry();
       const scope = unknownScopeClasses(ctx.declaration.writeScope, classes).map((c) => ({
         checkId: this.id,
@@ -265,11 +270,11 @@ export const WORKSPACE_CHECKS: readonly WorkspaceCheck[] = [
     configurable: true,
     check(ctx) {
       const probes = readableMembers(ctx)
-        .filter((m) => !probeKind(ctx.kinds.get(m.kind)!, ctx.tree, memberDir(m.dir)))
-        .map((m) => entryFinding(this, m, "kind", `member ${m.name} (${m.dir}) is not ${ctx.kinds.get(m.kind)!.description}`));
+        .filter((m) => !probeKind(ctx.kinds.forMember(m)!, ctx.tree, memberDir(m.dir)))
+        .map((m) => entryFinding(this, m, "kind", `member ${m.name} (${m.dir}) is not ${ctx.kinds.forMember(m)!.description}`));
       // A member's fields (#3151): checked whether or not its directory exists, since they are the entry's own.
       const fields = ctx.declaration.members.flatMap((m) =>
-        resolveMemberFields(ctx.kinds.get(m.kind), m.fields).problems.map((p) =>
+        resolveMemberFields(ctx.kinds.forMember(m), m.fields).problems.map((p) =>
           entryFinding(this, m, p.path === "" ? "fields" : `fields/${p.path.split("/").map(pointerToken).join("/")}`, `member ${m.name}: ${p.message}`),
         ),
       );
@@ -287,6 +292,12 @@ export const WORKSPACE_CHECKS: readonly WorkspaceCheck[] = [
       for (const m of readableMembers(ctx)) {
         const { tie } = resolveKind(ctx.kinds, ctx.tree, memberDir(m.dir), m.dir === "." ? ["workspace"] : []);
         if (tie.length === 0) continue;
+        // Suppliers of the member's own kind name (#5598): kindPackage picks one, and WSP003 reports a member that doesn't set it.
+        if (isSharedNameTie(tie) && tie[0].name === m.kind) continue;
+        if (isSharedNameTie(tie)) {
+          out.push(entryFinding(this, m, "kind", `the probes of kind ${tie[0].name} from ${tie.map((k) => k.source).join(" and ")} all claim ${m.dir}, and it is declared ${m.kind}; declare it as ${tie[0].name} with kindPackage set to the package that reads it`));
+          continue;
+        }
         const names = tie.map((k) => `${k.name} (${k.source})`).join(" and ");
         out.push(entryFinding(this, m, "kind", `the probes of ${names} all claim ${m.dir} with precedence ${tie[0].precedence}; a tie fails, so one of those kinds needs a different precedence`));
       }
@@ -381,7 +392,7 @@ export const WORKSPACE_CHECKS: readonly WorkspaceCheck[] = [
     check(ctx) {
       const out: WorkspaceDiagnostic[] = [];
       for (const m of readableMembers(ctx)) {
-        const kind = ctx.kinds.get(m.kind)!;
+        const kind = ctx.kinds.forMember(m)!;
         const mf = kind.memberFile;
         if (!mf) continue;
         const file = memberDir(m.dir) === "" ? mf.path : `${memberDir(m.dir)}/${mf.path}`;
@@ -583,7 +594,10 @@ export async function runDeclarationChecks(
     };
     return { file: display(location.file), diagnostics: [diagnostic], suppressed: [], links: [], ok: false };
   }
-  const { registry, problems } = loadKindRegistry(declaration.pins, root);
+  const loaded = loadKindRegistry(declaration.pins, root);
+  const { registry } = loaded;
+  // Two pins that share a kind name are not a load failure (#5598): WSP003 reports a member of that name that doesn't pick one.
+  const problems = reportedKindProblems(loaded);
   const classes = loadClassRegistry(declaration.pins, root, { tree });
   const gathered = options.gather === false || options.tree ? {} : await gatherWorkspaceFacts(root, declaration, options);
   // The declared record kinds load from the working tree; under --at only whether each exists at the revision is checked (#2680).

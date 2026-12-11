@@ -692,6 +692,11 @@
           "$ref": "#/$defs/kindName",
           "description": "How to read the member: chant, workspace, repo, other, or a kind a pinned plugin supplies (#2535). Every kind but repo needs dir; a repo member has repo instead (#3168)."
         },
+        "kindPackage": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The pinned package that supplies the member's kind (#5598): a package name from pins, or a path pin's path. Needed when two pinned packages both supply the kind's name, as every forge warden supplies forge-governance; optional otherwise. chant workspace check reports a member of a shared kind name without it, and a kindPackage that is not pinned or does not supply the kind."
+        },
         "repo": {
           "$ref": "#/$defs/repoRef"
         },

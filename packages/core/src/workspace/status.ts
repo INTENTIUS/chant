@@ -865,7 +865,7 @@ export async function workspaceStatus(query: StatusQuery): Promise<StatusDocumen
         name: m.name,
         dir: m.dir,
         kind: m.kind,
-        fields: resolveMemberFields(kinds.get(m.kind), m.fields).fields,
+        fields: resolveMemberFields(kinds.forMember(m), m.fields).fields,
         environments,
         compare: query.compareTo === undefined ? null : compareEnvironments(environments[0], environments[environments.length - 1]),
         readable: environments.every((e) => e.reason === null),

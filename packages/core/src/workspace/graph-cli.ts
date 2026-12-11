@@ -42,7 +42,7 @@ import { refusedCapabilityView } from "./nested-graph";
 import { openGraphCache, planStamps, splitCached, storeReads, withoutUnits } from "./graph-cache";
 import { DECLARATION_FILES, readDeclaration, readerVersion, WORKSPACE_ERROR_CODES, WorkspaceReadError, type Declaration, type ErrorLocation, type Member, type RepoRef } from "./declaration";
 import { describePlan, emitDocument, executePlan, memberStatus, planJson, planMembers, type MemberArgv, type MemberPlan, type Toolchain, type UnitResult } from "./member-commands";
-import { loadKindRegistry, REPO_KIND, type KindRegistry } from "./kinds";
+import { loadKindRegistry, REPO_KIND, reportedKindProblems, type KindRegistry } from "./kinds";
 import { repoIdentity } from "./repo-ref";
 import { readKindLinks } from "./kind-link-readers";
 import { prepareKindReaders, type PreparedReaders } from "./kind-readers";
@@ -279,8 +279,8 @@ function readSource(query: GraphQuery): ReadSource {
   const located = locateWorkspace(query.cwd, query.at);
   const declaration = readDeclaration(located.tree, "", { rootChant: true });
   // Kinds are read before planning: a package kind with a graph block runs (#2874).
-  const { registry: kinds, problems } = loadKindRegistry(declaration.pins, located.rootOnDisk);
-  return { located, declaration, kinds, kindProblems: problems.map((p) => p.message), treeAt: workingTree };
+  const loaded = loadKindRegistry(declaration.pins, located.rootOnDisk);
+  return { located, declaration, kinds: loaded.registry, kindProblems: reportedKindProblems(loaded).map((p) => p.message), treeAt: workingTree };
 }
 
 /** Plan a graph read without running anything, for `--dry-run`. Throws a {@link WorkspaceReadError}. */

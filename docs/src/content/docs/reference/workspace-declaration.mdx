@@ -81,6 +81,7 @@ A member is an object with `name`, `dir` and `kind`. A member of kind `repo` has
 | `name` | yes | The member's name, in the [name grammar](#names). Frozen once the member deploys. |
 | `dir` | yes, except for `repo` | Its directory relative to the workspace root, with `/` separators. `"."` is the root member. A `repo` member has none. |
 | `kind` | yes | How to read it: `chant`, `workspace`, `repo`, `design`, `other`, or a kind a pinned package supplies. |
+| `kindPackage` | when two pins supply the kind | The pinned package that supplies the member's kind: a package name from `pins`, or a path pin's `path`. See [kind package](#kind-package). |
 | `repo` | for `repo` | The other repository's workspace: `url`, the pinned `rev` and, optionally, `workspace`. See [Repo members and org workspaces](#repo-members-and-org-workspaces). Only a `repo` member has it. |
 | `roles` | no | Roles the member plays. Each is a role name, or `{ "name": "...", "path": "..." }` with a path inside the member. |
 | `generated` | no | The files a command writes in the member, with the command that writes each (see [Generated files](#generated-files)). |
@@ -107,6 +108,27 @@ These kinds are built in, besides `design` and the group kind `examples`.
 | `other` | anything chant does not read. `because` is required |
 
 A pinned package can supply more kinds, as data at its `./workspace-kinds` subpath. [Workspace Kinds](/chant/reference/workspace-kinds/) describes the format, which packages are read, and how chant decides when several kinds' probes claim one directory. A member whose kind no built-in or pinned package supplies is listed with the reason `unknown-kind`, and `chant workspace check` fails on it.
+
+### Kind package
+
+Two pinned packages can supply one kind name. Every forge warden ships a kind named `forge-governance`, so a workspace that governs a GitHub organization and a GitLab group pins two wardens that both supply it ([#5598](https://github.com/INTENTIUS/chant/issues/5598)). Each member of that kind names the package that reads it in `kindPackage`:
+
+```json
+{
+  "pins": [
+    { "package": "@intentius/github-warden", "version": "<release>" },
+    { "package": "@intentius/gitlab-warden", "version": "<release>" }
+  ],
+  "members": [
+    { "name": "github", "dir": ".github", "kind": "forge-governance", "kindPackage": "@intentius/github-warden" },
+    { "name": "gitlab", "dir": "governance/gitlab", "kind": "forge-governance", "kindPackage": "@intentius/gitlab-warden" }
+  ]
+}
+```
+
+The member then reads as that package's kind everywhere. Its probe and member-file schema come from that package, and so do the outputs other members' links can name and the readers that draw it and check its drift. A kind name only one pin supplies needs no `kindPackage`, and a member may still set it. When two pins supply the member's kind and the entry sets no `kindPackage`, `chant workspace check` fails the member with `WSP003` and names both packages. No kind is picked for it. It fails the same way when `kindPackage` names a package the workspace does not pin, or a pinned package that does not supply the member's kind.
+
+`chant workspace ls --json` lists the supplying package of each member's kind as `kindPackage` ([output](/chant/cli/workspace-ls/#output)). A name a pinned package and the built-in kinds both supply is refused, since a package can't supply `chant`, `other` or another built-in name.
 
 A member's directory leaves the root project, and discovery at the root skips it ([#2527](https://github.com/INTENTIUS/chant/issues/2527)). The member's own commands cover it, and [`chant workspace build`](/chant/cli/workspace-build/) runs them for every member ([#2537](https://github.com/INTENTIUS/chant/issues/2537)). `chant workspace init` lists these directories before it writes.
 

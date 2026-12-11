@@ -107,6 +107,8 @@ export interface LsMember {
   name: string;
   dir: string;
   kind: string;
+  /** The pinned package that supplies the member's kind (#5598); null for a built-in kind, and when no supplier is picked. */
+  kindPackage: string | null;
   roles: { name: string; path: string | null }[];
   upstream: string | null;
   because: string | null;
@@ -221,8 +223,16 @@ export function memberReason(member: Member, tree: WorkspaceTree, kinds: KindReg
   if (tree.stat(member.dir === "." ? "" : member.dir) !== "dir") {
     return { code: "dir-missing", message: `${member.dir} is not a directory${tree.label}` };
   }
-  const kind = kinds.get(member.kind);
+  const kind = kinds.forMember(member);
   if (!kind) {
+    // Two pinned packages supply the name and the entry picks neither, or kindPackage names one that doesn't supply it (#5598).
+    const suppliers = kinds.suppliers(member.kind).map((k) => k.source);
+    if (member.kindPackage !== undefined && suppliers.length > 0) {
+      return { code: "unknown-kind", message: `kindPackage ${member.kindPackage} does not supply kind ${member.kind}; ${suppliers.join(" and ")} ${suppliers.length === 1 ? "supplies" : "supply"} it` };
+    }
+    if (suppliers.length > 1) {
+      return { code: "unknown-kind", message: `kind ${member.kind} is supplied by ${suppliers.join(" and ")}; set kindPackage to the one that reads it` };
+    }
     return { code: "unknown-kind", message: `no built-in kind or pinned package supplies kind ${member.kind}; known kinds: ${kinds.names().join(", ")}` };
   }
   if (!probeKind(kind, tree, member.dir === "." ? "" : member.dir)) {
@@ -278,10 +288,12 @@ function readListing(query: LsQuery): { doc: LsDocument; declaration?: Declarati
     const sessions = at !== null ? { agents: declaration.agents, from: "at" as const } : (declaredSessions(query.cwd) ?? { agents: declaration.agents, from: "working-tree" as const });
     const members: LsMember[] = declaration.members.map((m) => {
       const reason = memberReason(m, tree, kinds);
+      const source = kinds.forMember(m)?.source;
       return {
         name: m.name,
         dir: m.dir,
         kind: m.kind,
+        kindPackage: source === undefined || source === "builtin" ? null : source,
         roles: m.roles,
         upstream: m.upstream,
         because: m.because,

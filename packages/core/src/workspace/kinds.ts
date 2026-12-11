@@ -15,6 +15,10 @@
  * closed, and the message lists the known kinds. When the probes of several
  * kinds claim one directory, the highest precedence decides, and a tie
  * fails ({@link resolveKind}).
+ *
+ * Two pinned packages may supply one kind name, as every forge warden
+ * supplies `forge-governance` (#5598). The registry keeps both, and a member
+ * of that kind names the package that reads it in `kindPackage`.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -217,12 +221,61 @@ export type MemberFileValidate = ((data: unknown) => boolean) & { errors?: { ins
 export const KIND_LINK_READERS = ["dbt-project", "goose-dir", "golang-migrate-dir", "clickhouse-migrations-dir", "flyway-dir"] as const;
 export type KindLinkReaderName = (typeof KIND_LINK_READERS)[number];
 
+/**
+ * What a member entry says about its kind (#5598): the name, and the pinned
+ * package that supplies it when two pinned packages supply that name.
+ */
+export interface KindRef {
+  kind: string;
+  kindPackage?: string | null;
+}
+
 export interface KindRegistry {
+  /** The one kind of this name; undefined when no kind has it, or when two pinned packages both supply it (#5598). */
   get(name: string): MemberKind | undefined;
-  /** Every member kind's name, sorted, for "unknown kind" messages. */
+  /** Every member kind's name, sorted, each once, for "unknown kind" messages. */
   names(): string[];
-  /** Every kind, group kinds included, in registration order. */
+  /** Every kind, group kinds included, in registration order. A name two packages supply is here once for each. */
   all(): MemberKind[];
+  /** Every kind of this name, one per supplier, in registration order (#5598); empty when no kind has it. */
+  suppliers(name: string): MemberKind[];
+  /**
+   * The kind a member entry reads as (#5598). With `kindPackage`, the kind of
+   * that name the named package supplies, and undefined when it supplies none.
+   * Without, the one kind of that name, as {@link get} gives it.
+   */
+  forMember(ref: KindRef): MemberKind | undefined;
+}
+
+/**
+ * Why a member's kind can't be picked (#5598), or undefined when it can, or
+ * when no kind has its name (WSP003 says that with the known kinds). `pinned`
+ * is what the declaration pins: a package name, or a path pin's path.
+ */
+export function memberKindProblem(kinds: KindRegistry, member: KindRef & { name: string }, pinned: readonly string[]): { field: "kind" | "kindPackage"; message: string } | undefined {
+  const suppliers = kinds.suppliers(member.kind);
+  const pkg = member.kindPackage ?? null;
+  if (pkg === null) {
+    if (suppliers.length < 2) return undefined;
+    return {
+      field: "kind",
+      message: `member ${member.name} has kind ${member.kind}, which ${suppliers.map((k) => k.source).join(" and ")} ${suppliers.length === 2 ? "both" : "all"} supply; set kindPackage to the one that reads it, and chant picks neither until it is set`,
+    };
+  }
+  if (suppliers.some((k) => k.source === "builtin")) {
+    return { field: "kindPackage", message: `member ${member.name} names kindPackage ${pkg}, and kind ${member.kind} is built in, so no package supplies it; remove kindPackage` };
+  }
+  if (!pinned.includes(pkg)) {
+    return { field: "kindPackage", message: `member ${member.name} names kindPackage ${pkg}, which the workspace does not pin; pin it, or name one of ${pinned.join(", ") || "no pins"}` };
+  }
+  if (!suppliers.some((k) => k.source === pkg)) {
+    const by = suppliers.map((k) => k.source);
+    return {
+      field: "kindPackage",
+      message: `member ${member.name} names kindPackage ${pkg}, which does not supply kind ${member.kind}${by.length > 0 ? `; ${by.join(" and ")} ${by.length === 1 ? "supplies" : "supply"} it` : ""}`,
+    };
+  }
+  return undefined;
 }
 
 /** The group kind (ws-051). An entry of this kind is a group, not a member. */
@@ -293,17 +346,34 @@ export const BUILTIN_KINDS: readonly MemberKind[] = [
 
 export const BUILTIN_KIND_NAMES: readonly string[] = BUILTIN_KINDS.map((k) => k.name);
 
-/** A registry holding the built-in kinds and then `extra`, which must not repeat a name. */
+/**
+ * A registry holding the built-in kinds and then `extra`. Two kinds in
+ * `extra` may share a name when their sources differ (#5598): the registry
+ * keeps both, keyed by name and source, and a member picks one with
+ * `kindPackage`. A built-in name, or one name twice from one source, throws.
+ */
 export function createKindRegistry(extra: readonly MemberKind[] = []): KindRegistry {
-  const byName = new Map<string, MemberKind>();
+  const byName = new Map<string, MemberKind[]>();
+  const order: MemberKind[] = [];
   for (const k of [...BUILTIN_KINDS, ...extra]) {
-    if (byName.has(k.name)) throw new Error(`kind ${k.name} is registered twice`);
-    byName.set(k.name, k);
+    const have = byName.get(k.name) ?? [];
+    if (have.some((h) => h.source === "builtin" || h.source === k.source) || (have.length > 0 && k.source === "builtin")) throw new Error(`kind ${k.name} is registered twice`);
+    byName.set(k.name, [...have, k]);
+    order.push(k);
   }
+  const get = (name: string) => {
+    const have = byName.get(name);
+    return have?.length === 1 ? have[0] : undefined;
+  };
   return {
-    get: (name) => byName.get(name),
-    names: () => [...byName.values()].filter((k) => k.shape === "member").map((k) => k.name).sort(),
-    all: () => [...byName.values()],
+    get,
+    names: () => [...byName.entries()].filter(([, ks]) => ks[0].shape === "member").map(([name]) => name).sort(),
+    all: () => [...order],
+    suppliers: (name) => [...(byName.get(name) ?? [])],
+    forMember: (ref) => {
+      if (ref.kindPackage === undefined || ref.kindPackage === null) return get(ref.kind);
+      return byName.get(ref.kind)?.find((k) => k.source !== "builtin" && k.source === ref.kindPackage);
+    },
   };
 }
 
@@ -436,8 +506,18 @@ export interface KindResolution {
   claims: MemberKind[];
   /** The kind the precedence order picks, when exactly one has the highest precedence. */
   winner: MemberKind | undefined;
-  /** The kinds sharing the highest precedence, when there are two or more. A tie fails. */
+  /**
+   * The kinds sharing the highest precedence, when there are two or more. A
+   * tie fails. When the kind the order would pick has a name two packages
+   * supply, and the probes of both claim the directory, those suppliers are
+   * the tie too (#5598): nothing says which package reads it.
+   */
   tie: MemberKind[];
+}
+
+/** Whether a tie is two or more suppliers of one kind name (#5598), not kinds of different names. */
+export function isSharedNameTie(tie: readonly MemberKind[]): boolean {
+  return tie.length > 1 && tie.every((k) => k.name === tie[0].name);
 }
 
 /**
@@ -451,8 +531,13 @@ export function resolveKind(kinds: KindRegistry, tree: WorkspaceTree, dir: strin
   const claims = kinds
     .all()
     .filter((k) => k.shape === "member" && isFileProbe(k.probe) && !exclude.includes(k.name) && probeKind(k, tree, dir))
-    .sort((a, b) => b.precedence - a.precedence || (a.name < b.name ? -1 : 1));
+    .sort((a, b) => b.precedence - a.precedence || (a.name < b.name ? -1 : a.name > b.name ? 1 : a.source < b.source ? -1 : 1));
   const top = claims.filter((k) => k.precedence === claims[0]?.precedence);
+  if (top.length === 1) {
+    // Another supplier of the same name claims it too, at any precedence: the name wins, and no package is picked (#5598).
+    const same = claims.filter((k) => k.name === top[0].name);
+    if (same.length > 1) return { claims, winner: undefined, tie: same };
+  }
   return { claims, winner: top.length === 1 ? top[0] : undefined, tie: top.length > 1 ? top : [] };
 }
 
@@ -770,6 +855,20 @@ export interface KindLoadProblem {
 export interface LoadedKinds {
   registry: KindRegistry;
   problems: KindLoadProblem[];
+  /**
+   * The entries of `problems` that say two pins supply one kind name (#5598).
+   * The registry keeps every supplier, and a member picks one with
+   * `kindPackage`, so these are not load failures: a member that names the
+   * shared kind without `kindPackage` is reported on the member instead.
+   * {@link reportedKindProblems} leaves them out.
+   */
+  shared: KindLoadProblem[];
+}
+
+/** The load problems a caller reports: every one but those that only say two pins share a kind name (#5598). */
+export function reportedKindProblems(loaded: Pick<LoadedKinds, "problems" | "shared">): KindLoadProblem[] {
+  const shared = new Set(loaded.shared);
+  return loaded.problems.filter((p) => !shared.has(p));
 }
 
 /**
@@ -816,16 +915,20 @@ export function pinnedPackageDir(
  * Build the registry for a workspace: the built-in kinds plus the kinds
  * every pin publishes. `workspaceRoot` is the absolute workspace root; a
  * package pin is looked up from there, and a path pin is relative to it.
- * An installed version that differs from the pin, a kinds file that doesn't
- * validate, and a kind name two packages both supply are problems; the kinds
- * involved are left out, so members of those kinds read as unknown.
- * Never throws.
+ * An installed version that differs from the pin and a kinds file that
+ * doesn't validate are problems; the kinds involved are left out, so members
+ * of those kinds read as unknown.
+ *
+ * A kind name two pinned packages both supply is kept once for each (#5598).
+ * `get` gives neither, and a member picks one with `kindPackage`
+ * ({@link KindRegistry.forMember}). Each such clash is listed in `problems`
+ * and in `shared`, so a caller can tell it from a load failure. Never throws.
  */
 export function loadKindRegistry(pins: readonly PinLike[], workspaceRoot: string): LoadedKinds {
   const problems: KindLoadProblem[] = [];
+  const shared: KindLoadProblem[] = [];
   const extra: MemberKind[] = [];
   const owner = new Map<string, string>();
-  const clashing = new Set<string>();
   pins.forEach((pin, i) => {
     const found = pinnedPackageDir(pin, workspaceRoot);
     if (found === null) return;
@@ -838,17 +941,22 @@ export function loadKindRegistry(pins: readonly PinLike[], workspaceRoot: string
     for (const p of read.problems) problems.push({ pin: i, message: p });
     for (const k of read.kinds) {
       const first = owner.get(k.name);
-      if (first) {
-        clashing.add(k.name);
+      if (first === source) {
+        // The same package pinned twice: its kinds are kept once.
         problems.push({ pin: i, message: `kind ${k.name} is supplied by both ${first} and ${source}; a kind name has one source` });
         continue;
       }
-      owner.set(k.name, source);
+      if (first) {
+        const problem = { pin: i, message: `kind ${k.name} is supplied by both ${first} and ${source}; a kind name has one source` };
+        problems.push(problem);
+        shared.push(problem);
+      } else {
+        owner.set(k.name, source);
+      }
       extra.push(k);
     }
   });
-  // A name two packages both supply is left out altogether: neither reading is safe.
-  return { registry: createKindRegistry(extra.filter((k) => !clashing.has(k.name))), problems };
+  return { registry: createKindRegistry(extra), problems, shared };
 }
 
 /**
