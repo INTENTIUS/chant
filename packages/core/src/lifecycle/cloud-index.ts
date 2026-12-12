@@ -95,7 +95,7 @@ import {
 } from "../cloud-lister/index";
 import type { TlsOptions } from "../cloud-lister/transport";
 import { deriveEdges, type EdgeLexicon } from "./derive-edges";
-import type { IndexDocument } from "./index-document";
+import { withDeclaredUnlisted, type DeclaredUnlisted, type IndexDocument } from "./index-document";
 import { createSnapshotStore, resolveSnapshotStore, snapshotStoreConfig, type SnapshotStore, type StoreWrite } from "./snapshot-store";
 import { typeListing, type ListingLexicon } from "./type-listing";
 
@@ -119,6 +119,13 @@ export interface IndexCloudRequest {
   lexicons: readonly IndexLexicon[];
   /** The caller's version, for the stamp's `source.version`. Default chant's. */
   version?: string;
+  /**
+   * Types the source repository declares that have no listed counterpart,
+   * each with why. Each is written into the version's `coverage` as
+   * not covered ({@link withDeclaredUnlisted}), so a reader of the version
+   * sees it. Unset or empty, the coverage is the read's alone.
+   */
+  declaredUnlisted?: readonly DeclaredUnlisted[];
 }
 
 export interface IndexCloudDeps {
@@ -146,7 +153,8 @@ export async function indexCloud(req: IndexCloudRequest, deps: IndexCloudDeps = 
     throw new IndexUsageError(`the store ${req.store.where} is read-only`);
   }
   const listing = await (deps.list ?? listCloud)(req.scope, req.target, { ...(deps.listOptions ?? {}), version: req.version ?? CHANT_VERSION });
-  const doc = deriveEdges(typeListing(listing, req.lexicons), req.lexicons);
+  const derived = deriveEdges(typeListing(listing, req.lexicons), req.lexicons);
+  const doc = req.declaredUnlisted?.length ? withDeclaredUnlisted(derived, req.declaredUnlisted) : derived;
   let write: StoreWrite;
   try {
     write = (await req.store.writeIndex(doc)) ?? { written: false, reason: `the ${req.store.kind} store keeps nothing` };
@@ -566,7 +574,8 @@ export interface IndexSummary {
   typed: number;
   unmapped: number;
   derivedEdges: number;
-  coverage: { listed: number; notObserved: number };
+  /** `declaredUnlisted`: declared types with no listed counterpart, which `notObserved` leaves out. */
+  coverage: { listed: number; notObserved: number; declaredUnlisted: number };
   notes: string[];
   /** The same notes with their kind and, where there is one, the command to run yourself. */
   noteDetails: Array<{ kind?: string; message: string; command?: string }>;
@@ -615,18 +624,21 @@ export interface RunCloudIndexOptions extends IndexCloudDeps {
   exists?: (path: string) => boolean;
   /** The caller's version, for the stamp's `source.version`. Default chant's. */
   version?: string;
+  /** Types the source repository declares with no listed counterpart, written into the version's coverage ({@link IndexCloudRequest.declaredUnlisted}). */
+  declaredUnlisted?: readonly DeclaredUnlisted[];
 }
 
 function summarize(doc: IndexDocument): Pick<IndexSummary, "nodes" | "typed" | "unmapped" | "derivedEdges" | "coverage"> {
   const nodes = doc.graph.nodes;
   const unmapped = nodes.filter((n) => n.unmappedKind === true).length;
   const listed = doc.coverage.filter((c) => c.verdict === "listed").length;
+  const declared = doc.coverage.filter((c) => c.declaredType !== undefined).length;
   return {
     nodes: nodes.length,
     typed: nodes.length - unmapped,
     unmapped,
     derivedEdges: doc.graph.edges.filter((e) => e.origin === "derived").length,
-    coverage: { listed, notObserved: doc.coverage.length - listed },
+    coverage: { listed, notObserved: doc.coverage.length - listed - declared, declaredUnlisted: declared },
   };
 }
 
@@ -699,7 +711,7 @@ export async function runCloudIndex(argv: readonly string[], opts: RunCloudIndex
   let result: IndexCloudResult;
   try {
     result = await indexCloud(
-      { scope, target, store, lexicons: lex.lexicons, ...(opts.version ? { version: opts.version } : {}) },
+      { scope, target, store, lexicons: lex.lexicons, ...(opts.version ? { version: opts.version } : {}), ...(opts.declaredUnlisted?.length ? { declaredUnlisted: opts.declaredUnlisted } : {}) },
       { ...(opts.list ? { list: opts.list } : {}), ...(opts.listOptions ? { listOptions: opts.listOptions } : {}) },
     );
   } catch (e) {
@@ -742,6 +754,8 @@ export async function runCloudIndex(argv: readonly string[], opts: RunCloudIndex
   } else {
     out(`${args.substrate} ${scope.scopeId}: ${summary.nodes} nodes (${summary.typed} typed, ${summary.unmapped} of unknown kind), ${summary.derivedEdges} derived edges\n`);
     out(`coverage: ${summary.coverage.listed} (type, location) listed, ${summary.coverage.notObserved} not observed\n`);
+    const declared = doc.coverage.filter((c) => c.declaredType !== undefined);
+    if (declared.length > 0) out(`not covered: ${declared.length} declared type${declared.length === 1 ? "" : "s"} with no listed counterpart: ${declared.map((c) => c.declaredType).join(", ")}\n`);
     for (const line of noteLines(noteDetails)) out(line);
     if (write.written) out(`${command}: wrote ${version} under ${summary.scopeKey} in ${store.where}\n`);
     else out(`${command}: wrote nothing to ${store.where}: ${write.reason ?? "the store kept nothing"}\n`);

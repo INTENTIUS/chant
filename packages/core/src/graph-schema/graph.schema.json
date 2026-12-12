@@ -210,6 +210,10 @@
         },
         "detail": {
           "type": "string"
+        },
+        "declaredType": {
+          "description": "Set on an entry for a type the source repository declares that has no listed counterpart, so the read could not cover it: the declared type's name (a Terraform type such as `aws_route53_record`), the same as `listedType`. Such an entry has location `\"*\"`, verdict `unsupported-kind` and the reason in `detail` (withDeclaredUnlisted).",
+          "type": "string"
         }
       },
       "required": [

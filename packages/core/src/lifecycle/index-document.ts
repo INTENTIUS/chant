@@ -28,6 +28,15 @@
  * Two reads with the same scope write under one scope path, and a read with
  * other regions, types or filters writes under another, so a reader refuses a
  * scope mismatch by comparing one string (`stamp.scopeKey`).
+ *
+ * `coverage` says what a read looked at, one entry per (type, location). A
+ * caller that knows the types a repository declares can add one entry per
+ * declared type that has no listed counterpart ({@link withDeclaredUnlisted}):
+ * `listedType` and `declaredType` are the declared type's name, `location`
+ * is `"*"`, `verdict` is `unsupported-kind` and `detail` says why. A reader
+ * that knows `declaredType` shows them as declared and not covered; an older
+ * reader sees an unsupported kind of a type name no listed type matches, so
+ * its lookups of listed types never meet them.
  */
 import { createHash } from "node:crypto";
 import type { GraphIR } from "../graph-ir";
@@ -111,6 +120,44 @@ export interface CoverageEntry {
   location: string;
   verdict: "listed" | UnobservedReason;
   detail?: string;
+  /**
+   * Set on an entry for a type the source repository declares that has no
+   * listed counterpart, so the read could not cover it: the declared type's
+   * name (a Terraform type such as `aws_route53_record`), the same as
+   * `listedType`. Such an entry has location `"*"`, verdict `unsupported-kind`
+   * and the reason in `detail` ({@link withDeclaredUnlisted}).
+   */
+  declaredType?: string;
+}
+
+/** A type a repository declares with no listed counterpart, and why. */
+export interface DeclaredUnlisted {
+  /** The declared type's name, such as `aws_route53_record`. */
+  type: string;
+  /** Why no listed type covers it. */
+  reason: string;
+}
+
+/**
+ * The document with one coverage entry per declared type that has no listed
+ * counterpart, after the read's own entries, sorted by type with one entry
+ * per type (the first reason given wins), and its digest taken again. A type
+ * the coverage already holds an entry for, or an empty name, is left out.
+ */
+export function withDeclaredUnlisted(doc: IndexDocument, declared: readonly DeclaredUnlisted[]): IndexDocument {
+  const have = new Set(doc.coverage.map((c) => c.listedType));
+  const byType = new Map<string, string>();
+  for (const d of declared) {
+    const type = d.type.trim();
+    if (!type || have.has(type) || byType.has(type)) continue;
+    byType.set(type, d.reason);
+  }
+  if (byType.size === 0) return doc;
+  const added: CoverageEntry[] = [...byType.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([type, reason]) => ({ listedType: type, location: "*", verdict: "unsupported-kind", ...(reason ? { detail: reason } : {}), declaredType: type }));
+  const coverage = [...doc.coverage, ...added];
+  return { ...doc, coverage, stamp: { ...doc.stamp, digest: indexDocumentDigest({ graph: doc.graph, coverage }) } };
 }
 
 /** A type with no lister, a lexicon with no catalog, a disabled API. */

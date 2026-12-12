@@ -28,7 +28,7 @@ import {
   type StorePlan,
   type SubstrateTarget,
 } from "./cloud-index";
-import type { IndexDocument } from "./index-document";
+import { indexDocumentDigest, type IndexDocument } from "./index-document";
 import { createSnapshotStore } from "./snapshot-store";
 
 const ACCOUNT = "000000000000";
@@ -427,6 +427,51 @@ describe("indexCloud, the library function", () => {
         { list: fakeLister().list },
       ),
     ).rejects.toBeInstanceOf(IndexWriteError);
+  });
+});
+
+describe("declared types with no listed counterpart", () => {
+  const scope: CloudScope = { substrate: "aws", scopeId: ACCOUNT, locations: ["us-east-1"], types: "*" };
+  const target: SubstrateTarget = { substrate: "aws", aws: { endpoint: ENDPOINT, credentials: { accessKeyId: "test", secretAccessKey: "test" } } };
+  const declared = [
+    { type: "aws_route53_record", reason: "no listed type answers for it" },
+    { type: "aws_iam_role_policy_attachment", reason: "an attachment has no listed object" },
+    { type: "aws_route53_record", reason: "a second reason is dropped" },
+    { type: "AWS::S3::Bucket", reason: "a type the coverage already holds is left out" },
+    { type: " ", reason: "an empty name is left out" },
+  ];
+
+  it("are written into the version's coverage after the read's own entries, sorted, once each, and the digest covers them", async () => {
+    const store = fakeStore();
+    const s = await store.openStore({ kind: "user", dir: "/unused" });
+    const plain = await indexCloud({ scope, target, store: s, lexicons: [] }, { list: fakeLister().list });
+    const r = await indexCloud({ scope, target, store: s, lexicons: [], declaredUnlisted: declared }, { list: fakeLister().list });
+    expect(r.doc.coverage.slice(0, 2)).toEqual(plain.doc.coverage);
+    expect(r.doc.coverage.slice(2)).toEqual([
+      { listedType: "aws_iam_role_policy_attachment", location: "*", verdict: "unsupported-kind", detail: "an attachment has no listed object", declaredType: "aws_iam_role_policy_attachment" },
+      { listedType: "aws_route53_record", location: "*", verdict: "unsupported-kind", detail: "no listed type answers for it", declaredType: "aws_route53_record" },
+    ]);
+    expect(r.doc.stamp.digest).toBe(indexDocumentDigest(r.doc));
+    expect(r.doc.stamp.digest).not.toBe(plain.doc.stamp.digest);
+    expect(store.writes.at(-1)).toEqual(r.doc);
+  });
+
+  it("chant index counts them apart from what was not observed and names them", async () => {
+    const t = tempTree();
+    const base = { cwd: t.cwd, home: t.home, env: { ...EMULATOR_ENV, XDG_DATA_HOME: t.xdg }, stderr: () => {}, list: fakeLister().list, openStore: fakeStore().openStore, lexicons: noLexicons, declaredUnlisted: declared };
+    const json = capture();
+    expect(await runCloudIndex(["aws", "--endpoint", ENDPOINT, "--account", ACCOUNT, "--regions", "us-east-1", "--json"], { ...base, stdout: json.stdout })).toBe(0);
+    expect(JSON.parse(json.out.join(""))).toMatchObject({ coverage: { listed: 2, notObserved: 0, declaredUnlisted: 2 } });
+    const text = capture();
+    expect(await runCloudIndex(["aws", "--endpoint", ENDPOINT, "--account", ACCOUNT, "--regions", "us-east-1"], { ...base, list: fakeLister().list, stdout: text.stdout })).toBe(0);
+    expect(text.out.join("")).toContain("not covered: 2 declared types with no listed counterpart: aws_iam_role_policy_attachment, aws_route53_record\n");
+  });
+
+  it("with none given, the coverage is the read's alone", async () => {
+    const store = fakeStore();
+    const s = await store.openStore({ kind: "user", dir: "/unused" });
+    const r = await indexCloud({ scope, target, store: s, lexicons: [], declaredUnlisted: [] }, { list: fakeLister().list });
+    expect(r.doc.coverage.every((c) => c.declaredType === undefined)).toBe(true);
   });
 });
 
