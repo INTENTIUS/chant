@@ -324,6 +324,18 @@ export function stampFailures(text: string): number | undefined {
 /** The `live_import_ids` version {@link parseIdsReport} reads. */
 export const LIVE_IMPORT_IDS_FORMAT = "v1";
 
+/** The record `-approve` writes into the estate's record store for a record-carried pair. */
+export interface IdsRecord {
+  /** `object` (a record-backed type: the record is the whole object) or `identity` (the object's import id or identity components). */
+  kind: string;
+  /** The record store, as the configuration's `record_store` block names it. */
+  store: string;
+  key: string;
+  value: string;
+  /** What the store holds at `key` now: `none`, or `same` when it already holds this record. */
+  existing: string;
+}
+
 /** One pair of a `live-import -ids -json` report, and what became of it. */
 export interface IdsEntry {
   address: string;
@@ -341,7 +353,9 @@ export interface IdsEntry {
   /** The tags `-approve` writes on the object. */
   tags: Record<string, string>;
   slot_note: string;
-  /** Under `-approve`: STAMPED, ALREADY_STAMPED, FAILED, SKIPPED, or one a later engine adds. */
+  /** The record `-approve` writes for a record-carried pair, or null: a pair with no record is not written. */
+  record: IdsRecord | null;
+  /** Under `-approve`: STAMPED, ALREADY_STAMPED, RECORDED, SENSITIVITY_RECORDED, ALREADY_RECORDED, FAILED, SKIPPED, or one a later engine adds. */
   outcome?: string;
   outcome_detail?: string;
   /** Under `-approve`, the tags this run wrote. */
@@ -372,7 +386,7 @@ export interface IdsReport {
   entries: IdsEntry[];
   plan: IdsPlan;
   /** Under `-approve` with the bar holding: the write's outcomes. */
-  stamped?: { stamped: number; already_stamped: number; failed: number; skipped: number };
+  stamped?: { stamped: number; already_stamped: number; failed: number; skipped: number; recorded: number; sensitivity_recorded: number; already_recorded: number };
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -382,6 +396,12 @@ const strMap = (v: unknown): Record<string, string> => {
   const out: Record<string, string> = {};
   if (v && typeof v === "object" && !Array.isArray(v)) for (const [k, x] of Object.entries(v)) if (typeof x === "string") out[k] = x;
   return out;
+};
+
+const idsRecord = (v: unknown): IdsRecord | null => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const r = v as Record<string, unknown>;
+  return { kind: str(r.kind), store: str(r.store), key: str(r.key), value: str(r.value), existing: str(r.existing) };
 };
 
 /**
@@ -421,6 +441,7 @@ export function parseIdsReport(text: string): IdsReport {
       carrier: str(e.carrier),
       tags: strMap(e.tags),
       slot_note: str(e.slot_note),
+      record: idsRecord(e.record),
       ...(str(e.outcome) ? { outcome: str(e.outcome) } : {}),
       ...(str(e.outcome_detail) ? { outcome_detail: str(e.outcome_detail) } : {}),
       ...(e.tags_written && typeof e.tags_written === "object" ? { tags_written: strMap(e.tags_written) } : {}),
@@ -437,7 +458,7 @@ export function parseIdsReport(text: string): IdsReport {
     counts,
     entries,
     plan: { ran: p.ran === true, error: str(p.error), creates: strs(p.creates), updates: strs(p.updates), deletes: strs(p.deletes), replaces: strs(p.replaces) },
-    ...(s ? { stamped: { stamped: num(s.stamped), already_stamped: num(s.already_stamped), failed: num(s.failed), skipped: num(s.skipped) } } : {}),
+    ...(s ? { stamped: { stamped: num(s.stamped), already_stamped: num(s.already_stamped), failed: num(s.failed), skipped: num(s.skipped), recorded: num(s.recorded), sensitivity_recorded: num(s.sensitivity_recorded), already_recorded: num(s.already_recorded) } } : {}),
   };
 }
 
@@ -446,6 +467,9 @@ const PAIR_CHECKED = ["VERIFIED", "DRIFTED", "UNTAGGABLE"];
 
 /** What carries a checked pair's ownership after the write. */
 const PAIR_CARRIERS = ["tags", "configuration", "record"];
+
+/** Whether the write will carry the pair: a checked pair whose carrier is tags or configuration, or `record` with a record the engine seeds. */
+const pairWritten = (e: IdsEntry): boolean => PAIR_CHECKED.includes(e.status) && PAIR_CARRIERS.includes(e.carrier) && (e.carrier !== "record" || e.record !== null);
 
 const reasoned = (address: string, what: string, reason: string): string => `${address}: ${what}${reason ? `, ${reason}` : ""}`;
 
@@ -461,7 +485,7 @@ export function idsProofChanges(root: string, report: IdsReport): { changes: str
   for (const e of report.entries) {
     if (e.status === "REFUSED") changes.push(reasoned(e.address, "refused", e.reason));
     else if (e.status === "MISSING") changes.push(reasoned(e.address, "missing", e.reason));
-    else if (!PAIR_CHECKED.includes(e.status) || !PAIR_CARRIERS.includes(e.carrier)) changes.push(reasoned(e.address, `not written, ${e.status.toLowerCase().replace(/_/g, " ") || "no status"}`, e.reason));
+    else if (!pairWritten(e)) changes.push(reasoned(e.address, `not written, ${e.status.toLowerCase().replace(/_/g, " ") || "no status"}`, e.reason));
   }
   const p = report.plan;
   if (!p.ran) changes.push(reasoned(root, "no plan was made", p.error));
@@ -502,7 +526,7 @@ function fileDigest(file: string): string | null {
 }
 
 const idsSummary = (report: IdsReport, updates: string[]): string => {
-  const checked = report.entries.filter((e) => PAIR_CHECKED.includes(e.status) && PAIR_CARRIERS.includes(e.carrier)).length;
+  const checked = report.entries.filter(pairWritten).length;
   const n = report.entries.length;
   return `live-import -ids: ${checked} of ${n} pair${n === 1 ? "" : "s"} verified${updates.length ? `; the plan updates ${updates.length} in place: ${updates.join(", ")}` : ""}`;
 };
@@ -799,7 +823,7 @@ async function planPairs(input: EstateMigrationInput, runs: Map<string, Run>, ex
     });
     log(`${p.root}: ${idsSummary(report, updates)}${changes.length ? `; the proof shows ${changes.length} change${changes.length === 1 ? "" : "s"}: ${changes.join("; ")}` : ""}`);
   }
-  const tagged = proofs.reduce((n, x) => n + x.report.entries.filter((e) => e.carrier === "tags" && PAIR_CHECKED.includes(e.status)).length, 0);
+  const tagged = proofs.reduce((n, x) => n + x.report.entries.filter((e) => (e.carrier === "tags" || e.carrier === "record") && pairWritten(e)).length, 0);
   return withWrite("adopt", roots, [], stamps, proofs, tagged, input, runs, exec, plan, [], proofs);
 }
 
@@ -915,15 +939,20 @@ function estateEngine(
         const s = got.stamped;
         // The tags each resource now carries, so a person can remove them: nothing is rolled back on its own.
         for (const x of got.entries) {
-          if (x.tags_written && Object.keys(x.tags_written).length > 0) {
+          if (x.record && (x.outcome === "RECORDED" || x.outcome === "SENSITIVITY_RECORDED")) {
+            log(`${p.root}: ${x.address} (${x.id}) now has a record in ${x.record.store} at ${x.record.key}`);
+          } else if (x.tags_written && Object.keys(x.tags_written).length > 0) {
             log(`${p.root}: ${x.address} (${x.id}) now carries ${Object.entries(x.tags_written).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${v}`).join(", ")}`);
           } else if (x.outcome && x.outcome !== "STAMPED") {
-            log(`${p.root}: ${x.address}: ${x.outcome.toLowerCase().replace(/_/g, " ")}${x.outcome_detail ? `, ${x.outcome_detail}` : ""}`);
+            log(`${p.root}: ${x.address}: ${x.outcome.toLowerCase().replace(/_/g, " ")}${x.record ? ` in ${x.record.store} at ${x.record.key}` : ""}${x.outcome_detail ? `, ${x.outcome_detail}` : ""}`);
           }
         }
-        if (s.stamped + s.already_stamped + s.failed > 0) written.stamped.set(p.root, s.stamped);
+        // A record seeded in the estate's record store is a write, as a tag is.
+        const recorded = s.recorded + s.sensitivity_recorded;
+        if (s.stamped + s.already_stamped + s.failed + recorded + s.already_recorded > 0) written.stamped.set(p.root, s.stamped + recorded);
         if (s.failed > 0) throw new MigrationError(`live-import -ids failed to stamp ${s.failed} resource${s.failed === 1 ? "" : "s"} in ${p.root}${before()}`);
-        log(`${p.root}: ${s.stamped} stamped into estate ${r.estate}, ${s.already_stamped} already stamped, ${s.skipped} skipped${s.stamped === 0 ? "; nothing was written" : ""}`);
+        const records = recorded + s.already_recorded > 0 ? `, ${recorded} recorded, ${s.already_recorded} already recorded` : "";
+        log(`${p.root}: ${s.stamped} stamped into estate ${r.estate}, ${s.already_stamped} already stamped${records}, ${s.skipped} skipped${s.stamped + recorded === 0 ? "; nothing was written" : ""}`);
       }
     },
     async verify(root) {

@@ -13,6 +13,7 @@
     "would_write": 4,
     "found_by_configuration": 0,
     "record_carried": 1,
+    "would_record": 0,
     "not_written": 0
   },
   "entries": [
@@ -29,7 +30,8 @@
         "tofu-address": "aws_s3_bucket.logs",
         "tofu-estate": "acme"
       },
-      "slot_note": ""
+      "slot_note": "",
+      "record": null
     },
     {
       "address": "aws_vpc.main",
@@ -44,7 +46,8 @@
         "tofu-address": "aws_vpc.main",
         "tofu-estate": "acme"
       },
-      "slot_note": ""
+      "slot_note": "",
+      "record": null
     },
     {
       "address": "aws_vpc.pool[0]",
@@ -60,7 +63,8 @@
         "tofu-estate": "acme",
         "tofu-slot": "0"
       },
-      "slot_note": ""
+      "slot_note": "",
+      "record": null
     },
     {
       "address": "aws_vpc.pool[1]",
@@ -76,7 +80,8 @@
         "tofu-estate": "acme",
         "tofu-slot": "1"
       },
-      "slot_note": ""
+      "slot_note": "",
+      "record": null
     },
     {
       "address": "aws_s3_bucket.site[\"eu\"]",
@@ -88,7 +93,8 @@
       "identity": "",
       "carrier": "",
       "tags": {},
-      "slot_note": ""
+      "slot_note": "",
+      "record": null
     },
     {
       "address": "random_id.suffix",
@@ -100,7 +106,8 @@
       "identity": "Not compared: its identity is held in the estate's record store, not in configuration.",
       "carrier": "record",
       "tags": {},
-      "slot_note": ""
+      "slot_note": "",
+      "record": null
     },
     {
       "address": "aws_s3_bucket.ghost",
@@ -112,7 +119,8 @@
       "identity": "",
       "carrier": "",
       "tags": {},
-      "slot_note": ""
+      "slot_note": "",
+      "record": null
     }
   ],
   "plan": {

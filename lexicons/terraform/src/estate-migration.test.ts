@@ -194,7 +194,9 @@ describe("live-import's reports", () => {
  * in-place changes that plan shows and the plan after the write shows too,
  * and `after` is added to every plan made after a write.
  */
-function fakeIds(opts: { updates?: string[]; failStamp?: boolean } = {}) {
+function fakeIds(opts: { updates?: string[]; failStamp?: boolean; records?: string[] } = {}) {
+  // Addresses whose record the engine has written: a record-carried pair is seeded in the record store, with no tag to write.
+  const held = new Set<string>();
   const live = new Map<string, { estate: string | undefined; id: string }>();
   const calls: string[] = [];
   const after: string[] = [];
@@ -210,7 +212,7 @@ function fakeIds(opts: { updates?: string[]; failStamp?: boolean } = {}) {
     if (args[0] === "init") return { code: 0, stdout: "", out: "" };
     if (args[1] === "-help") return { code: 0, stdout: "", out: "" };
     if (args[0] === "plan") {
-      const changes = [...[...code].filter((a) => live.get(a)?.estate !== estate).map((a) => `${a}=create`), ...(opts.updates ?? []).map((a) => `${a}=update`), ...(wrote ? after : [])];
+      const changes = [...[...code].filter((a) => live.get(a)?.estate !== estate && !held.has(a)).map((a) => `${a}=create`), ...(opts.updates ?? []).map((a) => `${a}=update`), ...(wrote ? after : [])];
       plans.set(args.find((a) => a.startsWith("-out="))!.slice(5), changes);
       return { code: 0, stdout: "", out: changes.length ? `Plan: ${changes.length} to change.` : "No changes." };
     }
@@ -227,11 +229,16 @@ function fakeIds(opts: { updates?: string[]; failStamp?: boolean } = {}) {
         .map((l) => {
           const base = { address: l.address!, type: l.address!.split(".")[0], id: l.id!, from: l.from ?? "hand", identity: "", tags: {} as Record<string, string>, slot_note: "", future_field: { kept: false } };
           if (!code.has(l.address!)) return { ...base, status: "REFUSED", reason: `No resource block ${l.address} is declared in the root module.`, carrier: "" };
+          if ((opts.records ?? []).includes(l.address!)) {
+            const record = { kind: "object", store: "record_store", key: `tofu-records/${estate}/${l.address}`, value: l.id!, existing: held.has(l.address!) ? "same" : "none" };
+            return { ...base, status: "UNTAGGABLE", reason: "Its identity is held in the estate's record store.", carrier: "record", record };
+          }
           const obj = live.get(l.address!);
           if (!obj || obj.id !== l.id) return { ...base, status: "MISSING", reason: `The live system reports that ${l.id} does not exist.`, carrier: "" };
           return { ...base, status: "VERIFIED", reason: "The live object matches.", carrier: "tags", tags: { "tofu-address": l.address!, "tofu-estate": estate } };
         });
-      const carried = new Set(entries.filter((e) => e.carrier === "tags").map((e) => e.address));
+      const carried = new Set(entries.filter((e) => e.carrier === "tags" || e.carrier === "record").map((e) => e.address));
+      const recordCarried = entries.filter((e) => e.carrier === "record");
       const creates = [...code].filter((a) => !carried.has(a) && live.get(a)?.estate !== estate).sort();
       const barHolds = creates.length === 0;
       const doc: Record<string, unknown> = {
@@ -242,13 +249,24 @@ function fakeIds(opts: { updates?: string[]; failStamp?: boolean } = {}) {
         bar_holds: barHolds,
         bar_reason: barHolds ? "" : `the root's plan has ${creates.length} to create (${creates.join(", ")})`,
         wrote: approve && barHolds,
-        counts: { pairs: entries.length, refused: entries.filter((e) => e.status === "REFUSED").length, missing: entries.filter((e) => e.status === "MISSING").length, would_write: carried.size, seeded: 0 },
+        counts: { pairs: entries.length, refused: entries.filter((e) => e.status === "REFUSED").length, missing: entries.filter((e) => e.status === "MISSING").length, would_write: entries.filter((e) => e.carrier === "tags").length, record_carried: recordCarried.length, would_record: recordCarried.length, seeded: 0 },
         entries,
         plan: { ran: true, error: "", create: creates.length, update: opts.updates?.length ?? 0, delete: 0, replace: 0, creates, updates: opts.updates ?? [], deletes: [], replaces: [] },
       };
       if (approve && barHolds) {
-        const stamped = { stamped: 0, already_stamped: 0, failed: 0, skipped: 0 };
+        const stamped = { stamped: 0, already_stamped: 0, failed: 0, skipped: 0, recorded: 0, sensitivity_recorded: 0, already_recorded: 0 };
         for (const e of entries as Array<(typeof entries)[number] & { outcome?: string; tags_written?: Record<string, string> }>) {
+          if (e.carrier === "record") {
+            if (held.has(e.address)) {
+              e.outcome = "ALREADY_RECORDED";
+              stamped.already_recorded++;
+            } else {
+              held.add(e.address);
+              e.outcome = "RECORDED";
+              stamped.recorded++;
+            }
+            continue;
+          }
           if (e.carrier !== "tags") continue;
           const obj = live.get(e.address)!;
           if (opts.failStamp) {
@@ -311,6 +329,35 @@ describe("planEstateMigration: an adoption from a pairs file", () => {
     expect(lines).toContain("app: aws_sqs_queue.jobs (q-9) now carries tofu-address=aws_sqs_queue.jobs, tofu-estate=app");
     expect(ledger.details[0]).toMatchObject({ "app.source": "app.pairs", stamped: "app", "app.stamped": 1 });
     expect(ledger.details[0]!.unverified).toBeUndefined();
+  });
+
+  test("a record-carried pair the engine seeds is written like a tagged one, and a re-run answers already recorded", async () => {
+    const two = [{ address: "aws_sqs_queue.jobs", id: "q-9" }, { address: "random_id.suffix", id: "q2rTkA" }];
+    const { bin, roots, work } = setup({ records: ["random_id.suffix"] }, ["aws_sqs_queue.jobs", "random_id.suffix"], two);
+    const lines: string[] = [];
+    const planned = await planEstateMigration({ name: "adopt-app", pairs, roots, work, exec: bin.exec, log: (l) => lines.push(l) });
+    // The dry run: the seeded record is a pair written, not a change of the proof.
+    expect(planned.roots[0]!.proof).toEqual({ changes: [], summary: "live-import -ids: 2 of 2 pairs verified" });
+    expect(planned.resources).toBe(2);
+    expect(planned.pairs[0]!.report.entries[1]).toMatchObject({ carrier: "record", record: { store: "record_store", existing: "none" } });
+    const ledger = fakeLedger();
+    ledger.approve("bo");
+    expect((await runStateMigration({ ...gated(ledger, planned, "adopt-app"), detail: planned.detail })).status).toBe("applied");
+    expect(lines).toContain("app: aws_sqs_queue.jobs (q-9) now carries tofu-address=aws_sqs_queue.jobs, tofu-estate=app");
+    expect(lines).toContain("app: random_id.suffix (q2rTkA) now has a record in record_store at tofu-records/app/random_id.suffix");
+    expect(lines).toContain("app: 1 stamped into estate app, 0 already stamped, 1 recorded, 0 already recorded, 0 skipped");
+    expect(ledger.details[0]).toMatchObject({ stamped: "app", "app.stamped": 2 });
+
+    // Again: the record is in place, the engine answers ALREADY_RECORDED, and nothing is written.
+    const again = await planEstateMigration({ name: "adopt-app", pairs, roots, work, exec: bin.exec, log: (l) => lines.push(l) });
+    expect(again.pairs[0]!.report.entries[1]!.record).toMatchObject({ existing: "same" });
+    expect(again.roots[0]!.proof.changes).toEqual([]);
+    const next = fakeLedger();
+    next.approve("bo");
+    expect((await runStateMigration({ ...gated(next, again, "adopt-app"), detail: again.detail })).status).toBe("applied");
+    expect(lines).toContain("app: random_id.suffix: already recorded in record_store at tofu-records/app/random_id.suffix");
+    expect(lines).toContain("app: 0 stamped into estate app, 1 already stamped, 0 recorded, 1 already recorded, 0 skipped; nothing was written");
+    expect(next.details[0]).toMatchObject({ stamped: "app", "app.stamped": 0 });
   });
 
   test("an instance of a directory run as several plans with -estate after the write; a root that names its estate plans with none", async () => {
@@ -437,8 +484,9 @@ describe("live-import -ids's JSON report", () => {
 
   test("parseIdsReport reads the dry run's entries, refusals, counts and plan", () => {
     const r = parseIdsReport(fixture("dry-run.json"));
-    expect(r).toMatchObject({ estate: "acme", approve: false, bar_holds: false, wrote: false, counts: { pairs: 7, refused: 1, missing: 1, would_write: 4, record_carried: 1 } });
+    expect(r).toMatchObject({ estate: "acme", approve: false, bar_holds: false, wrote: false, counts: { pairs: 7, refused: 1, missing: 1, would_write: 4, record_carried: 1, would_record: 0 } });
     expect(r.stamped).toBeUndefined();
+    expect(r.entries.every((e) => e.record === null)).toBe(true);
     expect(r.entries.map((e) => [e.address, e.status, e.carrier])).toEqual([
       ["aws_s3_bucket.logs", "VERIFIED", "tags"],
       ["aws_vpc.main", "VERIFIED", "tags"],
@@ -453,6 +501,7 @@ describe("live-import -ids's JSON report", () => {
     const proof = idsProofChanges("acme", r);
     expect(proof.changes).toEqual([
       `aws_s3_bucket.site["eu"]: missing, ${r.entries[4]!.reason}`,
+      `random_id.suffix: not written, untaggable, ${r.entries[5]!.reason}`,
       `aws_s3_bucket.ghost: refused, ${r.entries[6]!.reason}`,
       'aws_s3_bucket.site["eu"]: create',
       "random_id.suffix: create",
@@ -465,6 +514,30 @@ describe("live-import -ids's JSON report", () => {
     expect(r).toMatchObject({ approve: true, bar_holds: true, wrote: true, stamped: { stamped: 4, already_stamped: 0, failed: 0, skipped: 0 } });
     expect(r.entries[0]).toMatchObject({ outcome: "STAMPED", tags_written: { "tofu-address": "aws_s3_bucket.logs", "tofu-estate": "acme" } });
     expect(r.entries[4]!.outcome).toBeUndefined();
+  });
+
+  test("parseIdsReport reads a record-carried entry's record and the write's record counts", () => {
+    const w = parseIdsReport(fixture("record-approve.json"));
+    expect(w.counts).toMatchObject({ record_carried: 1, would_record: 1 });
+    expect(w.stamped).toEqual({ stamped: 1, already_stamped: 0, failed: 0, skipped: 0, recorded: 1, sensitivity_recorded: 0, already_recorded: 0 });
+    expect(w.entries[0]!.record).toBeNull();
+    expect(w.entries[1]).toMatchObject({ carrier: "record", outcome: "RECORDED", record: { kind: "object", store: "record_store", key: "tofu-records/acme/random_id/cmFuZG9tX2lkLnN1ZmZpeA", value: "q2rTkA", existing: "none" } });
+    // An engine that counts no records reads as zero of each.
+    expect(parseIdsReport(fixture("approve.json")).stamped).toMatchObject({ recorded: 0, sensitivity_recorded: 0, already_recorded: 0 });
+  });
+
+  test("a record-carried entry with a record is written, one with none is not, and a conflicting record is refused", () => {
+    const doc = JSON.parse(fixture("dry-run.json")) as { entries: Record<string, unknown>[]; plan: Record<string, unknown> };
+    doc.plan = { ...doc.plan, creates: [], create: 0 };
+    const seeded = { kind: "object", store: "record_store", key: "tofu-records/acme/random_id/x", value: "q2rTkA", existing: "none" };
+    doc.entries[5] = { ...doc.entries[5], record: seeded };
+    expect(idsProofChanges("acme", parseIdsReport(JSON.stringify(doc))).changes.some((c) => c.startsWith("random_id.suffix"))).toBe(false);
+    doc.entries[5] = { ...doc.entries[5], record: { ...seeded, existing: "same" } };
+    expect(idsProofChanges("acme", parseIdsReport(JSON.stringify(doc))).changes.some((c) => c.startsWith("random_id.suffix"))).toBe(false);
+    doc.entries[5] = { ...doc.entries[5], record: null };
+    expect(idsProofChanges("acme", parseIdsReport(JSON.stringify(doc))).changes).toContain(`random_id.suffix: not written, untaggable, ${String(doc.entries[5]!.reason)}`);
+    doc.entries[5] = { ...doc.entries[5], status: "REFUSED", carrier: "", reason: "A different record is held.", record: null };
+    expect(idsProofChanges("acme", parseIdsReport(JSON.stringify(doc))).changes).toContain("random_id.suffix: refused, A different record is held.");
   });
 
   test("fields, statuses and outcomes a later engine adds are read, not refused; an unknown status is a pair not written", () => {

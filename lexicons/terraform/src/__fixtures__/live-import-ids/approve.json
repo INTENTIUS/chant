@@ -13,6 +13,7 @@
     "would_write": 4,
     "found_by_configuration": 0,
     "record_carried": 0,
+    "would_record": 0,
     "not_written": 0
   },
   "entries": [
@@ -30,6 +31,7 @@
         "tofu-estate": "acme"
       },
       "slot_note": "",
+      "record": null,
       "outcome": "STAMPED",
       "outcome_detail": "Wrote tofu-estate and tofu-address.",
       "tags_written": {
@@ -51,6 +53,7 @@
         "tofu-estate": "acme"
       },
       "slot_note": "",
+      "record": null,
       "outcome": "STAMPED",
       "outcome_detail": "Wrote tofu-estate and tofu-address.",
       "tags_written": {
@@ -73,6 +76,7 @@
         "tofu-slot": "0"
       },
       "slot_note": "",
+      "record": null,
       "outcome": "STAMPED",
       "outcome_detail": "Wrote tofu-estate, tofu-address and tofu-slot = \"0\".",
       "tags_written": {
@@ -96,6 +100,7 @@
         "tofu-slot": "1"
       },
       "slot_note": "",
+      "record": null,
       "outcome": "STAMPED",
       "outcome_detail": "Wrote tofu-estate, tofu-address and tofu-slot = \"1\".",
       "tags_written": {
@@ -114,7 +119,8 @@
       "identity": "",
       "carrier": "",
       "tags": {},
-      "slot_note": ""
+      "slot_note": "",
+      "record": null
     }
   ],
   "plan": {
@@ -135,6 +141,9 @@
     "stamped": 4,
     "already_stamped": 0,
     "failed": 0,
-    "skipped": 0
+    "skipped": 0,
+    "recorded": 0,
+    "sensitivity_recorded": 0,
+    "already_recorded": 0
   }
 }
