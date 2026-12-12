@@ -24,7 +24,8 @@
  * is reversible via `terraform import`.
  */
 
-import { deferredParamName, type CarveReport } from "./carve";
+import { deferredParamName, indexDeferredParamName, type CarveReport } from "./carve";
+import type { CarveEmitSource } from "./manifest";
 import { rewriteReadPath, type DataSourceShape, type ShapeField } from "./data-source-shape";
 import { exciseResourceBlocks, type ExciseTarget } from "./excise";
 
@@ -150,6 +151,16 @@ function todoBlock(type: string, name: string): string {
   return `data ${JSON.stringify(type)} ${JSON.stringify(name)} {\n${IDENTIFY_TODO}\n}`;
 }
 
+export interface BridgeOptions {
+  /**
+   * How `carve emit` adopted the resource, from the carve manifest. An
+   * `index` emit read no state, so its runbook has no `terraform state rm`
+   * step and its way back is stopping before `carve apply`; its deferred
+   * inputs are parameters of the emitted source.
+   */
+  source?: CarveEmitSource;
+}
+
 /**
  * Build the bridge plan for a carve.
  *
@@ -163,7 +174,9 @@ export function generateBridge(
   report: CarveReport,
   files: Array<{ path: string; content: string }>,
   readBacks: Map<string, CarvedDataSource>,
+  options: BridgeOptions = {},
 ): BridgePlan {
+  const fromIndex = options.source === "index";
   // Carved resources that something still depends on need a data source.
   const carvedWithInbound = new Map<string, { type: string; name: string; readBack: CarvedDataSource }>();
   for (const e of report.inbound) {
@@ -198,10 +211,12 @@ export function generateBridge(
   const excised = rewrites.flatMap((r) => r.excised);
 
   const deferredInputs: DeferredInput[] = report.outbound.map((e) => {
-    const params = (e.via ?? []).map(deferredParamName);
-    const wiring = params.length
-      ? `emit declares it as build param ${params.map((p) => `\`${p}\``).join(", ")} — override with --param at build`
-      : "supply this as a deploy-time input to the carved component at apply";
+    const params = (e.via ?? []).map(fromIndex ? indexDeferredParamName : deferredParamName);
+    const wiring = !params.length
+      ? "supply this as a deploy-time input to the carved component at apply"
+      : fromIndex
+        ? `emit declares it as parameter ${params.map((p) => `\`${p}\``).join(", ")} of the emitted source, defaulted to the value the index holds`
+        : `emit declares it as build param ${params.map((p) => `\`${p}\``).join(", ")} — override with --param at build`;
     return {
       survivor: e.survivor,
       carved: e.carved,
@@ -223,7 +238,9 @@ export function generateBridge(
     deferredInputs,
     excised,
     outputRewrites,
-    runbook: buildRunbook(report, dataSources, deferredInputs, excised, outputRewrites),
+    runbook: fromIndex
+      ? buildIndexRunbook(report, dataSources, deferredInputs, excised, outputRewrites)
+      : buildRunbook(report, dataSources, deferredInputs, excised, outputRewrites),
   };
 }
 
@@ -276,5 +293,59 @@ function buildRunbook(
   L.push("");
   L.push("## Rollback (any time before apply-graduation)");
   L.push(`    terraform import ${report.target} <physical-id>   # back under Terraform`);
+  return L.join("\n");
+}
+
+/**
+ * The runbook for a carve emitted from an index node (`carve emit --index`).
+ * The state could not be read, so there is no state entry to release and no
+ * `terraform state rm` step. Nothing changes in the cloud before `carve
+ * apply`, so the way back is stopping before it and leaving the survivor
+ * patch unapplied.
+ */
+function buildIndexRunbook(
+  report: CarveReport,
+  dataSources: DataSourceBlock[],
+  deferred: DeferredInput[],
+  excised: string[],
+  outputRewrites: string[],
+): string {
+  const carvedAddrs = report.carveSet.map((m) => m.address);
+  const L: string[] = [];
+  L.push(`# Carve-out: ${report.target} → chant   [observe-first, reversible, adopted from an index]`);
+  L.push("");
+  L.push(`Peelability ${report.peelability}. Carves ${carvedAddrs.length} Terraform resource(s) into chant, leaving the live resource untouched.`);
+  L.push("The emitted source came from an index node: the Terraform state was not read, so there is no state entry to release.");
+  L.push("");
+  L.push("## 1. Review the emitted chant source");
+  L.push("    (produced by `chant carve emit --index`: its header names every property the index listing did not hold)");
+  L.push("");
+  L.push("## 2. Patch the survivors");
+  if (excised.length) {
+    L.push(`    # the generated bridge patch removes the carved block(s): ${excised.join(", ")}`);
+    L.push("    #   (so the Terraform source no longer declares what chant now holds)");
+  }
+  if (dataSources.length) {
+    L.push("    # it also adds these data sources and rewires references:");
+    for (const ds of dataSources) L.push(`    #   data.${ds.type}.${ds.name}  (for ${ds.address})`);
+  } else if (!excised.length) {
+    L.push("    # no inbound edges — no survivor patch needed.");
+  }
+  if (outputRewrites.length) {
+    L.push(`    # and repoints these output block(s) at the data source: ${outputRewrites.join(", ")}`);
+  }
+  L.push("");
+  L.push("## 3. Adopt the live resource into chant");
+  L.push("    chant carve emit --from <tf-dir> --select " + report.target + " --index <ref>   # already done if you ran emit");
+  L.push("    # then apply the ownership marker so chant owns it (carve apply, next step)");
+  if (deferred.length) {
+    L.push("");
+    L.push("## Deferred deploy-time inputs (wire these when you turn the dial to apply)");
+    for (const d of deferred) L.push(`    - ${d.note}`);
+  }
+  L.push("");
+  L.push("## Rollback (any time before apply-graduation)");
+  L.push("    Stop before `chant carve apply`: nothing in the cloud has changed until then.");
+  L.push("    Leave the bridge patch unapplied, or revert it, and the Terraform source declares the resource again.");
   return L.join("\n");
 }

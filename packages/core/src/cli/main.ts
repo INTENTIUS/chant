@@ -250,7 +250,10 @@ Commands:
                         --from <tf-dir>   its boundary. --state <tfstate> adopts offline
                         --select <addr>   (recommended for TF-managed resources); --env
                         --state|--env     <env> adopts via live cloud import (--live-name
-                                          <logical-id> narrows a multi-resource stack).
+                        |--index          <logical-id> narrows a multi-resource stack).
+                                          --index <ref> adopts from an index node when
+                                          the state cannot be read; --node <id> names
+                                          the node when the identity cannot match it.
                                           Persists a carve manifest bridge/apply compose
                                           with; scaffolds the output dir into a buildable
                                           chant project (src/ + config + package.json).

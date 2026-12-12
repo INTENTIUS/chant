@@ -113,6 +113,8 @@ export interface ParsedArgs {
   selectAddress?: string;
   /** `chant carve emit --live-name <logicalId>` — CFN logical ID for live adoption */
   liveName?: string;
+  /** `chant carve emit --index <ref> --node <id>` (#5629): the index node to adopt. */
+  carveNode?: string;
   /** `chant carve bridge --apply-rewrites` — write rewritten survivor .tf in place */
   applyRewrites?: boolean;
   /** `chant carve apply --stack <name>` — ownership-marker stack for graduation */

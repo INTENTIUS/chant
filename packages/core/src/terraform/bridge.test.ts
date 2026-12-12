@@ -194,4 +194,33 @@ describe("generateBridge — runbook", () => {
     expect(plan.runbook).toContain("terraform import aws_s3_bucket.assets");
     expect(plan.runbook).toMatch(/reversible/i);
   });
+
+  test("an index emit's runbook has no terraform state rm line; the way back is stopping before carve apply (#5629)", () => {
+    const report = boundaryReport(buildFixtureGraph(workedExample), "aws_s3_bucket.assets")!;
+    const plan = generateBridge(report, [{ path: "api.tf", content: API_TF }], identities, { source: "index" });
+    expect(plan.runbook.split("\n").some((l) => l.includes("terraform state rm"))).toBe(false);
+    expect(plan.runbook).not.toContain("terraform import");
+    expect(plan.runbook).toContain("Stop before `chant carve apply`");
+    expect(plan.runbook).toContain("--index <ref>");
+    // The survivor patch is the same as on the state path.
+    expect(plan.runbook).toContain("removes the carved block(s): aws_s3_bucket.assets");
+    expect(plan.runbook).toContain("data.aws_s3_bucket.assets");
+    const fromState = generateBridge(report, [{ path: "api.tf", content: API_TF }], identities, { source: "tfstate" });
+    expect(plan.rewrites).toEqual(fromState.rewrites);
+    expect(plan.dataSources).toEqual(fromState.dataSources);
+  });
+
+  test("an index emit's deferred input names the parameter of the emitted source (#5629)", () => {
+    const tree: Hcl2JsonTree = {
+      resource: {
+        aws_sns_topic: { alerts: [{ name: "a" }] },
+        aws_sqs_queue: { dlq: [{ name: "d", redrive: "${aws_sns_topic.alerts.arn}" }] },
+      },
+    };
+    const report = boundaryReport(buildFixtureGraph(tree), "aws_sqs_queue.dlq")!;
+    const plan = generateBridge(report, [], new Map(), { source: "index" });
+    expect(plan.deferredInputs[0].params).toEqual(["Redrive"]);
+    expect(plan.deferredInputs[0].note).toContain("parameter `Redrive` of the emitted source");
+    expect(plan.deferredInputs[0].note).not.toContain("--param");
+  });
 });

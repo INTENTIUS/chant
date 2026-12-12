@@ -83,6 +83,15 @@ export interface ParseTerraformOptions {
  * instance counts become accurate (see `state.ts`).
  */
 export async function parseTerraformDir(dir: string, opts: ParseTerraformOptions = {}): Promise<TfGraph> {
+  return (await parseTerraformEstate(dir, opts)).graph;
+}
+
+/**
+ * {@link parseTerraformDir}, plus the merged hcl2json tree the graph was built
+ * from, for a caller that reads a block's own arguments (`carve emit --index`
+ * maps the selected block's literal arguments to native properties). One parse.
+ */
+export async function parseTerraformEstate(dir: string, opts: ParseTerraformOptions = {}): Promise<{ graph: TfGraph; tree: Hcl2JsonTree }> {
   const hcl2json = await loadHcl2json();
   const files = listTfFiles(dir);
   const merged: Hcl2JsonTree = {};
@@ -92,5 +101,5 @@ export async function parseTerraformDir(dir: string, opts: ParseTerraformOptions
   }
   const graph = buildGraph(merged, await resolveExpressionRefs(hcl2json, merged));
   if (opts.statePath) applyStateCounts(graph, readStateInstanceCounts(opts.statePath));
-  return graph;
+  return { graph, tree: merged };
 }

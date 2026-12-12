@@ -24,6 +24,22 @@ export const CARVE_MANIFEST_SUFFIX = ".carve.json";
  */
 export const CARVE_MANIFEST_VERSION = 2;
 
+/** How `carve emit` adopted the resource. */
+export type CarveEmitSource = "tfstate" | "live" | "index";
+
+/** The index node an `--index` emit adopted, and the version it read. */
+export interface CarveIndexSource {
+  /** The `--index` value as given: a file path or a store ref. */
+  ref: string;
+  /**
+   * The version read, as a store ref resolves it:
+   * `<scope key>@<observedAt>-<digest12>` (`chant search --index` reads it).
+   */
+  version: string;
+  /** The node id adopted. */
+  node: string;
+}
+
 export interface CarveManifest {
   version: 1 | 2;
   /** Terraform address of the carved resource, e.g. `aws_s3_bucket.assets`. */
@@ -38,7 +54,14 @@ export interface CarveManifest {
   boundary: CarveReport;
   /** Recorded by `carve emit`. */
   emit?: {
-    source: "tfstate" | "live";
+    /**
+     * Where the resource's shape came from: the Terraform state, a live
+     * CloudFormation import, or a node of an index (`--index`, for a resource
+     * whose state cannot be read).
+     */
+    source: CarveEmitSource;
+    /** With `source: "index"`: the index version and the node adopted. */
+    index?: CarveIndexSource;
     /**
      * Emitted chant source file path(s), relative to the manifest's directory
      * (absolute in version-1 manifests). The manifest sits at the scaffolded

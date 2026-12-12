@@ -258,3 +258,19 @@ export function dedupeEdges(edges: BoundaryEdge[]): BoundaryEdge[] {
   }
   return [...byKey.values()].sort((a, b) => (a.survivor < b.survivor ? -1 : a.survivor > b.survivor ? 1 : 0));
 }
+
+/**
+ * The template-parameter name a deferred input becomes on an `--index` emit,
+ * where it is a parameter of the generated source rather than a chant build
+ * parameter: letters and digits only (`vpc_id` → `VpcId`), which every
+ * template format accepts as a name. Shared so bridge notes and the emitted
+ * source agree.
+ */
+export function indexDeferredParamName(tfAttr: string): string {
+  const name = tfAttr
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join("");
+  return /^[A-Za-z]/.test(name) ? name : `P${name}`;
+}
