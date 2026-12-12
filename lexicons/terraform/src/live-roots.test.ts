@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { bucketLines, bucketTarget, checkStoreBucket, estateOf, forgetLiveSetups, liveRoots, parseLiveSetup, readLiveSetup, resolvedEstate, setupLine } from "./live-roots";
+import { bucketLines, bucketTarget, checkStoreBucket, estateOf, forgetLiveSetups, instanceSetup, knownLiveSetup, liveRecordStore, liveRoots, parseLiveSetup, readLiveSetup, resolvedEstate, setupLine } from "./live-roots";
 import type { BinaryExec } from "./state/exec";
 
 afterEach(() => forgetLiveSetups());
@@ -76,5 +76,31 @@ describe("the setup choudoufu resolves (chant#4910)", () => {
     const checked = await checkStoreBucket(s3, { region: "eu-west-1" }, {}, async (t) => ({ store: t.store, bucket: "acme-records", correct: true, settings: [{ setting: "versioning", verdict: "ok", found: "Enabled" }] }) as never);
     expect(bucketLines("r", checked)).toEqual(["r: bucket acme-records has every setting choudoufu needs (versioning)"]);
     expect(await checkStoreBucket({ ...s3, kind: "local" })).toEqual({ skipped: "the local store has no bucket" });
+  });
+});
+
+describe("one directory run as several instances, each with its own estate", () => {
+  test("live-check runs once per directory with no -estate, and each instance's setup is cached by directory and estate", async () => {
+    const dir = repo({ "r/main.tf": "terraform {\n  live {}\n}\n" });
+    const calls: string[][] = [];
+    const exec: BinaryExec = async (bin, args) => (calls.push([bin, ...args]), { code: 0, stdout: LIVE_CHECK, out: LIVE_CHECK });
+    const a = await readLiveSetup(join(dir, "r"), { exec, estate: "app-eu" });
+    const b = await readLiveSetup(join(dir, "r"), { exec, estate: "app-us" });
+    await readLiveSetup(join(dir, "r"), { exec, estate: "app-eu" });
+    const plain = await readLiveSetup(join(dir, "r"), { exec });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.some((x) => x.startsWith("-estate"))).toBe(false);
+    expect(a).toEqual({ estate: "app-eu", estateSource: "flag", store: { kind: "s3", bucket: "acme-records", prefix: "tofu-records/app-eu/", source: "backend", declaredAt: "main.tf:2" } });
+    expect(b!.store!.prefix).toBe("tofu-records/app-us/");
+    expect(plain!.estate).toBe("prod");
+    expect(knownLiveSetup(join(dir, "r"), "app-us")).toBe(b);
+    expect(resolvedEstate(join(dir, "r"), "choudoufu", "app-us")).toBe("app-us");
+    expect(liveRecordStore(join(dir, "r"), "app-eu")).toEqual({ kind: "s3", bucket: "acme-records", prefix: "tofu-records/app-eu/" });
+    expect(setupLine("r", a!)).toContain('estate "app-eu" (named for this run with -estate)');
+  });
+
+  test("a key_prefix the author wrote stays as it is", () => {
+    const setup = parseLiveSetup(JSON.stringify({ estate: "prod", estate_source: "root_path", record_store: { kind: "s3", bucket: "b", prefix: "shared/records/", source: "record_store" } }))!;
+    expect(instanceSetup(setup, "app-eu").store!.prefix).toBe("shared/records/");
   });
 });

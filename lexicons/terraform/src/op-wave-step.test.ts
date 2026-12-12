@@ -30,6 +30,9 @@ describe("lock timeout (#4545)", () => {
     );
     expect(terraformApplyCommand({ binary: "tofu", planFile: "chant.tfplan", extra: ["-lock-timeout=5m"] })).toBe("tofu apply -input=false -lock-timeout=5m chant.tfplan");
     expect(terraformApplyCommand({ binary: "tofu", planFile: "chant.tfplan" })).toBe("tofu apply -input=false chant.tfplan");
+    // One instance of a directory run as several: its estate goes to plan and apply as -estate.
+    expect(terraformPlanCommand({ binary: "choudoufu", planFile: "chant.tfplan", estate: "app-eu" })).toBe("choudoufu plan -input=false -detailed-exitcode -estate=app-eu -out=chant.tfplan");
+    expect(terraformApplyCommand({ binary: "choudoufu", planFile: "chant.tfplan", estate: "app-eu", extra: ["-lock-timeout=5m"] })).toBe("choudoufu apply -input=false -estate=app-eu -lock-timeout=5m chant.tfplan");
   });
 });
 

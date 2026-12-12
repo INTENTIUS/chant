@@ -123,8 +123,15 @@ export const isEstateBinary = (binary: string): boolean => /(^|\/)choudoufu[^/]*
 
 /** One estate root a migration names. */
 export interface EstateRootRun extends Omit<RootRun, "exec"> {
-  /** The estate choudoufu resolves for the root (its `live-check`, else the live block's own). */
+  /** The estate choudoufu resolves for the root (its `live-check`, else the live block's own), or the instance's own name. live-import always carries it as `-estate`. */
   estate: string;
+  /**
+   * The root is one instance of a directory that runs as several, its
+   * configuration declaring no estate: `plan` and `live-mv` carry `estate` as
+   * `-estate` too. Unset, they run with no `-estate`, as for a root whose
+   * configuration names its estate.
+   */
+  instance?: boolean;
   /** Run `init` first (default), in `initEnv` when given; false for a root another tool initialised. choudoufu refuses `-reconfigure` under a live block, so none is passed. */
   init?: boolean;
   initEnv?: NodeJS.ProcessEnv;
@@ -271,7 +278,7 @@ interface MoveDoc {
 
 /** `live-mv -json -from-estate` for one instance in the root it moves to; a dry run writes nothing. */
 async function liveMv(exec: BinaryExec, r: Run, fromEstate: string, address: string, dry: boolean, io?: BinaryIo): Promise<MoveDoc> {
-  const ran = await inRoot(exec, r, ["live-mv", "-no-color", "-json", ...(dry ? ["-dry-run"] : []), ...(io ? [PROGRESS_FLAG] : []), `-from-estate=${fromEstate}`, address, address], io);
+  const ran = await inRoot(exec, r, ["live-mv", "-no-color", "-json", ...(dry ? ["-dry-run"] : []), ...(io ? [PROGRESS_FLAG] : []), ...(r.instance ? [`-estate=${r.estate}`] : []), `-from-estate=${fromEstate}`, address, address], io);
   let doc: MoveDoc | undefined;
   try {
     doc = JSON.parse(ran.stdout) as MoveDoc;
@@ -583,8 +590,9 @@ export async function planEstateMigration(input: EstateMigrationInput): Promise<
     const init = await exec(r.binary, ["init", "-input=false", "-no-color"], r.dir, r.initEnv ?? r.env);
     if (init.code !== 0) throw new MigrationError(`init in ${r.root} failed: ${lastLines(init.out)}`);
   }
-  const plan = (r: Run, tag: string): Promise<{ check: MigrationCheck; json: unknown }> =>
-    planStateCheck({ ...r, exec, planFile: join(input.work, `${tag}.tfplan`) }).then((read) => ({ check: { changes: resourceChanges(read.json), summary: read.summary }, json: read.json }));
+  // `estate` reaches plan as `-estate` only for an instance; a root whose configuration names its estate plans with none.
+  const plan = ({ estate, instance, ...r }: Run, tag: string): Promise<{ check: MigrationCheck; json: unknown }> =>
+    planStateCheck({ ...r, ...(instance ? { estate } : {}), exec, planFile: join(input.work, `${tag}.tfplan`) }).then((read) => ({ check: { changes: resourceChanges(read.json), summary: read.summary }, json: read.json }));
 
   if (input.backends?.length) return planAdopt(input, runs, exec, log, plan);
   if (input.pairs?.length) return planPairs(input, runs, exec, log, plan);

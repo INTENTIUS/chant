@@ -313,6 +313,20 @@ describe("planEstateMigration: an adoption from a pairs file", () => {
     expect(ledger.details[0]!.unverified).toBeUndefined();
   });
 
+  test("an instance of a directory run as several plans with -estate after the write; a root that names its estate plans with none", async () => {
+    for (const instance of [true, false]) {
+      const { bin, roots, work } = setup();
+      const planned = await planEstateMigration({ name: "adopt-app", pairs, roots: roots.map((r) => ({ ...r, instance })), work, exec: bin.exec });
+      const ledger = fakeLedger();
+      ledger.approve("bo");
+      expect((await runStateMigration(gated(ledger, planned, "adopt-app"))).status).toBe("applied");
+      const plans = bin.calls.filter((c) => c.startsWith("app: plan"));
+      expect(plans).toHaveLength(1);
+      expect(plans[0]!.includes("-estate=app")).toBe(instance);
+      expect(bin.calls.filter((c) => c.startsWith("app: live-import")).every((c) => c.includes("-estate=app"))).toBe(true);
+    }
+  });
+
   test("pairs beside moves or backends, or a root named twice, is refused", async () => {
     const { bin, roots, work } = setup();
     await expect(planEstateMigration({ name: "m", pairs, moves: [{ from: "app", to: "app", addresses: ["x.y"] }], roots, work, exec: bin.exec })).rejects.toBeInstanceOf(MigrationError);
