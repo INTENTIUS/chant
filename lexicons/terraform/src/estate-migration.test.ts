@@ -263,12 +263,12 @@ describe("planEstateMigration: an adoption", () => {
 
 describe("planEstateMigration: an adoption from a state the engine plans before the write", () => {
   function setup(opts: Parameters<typeof fakeChoudoufu>[0] = {}, code = ["aws_sqs_queue.jobs"]) {
-    const repo = mkdtempSync(join(tmpdir(), "chant-adopt-json-"));
+    const repo = mkdtempSync(join(tmpdir(), "chant-adopt-planned-"));
     const bin = fakeChoudoufu({ stateJson: true, ...opts });
     bin.live.set("aws_sqs_queue.jobs", { estate: undefined, id: "q-9" });
     const r = root(repo, "app", "app", code);
     writeFileSync(join(r.dir, "old.tfstate"), JSON.stringify({ version: 4, serial: 3, lineage: "l", resources: [{ mode: "managed", type: "aws_sqs_queue", name: "jobs", instances: [] }] }));
-    return { bin, roots: [r], dir: r.dir, work: mkdtempSync(join(tmpdir(), "chant-adopt-json-work-")) };
+    return { bin, roots: [r], dir: r.dir, work: mkdtempSync(join(tmpdir(), "chant-adopt-planned-work-")) };
   }
   const backends = [{ root: "app", from: { backend: "local", config: { path: "old.tfstate" } } }];
   const imports = (calls: string[]) => calls.filter((c) => c.startsWith("app: live-import") && !c.includes("-help"));
@@ -389,10 +389,13 @@ describe("live-import -state's JSON report", () => {
   });
 
   test("an undetermined entry, a declared one that does not verify, a plan that did not run and in-place updates", () => {
-    const doc = JSON.parse(fixture("dry-run.json")) as { entries: Record<string, unknown>[]; plan: Record<string, unknown>; bar_holds: boolean; future?: unknown };
+    const doc = JSON.parse(fixture("dry-run.json")) as { entries: Record<string, unknown>[]; plan: Record<string, unknown>; bar_holds: boolean; bar_reason: string; future?: unknown };
     doc.entries[1] = { ...doc.entries[1], undeclared: "undetermined", detail: "for_each cannot be expanded here. Nothing is written for it." };
     doc.entries[2] = { ...doc.entries[2], status: "MISSING", live_id: "" };
+    // With no create the bar holds: the in-place update is one it allows.
     doc.plan = { ...doc.plan, creates: [], create: 0, updates: ["aws_s3_bucket.logs"], update: 1 };
+    doc.bar_holds = true;
+    doc.bar_reason = "";
     doc.future = { kept: false };
     const r = parseStateReport(`a warning first\n${JSON.stringify(doc)}`);
     expect(stateProofChanges("acme", r)).toEqual({ changes: ["aws_s3_bucket.stale: undetermined, for_each cannot be expanded here.", "aws_vpc.main: missing"], updates: ["aws_s3_bucket.logs"] });
