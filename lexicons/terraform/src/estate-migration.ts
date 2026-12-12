@@ -1185,6 +1185,8 @@ function estateEngine(
         // The pairs file read again, and the gate run again on it: a byte changed, or a live object or the configuration that moved, is a source that moved.
         const bytes = fileDigest(proved.file);
         if (bytes === null) return { digest: null };
+        // A changed file has moved whatever the gate would answer on it, and the gate may not parse it: it is not run.
+        if (bytes !== proved.file_digest) return { digest: sha(JSON.stringify({ pairs: bytes })) };
         return { digest: pairsDigest(bytes, await liveImportIds(exec, runs.get(root)!, proved.file, false)) };
       }
       const a = e.adopts.find((x) => x.root === root);
