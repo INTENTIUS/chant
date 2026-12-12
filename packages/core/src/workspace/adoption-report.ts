@@ -22,7 +22,10 @@
  * a JSON document (`-json`) that the terraform lexicon's `parseIdsReport`
  * reads; a group whose status is not one of {@link ADOPTION_STATUSES},
  * REFUSED included, is skipped with its rows, so a REFUSED row is never read
- * as an entry.
+ * as an entry. The `UNDECLARED` group an engine prints for an address the
+ * configuration does not declare is read into {@link AdoptionReport.undeclared},
+ * not into `entries`: it is left out of `claimed` and `total`, as the engine
+ * leaves it out of its eligible count.
  */
 
 /** The statuses choudoufu's ratification gives, in the order it prints them. */
@@ -45,6 +48,25 @@ export interface AdoptionEntry {
   claimed: boolean;
 }
 
+/**
+ * An instance the engine left out of the stamping because the configuration
+ * does not declare its address, or cannot say whether it does. It sits under
+ * its own `UNDECLARED (n)` heading, outside the eligible count, and
+ * `live-import -approve` writes nothing for it. Engines older than that
+ * heading print none.
+ */
+export interface AdoptionUndeclared {
+  address: string;
+  type: string;
+  /** The status the live read gave it (VERIFIED, DRIFTED, ...), or null when the row names none. */
+  liveStatus: string | null;
+  liveId: string | null;
+  /** Why the address is undeclared or undetermined, as the engine words it. */
+  reason: string;
+  /** The engine's whole line under the row, verbatim, which goes on to the live read. */
+  detail: string;
+}
+
 export interface AdoptionReport {
   /** The estate name the report was made for (`-estate`). */
   estate: string | null;
@@ -54,12 +76,20 @@ export interface AdoptionReport {
   /** How many entries `-approve` stamps. */
   claimed: number;
   total: number;
+  /**
+   * The instances listed under `UNDECLARED`. They are not in `entries`,
+   * `claimed` or `total`. Absent when the engine printed no such group.
+   */
+  undeclared?: AdoptionUndeclared[];
 }
 
 const HEADER = /^Ratifying (.+) for estate "(.*)" against the live system\./;
 const GROUP = /^([A-Z_]+) \((\d+)\) - .*:$/;
 const ROW = /^ {2}(\S.*?)\s+(\S+)\s+live id: (.*)$/;
 const DETAIL = /^ {4}(.*)$/;
+
+const UNDECLARED_ROW = /^ {2}(\S.*?)\s+(\S+)\s+live id: (.*?)(?: \(([A-Z_]+)\))?\s*$/;
+const UNDECLARED_SPLIT = " Nothing is written for it.";
 
 const isStatus = (s: string): s is AdoptionStatus => (ADOPTION_STATUSES as readonly string[]).includes(s);
 
@@ -75,6 +105,8 @@ export function parseLiveImportReport(text: string): AdoptionReport | undefined 
   let status: AdoptionStatus | undefined;
   let seen = false;
   const entries: AdoptionEntry[] = [];
+  const undeclared: AdoptionUndeclared[] = [];
+  let inUndeclared = false;
   for (const line of lines) {
     const h = HEADER.exec(line);
     if (h) {
@@ -86,10 +118,28 @@ export function parseLiveImportReport(text: string): AdoptionReport | undefined 
     const g = GROUP.exec(line);
     if (g) {
       status = isStatus(g[1]) ? g[1] : undefined;
+      inUndeclared = g[1] === "UNDECLARED";
       seen = true;
       continue;
     }
     if (line.trim() === "") continue;
+    if (inUndeclared) {
+      const u = UNDECLARED_ROW.exec(line);
+      if (u && !line.startsWith("   ")) {
+        undeclared.push({ address: u[1], type: u[2], liveStatus: u[4] ?? null, liveId: !u[3] || u[3] === "-" ? null : u[3], reason: "", detail: "" });
+        continue;
+      }
+      const d = DETAIL.exec(line);
+      if (d && undeclared.length > 0) {
+        const last = undeclared[undeclared.length - 1];
+        const text = d[1].trim();
+        const i = text.indexOf(UNDECLARED_SPLIT);
+        last.detail = last.detail ? `${last.detail} ${text}` : text;
+        last.reason = (i >= 0 ? last.detail.slice(0, last.detail.indexOf(UNDECLARED_SPLIT)) : last.detail).trim();
+        continue;
+      }
+      inUndeclared = false;
+    }
     if (!status) continue;
     const r = ROW.exec(line);
     if (r && !line.startsWith("    ")) {
@@ -106,5 +156,5 @@ export function parseLiveImportReport(text: string): AdoptionReport | undefined 
     status = undefined;
   }
   if (!seen) return undefined;
-  return { estate, state, entries, claimed: entries.filter((e) => e.claimed).length, total: entries.length };
+  return { estate, state, entries, claimed: entries.filter((e) => e.claimed).length, total: entries.length, ...(undeclared.length > 0 ? { undeclared } : {}) };
 }

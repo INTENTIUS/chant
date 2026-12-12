@@ -19,7 +19,7 @@ import type { BinaryExec, StateFile } from "./state/exec";
 import { MigrationError } from "./state-migration";
 
 /** Live resources by address: the estate whose marker each carries, and its live id. */
-function fakeChoudoufu(opts: { progress?: boolean } = {}) {
+function fakeChoudoufu(opts: { progress?: boolean; undeclared?: string[] } = {}) {
   const live = new Map<string, { estate: string | undefined; id: string }>();
   const calls: string[] = [];
   const plans = new Map<string, string[]>();
@@ -58,13 +58,21 @@ function fakeChoudoufu(opts: { progress?: boolean } = {}) {
     if (args[0] === "live-import") {
       const st = JSON.parse(readFileSync(args.find((a) => a.startsWith("-state="))!.slice(7), "utf-8")) as StateFile;
       const rows = st.resources.map((r) => ({ address: `${r.type}.${r.name}`, live: live.get(`${r.type}.${r.name}`) }));
-      const verified = rows.filter((r) => r.live);
-      const missing = rows.filter((r) => !r.live);
+      const skipped = rows.filter((r) => opts.undeclared?.includes(r.address));
+      const verified = rows.filter((r) => r.live && !skipped.includes(r));
+      const missing = rows.filter((r) => !r.live && !skipped.includes(r));
       if (args.includes("-approve")) {
         for (const r of verified) r.live!.estate = estate;
-        return { code: 0, stdout: `Stamped ${verified.length}: 0 failed, ${missing.length} skipped.\n`, out: "" };
+        return { code: 0, stdout: `Stamped ${verified.length}: 0 failed, ${missing.length + skipped.length} skipped.\n`, out: "" };
       }
       const out = [
+        ...(skipped.length
+          ? [
+              `UNDECLARED (${skipped.length}) - the configuration here does not declare these addresses, or cannot say from configuration alone whether it does; nothing is written for them:`,
+              ...skipped.flatMap((r) => [`  ${r.address}  ${r.address.split(".")[0]}  live id: ${r.live?.id ?? "-"} (VERIFIED)`, `    No resource block ${r.address} is declared in the root module. Nothing is written for it. The live read: every attribute matched.`]),
+              "",
+            ]
+          : []),
         `VERIFIED (${verified.length}) - eligible for stamping`,
         ...verified.map((r) => `  ${r.address}  ${r.address.split(".")[0]}  live id: ${r.live!.id}`),
         "",
@@ -130,9 +138,9 @@ describe("planEstateMigration: a retag", () => {
 });
 
 describe("planEstateMigration: an adoption", () => {
-  function setup() {
+  function setup(opts: { undeclared?: string[] } = {}) {
     const repo = mkdtempSync(join(tmpdir(), "chant-adopt-"));
-    const bin = fakeChoudoufu();
+    const bin = fakeChoudoufu(opts);
     bin.live.set("aws_sqs_queue.jobs", { estate: undefined, id: "q-9" });
     const r = root(repo, "app", "app", ["aws_sqs_queue.jobs"]);
     writeFileSync(join(r.dir, "old.tfstate"), JSON.stringify({ version: 4, serial: 3, lineage: "l", resources: [{ mode: "managed", type: "aws_sqs_queue", name: "jobs", instances: [] }] }));
@@ -152,6 +160,22 @@ describe("planEstateMigration: an adoption", () => {
     expect(r.status).toBe("applied");
     expect(bin.live.get("aws_sqs_queue.jobs")!.estate).toBe("app");
     expect(ledger.details[0]).toMatchObject({ "app.source": "old.tfstate" });
+  });
+
+  test("an instance the engine lists as undeclared is a proof change, is not stamped, and is not a failed write", async () => {
+    const { bin, roots, work } = setup({ undeclared: ["aws_sqs_queue.stale"] });
+    bin.live.set("aws_sqs_queue.stale", { estate: undefined, id: "q-1" });
+    writeFileSync(join(roots[0]!.dir, "old.tfstate"), JSON.stringify({ version: 4, serial: 3, lineage: "l", resources: [{ mode: "managed", type: "aws_sqs_queue", name: "jobs", instances: [] }, { mode: "managed", type: "aws_sqs_queue", name: "stale", instances: [] }] }));
+    const planned = await planEstateMigration({ name: "adopt-app", backends, roots, work, exec: bin.exec });
+    expect(planned.stamps.map((s) => s.address)).toEqual(["aws_sqs_queue.jobs"]);
+    expect(planned.roots[0]!.proof).toEqual({
+      changes: ["aws_sqs_queue.stale: undeclared, No resource block aws_sqs_queue.stale is declared in the root module."],
+      summary: "live-import: 1 of 2 resource instances verified",
+    });
+    const ledger = fakeLedger();
+    expect(await runStateMigration(gated(ledger, planned, "adopt-app"))).toMatchObject({ status: "proof-failed", failing: ["app"] });
+    expect(ledger.writes).toEqual([]);
+    expect(bin.live.get("aws_sqs_queue.stale")!.estate).toBeUndefined();
   });
 
   test("an old state written after the plan refuses the stamp", async () => {
@@ -182,7 +206,40 @@ describe("live-import's reports", () => {
       { address: "c.d", type: "c", status: "MISSING" },
     ]);
     expect(stampFailures("Stamped 3: 1 failed, 0 skipped.")).toBe(1);
+    expect(stampFailures("0 resource(s) newly stamped, 0 already stamped, 0 newly recorded, 0 re-recorded for sensitivity only, 0 already recorded, 0 failed, 1 skipped.")).toBe(0);
     expect(stampFailures("nothing")).toBeUndefined();
+  });
+});
+
+describe("live-import's UNDECLARED group", () => {
+  // The text of choudoufu's views/live_import.go for an engine that checks the configuration (the -state report).
+  const REPORT = [
+    "",
+    'Ratifying /work/prod.tfstate for estate "prod" against the live system. This was read-only: nothing was written.',
+    "",
+    "UNDECLARED (2) - the configuration here does not declare these addresses, or cannot say from configuration alone whether it does; nothing is written for them:",
+    "  aws_s3_bucket.stale                        aws_s3_bucket            live id: stale-1 (VERIFIED)",
+    "    No resource block aws_s3_bucket is declared in the root module. A marker at an address no block declares is one the next plan would act on as undeclared, so it is never written. Nothing is written for it. The live read: every attribute matched.",
+    '  aws_sqs_queue.lots["a b"]                  aws_sqs_queue            live id: - (MISSING)',
+    "    for_each cannot be expanded here. Nothing is written for it. The live read: the live system has no queue.",
+    "",
+    "VERIFIED (1) - verified against the live system:",
+    "  aws_vpc.main                               aws_vpc                  live id: vpc-0a1b",
+    "    every attribute matched the live system",
+    "",
+    "1 of 3 resource instance(s) are eligible for stamping (VERIFIED or DRIFTED).",
+  ].join("\n");
+
+  test("parseRatification reads the group with its live status and reason, and the others as before", () => {
+    expect(parseRatification(REPORT)).toEqual([
+      { address: "aws_s3_bucket.stale", type: "aws_s3_bucket", status: "UNDECLARED", live_id: "stale-1", live_status: "VERIFIED", reason: "No resource block aws_s3_bucket is declared in the root module. A marker at an address no block declares is one the next plan would act on as undeclared, so it is never written." },
+      { address: 'aws_sqs_queue.lots["a b"]', type: "aws_sqs_queue", status: "UNDECLARED", live_status: "MISSING", reason: "for_each cannot be expanded here." },
+      { address: "aws_vpc.main", type: "aws_vpc", status: "VERIFIED", live_id: "vpc-0a1b" },
+    ]);
+  });
+
+  test("a report with no such group parses as it did", () => {
+    expect(parseRatification(REPORT.split("\n").filter((_, i) => i < 3 || i > 8).join("\n"))).toEqual([{ address: "aws_vpc.main", type: "aws_vpc", status: "VERIFIED", live_id: "vpc-0a1b" }]);
   });
 });
 

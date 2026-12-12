@@ -292,23 +292,68 @@ async function liveMv(exec: BinaryExec, r: Run, fromEstate: string, address: str
 
 // ── live-import ──────────────────────────────────────────────────────────
 
-/** `live-import`'s ratification report: one entry per resource instance, by status. */
-export function parseRatification(text: string): { address: string; type: string; status: string; live_id?: string }[] {
-  const out: { address: string; type: string; status: string; live_id?: string }[] = [];
+/** One resource instance of `live-import`'s ratification report. */
+export interface RatificationEntry {
+  address: string;
+  type: string;
+  /** The report's group: VERIFIED, DRIFTED, MISSING, UNTAGGABLE, UNADMITTED_TYPE, or UNDECLARED. */
+  status: string;
+  live_id?: string;
+  /** UNDECLARED only: the status the live read gave the instance (VERIFIED, DRIFTED, ...), which the engine prints on the row. */
+  live_status?: string;
+  /** UNDECLARED only: why the configuration does not declare the address, or why that cannot be told. Empty when the engine printed no reason. */
+  reason?: string;
+}
+
+/** The group a report lists an instance under when its configuration does not declare the address (or cannot say). Nothing is written for it. */
+export const UNDECLARED = "UNDECLARED";
+
+/** The sentence the engine puts between an undeclared instance's reason and the live read it kept. */
+const UNDECLARED_SPLIT = " Nothing is written for it.";
+
+/**
+ * `live-import`'s ratification report: one entry per resource instance, by
+ * status. An engine that checks the configuration lists an instance whose
+ * address it does not declare under `UNDECLARED (n)`, with the live status in
+ * parentheses after the live id and the reason on the next line; older engines
+ * print no such group and the result is the same as before.
+ */
+export function parseRatification(text: string): RatificationEntry[] {
+  const out: RatificationEntry[] = [];
   let status: string | undefined;
+  let last: RatificationEntry | undefined;
   for (const line of text.split("\n")) {
     const head = /^([A-Z_]+) \(\d+\) - /.exec(line);
     if (head) {
-      status = ["VERIFIED", "DRIFTED", "MISSING", "UNTAGGABLE", "UNADMITTED_TYPE"].includes(head[1]!) ? head[1] : undefined;
+      status = [...["VERIFIED", "DRIFTED", "MISSING", "UNTAGGABLE", "UNADMITTED_TYPE"], UNDECLARED].includes(head[1]!) ? head[1] : undefined;
+      last = undefined;
       continue;
     }
     if (!line.trim()) continue;
+    if (status === UNDECLARED) {
+      const u = /^ {2}(\S.*?)\s+(\S+)\s+live id: (.*?)(?: \(([A-Z_]+)\))?\s*$/.exec(line);
+      if (u && !line.startsWith("   ")) {
+        last = { address: u[1]!, type: u[2]!, status, ...(u[3] && u[3] !== "-" ? { live_id: u[3] } : {}), ...(u[4] ? { live_status: u[4] } : {}), reason: "" };
+        out.push(last);
+        continue;
+      }
+      const d = /^ {4}(\S.*)$/.exec(line);
+      if (d && last) {
+        const text = d[1]!.trim();
+        const i = text.indexOf(UNDECLARED_SPLIT);
+        last.reason = (i >= 0 ? text.slice(0, i) : text).trim();
+        continue;
+      }
+    }
     const row = /^ {2}(\S+)\s+(\S+)\s+live id: (\S+)\s*$/.exec(line);
-    if (status && row) out.push({ address: row[1]!, type: row[2]!, status, ...(row[3] !== "-" ? { live_id: row[3]! } : {}) });
+    if (status && status !== UNDECLARED && row) out.push({ address: row[1]!, type: row[2]!, status, ...(row[3] !== "-" ? { live_id: row[3]! } : {}) });
     if (/eligible for stamping/.test(line)) status = undefined;
   }
   return out;
 }
+
+/** The proof's change line for an instance the engine left out as undeclared. */
+const undeclaredChange = (e: RatificationEntry): string => `${e.address}: undeclared${e.reason ? `, ${e.reason}` : ""}`;
 
 /** Statuses a stamp makes plan with no change: verified and stamped, or outside the taggable subset and composed from a stamped parent. */
 const ADOPTED = ["VERIFIED", "UNTAGGABLE"];
@@ -777,8 +822,9 @@ async function planAdopt(input: EstateMigrationInput, runs: Map<string, Run>, ex
       source = { ...(read.version ? { version_id: read.version } : {}), digest: stateDigest(read.state) };
       adopts.push({ root: b.root, state: path, source: o });
     }
-    const unverified = entries.filter((e) => !ADOPTED.includes(e.status)).map((e) => `${e.address}: ${e.status.toLowerCase().replace("_", " ")}`);
-    for (const e of entries) stamps.push({ root: b.root, estate: r.estate, ...e });
+    const unverified = entries.filter((e) => !ADOPTED.includes(e.status)).map((e) => (e.status === UNDECLARED ? undeclaredChange(e) : `${e.address}: ${e.status.toLowerCase().replace("_", " ")}`));
+    // An undeclared instance is shown in the proof and never stamped: the engine reports it SKIPPED, which stampFailures does not count.
+    for (const e of entries.filter((x) => x.status !== UNDECLARED)) stamps.push({ root: b.root, estate: r.estate, ...e });
     roots.push({
       root: b.root,
       location: `estate ${r.estate}`,

@@ -68,4 +68,28 @@ describe("parseLiveImportReport (behold#999)", () => {
     expect(r.total).toBe(5);
     expect(r.entries.map((e) => e.address)).not.toContain("aws_s3_bucket.ghost");
   });
+
+  test("an UNDECLARED group is read into undeclared, outside entries, claimed and total", () => {
+    const group = [
+      "UNDECLARED (2) - the configuration here does not declare these addresses, or cannot say from configuration alone whether it does; nothing is written for them:",
+      "  aws_s3_bucket.stale                        aws_s3_bucket            live id: stale-1 (VERIFIED)",
+      "    No resource block aws_s3_bucket is declared in the root module. Nothing is written for it. The live read: every attribute matched.",
+      '  aws_sqs_queue.lots["a b"]                  aws_sqs_queue            live id: - (MISSING)',
+      "    for_each cannot be expanded here. Nothing is written for it. The live read: the live system has no queue.",
+      "",
+      "",
+    ].join("\n");
+    const r = parseLiveImportReport(REPORT.replace("VERIFIED (1) -", `${group}VERIFIED (1) -`))!;
+    expect(r.total).toBe(5);
+    expect(r.claimed).toBe(2);
+    expect(r.entries.map((e) => e.address)).not.toContain("aws_s3_bucket.stale");
+    expect(r.undeclared).toEqual([
+      { address: "aws_s3_bucket.stale", type: "aws_s3_bucket", liveStatus: "VERIFIED", liveId: "stale-1", reason: "No resource block aws_s3_bucket is declared in the root module.", detail: "No resource block aws_s3_bucket is declared in the root module. Nothing is written for it. The live read: every attribute matched." },
+      { address: 'aws_sqs_queue.lots["a b"]', type: "aws_sqs_queue", liveStatus: "MISSING", liveId: null, reason: "for_each cannot be expanded here.", detail: "for_each cannot be expanded here. Nothing is written for it. The live read: the live system has no queue." },
+    ]);
+  });
+
+  test("a report without the group has no undeclared field", () => {
+    expect(parseLiveImportReport(REPORT)!.undeclared).toBeUndefined();
+  });
 });
