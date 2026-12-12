@@ -58,4 +58,14 @@ describe("parseLiveImportReport (behold#999)", () => {
   test("text with no report in it is undefined", () => {
     expect(parseLiveImportReport("Error: no such file\n")).toBeUndefined();
   });
+
+  test("it reads -state reports only: a REFUSED group, which -adopt prints, is skipped with its rows", () => {
+    const withRefused = REPORT.replace(
+      "2 of 5 resource instance(s)",
+      ["REFUSED (1) - refused; nothing is written for these:", "  aws_s3_bucket.ghost                        aws_s3_bucket            live id: ghost-1", "    no resource block declares it", "", "2 of 5 resource instance(s)"].join("\n"),
+    );
+    const r = parseLiveImportReport(withRefused)!;
+    expect(r.total).toBe(5);
+    expect(r.entries.map((e) => e.address)).not.toContain("aws_s3_bucket.ghost");
+  });
 });

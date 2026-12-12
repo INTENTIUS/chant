@@ -147,6 +147,24 @@ A state migration through core's `runStateMigration` can pass the product's own 
 
 `@intentius/chant-lexicon-terraform/migration-history` reads a migration op's history back from what chant wrote ([#4910](https://github.com/INTENTIUS/chant/issues/4910)). `finishedMigrationLines(appliedText, op)` turns each `finished` line of `_gates/<op>/applied.jsonl` into a history line with each root's location and its version and digest before and after, leaving out a run refused under the locks. `migrationHistory(show, { op, earlier })` puts a product's earlier file of such lines first. `revertMigration(name, history)` answers the `restores` that put each root of an applied migration back, and a file asking for them, and refuses a backend move, a revert, an estate retag or adoption, and a root whose backend keeps no versions, with why.
 
+### Estate migrations
+
+`planEstateMigration` from `@intentius/chant-lexicon-terraform/estate-migration` plans a migration whose roots are choudoufu estates, for `runStateMigration`. It takes one of three inputs:
+
+| Input | What it does | Proof |
+|---|---|---|
+| `moves` | retags resources from one estate to another with `live-mv -from-estate` | `live-mv -dry-run -json` of each retag, and the plan of each root they leave |
+| `backends` | adopts the resources of an s3 or local state into the root's estate | `live-import` without `-approve`: its ratification of every instance the state holds |
+| `pairs` | adopts a root whose state cannot be read, from its committed pairs file | `live-import -ids=<file> -estate=<estate> -json` without `-approve` |
+
+A `pairs` entry is `{ root, file }`, the file being the root's pairs file (`pairs v1`: one line per resource with its address and the id its object imports by), absolute or relative to the root's directory. A root named twice, or `pairs` beside `moves` or `backends`, throws `MigrationError`.
+
+The dry run checks each pair against the configuration and the live object, then plans the root as if every checked pair were marked. Each refused pair (`<address>: refused, <reason>`), each missing one, each one nothing carries, and each create, destroy or replace of that plan is a change of the root's proof, so the migration stops at `proof-failed` and never reaches the write. In-place updates pass and are listed in the proof's summary. `plan.pairs` holds each root's report as `parseIdsReport` read it, with its changes, its updates and its digest. The root's `source` binds the sha256 of the pairs file's bytes and the report. Under the write the file is read and checked again, and a byte changed since the plan answers `moved` with nothing written, or `approval-moved` when the migration is planned and asked again. No state is read and no lock is taken for these roots.
+
+The write runs the same command with `-approve` and reads its counts from the JSON report. A failed stamp, or a write the engine's own gate refused, fails the migration. After the write each root plans again and may show only the in-place updates its proof listed.
+
+A write is never rolled back. When a later root fails, or a root still plans a change after the write, the migration ends `failed` with its markers in place. Pass `plan.detail` as `runStateMigration`'s `detail` and the finished line names them: `stamped` lists the roots the write stamped and `<root>.stamped` how many resources, `unverified` the stamped roots that still plan a change and `<root>.plan` that change. The log prints the tags written on each resource, so a person can remove them. Running the same migration again with the same pairs file asks for a new approval, finds every marker already written, writes none, and plans each root again.
+
 ### Live roots, unit places and the binary's environment
 
 `@intentius/chant-lexicon-terraform/live-roots` reads which roots keep their resources under choudoufu's live markers ([#4910](https://github.com/INTENTIUS/chant/issues/4910)): `liveRoots(repo, roots)` and `estateOf(dir)`, a root's estate and the estates whose outputs it reads through `data "terraform_estate_outputs"`. `readLiveSetup(dir)` runs `choudoufu live-check -json` once per directory and keeps its `estate`, `estate_source` and `record_store`; `resolvedEstate(dir)` prefers it to the files' name. `setupLine`, `bucketTarget`, `checkStoreBucket` and `bucketLines` put the resolved store in a log line and through core's bucket check.

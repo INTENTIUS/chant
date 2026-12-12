@@ -16,6 +16,13 @@
  * --json` can carry it and a reader (behold) never parses choudoufu's output
  * itself. VERIFIED and DRIFTED are stamped by `live-import -approve`; MISSING,
  * UNTAGGABLE and UNADMITTED_TYPE never are.
+ *
+ * It reads the report of `live-import -state` only, which is what `promote
+ * --state` runs. The `-adopt` report adds a REFUSED group, and `-ids` prints
+ * a JSON document (`-json`) that the terraform lexicon's `parseIdsReport`
+ * reads; a group whose status is not one of {@link ADOPTION_STATUSES},
+ * REFUSED included, is skipped with its rows, so a REFUSED row is never read
+ * as an entry.
  */
 
 /** The statuses choudoufu's ratification gives, in the order it prints them. */

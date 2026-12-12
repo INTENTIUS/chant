@@ -38,10 +38,24 @@
  *             is a change of the proof. The root's `source` binds the old
  *             state's location, version and digest; under the lock of that
  *             state the engine reads it again.
+ *   pairs     `live-import -ids=<file> -json` without `-approve`, for a root
+ *             whose state cannot be read: each pair of the root's pairs file
+ *             (`pairs v1`, an address and the id its object imports by) is
+ *             checked against the configuration and the live object, and the
+ *             root is planned as if every pair were marked. Each refused,
+ *             missing or unwritten pair is a change of the proof, and so is
+ *             each create, destroy or replace that plan shows; its in-place
+ *             updates are listed in the proof's summary. The root's `source`
+ *             binds the sha256 of the pairs file's bytes and the report. No
+ *             state is read and no lock is taken.
  *
  * After the write every root plans and must show no change, which for an
- * adoption is the first plan its root makes. A retag takes no lock: the
- * markers are on the live resources, which no state lock covers.
+ * adoption is the first plan its root makes. A root adopted from pairs may
+ * show the in-place updates its proof listed, and nothing else. A retag
+ * takes no lock: the markers are on the live resources, which no state lock
+ * covers. A write is never rolled back: a root stamped before a later root
+ * failed, or whose plan after the write still differs, keeps its markers,
+ * and the plan's `detail` names it for the finished line.
  *
  * The product resolves each root's estate (choudoufu's `live-check`) and
  * passes it with the root, and keeps its own report of the write: each
@@ -58,9 +72,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { mapLimited } from "@intentius/chant/parallelism";
-import type { MigrationCheck, MigrationRootPlan, MigrationStateAt, StateMigrationEngine } from "@intentius/chant/state-migration";
+import type { MigrationCheck, MigrationRootPlan, MigrationStateAt, StateMigrationEngine, StateMigrationResult } from "@intentius/chant/state-migration";
 import { DEFAULT_MIGRATE_LOCK, MigrationError, resourceChanges, stateDigest, type BackendMove, type Move } from "./state-migration";
 import { planStateCheck, type RootRun } from "./state-ops";
 import { declaredBackend, isRefused, isStored, readableStateObject, stateLocation, type LockableState } from "./state/backend";
@@ -123,6 +137,8 @@ export interface EstateMigrationInput {
   moves?: Move[];
   /** States adopted into the estate each root's live block names. */
   backends?: BackendMove[];
+  /** Roots with no readable state, each adopted into its estate from a pairs file. A migration takes one of `moves`, `backends` and `pairs`. */
+  pairs?: PairsSource[];
   /** Every root the moves or adoptions name. */
   roots: EstateRootRun[];
   /** Where an adoption's copy of the old state and the plans are kept. The caller removes it. */
@@ -139,6 +155,32 @@ export interface EstateMigrationInput {
   verified?: (root: string, plan: unknown) => void;
 }
 
+/** One root adopted from a pairs file (`pairs v1`, choudoufu's `live-import -ids`). */
+export interface PairsSource {
+  root: string;
+  /** The root's committed pairs file: an absolute path, or one relative to the root's directory. */
+  file: string;
+}
+
+/** What the proof of a root adopted from pairs found. */
+export interface PairsProof {
+  root: string;
+  /** The pairs file, absolute. */
+  file: string;
+  /** The pairs file as the request names it: relative to the root's directory. */
+  location: string;
+  /** `sha256:<hex>` of the pairs file's bytes. */
+  file_digest: string;
+  /** The digest the root's `source` binds: the file's bytes and the report. */
+  digest: string;
+  /** The dry run's report, as {@link parseIdsReport} read it. */
+  report: IdsReport;
+  /** The proof's changes: each refused, missing or unwritten pair, and each create, destroy or replace of the plan. */
+  changes: string[];
+  /** The plan's in-place updates, which the bar allows and the proof lists. */
+  updates: string[];
+}
+
 /** A planned estate migration: each root's plan for core, the engine that writes it, and what it writes. */
 export interface EstateMigrationPlan {
   change: "retag" | "adopt";
@@ -146,10 +188,26 @@ export interface EstateMigrationPlan {
   engine: StateMigrationEngine;
   /** A retag: each resource instance that changes estate, and the live resource its markers are on. */
   retags: Retag[];
-  /** An adoption: each resource instance of the old state, as the live system verified it. */
+  /** An adoption: each resource instance of the old state, as the live system verified it; from pairs, each pair with its import id as `live_id`. */
   stamps: Stamp[];
+  /** An adoption from pairs: each root's proof. Empty otherwise. */
+  pairs: PairsProof[];
   /** How many resources the write touches: each address once, a follower of two leaders too. */
   resources: number;
+  /**
+   * The finished line's facts this migration adds, for `runStateMigration`'s
+   * `detail`: `stamped`, the roots whose markers the write wrote (comma
+   * separated), `<root>.stamped`, how many resources it stamped there, and
+   * when a stamped root still plans a change after the write, `unverified`
+   * (those roots) and `<root>.plan`, the changes it plans. Nothing is rolled
+   * back, so these name what a person removes by hand.
+   */
+  detail: (result: StateMigrationResult) => Record<string, string | number | boolean>;
+}
+
+/** What the write did: the roots it stamped, in order, and how many resources in each. */
+interface Written {
+  stamped: Map<string, number>;
 }
 
 const sha = (text: string): string => `sha256:${createHash("sha256").update(text).digest("hex")}`;
@@ -254,6 +312,194 @@ export function stampFailures(text: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
+// ── live-import -ids ─────────────────────────────────────────────────────
+
+/** The `live_import_ids` version {@link parseIdsReport} reads. */
+export const LIVE_IMPORT_IDS_FORMAT = "v1";
+
+/** One pair of a `live-import -ids -json` report, and what became of it. */
+export interface IdsEntry {
+  address: string;
+  type: string;
+  /** The id the pair imports the object by. */
+  id: string;
+  /** Where the pair came from, as the pairs file says. */
+  from: string;
+  /** A ratification status (VERIFIED, DRIFTED, MISSING, UNTAGGABLE, UNADMITTED_TYPE), REFUSED, or one a later engine adds. */
+  status: string;
+  reason: string;
+  identity: string;
+  /** What carries the object's ownership after the write: `tags`, `configuration`, `record`, or "" for nothing. */
+  carrier: string;
+  /** The tags `-approve` writes on the object. */
+  tags: Record<string, string>;
+  slot_note: string;
+  /** Under `-approve`: STAMPED, ALREADY_STAMPED, FAILED, SKIPPED, or one a later engine adds. */
+  outcome?: string;
+  outcome_detail?: string;
+  /** Under `-approve`, the tags this run wrote. */
+  tags_written?: Record<string, string>;
+}
+
+/** The root's plan with every pair that would be written marked. */
+export interface IdsPlan {
+  ran: boolean;
+  error: string;
+  creates: string[];
+  updates: string[];
+  deletes: string[];
+  replaces: string[];
+}
+
+/** `live-import -ids -json`'s document: the dry run's, or under `-approve` the write's. */
+export interface IdsReport {
+  estate: string;
+  pairs_file: string;
+  approve: boolean;
+  /** Whether the plan with every written pair marked has no create, destroy or replace. */
+  bar_holds: boolean;
+  bar_reason: string;
+  wrote: boolean;
+  /** The engine's counts by name (pairs, refused, missing, would_write, ...). */
+  counts: Record<string, number>;
+  entries: IdsEntry[];
+  plan: IdsPlan;
+  /** Under `-approve` with the bar holding: the write's outcomes. */
+  stamped?: { stamped: number; already_stamped: number; failed: number; skipped: number };
+}
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const strMap = (v: unknown): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (v && typeof v === "object" && !Array.isArray(v)) for (const [k, x] of Object.entries(v)) if (typeof x === "string") out[k] = x;
+  return out;
+};
+
+/**
+ * Read `live-import -ids -json`'s document out of its stdout. Fields, counts,
+ * statuses and outcomes it does not know are kept or ignored, never refused;
+ * a document of another `live_import_ids` version, or no document, throws
+ * MigrationError.
+ */
+export function parseIdsReport(text: string): IdsReport {
+  let doc: Record<string, unknown> | undefined;
+  const trimmed = text.trim();
+  for (const candidate of [trimmed, trimmed.slice(Math.max(0, trimmed.search(/^\{/m)))]) {
+    try {
+      const got = JSON.parse(candidate) as unknown;
+      if (got && typeof got === "object" && !Array.isArray(got)) {
+        doc = got as Record<string, unknown>;
+        break;
+      }
+    } catch {
+      // try the next candidate
+    }
+  }
+  if (!doc || !("live_import_ids" in doc)) throw new MigrationError(`live-import -ids printed no report: ${lastLines(text)}`);
+  if (doc.live_import_ids !== LIVE_IMPORT_IDS_FORMAT) throw new MigrationError(`live-import -ids printed a report of version ${String(doc.live_import_ids)}; this chant reads ${LIVE_IMPORT_IDS_FORMAT}`);
+  const counts: Record<string, number> = {};
+  if (doc.counts && typeof doc.counts === "object") for (const [k, v] of Object.entries(doc.counts)) if (typeof v === "number") counts[k] = v;
+  const entries: IdsEntry[] = (Array.isArray(doc.entries) ? doc.entries : [])
+    .filter((e): e is Record<string, unknown> => !!e && typeof e === "object")
+    .map((e) => ({
+      address: str(e.address),
+      type: str(e.type),
+      id: str(e.id),
+      from: str(e.from),
+      status: str(e.status),
+      reason: str(e.reason),
+      identity: str(e.identity),
+      carrier: str(e.carrier),
+      tags: strMap(e.tags),
+      slot_note: str(e.slot_note),
+      ...(str(e.outcome) ? { outcome: str(e.outcome) } : {}),
+      ...(str(e.outcome_detail) ? { outcome_detail: str(e.outcome_detail) } : {}),
+      ...(e.tags_written && typeof e.tags_written === "object" ? { tags_written: strMap(e.tags_written) } : {}),
+    }));
+  const p = (doc.plan && typeof doc.plan === "object" ? doc.plan : {}) as Record<string, unknown>;
+  const s = doc.stamped && typeof doc.stamped === "object" ? (doc.stamped as Record<string, unknown>) : undefined;
+  return {
+    estate: str(doc.estate),
+    pairs_file: str(doc.pairs_file),
+    approve: doc.approve === true,
+    bar_holds: doc.bar_holds === true,
+    bar_reason: str(doc.bar_reason),
+    wrote: doc.wrote === true,
+    counts,
+    entries,
+    plan: { ran: p.ran === true, error: str(p.error), creates: strs(p.creates), updates: strs(p.updates), deletes: strs(p.deletes), replaces: strs(p.replaces) },
+    ...(s ? { stamped: { stamped: num(s.stamped), already_stamped: num(s.already_stamped), failed: num(s.failed), skipped: num(s.skipped) } } : {}),
+  };
+}
+
+/** Statuses of a pair whose object was read and checked: what a carrier may carry. Any other status, a later engine's included, is a pair not written. */
+const PAIR_CHECKED = ["VERIFIED", "DRIFTED", "UNTAGGABLE"];
+
+/** What carries a checked pair's ownership after the write. */
+const PAIR_CARRIERS = ["tags", "configuration", "record"];
+
+const reasoned = (address: string, what: string, reason: string): string => `${address}: ${what}${reason ? `, ${reason}` : ""}`;
+
+/**
+ * The proof's changes of a dry-run report: each refused pair
+ * (`<address>: refused, <reason>`), each missing one, each one no carrier
+ * takes (an unadmitted type, a status this chant does not know), a plan that
+ * did not run, and each create, destroy and replace of the plan. Its
+ * in-place updates are allowed, and come back as `updates`.
+ */
+export function idsProofChanges(root: string, report: IdsReport): { changes: string[]; updates: string[] } {
+  const changes: string[] = [];
+  for (const e of report.entries) {
+    if (e.status === "REFUSED") changes.push(reasoned(e.address, "refused", e.reason));
+    else if (e.status === "MISSING") changes.push(reasoned(e.address, "missing", e.reason));
+    else if (!PAIR_CHECKED.includes(e.status) || !PAIR_CARRIERS.includes(e.carrier)) changes.push(reasoned(e.address, `not written, ${e.status.toLowerCase().replace(/_/g, " ") || "no status"}`, e.reason));
+  }
+  const p = report.plan;
+  if (!p.ran) changes.push(reasoned(root, "no plan was made", p.error));
+  for (const a of p.creates) changes.push(`${a}: create`);
+  for (const a of p.deletes) changes.push(`${a}: delete`);
+  for (const a of p.replaces) changes.push(`${a}: replace`);
+  if (!report.bar_holds && p.ran && p.creates.length + p.deletes.length + p.replaces.length === 0) changes.push(reasoned(root, "the bar does not hold", report.bar_reason));
+  return { changes, updates: [...p.updates] };
+}
+
+/** What the request binds of a dry-run report: everything but where the file was read from and the write's own fields. */
+const boundIdsReport = (r: IdsReport) => ({
+  estate: r.estate,
+  bar_holds: r.bar_holds,
+  bar_reason: r.bar_reason,
+  counts: r.counts,
+  entries: r.entries.map(({ outcome: _o, outcome_detail: _d, tags_written: _t, ...e }) => e),
+  plan: r.plan,
+});
+
+/** The digest a pairs root's `source` binds: the pairs file's bytes and the dry run's report. */
+const pairsDigest = (fileDigest: string, report: IdsReport): string => sha(JSON.stringify({ pairs: fileDigest, report: boundIdsReport(report) }));
+
+/** `live-import -ids -json` in a root; `-approve` with `write`. Exits 0 whenever the file parsed and the gate ran. */
+async function liveImportIds(exec: BinaryExec, r: Run, file: string, write: boolean, io?: BinaryIo): Promise<IdsReport> {
+  const ran = await inRoot(exec, r, ["live-import", "-no-color", `-ids=${file}`, `-estate=${r.estate}`, "-json", ...(write ? ["-approve"] : []), ...(io ? [PROGRESS_FLAG] : [])], io);
+  if (ran.code !== 0) throw new MigrationError(`live-import -ids ${write ? "could not stamp" : "could not check"} the pairs of ${r.root}: ${lastLines(ran.out)}`);
+  return parseIdsReport(ran.stdout);
+}
+
+/** A pairs file's bytes, hashed; null when it cannot be read. */
+function fileDigest(file: string): string | null {
+  try {
+    return `sha256:${createHash("sha256").update(readFileSync(file)).digest("hex")}`;
+  } catch {
+    return null;
+  }
+}
+
+const idsSummary = (report: IdsReport, updates: string[]): string => {
+  const checked = report.entries.filter((e) => PAIR_CHECKED.includes(e.status) && PAIR_CARRIERS.includes(e.carrier)).length;
+  const n = report.entries.length;
+  return `live-import -ids: ${checked} of ${n} pair${n === 1 ? "" : "s"} verified${updates.length ? `; the plan updates ${updates.length} in place: ${updates.join(", ")}` : ""}`;
+};
+
 /** live-import in a root: of the state file `state`, or with none, of the state the root's backend block names. `-approve` with `write`. */
 async function liveImport(exec: BinaryExec, r: Run, state: string | undefined, write: boolean, io?: BinaryIo): Promise<string> {
   const ran = await inRoot(exec, r, ["live-import", "-no-color", ...(state ? [`-state=${resolve(state)}`] : []), `-estate=${r.estate}`, ...(write ? ["-approve"] : []), ...(io ? [PROGRESS_FLAG] : [])], io);
@@ -320,9 +566,14 @@ interface Adopt {
 export async function planEstateMigration(input: EstateMigrationInput): Promise<EstateMigrationPlan> {
   const exec = input.exec ?? runBinary;
   const log = input.log ?? (() => {});
-  if (!!input.moves?.length === !!input.backends?.length) throw new MigrationError(`migration ${input.name}: give it moves or backends, one of the two`);
+  const kinds = [input.moves, input.backends, input.pairs].filter((k) => !!k?.length).length;
+  if (kinds !== 1) throw new MigrationError(`migration ${input.name}: give it moves, backends or pairs, one of the three`);
+  if (input.pairs?.length) {
+    const twice = [...new Set(input.pairs.map((p) => p.root).filter((root, i, all) => all.indexOf(root) !== i))];
+    if (twice.length > 0) throw new MigrationError(`migration ${input.name}: ${twice.join(", ")} ${twice.length === 1 ? "is" : "are"} named twice under pairs; a root adopts from one pairs file`);
+  }
   const byName = new Map(input.roots.map((r) => [r.root, { ...r, env: r.env ?? process.env }] as const));
-  const named = [...new Set(input.moves ? input.moves.flatMap((x) => [x.from, x.to]) : input.backends!.map((b) => b.root))].sort();
+  const named = [...new Set(input.moves?.length ? input.moves.flatMap((x) => [x.from, x.to]) : input.backends?.length ? input.backends.map((b) => b.root) : input.pairs!.map((p) => p.root))].sort();
   const missing = named.filter((n) => !byName.has(n));
   if (missing.length > 0) throw new MigrationError(`migration ${input.name}: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not among its roots`);
   const runs = new Map(named.map((n) => [n, byName.get(n)!] as const));
@@ -335,7 +586,8 @@ export async function planEstateMigration(input: EstateMigrationInput): Promise<
   const plan = (r: Run, tag: string): Promise<{ check: MigrationCheck; json: unknown }> =>
     planStateCheck({ ...r, exec, planFile: join(input.work, `${tag}.tfplan`) }).then((read) => ({ check: { changes: resourceChanges(read.json), summary: read.summary }, json: read.json }));
 
-  if (input.backends) return planAdopt(input, runs, exec, log, plan);
+  if (input.backends?.length) return planAdopt(input, runs, exec, log, plan);
+  if (input.pairs?.length) return planPairs(input, runs, exec, log, plan);
 
   // A root resources join is not planned before the retag: their live objects carry another estate's markers until then.
   const joining = new Set(input.moves!.map((x) => x.to));
@@ -418,7 +670,49 @@ export async function planEstateMigration(input: EstateMigrationInput): Promise<
     });
   }
   const resources = new Set(retags.flatMap((t) => [t.address, ...t.followers])).size;
-  return { change: "retag", roots, retags, stamps: [], resources, engine: estateEngine(input, runs, exec, plan, roots, { retags, adopts: [] }) };
+  return withWrite("retag", roots, retags, [], [], resources, input, runs, exec, plan, [], []);
+}
+
+/** The plan with its engine and its `detail`, which share what the write did. */
+function withWrite(
+  change: EstateMigrationPlan["change"],
+  roots: MigrationRootPlan[],
+  retags: Retag[],
+  stamps: Stamp[],
+  pairs: PairsProof[],
+  resources: number,
+  input: EstateMigrationInput,
+  runs: Map<string, Run>,
+  exec: BinaryExec,
+  plan: (r: Run, tag: string) => Promise<{ check: MigrationCheck; json: unknown }>,
+  adopts: Adopt[],
+  ids: PairsProof[],
+): EstateMigrationPlan {
+  const written: Written = { stamped: new Map() };
+  return {
+    change,
+    roots,
+    retags,
+    stamps,
+    pairs,
+    resources,
+    engine: estateEngine(input, runs, exec, plan, roots, { retags, adopts, ids }, written),
+    detail: (result) => writtenFacts(written, result),
+  };
+}
+
+/** The finished line's facts of what the write stamped, and of each stamped root that still plans a change. */
+function writtenFacts(written: Written, result: StateMigrationResult): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  if (written.stamped.size === 0) return out;
+  out.stamped = [...written.stamped.keys()].join(",");
+  for (const [root, n] of written.stamped) out[`${root}.stamped`] = n;
+  const unverified = result.roots.filter((r) => written.stamped.has(r.root) && (r.verify?.changes.length ?? 0) > 0);
+  if (unverified.length > 0) {
+    out.unverified = unverified.map((r) => r.root).join(",");
+    for (const r of unverified) out[`${r.root}.plan`] = r.verify!.changes.join("; ").slice(0, 400);
+  }
+  return out;
 }
 
 async function planAdopt(input: EstateMigrationInput, runs: Map<string, Run>, exec: BinaryExec, log: (line: string) => void, plan: (r: Run, tag: string) => Promise<{ check: MigrationCheck; json: unknown }>): Promise<EstateMigrationPlan> {
@@ -463,7 +757,42 @@ async function planAdopt(input: EstateMigrationInput, runs: Map<string, Run>, ex
     });
     log(`${b.root}: ${entries.length - unverified.length} of ${entries.length} resource instances in ${location} verify against the live system${unverified.length ? `; ${unverified.length} do${unverified.length === 1 ? "es" : ""} not: ${unverified.join(", ")}` : ", so the stamp adopts each one"}`);
   }
-  return { change: "adopt", roots, retags: [], stamps, resources: stamps.length, engine: estateEngine(input, runs, exec, plan, roots, { retags: [], adopts }) };
+  return withWrite("adopt", roots, [], stamps, [], stamps.length, input, runs, exec, plan, adopts, []);
+}
+
+/**
+ * An adoption from pairs files: each root's `live-import -ids -json` dry run
+ * is its proof. No state is read and no lock is taken; the root's `source`
+ * binds the pairs file's bytes and the report, and is read again under the
+ * write.
+ */
+async function planPairs(input: EstateMigrationInput, runs: Map<string, Run>, exec: BinaryExec, log: (line: string) => void, plan: (r: Run, tag: string) => Promise<{ check: MigrationCheck; json: unknown }>): Promise<EstateMigrationPlan> {
+  const roots: MigrationRootPlan[] = [];
+  const stamps: Stamp[] = [];
+  const proofs: PairsProof[] = [];
+  for (const p of input.pairs!) {
+    const r = runs.get(p.root)!;
+    const file = isAbsolute(p.file) ? p.file : resolve(r.dir, p.file);
+    const location = relative(r.dir, file).split(sep).join("/") || file;
+    const bytes = fileDigest(file);
+    if (bytes === null) throw new MigrationError(`migration ${input.name} cannot run: the pairs file of ${p.root}, ${location}, cannot be read`);
+    const report = await liveImportIds(exec, r, file, false);
+    const { changes, updates } = idsProofChanges(p.root, report);
+    const digest = pairsDigest(bytes, report);
+    proofs.push({ root: p.root, file, location, file_digest: bytes, digest, report, changes, updates });
+    for (const e of report.entries) stamps.push({ root: p.root, estate: r.estate, address: e.address, type: e.type, status: e.status, ...(e.id ? { live_id: e.id } : {}) });
+    roots.push({
+      root: p.root,
+      location: `estate ${r.estate}`,
+      before: { digest: sha(JSON.stringify({ estate: r.estate, pairs: bytes, report: boundIdsReport(report) })) },
+      after: { digest: sha(JSON.stringify({ estate: r.estate, changes: [] })) },
+      source: { location, digest },
+      proof: { changes, summary: idsSummary(report, updates) },
+    });
+    log(`${p.root}: ${idsSummary(report, updates)}${changes.length ? `; the proof shows ${changes.length} change${changes.length === 1 ? "" : "s"}: ${changes.join("; ")}` : ""}`);
+  }
+  const tagged = proofs.reduce((n, x) => n + x.report.entries.filter((e) => e.carrier === "tags" && PAIR_CHECKED.includes(e.status)).length, 0);
+  return withWrite("adopt", roots, [], stamps, proofs, tagged, input, runs, exec, plan, [], proofs);
 }
 
 /**
@@ -487,9 +816,11 @@ function estateEngine(
   exec: BinaryExec,
   plan: (r: Run, tag: string) => Promise<{ check: MigrationCheck; json: unknown }>,
   roots: MigrationRootPlan[],
-  e: { retags: Retag[]; adopts: Adopt[] },
+  e: { retags: Retag[]; adopts: Adopt[]; ids: PairsProof[] },
+  written: Written,
 ): StateMigrationEngine {
   const log = input.log ?? (() => {});
+  const idsOf = new Map(e.ids.map((p) => [p.root, p] as const));
   const planned = new Map(roots.map((r) => [r.root, r] as const));
   let afterPlans: Promise<Map<string, MigrationCheck>> | undefined;
   /** Every root's plan after the write, ESTATE_PARALLELISM at once; `verified` sees them in the roots' order. */
@@ -523,6 +854,13 @@ function estateEngine(
       return planned.get(root)!.before;
     },
     async source(root): Promise<MigrationStateAt> {
+      const proved = idsOf.get(root);
+      if (proved) {
+        // The pairs file read again, and the gate run again on it: a byte changed, or a live object or the configuration that moved, is a source that moved.
+        const bytes = fileDigest(proved.file);
+        if (bytes === null) return { digest: null };
+        return { digest: pairsDigest(bytes, await liveImportIds(exec, runs.get(root)!, proved.file, false)) };
+      }
       const a = e.adopts.find((x) => x.root === root);
       if (!a) return { digest: null };
       const r = runs.get(root)!;
@@ -555,9 +893,42 @@ function estateEngine(
         if (failed === undefined || failed > 0) throw new MigrationError(`live-import ${failed === undefined ? "printed no stamp report" : `failed to stamp ${failed} resource${failed === 1 ? "" : "s"}`} in ${a.root}: ${lastLines(out)}`);
         log(`${a.root}: stamped estate ${r.estate} on the resources of ${stateLocation(a.source)}, which is left where it was`);
       }
+      for (const p of e.ids) {
+        const r = runs.get(p.root)!;
+        const before = (): string => (written.stamped.size ? `; already stamped, and left so: ${[...written.stamped.keys()].join(", ")}` : "; nothing was stamped");
+        let got: IdsReport;
+        try {
+          got = await liveImportIds(exec, r, p.file, true, await io(r));
+        } catch (err) {
+          throw new MigrationError(`${(err as Error).message}${before()}`);
+        }
+        if (!got.wrote || !got.bar_holds) throw new MigrationError(`live-import -ids wrote nothing in ${p.root}: ${got.bar_reason || "the bar did not hold"}${before()}`);
+        if (!got.stamped) throw new MigrationError(`live-import -ids printed no stamp counts in ${p.root}${before()}`);
+        const s = got.stamped;
+        // The tags each resource now carries, so a person can remove them: nothing is rolled back on its own.
+        for (const x of got.entries) {
+          if (x.tags_written && Object.keys(x.tags_written).length > 0) {
+            log(`${p.root}: ${x.address} (${x.id}) now carries ${Object.entries(x.tags_written).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${v}`).join(", ")}`);
+          } else if (x.outcome && x.outcome !== "STAMPED") {
+            log(`${p.root}: ${x.address}: ${x.outcome.toLowerCase().replace(/_/g, " ")}${x.outcome_detail ? `, ${x.outcome_detail}` : ""}`);
+          }
+        }
+        if (s.stamped + s.already_stamped + s.failed > 0) written.stamped.set(p.root, s.stamped);
+        if (s.failed > 0) throw new MigrationError(`live-import -ids failed to stamp ${s.failed} resource${s.failed === 1 ? "" : "s"} in ${p.root}${before()}`);
+        log(`${p.root}: ${s.stamped} stamped into estate ${r.estate}, ${s.already_stamped} already stamped, ${s.skipped} skipped${s.stamped === 0 ? "; nothing was written" : ""}`);
+      }
     },
     async verify(root) {
-      return (await planAll()).get(root)!;
+      const check = (await planAll()).get(root)!;
+      const proved = idsOf.get(root);
+      if (!proved) return check;
+      // A root adopted from pairs may plan the in-place updates its proof listed, and nothing else.
+      const listed = new Set(proved.updates);
+      const allowed = check.changes.filter((c) => {
+        const { address, actions } = parseChange(c);
+        return actions === "update" && listed.has(address);
+      });
+      return { changes: check.changes.filter((c) => !allowed.includes(c)), summary: `${check.summary}${allowed.length ? `; in place, as the proof listed: ${allowed.map((c) => parseChange(c).address).join(", ")}` : ""}` };
     },
   };
 }
