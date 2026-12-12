@@ -197,7 +197,12 @@ describe("generateBridge — runbook", () => {
 
   test("an index emit's runbook has no terraform state rm line; the way back is stopping before carve apply (#5629)", () => {
     const report = boundaryReport(buildFixtureGraph(workedExample), "aws_s3_bucket.assets")!;
-    const plan = generateBridge(report, [{ path: "api.tf", content: API_TF }], identities, { source: "index" });
+    // The estate declares the carved bucket, so the survivor patch excises it.
+    const files = [
+      { path: "api.tf", content: API_TF },
+      { path: "bucket.tf", content: `resource "aws_s3_bucket" "assets" {\n  bucket = "myapp-assets-prod"\n}\n` },
+    ];
+    const plan = generateBridge(report, files, identities, { source: "index" });
     expect(plan.runbook.split("\n").some((l) => l.includes("terraform state rm"))).toBe(false);
     expect(plan.runbook).not.toContain("terraform import");
     expect(plan.runbook).toContain("Stop before `chant carve apply`");
@@ -205,7 +210,7 @@ describe("generateBridge — runbook", () => {
     // The survivor patch is the same as on the state path.
     expect(plan.runbook).toContain("removes the carved block(s): aws_s3_bucket.assets");
     expect(plan.runbook).toContain("data.aws_s3_bucket.assets");
-    const fromState = generateBridge(report, [{ path: "api.tf", content: API_TF }], identities, { source: "tfstate" });
+    const fromState = generateBridge(report, files, identities, { source: "tfstate" });
     expect(plan.rewrites).toEqual(fromState.rewrites);
     expect(plan.dataSources).toEqual(fromState.dataSources);
   });
