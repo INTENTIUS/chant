@@ -14,12 +14,23 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { fakeLedger } from "@intentius/chant/__fixtures__/gated-ledger";
 import { runStateMigration } from "@intentius/chant/state-migration";
-import { idsProofChanges, parseIdsReport, parseRatification, planEstateMigration, PROGRESS_FLAG, stampFailures } from "./estate-migration";
+import { idsProofChanges, parseIdsReport, parseRatification, parseStateReport, planEstateMigration, PROGRESS_FLAG, stampFailures, stateProofChanges } from "./estate-migration";
 import type { BinaryExec, StateFile } from "./state/exec";
 import { MigrationError } from "./state-migration";
 
-/** Live resources by address: the estate whose marker each carries, and its live id. */
-function fakeChoudoufu(opts: { progress?: boolean; undeclared?: string[] } = {}) {
+/** The usage line of an engine whose live-import takes `-json` for a run from a state. */
+const STATE_JSON_USAGE = "Usage: choudoufu [global options] live-import [-state=PATH] [-estate=NAME] [-json] [-approve]\n";
+
+/**
+ * Live resources by address: the estate whose marker each carries, and its
+ * live id. With `stateJson`, live-import's help names `-json` for a run from
+ * a state and the run prints the JSON report, planning the root as if every
+ * verified, declared instance were stamped (`"refuses"`: the help names it,
+ * the run refuses it, as an engine before it does). `updates` are in-place
+ * changes every plan shows; `barFailsAtWrite` is the reason `-approve` gives
+ * for writing nothing.
+ */
+function fakeChoudoufu(opts: { progress?: boolean; undeclared?: string[]; stateJson?: true | "refuses"; updates?: string[]; barFailsAtWrite?: string } = {}) {
   const live = new Map<string, { estate: string | undefined; id: string }>();
   const calls: string[] = [];
   const plans = new Map<string, string[]>();
@@ -31,11 +42,11 @@ function fakeChoudoufu(opts: { progress?: boolean; undeclared?: string[] } = {})
     const estate = estateOf(dir);
     if (args[0] === "init") return { code: 0, stdout: "", out: "" };
     if (args[0] === "live-mv" && args[1] === "-help") return { code: 0, stdout: "", out: opts.progress ? `  ${PROGRESS_FLAG}  one line per resource\n` : "" };
-    if (args[0] === "live-import" && args[1] === "-help") return { code: 0, stdout: "", out: "" };
+    if (args[0] === "live-import" && args[1] === "-help") return { code: 0, stdout: "", out: opts.stateJson ? STATE_JSON_USAGE : "" };
     if (args[0] === "plan") {
       const code = new Set(codeOf(dir));
       const mine = [...live].filter(([, v]) => v.estate === estate).map(([a]) => a);
-      const changes = [...mine.filter((a) => !code.has(a)).map((a) => `${a}=delete`), ...[...code].filter((a) => live.get(a)?.estate !== estate).map((a) => `${a}=create`)];
+      const changes = [...mine.filter((a) => !code.has(a)).map((a) => `${a}=delete`), ...[...code].filter((a) => live.get(a)?.estate !== estate).map((a) => `${a}=create`), ...(opts.updates ?? []).map((a) => `${a}=update`)];
       plans.set(args.find((a) => a.startsWith("-out="))!.slice(5), changes);
       return { code: 0, stdout: "", out: changes.length ? `Plan: ${changes.length} to change.` : "No changes." };
     }
@@ -61,6 +72,57 @@ function fakeChoudoufu(opts: { progress?: boolean; undeclared?: string[] } = {})
       const skipped = rows.filter((r) => opts.undeclared?.includes(r.address));
       const verified = rows.filter((r) => r.live && !skipped.includes(r));
       const missing = rows.filter((r) => !r.live && !skipped.includes(r));
+      if (args.includes("-json")) {
+        if (opts.stateJson !== true) return { code: 1, stdout: "", out: "Error: -json without -ids\n\n-json prints the report of a -ids or -pair-out run; the -state and -adopt reports are text only.\n" };
+        const approve = args.includes("-approve");
+        const held = new Set(verified.map((r) => r.address));
+        const creates = codeOf(dir).filter((a) => !held.has(a) && live.get(a)?.estate !== estate).sort();
+        const barHolds = creates.length === 0 && !(approve && opts.barFailsAtWrite);
+        const barReason = creates.length ? `with every instance that would be stamped or recorded in place, the root's plan has ${creates.length} to create (${creates.join(", ")}).` : barHolds ? "" : opts.barFailsAtWrite!;
+        const entries = rows.map((r) => ({
+          address: r.address,
+          type: r.address.split(".")[0],
+          status: r.live ? "VERIFIED" : "MISSING",
+          live_id: r.live?.id ?? "",
+          detail: skipped.includes(r) ? `No resource block ${r.address} is declared in the root module. Nothing is written for it. The live read: every attribute matched.` : r.live ? "The live object matches." : "Not found.",
+          drifted: [],
+          undeclared: skipped.includes(r) ? "undeclared" : "",
+          in_plan: held.has(r.address),
+          future_field: 1,
+        }));
+        const doc: Record<string, unknown> = {
+          live_import_state: "v1",
+          estate,
+          state_path: "import.tfstate",
+          approve,
+          bar_holds: barHolds,
+          bar_reason: barReason,
+          wrote: approve && barHolds,
+          counts: { instances: rows.length, verified: verified.length + skipped.filter((r) => r.live).length, missing: missing.length, undeclared: skipped.length, eligible: verified.length },
+          entries,
+          plan: { ran: true, error: "", create: creates.length, update: opts.updates?.length ?? 0, delete: 0, replace: 0, creates, updates: opts.updates ?? [], deletes: [], replaces: [] },
+        };
+        if (approve && barHolds) {
+          const stamped = { stamped: 0, already_stamped: 0, failed: 0, skipped: 0, recorded: 0, sensitivity_recorded: 0, already_recorded: 0 };
+          for (const e of entries as Array<(typeof entries)[number] & { outcome?: string }>) {
+            const obj = live.get(e.address);
+            if (!held.has(e.address) || !obj) {
+              e.outcome = "SKIPPED";
+              stamped.skipped++;
+            } else if (obj.estate === estate) {
+              e.outcome = "ALREADY_STAMPED";
+              stamped.already_stamped++;
+            } else {
+              obj.estate = estate;
+              e.outcome = "STAMPED";
+              stamped.stamped++;
+            }
+          }
+          doc.stamped = stamped;
+          doc.identities_recorded = 0;
+        }
+        return { code: 0, stdout: JSON.stringify(doc, null, 2), out: approve && !barHolds ? `${barReason}\nNothing was written.` : "" };
+      }
       if (args.includes("-approve")) {
         for (const r of verified) r.live!.estate = estate;
         return { code: 0, stdout: `Stamped ${verified.length}: 0 failed, ${missing.length + skipped.length} skipped.\n`, out: "" };
@@ -196,6 +258,152 @@ describe("planEstateMigration: an adoption", () => {
     const ledger = fakeLedger();
     expect(await runStateMigration(gated(ledger, planned, "adopt-app"))).toMatchObject({ status: "proof-failed", failing: ["app"] });
     expect(ledger.writes).toEqual([]);
+  });
+});
+
+describe("planEstateMigration: an adoption from a state the engine plans before the write", () => {
+  function setup(opts: Parameters<typeof fakeChoudoufu>[0] = {}, code = ["aws_sqs_queue.jobs"]) {
+    const repo = mkdtempSync(join(tmpdir(), "chant-adopt-json-"));
+    const bin = fakeChoudoufu({ stateJson: true, ...opts });
+    bin.live.set("aws_sqs_queue.jobs", { estate: undefined, id: "q-9" });
+    const r = root(repo, "app", "app", code);
+    writeFileSync(join(r.dir, "old.tfstate"), JSON.stringify({ version: 4, serial: 3, lineage: "l", resources: [{ mode: "managed", type: "aws_sqs_queue", name: "jobs", instances: [] }] }));
+    return { bin, roots: [r], dir: r.dir, work: mkdtempSync(join(tmpdir(), "chant-adopt-json-work-")) };
+  }
+  const backends = [{ root: "app", from: { backend: "local", config: { path: "old.tfstate" } } }];
+  const imports = (calls: string[]) => calls.filter((c) => c.startsWith("app: live-import") && !c.includes("-help"));
+
+  test("a dry run whose plan shows a create never reaches the write", async () => {
+    const { bin, roots, work } = setup({}, ["aws_sqs_queue.jobs", "aws_sqs_queue.extra"]);
+    const planned = await planEstateMigration({ name: "adopt-app", backends, roots, work, exec: bin.exec });
+    expect(planned.roots[0]!.proof.changes).toEqual(["aws_sqs_queue.extra: create"]);
+    expect(planned.states.map((x) => [x.root, x.changes, x.updates])).toEqual([["app", ["aws_sqs_queue.extra: create"], []]]);
+    expect(imports(bin.calls).every((c) => c.includes("-json"))).toBe(true);
+    const ledger = fakeLedger();
+    ledger.approve("bo");
+    expect(await runStateMigration(gated(ledger, planned, "adopt-app"))).toMatchObject({ status: "proof-failed", failing: ["app"] });
+    expect(bin.calls.some((c) => c.includes("-approve"))).toBe(false);
+    expect(bin.live.get("aws_sqs_queue.jobs")!.estate).toBeUndefined();
+  });
+
+  test("in-place updates are listed in the proof's summary, written through, and allowed by the plan after the write", async () => {
+    const { bin, roots, work } = setup({ updates: ["aws_sqs_queue.jobs"] });
+    const planned = await planEstateMigration({ name: "adopt-app", backends, roots, work, exec: bin.exec });
+    expect(planned.stamps).toEqual([{ root: "app", estate: "app", address: "aws_sqs_queue.jobs", type: "aws_sqs_queue", status: "VERIFIED", live_id: "q-9" }]);
+    expect(planned.roots[0]).toMatchObject({ source: { location: "old.tfstate" }, proof: { changes: [], summary: "live-import: 1 of 1 resource instance verified; the plan updates 1 in place: aws_sqs_queue.jobs" } });
+    const ledger = fakeLedger();
+    ledger.approve("bo");
+    const r = await runStateMigration({ ...gated(ledger, planned, "adopt-app"), detail: planned.detail });
+    expect(r.status).toBe("applied");
+    expect(bin.live.get("aws_sqs_queue.jobs")!.estate).toBe("app");
+    const state = `-state=${join(work, "adopt-0.tfstate")}`;
+    // Plan, the dry run made again under the write as the source, then the write.
+    expect(imports(bin.calls)).toEqual([`app: live-import -no-color ${state} -estate=app -json`, `app: live-import -no-color ${state} -estate=app -json`, `app: live-import -no-color ${state} -estate=app -json -approve`]);
+    expect(ledger.details[0]).toMatchObject({ "app.source": "old.tfstate", stamped: "app", "app.stamped": 1 });
+    // The update the proof listed is allowed after the write: the root is not unverified.
+    expect(ledger.details[0]!.unverified).toBeUndefined();
+  });
+
+  test("an undeclared instance is a proof change read from the report, and is not stamped", async () => {
+    const { bin, roots, work } = setup({ undeclared: ["aws_sqs_queue.stale"] });
+    bin.live.set("aws_sqs_queue.stale", { estate: undefined, id: "q-1" });
+    writeFileSync(join(roots[0]!.dir, "old.tfstate"), JSON.stringify({ version: 4, serial: 3, lineage: "l", resources: [{ mode: "managed", type: "aws_sqs_queue", name: "jobs", instances: [] }, { mode: "managed", type: "aws_sqs_queue", name: "stale", instances: [] }] }));
+    const planned = await planEstateMigration({ name: "adopt-app", backends, roots, work, exec: bin.exec });
+    expect(planned.stamps.map((s) => s.address)).toEqual(["aws_sqs_queue.jobs"]);
+    expect(planned.roots[0]!.proof).toEqual({ changes: ["aws_sqs_queue.stale: undeclared, No resource block aws_sqs_queue.stale is declared in the root module."], summary: "live-import: 1 of 2 resource instances verified" });
+  });
+
+  test("a bar that fails at the write ends the migration with the engine's reason", async () => {
+    const reason = "with every instance that would be stamped or recorded in place, the root's plan has 1 to replace (aws_sqs_queue.jobs).";
+    const { bin, roots, work } = setup({ barFailsAtWrite: reason });
+    const planned = await planEstateMigration({ name: "adopt-app", backends, roots, work, exec: bin.exec });
+    expect(planned.roots[0]!.proof.changes).toEqual([]);
+    const ledger = fakeLedger();
+    ledger.approve("bo");
+    const r = await runStateMigration({ ...gated(ledger, planned, "adopt-app"), detail: planned.detail });
+    expect(r).toMatchObject({ status: "failed", exit: 1 });
+    const error = r.status === "failed" ? r.error : "";
+    expect(error).toContain(`live-import wrote nothing in app: ${reason}; nothing was stamped`);
+    expect(error).not.toMatch(/printed no stamp report/);
+    expect(bin.live.get("aws_sqs_queue.jobs")!.estate).toBeUndefined();
+    expect(ledger.details[0]!.stamped).toBeUndefined();
+  });
+
+  test("an engine whose help does not name -json for a state takes the text report, as before", async () => {
+    const { bin, roots, work } = setup({ stateJson: undefined });
+    const planned = await planEstateMigration({ name: "adopt-app", backends, roots, work, exec: bin.exec });
+    expect(planned.states).toEqual([]);
+    expect(planned.roots[0]!.proof).toEqual({ changes: [], summary: "live-import: 1 of 1 resource instance verified" });
+    const ledger = fakeLedger();
+    ledger.approve("bo");
+    expect((await runStateMigration(gated(ledger, planned, "adopt-app"))).status).toBe("applied");
+    expect(imports(bin.calls).some((c) => c.includes("-json"))).toBe(false);
+    expect(bin.live.get("aws_sqs_queue.jobs")!.estate).toBe("app");
+  });
+
+  test("an engine that refuses -json with -state takes the text report, as before", async () => {
+    const { bin, roots, work } = setup({ stateJson: "refuses" });
+    const lines: string[] = [];
+    const planned = await planEstateMigration({ name: "adopt-app", backends, roots, work, exec: bin.exec, log: (l) => lines.push(l) });
+    expect(planned.states).toEqual([]);
+    expect(planned.roots[0]!.proof).toEqual({ changes: [], summary: "live-import: 1 of 1 resource instance verified" });
+    expect(lines).toContain("app: live-import takes no -json from a state here, so its text report is read and the root is not planned before the write");
+    const ledger = fakeLedger();
+    ledger.approve("bo");
+    expect((await runStateMigration(gated(ledger, planned, "adopt-app"))).status).toBe("applied");
+    // The one refused dry run, then the text dry run and the text write.
+    expect(imports(bin.calls).map((c) => [c.includes("-json"), c.includes("-approve")])).toEqual([
+      [true, false],
+      [false, false],
+      [false, true],
+    ]);
+    expect(bin.live.get("aws_sqs_queue.jobs")!.estate).toBe("app");
+  });
+});
+
+describe("live-import -state's JSON report", () => {
+  const fixture = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "__fixtures__", "live-import-state", name), "utf-8");
+  const STALE = "No resource block aws_s3_bucket.stale is declared in the root module. A marker at an address no block declares is one the next plan would act on as undeclared, so it is never written.";
+
+  test("parseStateReport reads the dry run's entries, counts, bar and plan", () => {
+    const r = parseStateReport(fixture("dry-run.json"));
+    expect(r).toMatchObject({ estate: "acme", state_path: "import.tfstate", approve: false, bar_holds: false, wrote: false, counts: { instances: 3, verified: 2, undeclared: 1, eligible: 2 } });
+    expect(r.bar_reason).toMatch(/^with every instance that would be stamped or recorded in place, the root's plan has 1 to create \(aws_s3_bucket\.extra\)/);
+    expect(r.stamped).toBeUndefined();
+    expect(r.identities_recorded).toBeUndefined();
+    expect(r.entries.map((e) => [e.address, e.status, e.live_id, e.undeclared, e.in_plan])).toEqual([
+      ["aws_s3_bucket.logs", "VERIFIED", "acme-logs", "", true],
+      ["aws_s3_bucket.stale", "VERIFIED", "acme-stale", "undeclared", false],
+      ["aws_vpc.main", "VERIFIED", "vpc-0abc", "", true],
+    ]);
+    expect(r.plan).toEqual({ ran: true, error: "", creates: ["aws_s3_bucket.extra"], updates: [], deletes: [], replaces: [] });
+    expect(stateProofChanges("acme", r)).toEqual({ changes: [`aws_s3_bucket.stale: undeclared, ${STALE}`, "aws_s3_bucket.extra: create"], updates: [] });
+  });
+
+  test("parseStateReport reads the write's outcomes and counts", () => {
+    const r = parseStateReport(fixture("approve.json"));
+    expect(r).toMatchObject({ approve: true, bar_holds: true, wrote: true, identities_recorded: 0 });
+    expect(r.stamped).toEqual({ stamped: 2, already_stamped: 0, failed: 0, skipped: 1, recorded: 0, sensitivity_recorded: 0, already_recorded: 0 });
+    expect(r.entries.map((e) => e.outcome)).toEqual(["STAMPED", "SKIPPED", "STAMPED"]);
+    expect(r.entries[0]!.outcome_detail).toBe("Wrote tofu-estate and tofu-address.");
+  });
+
+  test("an undetermined entry, a declared one that does not verify, a plan that did not run and in-place updates", () => {
+    const doc = JSON.parse(fixture("dry-run.json")) as { entries: Record<string, unknown>[]; plan: Record<string, unknown>; bar_holds: boolean; future?: unknown };
+    doc.entries[1] = { ...doc.entries[1], undeclared: "undetermined", detail: "for_each cannot be expanded here. Nothing is written for it." };
+    doc.entries[2] = { ...doc.entries[2], status: "MISSING", live_id: "" };
+    doc.plan = { ...doc.plan, creates: [], create: 0, updates: ["aws_s3_bucket.logs"], update: 1 };
+    doc.future = { kept: false };
+    const r = parseStateReport(`a warning first\n${JSON.stringify(doc)}`);
+    expect(stateProofChanges("acme", r)).toEqual({ changes: ["aws_s3_bucket.stale: undetermined, for_each cannot be expanded here.", "aws_vpc.main: missing"], updates: ["aws_s3_bucket.logs"] });
+    doc.plan = { ran: false, error: "the provider could not be configured" };
+    expect(stateProofChanges("acme", parseStateReport(JSON.stringify(doc))).changes).toContain("acme: no plan was made, the provider could not be configured");
+  });
+
+  test("a report of another version, or none, is refused", () => {
+    expect(() => parseStateReport(JSON.stringify({ live_import_state: "v2" }))).toThrow(MigrationError);
+    expect(() => parseStateReport(JSON.stringify({ live_import_ids: "v1" }))).toThrow(MigrationError);
+    expect(() => parseStateReport("VERIFIED (1) - eligible for stamping")).toThrow(MigrationError);
   });
 });
 
