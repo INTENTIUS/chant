@@ -136,6 +136,24 @@ function matchesTagFilter(tags: Record<string, string>, filter: Readonly<Record<
   return Object.entries(filter).every(([k, v]) => tags[k] === v);
 }
 
+const SERVICE_ROLE_PATH = "/aws-service-role/";
+
+/**
+ * The evidence for a service-linked IAM role, or undefined for any other
+ * object. AWS creates and owns these roles; their path is under
+ * `/aws-service-role/`, which shows in the `Path` property and in the role's
+ * ARN (`:role/aws-service-role/...`).
+ */
+function serviceLinkedRoleEvidence(type: string, identifier: string, props: Record<string, unknown>): string | undefined {
+  if (type !== "AWS::IAM::Role") return undefined;
+  const path = typeof props.Path === "string" ? props.Path : "";
+  const arn = typeof props.Arn === "string" ? props.Arn : identifier;
+  if (path.startsWith(SERVICE_ROLE_PATH) || arn.includes(`:role${SERVICE_ROLE_PATH}`)) {
+    return "its path is /aws-service-role/: a service-linked role, which AWS creates and keeps";
+  }
+  return undefined;
+}
+
 export async function listAws(
   ctx: ListerContext,
   target: AwsTarget,
@@ -244,7 +262,18 @@ async function fetchListed(
         if (queueArn) cloudIds.push({ kind: "arn", value: queueArn });
       }
       cloudIds.push({ kind: "import-id", value: d.Identifier });
-      found.push({ listedType: type, location, nativeId: d.Identifier, cloudIds, tags, properties: props, observedAt, labels: false });
+      const platformMade = serviceLinkedRoleEvidence(type, d.Identifier, props);
+      found.push({
+        listedType: type,
+        location,
+        nativeId: d.Identifier,
+        cloudIds,
+        tags,
+        properties: props,
+        observedAt,
+        labels: false,
+        ...(platformMade ? { objectFacts: { platformMade } } : {}),
+      });
     }
     nextToken = parsed?.NextToken || undefined;
     if (!nextToken) return { found };
