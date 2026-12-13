@@ -9,10 +9,12 @@
  * {@link READ_OPERATIONS}:
  *
  *  - aws: Cloud Control `ListResources` (a POST, but the JSON protocol's only
- *    verb; the target header names the operation);
+ *    verb; the target header names the operation), and two S3 GETs that name a
+ *    bucket's home region: `ListBuckets` and `GetBucketLocation`;
  *  - azure: Resource Graph's query, `POST /providers/Microsoft.ResourceGraph/resources`
  *    (a read that takes its KQL in the body);
- *  - gcp: Cloud Asset `searchAllResources`, a GET. Nothing under
+ *  - gcp: Cloud Asset `searchAllResources` and `searchAllIamPolicies`,
+ *    both GETs. Nothing under
  *    `serviceusage` is admitted, so the lister cannot enable the Cloud Asset
  *    API on a project (#1029: "nothing is enabled for the person");
  *  - kubernetes: GET discovery (`/api`, `/apis`, `/api/v1`, `/apis/<g>/<v>`)
@@ -22,6 +24,7 @@
  * shows a mutating call of each substrate refused.
  */
 
+import { CLOUDFLARE_QUERY_PARAMS, CLOUDFLARE_READ_PATHS } from "./cloudflare-kinds";
 import type { Substrate } from "./types";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
@@ -35,12 +38,16 @@ export interface WireCall {
   body?: string;
 }
 
+/** The query parameters ListBuckets takes; any other on `GET /` is not admitted. */
+const S3_LIST_BUCKETS_PARAMS = ["max-buckets", "continuation-token", "bucket-region", "prefix"];
+
 /** The only operations the lister may send, by substrate. */
 export const READ_OPERATIONS: Readonly<Record<Substrate, readonly string[]>> = {
-  aws: ["cloudcontrol:ListResources"],
+  aws: ["cloudcontrol:ListResources", "s3:ListBuckets", "s3:GetBucketLocation"],
   azure: ["resourcegraph:resources"],
-  gcp: ["cloudasset:searchAllResources"],
+  gcp: ["cloudasset:searchAllResources", "cloudasset:searchAllIamPolicies"],
   kubernetes: ["k8s:discovery", "k8s:list"],
+  cloudflare: ["cloudflare:list"],
 };
 
 export class MutatingCallRefused extends Error {
@@ -72,6 +79,11 @@ export function classifyCall(call: WireCall): string {
       const target = header(call.headers, "x-amz-target") ?? "";
       const m = /^CloudApiService\.([A-Za-z]+)$/.exec(target);
       if (call.method === "POST" && m) return `cloudcontrol:${m[1]}`;
+      if (call.method === "GET" && target === "") {
+        const keys = [...url.searchParams.keys()];
+        if (path === "/" && keys.every((k) => S3_LIST_BUCKETS_PARAMS.includes(k))) return "s3:ListBuckets";
+        if (/^\/[^/]+\/?$/.test(path) && keys.length === 1 && keys[0] === "location") return "s3:GetBucketLocation";
+      }
       return `aws:unknown:${call.method} ${target || path}`;
     }
     case "azure": {
@@ -82,8 +94,8 @@ export function classifyCall(call: WireCall): string {
     }
     case "gcp": {
       const m = /\/v1\/(projects|folders|organizations)\/[^/:]+:([A-Za-z]+)$/.exec(path);
-      if (call.method === "GET" && m && m[2] === "searchAllResources" && !/serviceusage/i.test(url.hostname + path)) {
-        return "cloudasset:searchAllResources";
+      if (call.method === "GET" && m && (m[2] === "searchAllResources" || m[2] === "searchAllIamPolicies") && !/serviceusage/i.test(url.hostname + path)) {
+        return `cloudasset:${m[2]}`;
       }
       return `gcp:unknown:${call.method} ${path}`;
     }
@@ -99,6 +111,12 @@ export function classifyCall(call: WireCall): string {
       if (/^\/api\/v1\/[a-z0-9.-]+$/.test(path)) return "k8s:list";
       if (/^\/apis\/[^/]+\/[^/]+\/[a-z0-9.-]+$/.test(path)) return "k8s:list";
       return `k8s:unknown:${call.method} ${path}`;
+    }
+    case "cloudflare": {
+      // A GET of one of the kinds table's list or detail paths, with only paging and the rows' filters.
+      const keys = [...url.searchParams.keys()];
+      if (call.method === "GET" && CLOUDFLARE_READ_PATHS.some((p) => p.test(path)) && keys.every((k) => CLOUDFLARE_QUERY_PARAMS.includes(k))) return "cloudflare:list";
+      return `cloudflare:unknown:${call.method} ${path}`;
     }
   }
 }

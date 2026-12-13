@@ -28,7 +28,7 @@
 import type { DeepNormalizationHooks } from "../deep-observation";
 import { MASKED, isSensitiveKey, normalizeDeepProperties } from "../deep-observation";
 import type { EngineFacts } from "../engine-facts";
-import type { GraphIR, IRNode } from "../graph-ir";
+import type { GraphIR, IRNode, ListedObjectFacts } from "../graph-ir";
 import {
   canonicalScope,
   indexDocumentDigest,
@@ -49,6 +49,9 @@ export interface CloudScope {
   locations: readonly string[] | "*";
   types: readonly string[] | "*";
   tagFilter?: Readonly<Record<string, string>>;
+  /** GCP: the project's id and number, as the read learned them. */
+  projectId?: string;
+  projectNumber?: string;
 }
 
 /** A cloud id, kinds as #4520 ruled them (`EngineFacts.cloudIds`). */
@@ -57,8 +60,12 @@ export interface ListedCloudId {
   value: string;
 }
 
-/** The facts a cloud listing can supply: markers read off tags, cloud ids, when it was read. */
-export interface ListedFacts {
+/**
+ * The facts a cloud listing can supply: markers read off tags, cloud ids,
+ * when it was read, and what it read beside the properties (field managers,
+ * access bindings), which become the node's `listedFacts`.
+ */
+export interface ListedFacts extends ListedObjectFacts {
   markers?: EngineFacts["markers"];
   cloudIds: ListedCloudId[];
   observedAt: string;
@@ -116,6 +123,13 @@ export interface ListedTypeMapping {
    * CloudFormation model).
    */
   observedTree?(properties: Record<string, unknown>, context: { listedType: string; kind: string }): Record<string, unknown>;
+  /**
+   * The listed types of the children (at any depth) an object of
+   * `listedType` can have that the substrate's listing does not return as
+   * rows of their own: Azure's storage containers and Service Bus queues,
+   * which Resource Graph has no row for. Absent means none.
+   */
+  unlistedChildTypes?(listedType: string): readonly string[];
 }
 
 /** What {@link typeListing} needs from a lexicon. A `LexiconPlugin` is one. */
@@ -204,6 +218,7 @@ export function typeListedResource(
     ...(cloudIds.length > 0 ? { cloudIds: cloudIds.map((c) => ({ kind: c.kind, value: c.value })) } : {}),
     observedAt: resource.facts?.observedAt ?? resource.observedAt,
   };
+  const listedFacts = objectFacts(resource.facts);
   return {
     id,
     kind,
@@ -216,7 +231,17 @@ export function typeListedResource(
     nativeId: resource.nativeId,
     tags: maskTags(resource.tags ?? {}),
     ...(resolved ? {} : { unmappedKind: true }),
+    ...(listedFacts ? { listedFacts } : {}),
   };
+}
+
+/** The listed facts that are about the object rather than the read, or undefined when there are none. */
+function objectFacts(facts: ListedFacts | undefined): ListedObjectFacts | undefined {
+  const out: ListedObjectFacts = {};
+  if (facts?.fieldManagers?.length) out.fieldManagers = facts.fieldManagers.map((m) => ({ ...m }));
+  if (facts?.accessBindings?.length) out.accessBindings = facts.accessBindings.map((b) => ({ ...b, members: [...b.members] }));
+  if (facts?.platformMade) out.platformMade = facts.platformMade;
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** The listing's scope as the index stamp's cloud scope. */
@@ -228,6 +253,8 @@ export function listingIndexScope(scope: CloudScope): CloudIndexScope {
     locations: scope.locations,
     types: scope.types,
     ...(scope.tagFilter ? { tagFilter: scope.tagFilter } : {}),
+    ...(scope.projectId ? { projectId: scope.projectId } : {}),
+    ...(scope.projectNumber ? { projectNumber: scope.projectNumber } : {}),
   }) as CloudIndexScope;
 }
 
@@ -259,6 +286,7 @@ export function typeListing(listing: ListingResult, lexicons: readonly ListingLe
     groups: { byLexicon: groupByLexicon(nodes) },
   };
   const coverage = [...listing.coverage].map((c) => ({ ...c }));
+  const children = unlistedChildren(listing, nodes, lexicons);
   const notes: IndexNote[] = listing.notes.map((n) => ({
     kind: n.code,
     message: n.message,
@@ -274,8 +302,55 @@ export function typeListing(listing: ListingResult, lexicons: readonly ListingLe
       message: `no lexicon kind maps the listed type ${t}; its objects are kept as nodes of unknown kind, with the listing's properties masked`,
     });
   }
+  coverage.push(...children.coverage);
+  notes.push(...children.notes);
   notes.sort(compareNotes);
   return assembleIndexDocument(listing, graph, coverage, notes);
+}
+
+/** The note kind for a listed parent whose children the listing does not return. */
+export const NEEDS_PARENT_NOTE = "needs-parent";
+
+/**
+ * For every listed type with objects in this listing, the child types its
+ * lexicon says the listing does not return ({@link ListedTypeMapping.unlistedChildTypes}):
+ * one `unsupported-kind` coverage entry per child type (location `"*"`), so
+ * no reader takes a missing child for an absent one, and one note per parent
+ * naming them. A child type that has objects in the listing, or that the
+ * coverage already speaks for exactly, is left out.
+ */
+export function unlistedChildren(
+  listing: ListingResult,
+  nodes: readonly IRNode[],
+  lexicons: readonly ListingLexicon[],
+): { coverage: CoverageEntry[]; notes: IndexNote[] } {
+  const mappings = [...lexicons].sort(byName).map((l) => l.listedTypes).filter((m): m is ListedTypeMapping => !!m?.unlistedChildTypes && m.substrate === listing.scope.substrate);
+  if (mappings.length === 0) return { coverage: [], notes: [] };
+  const present = new Set(nodes.map((n) => n.listedType ?? "").filter(Boolean));
+  const spoken = new Set(listing.coverage.filter((c) => c.listedType !== "*").map((c) => c.listedType.toLowerCase()));
+  const parentOf = new Map<string, string>();
+  const notes: IndexNote[] = [];
+  for (const parent of [...present].sort()) {
+    const kids = new Set<string>();
+    for (const m of mappings) for (const c of m.unlistedChildTypes!(parent)) kids.add(c);
+    const missing = [...kids].filter((c) => !present.has(c) && !spoken.has(c.toLowerCase())).sort();
+    if (missing.length === 0) continue;
+    for (const c of missing) if (!parentOf.has(c)) parentOf.set(c, parent);
+    notes.push({
+      kind: NEEDS_PARENT_NOTE,
+      listedType: parent,
+      message: `${parent} can have children the listing does not return as rows (${missing.join(", ")}); the listing is not exhaustive for them`,
+    });
+  }
+  const coverage: CoverageEntry[] = [...parentOf.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([child, parent]) => ({
+      listedType: child,
+      location: "*",
+      verdict: "unsupported-kind" as const,
+      detail: `a child of ${parent} the listing does not return as a row; not listed`,
+    }));
+  return { coverage, notes };
 }
 
 /** Stamp a graph, coverage and notes read from `listing` as one index version. */

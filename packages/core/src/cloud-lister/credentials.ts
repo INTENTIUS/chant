@@ -13,8 +13,10 @@
  *  - only a target with no endpoint (a real cloud, which the maintainer runs)
  *    may fall back to a cloud SDK's chain. Those SDKs are optional peers,
  *    imported lazily by name, so chant's install and bundle do not grow for
- *    people who never index; their absence is a clear error naming the
- *    package.
+ *    people who never index; their absence is one sentence naming the
+ *    package to install and the token variable to set instead
+ *    ({@link MISSING_CREDENTIAL_PACKAGE}). Azure's chain is
+ *    `DefaultAzureCredential`, which takes the `az login` session.
  *
  * The lister itself reads no environment variable. `chant index` (chant#4532)
  * turns its flags into these targets.
@@ -40,40 +42,79 @@ export interface CredentialChains {
   gcp(): Promise<string>;
 }
 
+/** Loads an optional package by name, or returns undefined when it is not installed. */
+export type PeerImporter = (name: string) => Promise<Record<string, unknown> | undefined>;
+
 /** Imports a module by a name the bundler and the type checker do not follow. */
-async function optionalPeer(name: string): Promise<Record<string, unknown>> {
+const importPeer: PeerImporter = async (name) => {
   const specifier = name;
   try {
     return (await import(specifier)) as Record<string, unknown>;
   } catch {
-    throw new ListerConfigError(`listing a real cloud without explicit credentials needs the optional package ${name}; install it beside chant, or pass credentials`);
+    return undefined;
   }
-}
+};
+
+/**
+ * What a run with neither the credential package nor a token is told, one
+ * sentence per substrate: what to install, and what to set instead.
+ */
+export const MISSING_CREDENTIAL_PACKAGE: Readonly<Record<"aws" | "azure" | "gcp", string>> = {
+  aws: "listing AWS without AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY needs the package @aws-sdk/credential-providers installed beside chant (it reads profiles, SSO and instance roles), or set those two variables",
+  azure:
+    "listing Azure needs the package @azure/identity installed beside chant (npm install @azure/identity), which signs in through `az login`, environment variables or a managed identity, or else CHANT_AZURE_TOKEN set to the output of `az account get-access-token --resource https://management.azure.com/ --query accessToken -o tsv`",
+  gcp: "listing Google Cloud needs the package google-auth-library installed beside chant (npm install google-auth-library), which reads `gcloud auth application-default login`, or else CHANT_GCP_TOKEN set to the output of `gcloud auth print-access-token`",
+};
+
+/**
+ * Azure's message when the credential chain found no sign-in. The chain is
+ * `DefaultAzureCredential`: environment variables, workload identity,
+ * managed identity, then the `az` CLI login, Azure PowerShell and the Azure
+ * Developer CLI.
+ */
+export const NO_AZURE_SIGN_IN =
+  "no Azure sign-in was found (DefaultAzureCredential tried environment variables, managed identity and the az CLI): run `az login`, or set CHANT_AZURE_TOKEN";
 
 type AnyFn = (...args: unknown[]) => unknown;
 
-export const sdkCredentialChains: CredentialChains = {
-  async aws() {
-    const mod = await optionalPeer("@aws-sdk/credential-providers");
-    const chain = (mod.fromNodeProviderChain as AnyFn)() as () => Promise<AwsStaticCredentials>;
-    const c = await chain();
-    return { accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey, ...(c.sessionToken ? { sessionToken: c.sessionToken } : {}) };
-  },
-  async azure() {
-    const mod = await optionalPeer("@azure/identity");
-    const Ctor = mod.DefaultAzureCredential as new () => { getToken(scope: string): Promise<{ token: string } | null> };
-    const t = await new Ctor().getToken("https://management.azure.com/.default");
-    if (!t) throw new ListerConfigError("DefaultAzureCredential returned no token");
-    return t.token;
-  },
-  async gcp() {
-    const mod = await optionalPeer("google-auth-library");
-    const Ctor = mod.GoogleAuth as new (o: { scopes: string[] }) => { getAccessToken(): Promise<string | null | undefined> };
-    const t = await new Ctor({ scopes: ["https://www.googleapis.com/auth/cloud-platform.read-only"] }).getAccessToken();
-    if (!t) throw new ListerConfigError("google-auth returned no access token");
-    return t;
-  },
-};
+/** The real-cloud chains over a package importer; {@link sdkCredentialChains} uses the real one, tests a fake. */
+export function credentialChains(load: PeerImporter = importPeer): CredentialChains {
+  const peer = async (name: string, substrate: "aws" | "azure" | "gcp") => {
+    const mod = await load(name);
+    if (!mod) throw new ListerConfigError(MISSING_CREDENTIAL_PACKAGE[substrate]);
+    return mod;
+  };
+  return {
+    async aws() {
+      const mod = await peer("@aws-sdk/credential-providers", "aws");
+      const chain = (mod.fromNodeProviderChain as AnyFn)() as () => Promise<AwsStaticCredentials>;
+      const c = await chain();
+      return { accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey, ...(c.sessionToken ? { sessionToken: c.sessionToken } : {}) };
+    },
+    async azure() {
+      const mod = await peer("@azure/identity", "azure");
+      const Ctor = mod.DefaultAzureCredential as new () => { getToken(scope: string): Promise<{ token: string } | null> };
+      let t: { token: string } | null;
+      try {
+        t = await new Ctor().getToken("https://management.azure.com/.default");
+      } catch (e) {
+        const why = String((e as Error)?.message ?? e).split("\n")[0].slice(0, 200);
+        throw new ListerConfigError(`${NO_AZURE_SIGN_IN} (${why})`);
+      }
+      if (!t) throw new ListerConfigError(NO_AZURE_SIGN_IN);
+      return t.token;
+    },
+    async gcp() {
+      const mod = await peer("google-auth-library", "gcp");
+      const Ctor = mod.GoogleAuth as new (o: { scopes: string[] }) => { getAccessToken(): Promise<string | null | undefined> };
+      const t = await new Ctor({ scopes: ["https://www.googleapis.com/auth/cloud-platform.read-only"] }).getAccessToken();
+      if (!t) throw new ListerConfigError("google-auth returned no access token");
+      return t;
+    },
+  };
+}
+
+export const sdkCredentialChains: CredentialChains = credentialChains();
 
 export async function resolveAwsCredentials(
   target: { endpoint?: string; credentials?: AwsStaticCredentials },

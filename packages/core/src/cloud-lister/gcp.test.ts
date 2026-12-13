@@ -28,6 +28,7 @@ describe("listing gcp", () => {
   it("searches the project, pages, and fills the listing-result shape", async () => {
     const fake = fakeFetcher((call) => {
       const url = new URL(call.url);
+      if (url.pathname.endsWith(":searchAllIamPolicies")) return json(200, { results: [] });
       if (!url.searchParams.get("pageToken")) {
         return json(200, {
           results: [
@@ -43,7 +44,7 @@ describe("listing gcp", () => {
       { substrate: "gcp", gcp: { endpoint: ENDPOINT, token: null } },
       { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [] },
     );
-    expect(fake.calls.length).toBe(2);
+    expect(fake.calls.length).toBe(3);
     const first = new URL(fake.calls[0].url);
     expect(first.origin + first.pathname).toBe(`${ENDPOINT}/v1/projects/${PROJECT}:searchAllResources`);
     expect(first.searchParams.get("pageSize")).toBe("500");

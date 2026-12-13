@@ -1,0 +1,21 @@
+{
+  "result": [
+    {
+      "id": "8417919191cc4ea1bbfe5209f9bba7d1",
+      "ip": "192.0.2.10",
+      "comment": "cs1 office",
+      "created_on": "2026-12-13T05:45:20Z",
+      "modified_on": "2026-12-13T05:45:20Z"
+    },
+    {
+      "id": "e049dff13aee491da7c6694b83e70ffc",
+      "ip": "192.0.2.11",
+      "comment": "cs1 office",
+      "created_on": "2026-12-13T05:45:20Z",
+      "modified_on": "2026-12-13T05:45:20Z"
+    }
+  ],
+  "success": true,
+  "errors": [],
+  "messages": []
+}

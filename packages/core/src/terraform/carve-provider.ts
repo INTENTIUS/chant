@@ -126,6 +126,25 @@ export interface CarveProvider {
   /** Adopt a resource from Terraform state into chant source. */
   adopt?(resource: StateResource, params: DeferredParam[], folded: StateResource[]): AdoptedSource | null;
   /**
+   * The native property a plain (untransformed) field mapping sends this
+   * Terraform attribute to, or undefined when it has none. `carve emit
+   * --index` uses it to put a deferred input in place of the property the
+   * index node holds.
+   */
+  propertyOf?(tfType: string, tfAttr: string): string | undefined;
+  /**
+   * Native properties from a block's literal arguments, mapped the way
+   * {@link adopt} maps state attributes. `carve emit --index` runs the
+   * lexicon's identity rule on them, and fills in a property the configuration
+   * declares and the index listing does not hold.
+   */
+  declaredProps?(tfType: string, args: Record<string, unknown>): Record<string, unknown>;
+  /**
+   * The parent properties a folded sub-resource's arguments contribute, or
+   * null when this sub-resource type has no fold mapping.
+   */
+  foldProps?(subType: string, args: Record<string, unknown>): Record<string, unknown> | null;
+  /**
    * The native selector type the live (cloud→code) import filters on, e.g.
    * `AWS::S3::Bucket`. Undefined when this type has no live adoption path —
    * `carve emit --env` refuses it rather than importing the wrong thing.

@@ -163,6 +163,15 @@ export const awsCarveProvider: CarveProvider = {
   // table, so there is no advise↔emit cliff to fall off.
   emitTypes: AWS_CARVE_TYPES.map((t) => t.tfType),
   adopt: adoptAwsFromState,
+  propertyOf: (tfType, tfAttr) => {
+    const spec = awsCarveType(tfType)?.fields[tfAttr];
+    return typeof spec === "string" ? spec : undefined;
+  },
+  declaredProps: (tfType, args) => {
+    const entry = awsCarveType(tfType);
+    return entry ? applyAwsMapper(entry, args).props : {};
+  },
+  foldProps: (subType, args) => applyAwsFold(subType, args)?.props ?? null,
   // The live import filters a CloudFormation stack's template, so the selector
   // is the CFN type the carve table already records.
   liveSelectorType: (tfType) => awsCarveType(tfType)?.nativeType,

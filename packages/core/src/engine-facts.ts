@@ -56,6 +56,12 @@ export interface EngineMarkers {
   encoding: "plain" | "escaped" | "digest";
   /** `live`: read off the live object. `record`: what the engine's record says it wrote. */
   source: "live" | "record";
+  /**
+   * Absent: the values are tags or labels. Otherwise the field of an object
+   * with no tags they were read from: a comment, a description, or a
+   * metadata object (Cloudflare DNS records, lists, KV keys).
+   */
+  carrier?: "comment" | "description" | "metadata";
 }
 
 /** One cloud identifier of a node. */

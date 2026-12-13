@@ -95,6 +95,13 @@ export interface WalkOptions {
   keepIgnored?: (fullPath: string) => boolean;
   /** Directories that leave this walk, absolute. See {@link workspaceMemberDirs}. */
   excludeDirs?: readonly string[];
+  /**
+   * `chant audit --exclude`: a path (or a directory above it) this run leaves
+   * out. Nothing re-admits it, not `include`. A path it matches is reported to
+   * `onCommandExcluded` instead of being taken, and does not count toward `limit`.
+   */
+  commandExcluded?: (fullPath: string) => boolean;
+  onCommandExcluded?: (fullPath: string) => void;
 }
 
 // ── Globs ────────────────────────────────────────────────────────────────────
@@ -299,6 +306,10 @@ export function walkDiscovery(opts: WalkOptions): string[] {
         if (NEVER_ENTER.has(e.name) || excludeDirs.has(resolve(full))) continue;
         const dotSkip = e.name.startsWith(".") && !dotDirsKept.has(e.name);
         if (dotSkip && opts.takeSkippedDir?.(e.name, full)) {
+          if (opts.commandExcluded?.(full)) {
+            opts.onCommandExcluded?.(full);
+            continue;
+          }
           if (!take(full)) return false;
           continue;
         }
@@ -323,6 +334,10 @@ export function walkDiscovery(opts: WalkOptions): string[] {
           (globs?.excluded(full) ?? false);
         if (skipped && !globs?.included(full)) continue;
         if (!opts.accept(e.name, full)) continue;
+        if (opts.commandExcluded?.(full)) {
+          opts.onCommandExcluded?.(full);
+          continue;
+        }
         if (!take(full)) return false;
       }
     }

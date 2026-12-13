@@ -1,0 +1,60 @@
+{
+  "result": [
+    {
+      "created_on": "2026-12-13T05:45:19.863129Z",
+      "modified_on": "2026-12-13T05:45:20.893646Z",
+      "id": "cs1-api",
+      "tag": "d20e8927a7224dc68700a7cfc270b48a",
+      "tags": null,
+      "deployment_id": "",
+      "tail_consumers": null,
+      "logpush": false,
+      "has_assets": false,
+      "has_modules": true,
+      "etag": "f6fd5ccbe5a313f5f511b4c4c90e43c332b4a40608008ae9a079f06f82ee1735",
+      "handlers": [
+        "fetch",
+        "queue"
+      ],
+      "last_deployed_from": "terraform",
+      "compatibility_date": "2025-01-01",
+      "usage_model": "standard",
+      "routes": null
+    },
+    {
+      "created_on": "2026-06-18T04:00:55.307911Z",
+      "modified_on": "2026-09-02T00:50:24.20178Z",
+      "id": "other-app",
+      "tag": "8b0c39fbf6574a81a20a4bc11207e4fa",
+      "tags": [],
+      "deployment_id": "",
+      "tail_consumers": null,
+      "logpush": false,
+      "has_assets": true,
+      "has_modules": true,
+      "etag": "20a09dcf7c9773c24b6f3edbe94e0b0c076493d6da0915b69225c0bb8811a803",
+      "handlers": [
+        "fetch"
+      ],
+      "named_handlers": [
+        {
+          "name": "ConcurrencyGate",
+          "handlers": [
+            "class"
+          ]
+        }
+      ],
+      "last_deployed_from": "wrangler",
+      "migration_tag": "v1",
+      "compatibility_date": "2025-06-01",
+      "compatibility_flags": [
+        "nodejs_compat"
+      ],
+      "usage_model": "standard",
+      "routes": null
+    }
+  ],
+  "success": true,
+  "errors": [],
+  "messages": []
+}

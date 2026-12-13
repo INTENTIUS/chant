@@ -1,0 +1,30 @@
+{
+  "result": [
+    {
+      "id": "7a9aaf3f-97a4-40da-919d-4c09ba9428b1",
+      "name": "cs1-staff",
+      "uid": "7a9aaf3f-97a4-40da-919d-4c09ba9428b1",
+      "include": [
+        {
+          "email_domain": {
+            "domain": "example.com"
+          }
+        }
+      ],
+      "require": [],
+      "exclude": [],
+      "created_at": "2026-12-13T05:45:19Z",
+      "updated_at": "2026-12-13T05:45:19Z"
+    }
+  ],
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result_info": {
+    "page": 1,
+    "per_page": 1000,
+    "count": 1,
+    "total_count": 1,
+    "total_pages": 1
+  }
+}

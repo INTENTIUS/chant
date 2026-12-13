@@ -7,7 +7,7 @@ diataxis: reference
 ## Synopsis
 
 ```
-chant carve emit   --from <tf-dir> --select <address> (--state <tfstate> | --env <env> [--live-name <id>]) [-o <dir>]
+chant carve emit   --from <tf-dir> --select <address> (--state <tfstate> | --index <ref> [--node <id>] | --env <env> [--live-name <id>]) [-o <dir>]
 chant carve bridge --from <tf-dir> --select <address> [--apply-rewrites] [-o <dir>]
 chant carve apply  --from <tf-dir> --select <address> --env <env> [--stack <name>] [--write] [--write-source] [-o <dir>]
 chant carve status [--from <dir>] [--json]
@@ -23,9 +23,10 @@ The flow is three steps.
 
 ### 1. `carve emit` — adopt into chant source
 
-Adopts the selected resource into typed chant source and reports the boundary: every dependency edge the carve would cut. There are two adoption sources:
+Adopts the selected resource into typed chant source and reports the boundary: every dependency edge the carve would cut. There are three adoption sources:
 
 - **`--state <tfstate>` (recommended)** adopts offline, straight from the Terraform state file. This is the correct source for a Terraform-managed resource: it is created through the provider API, not CloudFormation, so it is not in any CFN stack, but its resolved attributes are in the state. No cloud call.
+- **`--index <ref>`** adopts from a node of an index when the state cannot be read. The ref is an index file or `<scope key>[@<version>]` in the project's index store, as `chant import --index` reads it. No cloud call.
 - **`--env <env>`** adopts via the live cloud->code import path (for resources already in a CloudFormation stack). It selects by native type; if the stack has several resources of that type, narrow it with `--live-name <logical-id>`. This path is exercised end to end against a real AWS endpoint by `just carve-emit-e2e` (Floci in Docker).
 
 ```
@@ -33,6 +34,26 @@ chant carve emit --from ./infra --select aws_s3_bucket.assets --state ./terrafor
 ```
 
 The state path emits a native chant Declarable with CloudFormation-style properties mapped from the Terraform attributes; attributes without a mapping are preserved in a reference comment so nothing is dropped. It covers 78 common AWS carve targets across S3, IAM, DynamoDB, SNS/SQS, Lambda, KMS, Secrets Manager, SSM, ECR, CloudWatch, Route 53, EFS, EC2 (instances + networking), autoscaling, ELBv2, RDS, ElastiCache, API Gateway, Step Functions, ACM, and ECS; advise and emit cover exactly the same AWS types. A type outside that set is refused with the supported list, the same way on both `--state` and `--env`. Kubernetes types are ranked by advise but cannot be emitted yet. Nothing is patched or applied; the resource stays at the observe position.
+
+#### Adopting from an index
+
+```
+chant carve emit --from ./infra --select aws_s3_bucket.assets --index ./index.json
+chant carve emit --from ./infra --select aws_sqs_queue.jobs --index ./index.json --node <node-id>
+```
+
+The node is written the way `chant import --index` writes it, through the lexicon's own generator; the aws lexicon sets `DeletionPolicy: Retain` on it. Then the carve's part is applied:
+
+- A deferred input becomes a parameter of the emitted source, defaulted to the value the node holds. The `chant.config.ts` scaffold declares no build parameters for it.
+- A property the block declares as a literal and the listing does not hold is taken from the Terraform source.
+- A folded sub-resource fills in only what the listing does not already hold on the parent.
+- A required property neither holds becomes a parameter to fill in.
+
+The emitted file's header names each of these.
+
+Without `--node`, emit finds the node by the lexicon's identity rule over the block's literal arguments and takes it only when exactly one node matches. It refuses, listing the candidate nodes, when no node or several match, when the identity is an expression, or when the service assigns the identifier (an SQS queue's URL, an instance id). Pass `--node <id>` in those cases. A `count` or `for_each` block and a module-nested address are refused with or without `--node`, since one node cannot stand for them.
+
+The carve manifest records `source: "index"`, the index version read (`<scope key>@<version>`) and the node, and `carve status` shows both.
 
 After emit, `chant lint ./out --lexicon aws` audits the adopted resource: advisory findings you may choose to fix, and errors that block `chant build` (e.g. a bucket with no public-access block).
 
@@ -63,7 +84,7 @@ data "kubernetes_resource" "app_config" {
 
 Rewrites follow the shape, so `kubernetes_manifest.app_config.object.metadata.name` becomes `data.kubernetes_resource.app_config.object.metadata.name`, and a reference through the resource-only `manifest` attribute resolves to `object`. A type with a dotted identity attribute and no shape is refused, with the message naming what is missing.
 
-By default it writes the proposed data sources, rewritten survivor files, and a runbook to an output directory for review. `--apply-rewrites` edits the survivor `.tf` in place. The rewrite is idempotent, and it excises the carved resource's own declaration (and any folded sub-resources) from the survivor source. Without that, the next `terraform apply` would re-create what `terraform state rm` released.
+By default it writes the proposed data sources, rewritten survivor files, and a runbook to an output directory for review. For an index emit the runbook has no `terraform state rm` step, since no state was read, and the way back is stopping before `carve apply` and leaving the patch unapplied. Its deferred inputs name the parameters of the emitted source. `--apply-rewrites` edits the survivor `.tf` in place. The rewrite is idempotent, and it excises the carved resource's own declaration (and any folded sub-resources) from the survivor source. Without that, the next `terraform apply` would re-create what `terraform state rm` released.
 
 ### 3. `carve apply` — graduate
 
@@ -77,7 +98,7 @@ It makes no cloud call. It computes the marker and the plan; you run the apply w
 
 ### 4. `carve status`
 
-Read-only. It walks the tree under `--from` for every `*.carve.json` manifest the three steps above write. Without `--from` it walks the current directory. Each carved address prints as one row with the step it has reached, so a renderer reads one list instead of guessing how deep the manifests sit.
+Read-only. It walks the tree under `--from` for every `*.carve.json` manifest the three steps above write. Without `--from` it walks the current directory. Each carved address prints as one row with the step it has reached and the source emit adopted it from (an index emit also shows the index version and node), so a renderer reads one list instead of guessing how deep the manifests sit.
 
 ```
 chant carve status --from ./infra
@@ -109,6 +130,17 @@ chant carve apply --from ./infra --select aws_s3_bucket.assets --env prod --writ
 ```
 
 At every step before 5, rollback is `terraform import aws_s3_bucket.assets <id>`.
+
+When the state cannot be read, emit from an index and skip step 3:
+
+```
+chant carve emit --from ./infra --select aws_s3_bucket.assets --index ./index.json
+chant carve bridge --from ./infra --select aws_s3_bucket.assets
+# review the runbook and apply the bridge patch to the survivors
+chant carve apply --from ./infra --select aws_s3_bucket.assets --env prod --write
+```
+
+Until `carve apply`, nothing in the cloud has changed, so rollback is stopping and leaving the bridge patch unapplied.
 
 ## Scope
 

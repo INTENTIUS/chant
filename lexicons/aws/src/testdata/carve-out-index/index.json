@@ -1,0 +1,65 @@
+{
+  "index": "v1",
+  "stamp": {
+    "source": { "kind": "cloud", "name": "behold-lister" },
+    "scope": { "kind": "cloud", "substrate": "aws", "scopeId": "123456789012", "locations": ["us-east-1"], "types": "*" },
+    "scopeKey": "cloud/aws/123456789012/0a1b2c3d4e5f",
+    "observedAt": "2026-12-01T10:00:00.000Z",
+    "digest": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+  },
+  "coverage": [{ "listedType": "*", "location": "us-east-1", "verdict": "listed" }],
+  "graph": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "aws/123456789012/us-east-1/AWS::S3::Bucket/myapp-assets-prod",
+        "kind": "AWS::S3::Bucket",
+        "lexicon": "aws",
+        "listedType": "AWS::S3::Bucket",
+        "location": "us-east-1",
+        "nativeId": "myapp-assets-prod",
+        "physicalId": "myapp-assets-prod",
+        "tags": {},
+        "attrs": {
+          "Arn": "arn:aws:s3:::myapp-assets-prod",
+          "BucketName": "myapp-assets-prod",
+          "DomainName": "myapp-assets-prod.s3.amazonaws.com",
+          "RegionalDomainName": "myapp-assets-prod.s3.us-east-1.amazonaws.com",
+          "VersioningConfiguration": { "Status": "Enabled" }
+        },
+        "facts": { "cloudIds": [{ "kind": "arn", "value": "arn:aws:s3:::myapp-assets-prod" }], "observedAt": "2026-12-01T10:00:00.000Z" }
+      },
+      {
+        "id": "aws/123456789012/us-east-1/AWS::S3::Bucket/myapp-logs",
+        "kind": "AWS::S3::Bucket",
+        "lexicon": "aws",
+        "listedType": "AWS::S3::Bucket",
+        "location": "us-east-1",
+        "nativeId": "myapp-logs",
+        "physicalId": "myapp-logs",
+        "tags": {},
+        "attrs": { "Arn": "arn:aws:s3:::myapp-logs", "BucketName": "myapp-logs" },
+        "facts": { "cloudIds": [{ "kind": "arn", "value": "arn:aws:s3:::myapp-logs" }], "observedAt": "2026-12-01T10:00:00.000Z" }
+      },
+      {
+        "id": "aws/123456789012/us-east-1/AWS::SQS::Queue/https://sqs.us-east-1.amazonaws.com/123456789012/jobs",
+        "kind": "AWS::SQS::Queue",
+        "lexicon": "aws",
+        "listedType": "AWS::SQS::Queue",
+        "location": "us-east-1",
+        "nativeId": "https://sqs.us-east-1.amazonaws.com/123456789012/jobs",
+        "physicalId": "https://sqs.us-east-1.amazonaws.com/123456789012/jobs",
+        "tags": {},
+        "attrs": {
+          "Arn": "arn:aws:sqs:us-east-1:123456789012:jobs",
+          "QueueName": "jobs",
+          "QueueUrl": "https://sqs.us-east-1.amazonaws.com/123456789012/jobs",
+          "VisibilityTimeout": 30
+        },
+        "facts": { "cloudIds": [{ "kind": "arn", "value": "arn:aws:sqs:us-east-1:123456789012:jobs" }], "observedAt": "2026-12-01T10:00:00.000Z" }
+      }
+    ],
+    "edges": [],
+    "groups": {}
+  }
+}

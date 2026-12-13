@@ -1,0 +1,13 @@
+{
+  "result": [
+    {
+      "id": "db31c6b67f244996b83ac163e8080408",
+      "pattern": "cs1-api.example.com/*",
+      "script": "cs1-api",
+      "request_limit_fail_open": false
+    }
+  ],
+  "success": true,
+  "errors": [],
+  "messages": []
+}

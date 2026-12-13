@@ -23,10 +23,11 @@
 
 import { readFileSync } from "node:fs";
 import { parseYAML } from "../yaml";
-import { buildResource, describeFailure, listedVerdict, noteTagFilter, withThrottleRetry, type ListerContext } from "./common";
+import { buildResource, describeFailure, pageLimitResponse, listedVerdict, noteTagFilter, withThrottleRetry, type ListerContext } from "./common";
 import { ListerConfigError } from "./credentials";
 import { maskKubernetesObject } from "./mask";
 import { jsonBody, type TlsOptions, type WireResponse } from "./transport";
+import type { ListedFieldManager } from "./types";
 
 export interface KubernetesTarget {
   /** The API server, e.g. `https://127.0.0.1:6443`. */
@@ -94,22 +95,39 @@ function resourcesOf(body: unknown, group: string, version: string): ServedKind[
  * Every listable kind the cluster serves: the core group's `v1`, and for each
  * other group its preferred version plus any version a requested type names.
  */
+/** Discovery that failed: by group/version (`v1` for the core group), or `*` when the group list itself failed. */
+export type DiscoveryFailures = Map<string, { verdict: "no-credentials" | "read-failed"; detail: string }>;
+
+const discoveryVerdict = (res: WireResponse) => (res.status === 401 || res.status === 403 ? ("no-credentials" as const) : ("read-failed" as const));
+
+/** The discovery failure that speaks for a requested type, if any. */
+function discoveryFailureFor(listedType: string, failures: DiscoveryFailures): { verdict: "no-credentials" | "read-failed"; detail: string } | undefined {
+  const parts = listedType.split("/");
+  const groupVersion = parts.length === 2 ? parts[0] : parts.slice(0, 2).join("/");
+  return failures.get(groupVersion) ?? (parts.length === 3 ? failures.get("*") : undefined);
+}
+
 export async function discover(
   ctx: ListerContext,
   target: KubernetesTarget,
   requested: ReadonlySet<string> | undefined,
   retryDelays?: readonly number[],
+  failures: DiscoveryFailures = new Map(),
 ): Promise<ServedKind[]> {
   const kinds: ServedKind[] = [];
   const core = await get(ctx, target, "/api/v1", undefined, retryDelays);
   if (core.status >= 400) {
-    ctx.notes.push({ code: core.status === 401 || core.status === 403 ? "no-credentials" : "read-failed", message: `discovery of the core group failed: ${k8sMessage(core)}` });
+    const verdict = discoveryVerdict(core);
+    failures.set("v1", { verdict, detail: `discovery of the core group failed: ${k8sMessage(core)}` });
+    ctx.notes.push({ code: verdict, listedType: "v1", message: `discovery of the core group failed: ${k8sMessage(core)}; none of its kinds was listed` });
   } else {
     kinds.push(...resourcesOf(jsonBody(core), "", "v1"));
   }
   const groups = await get(ctx, target, "/apis", undefined, retryDelays);
   if (groups.status >= 400) {
-    ctx.notes.push({ code: groups.status === 401 || groups.status === 403 ? "no-credentials" : "read-failed", message: `discovery of API groups failed: ${k8sMessage(groups)}` });
+    const verdict = discoveryVerdict(groups);
+    failures.set("*", { verdict, detail: `discovery of API groups failed: ${k8sMessage(groups)}` });
+    ctx.notes.push({ code: verdict, message: `discovery of API groups failed: ${k8sMessage(groups)}; no kind outside the core group was listed` });
     return kinds;
   }
   const list = (jsonBody(groups) as { groups?: Array<{ name?: string; preferredVersion?: { version?: string }; versions?: Array<{ version?: string }> }> } | undefined)?.groups ?? [];
@@ -125,7 +143,9 @@ export async function discover(
     for (const version of versions) {
       const res = await get(ctx, target, `/apis/${g.name}/${version}`, undefined, retryDelays);
       if (res.status >= 400) {
-        ctx.notes.push({ code: "read-failed", message: `discovery of ${g.name}/${version} failed: ${k8sMessage(res)}` });
+        const verdict = discoveryVerdict(res);
+        failures.set(`${g.name}/${version}`, { verdict, detail: `discovery of ${g.name}/${version} failed: ${k8sMessage(res)}` });
+        ctx.notes.push({ code: verdict, listedType: `${g.name}/${version}`, message: `discovery of ${g.name}/${version} failed: ${k8sMessage(res)}; none of its kinds was listed` });
         continue;
       }
       kinds.push(...resourcesOf(jsonBody(res), g.name, version));
@@ -151,7 +171,8 @@ export async function listKubernetes(ctx: ListerContext, target: KubernetesTarge
   const requested = scope.types === "*" ? undefined : new Set(scope.types);
   const selector = labelSelector(scope.tagFilter);
   noteTagFilter(ctx, "as a labelSelector on every LIST");
-  const served = await discover(ctx, target, requested, retryDelays);
+  const failures: DiscoveryFailures = new Map();
+  const served = await discover(ctx, target, requested, retryDelays, failures);
 
   let toList: ServedKind[];
   if (requested) {
@@ -159,8 +180,11 @@ export async function listKubernetes(ctx: ListerContext, target: KubernetesTarge
     toList = [];
     for (const t of requested) {
       const k = byType.get(t);
+      const unread = k ? undefined : discoveryFailureFor(t, failures);
       if (k) {
         toList.push(k);
+      } else if (unread) {
+        ctx.coverage.push({ listedType: t, location: "*", verdict: unread.verdict, detail: unread.detail });
       } else {
         ctx.coverage.push({ listedType: t, location: "*", verdict: "unsupported-kind", detail: "the cluster's discovery serves no listable resource of this type" });
         ctx.notes.push({ code: "no-lister", listedType: t, message: `${t} is not a listable resource on this cluster (not served by discovery, or no list verb)` });
@@ -204,8 +228,9 @@ export async function listKubernetes(ctx: ListerContext, target: KubernetesTarge
         if (k.namespaced && namespaces && (!ns || !namespaces.has(ns))) continue;
         const location = k.namespaced ? ns ?? "" : CLUSTER_LOCATION;
         const obj: Record<string, unknown> = { ...item, apiVersion: k.group === "" ? k.version : `${k.group}/${k.version}`, kind: k.kind };
-        const { managedFields: _mf, ...restMeta } = meta;
+        const { managedFields, ...restMeta } = meta;
         obj.metadata = restMeta;
+        const fieldManagers = fieldManagersOf(managedFields);
         const tags: Record<string, string> = {};
         for (const [lk, lv] of Object.entries(meta.labels ?? {})) tags[lk] = String(lv);
         found.push({
@@ -217,10 +242,12 @@ export async function listKubernetes(ctx: ListerContext, target: KubernetesTarge
           properties: withWorkloadStatus(maskKubernetesObject(obj), item, k),
           observedAt,
           labels: true,
+          ...(fieldManagers.length > 0 ? { objectFacts: { fieldManagers } } : {}),
         });
       }
       cont = body?.metadata?.continue || undefined;
       if (!cont) break;
+      if (page === MAX_PAGES - 1) failed = pageLimitResponse(MAX_PAGES);
     }
     if (failed) {
       const detail = k8sMessage(failed);
@@ -236,6 +263,34 @@ export async function listKubernetes(ctx: ListerContext, target: KubernetesTarge
     for (const r of found) ctx.resources.push(buildResource(ctx, r));
     for (const l of coverageLocations) ctx.coverage.push({ listedType: k.listedType, location: l, ...listedVerdict(scope) });
   }
+}
+
+/** Top-level fields a later toucher writes without having made the object. */
+const NON_CONTENT_FIELDS = new Set(["f:metadata", "f:status", "f:apiVersion", "f:kind"]);
+
+/**
+ * `metadata.managedFields` as names: each entry's manager, operation,
+ * subresource, and whether it owns the object's content (a top-level field
+ * other than metadata, status, apiVersion and kind). The field sets are
+ * dropped, as the whole of `managedFields` was before; what is kept is enough
+ * to tell a hand-applied object from one a controller made.
+ */
+export function fieldManagersOf(managedFields: unknown): ListedFieldManager[] {
+  if (!Array.isArray(managedFields)) return [];
+  const out: ListedFieldManager[] = [];
+  for (const e of managedFields) {
+    if (!e || typeof e !== "object") continue;
+    const entry = e as { manager?: unknown; operation?: unknown; subresource?: unknown; fieldsV1?: unknown };
+    if (typeof entry.manager !== "string" || !entry.manager) continue;
+    const fields = entry.fieldsV1 && typeof entry.fieldsV1 === "object" ? Object.keys(entry.fieldsV1 as Record<string, unknown>) : [];
+    out.push({
+      manager: entry.manager,
+      operation: typeof entry.operation === "string" ? entry.operation : "",
+      ...(typeof entry.subresource === "string" && entry.subresource ? { subresource: entry.subresource } : {}),
+      writesContent: fields.some((f) => !NON_CONTENT_FIELDS.has(f)),
+    });
+  }
+  return out;
 }
 
 /**

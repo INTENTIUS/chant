@@ -171,6 +171,53 @@ export interface IRNode {
    * is never dropped (#4521).
    */
   unmappedKind?: boolean;
+  /**
+   * Indexed nodes only: what the listing read about the object outside its
+   * properties, which typing never sees. Absent when the listing read none.
+   */
+  listedFacts?: ListedObjectFacts;
+}
+
+/**
+ * One entry of a Kubernetes object's `metadata.managedFields`, names only:
+ * the field sets themselves are not kept.
+ */
+export interface ListedFieldManager {
+  /** The field manager's name: `kubectl-client-side-apply`, `kube-controller-manager`, `Terraform`. */
+  manager: string;
+  /** `Apply` (server-side apply) or `Update`. */
+  operation: string;
+  /** `status`, `scale` and the like, when the entry was written through a subresource. */
+  subresource?: string;
+  /**
+   * True when the entry owns a top-level field other than `metadata`,
+   * `status`, `apiVersion` and `kind` (`spec`, `data`, `rules`): the
+   * manager wrote the object's content, so it is the object's author.
+   */
+  writesContent: boolean;
+}
+
+/** One role and the members it is granted to on an object (a GCP IAM policy binding). */
+export interface ListedAccessBinding {
+  role: string;
+  /** As the policy spells them: `serviceAccount:a@p.iam.gserviceaccount.com`, `user:...`, `group:...`. */
+  members: string[];
+  /** The binding's condition expression, when it has one. */
+  condition?: string;
+}
+
+/** What a listing read about one object beside its properties ({@link IRNode.listedFacts}). */
+export interface ListedObjectFacts {
+  /** Kubernetes: every field manager of the object, in `metadata.managedFields` order. */
+  fieldManagers?: ListedFieldManager[];
+  /** GCP: the object's IAM policy bindings, from the inventory's IAM policy search, sorted by role. */
+  accessBindings?: ListedAccessBinding[];
+  /**
+   * The provider's platform made the object, not a person or a tool (a
+   * Cloudflare managed ruleset, the DNS record a custom domain adds). The
+   * value is the evidence, in a sentence.
+   */
+  platformMade?: string;
 }
 
 /**

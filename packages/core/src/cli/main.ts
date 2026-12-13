@@ -230,6 +230,7 @@ Commands:
                          --tier merge-worthy|all, --fail-on merge-worthy|warning|error|none,
                          --template <file> / --theme <file> for the html report,
                          --max-files <n> to walk more than 1000 files,
+                         --exclude <glob> (repeatable) to leave paths out,
                          --preset pull-request --baseline <base.json> to report
                          only the findings a pull request adds, failing on the
                          merge-blocking ones)
@@ -250,7 +251,10 @@ Commands:
                         --from <tf-dir>   its boundary. --state <tfstate> adopts offline
                         --select <addr>   (recommended for TF-managed resources); --env
                         --state|--env     <env> adopts via live cloud import (--live-name
-                                          <logical-id> narrows a multi-resource stack).
+                        |--index          <logical-id> narrows a multi-resource stack).
+                                          --index <ref> adopts from an index node when
+                                          the state cannot be read; --node <id> names
+                                          the node when the identity cannot match it.
                                           Persists a carve manifest bridge/apply compose
                                           with; scaffolds the output dir into a buildable
                                           chant project (src/ + config + package.json).

@@ -109,7 +109,7 @@ export async function carveBridge(opts: CarveBridgeOptions): Promise<CarveBridge
     }
 
     const files = listTfFiles(opts.from).map((path) => ({ path, content: readFileSync(path, "utf-8") }));
-    plan = generateBridge(report, files, readBacks);
+    plan = generateBridge(report, files, readBacks, { source: resolved.manifest?.emit?.source });
   } catch (err) {
     if (err instanceof Hcl2JsonNotInstalled) return { ok: false, error: err.message };
     return { ok: false, error: `Failed to build the bridge: ${err instanceof Error ? err.message : String(err)}` };

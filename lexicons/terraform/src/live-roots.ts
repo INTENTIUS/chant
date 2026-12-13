@@ -48,8 +48,8 @@ export function estateOf(dir: string, binary = "choudoufu"): { estate?: string; 
   return { ...(estate ? { estate } : {}), reads: estateOutputReads(dir, binary).map((r) => r.estate) };
 }
 
-/** Where choudoufu's estate name came from: the live block, the configuration's tags, the backend key, or the root's path. */
-export type EstateSource = "explicit" | "tags" | "backend_key" | "root_path" | "none";
+/** Where choudoufu's estate name came from: the live block, `-estate` on the run, the configuration's tags, the backend key, or the root's path. */
+export type EstateSource = "explicit" | "flag" | "tags" | "backend_key" | "root_path" | "none";
 
 /** The record store choudoufu resolved, as `live-check -json` prints it. */
 export interface LiveStore {
@@ -104,14 +104,32 @@ export function parseLiveSetup(stdout: string): LiveSetup | undefined {
 
 const known = new Map<string, LiveSetup>();
 
-/** Keep what choudoufu resolved for a root's directory, for the readers below. */
-export function rememberLiveSetup(dir: string, setup: LiveSetup): void {
-  known.set(resolve(dir), setup);
+/** The cache key of a root's directory, and of one instance of it when `estate` names the run's estate. */
+const setupKey = (dir: string, estate?: string): string => (estate ? `${resolve(dir)}\u0000${estate}` : resolve(dir));
+
+/** Keep what choudoufu resolved for a root's directory, or for one instance of it run as `estate`, for the readers below. */
+export function rememberLiveSetup(dir: string, setup: LiveSetup, estate?: string): void {
+  known.set(setupKey(dir, estate), setup);
 }
 
-/** What choudoufu resolved for a root's directory in this process, if it was read. */
-export function knownLiveSetup(dir: string): LiveSetup | undefined {
-  return known.get(resolve(dir));
+/** What choudoufu resolved for a root's directory in this process, or for one instance of it run as `estate`, if it was read. */
+export function knownLiveSetup(dir: string, estate?: string): LiveSetup | undefined {
+  return known.get(setupKey(dir, estate));
+}
+
+/**
+ * A directory's setup as one instance of it runs (`-estate=<estate>` on
+ * plan, apply and live-import): the estate is the run's, and a record store
+ * whose prefix is the default namespace of the name live-check resolved
+ * (`tofu-records/<estate>/`, or none when it resolved none) moves to the
+ * run's namespace, as choudoufu keys the records of a run by its estate. A
+ * `key_prefix` the author wrote is kept.
+ */
+export function instanceSetup(setup: LiveSetup, estate: string): LiveSetup {
+  const s = setup.store;
+  const defaults = setup.estate ? [namespace(`tofu-records/${setup.estate}`)] : ["", "tofu-records/", "tofu-records//"];
+  const store = s && defaults.includes(s.prefix) ? { ...s, prefix: namespace(`tofu-records/${estate}`) } : s;
+  return { estate, estateSource: "flag", ...(store ? { store } : {}) };
 }
 
 /** For tests: forget every setup read so far. */
@@ -125,26 +143,41 @@ export function forgetLiveSetups(): void {
  * prints none (an older release, a root it cannot read, or no binary at
  * all); the caller then reads the files. A root that live-check blocks still
  * prints its setup, so the exit code is not read.
+ *
+ * `estate` names the run's estate for one instance of a directory that runs
+ * as several, its configuration declaring none. live-check takes no
+ * `-estate`, so it runs once per directory as before, and the setup comes
+ * back as that instance runs ({@link instanceSetup}), remembered by
+ * directory and estate.
  */
-export async function readLiveSetup(dir: string, options: { binary?: string; exec?: BinaryExec; env?: NodeJS.ProcessEnv } = {}): Promise<LiveSetup | undefined> {
+export async function readLiveSetup(dir: string, options: { binary?: string; exec?: BinaryExec; env?: NodeJS.ProcessEnv; estate?: string } = {}): Promise<LiveSetup | undefined> {
   const at = resolve(dir);
-  const had = known.get(at);
-  if (had) return had;
-  const exec = options.exec ?? runBinary;
-  let stdout: string;
-  try {
-    stdout = (await exec(options.binary ?? "choudoufu", ["live-check", "-json", at], at, options.env ?? process.env)).stdout;
-  } catch {
-    return undefined;
+  if (options.estate) {
+    const had = known.get(setupKey(at, options.estate));
+    if (had) return had;
   }
-  const setup = parseLiveSetup(stdout);
-  if (setup) known.set(at, setup);
-  return setup;
+  let base = known.get(at);
+  if (!base) {
+    const exec = options.exec ?? runBinary;
+    let stdout: string;
+    try {
+      stdout = (await exec(options.binary ?? "choudoufu", ["live-check", "-json", at], at, options.env ?? process.env)).stdout;
+    } catch {
+      return undefined;
+    }
+    base = parseLiveSetup(stdout);
+    if (!base) return undefined;
+    known.set(at, base);
+  }
+  if (!options.estate) return base;
+  const inst = instanceSetup(base, options.estate);
+  known.set(setupKey(at, options.estate), inst);
+  return inst;
 }
 
-/** A live root's estate: choudoufu's resolved name when it was read, else the name its files write. */
-export function resolvedEstate(dir: string, binary = "choudoufu"): string | undefined {
-  return knownLiveSetup(dir)?.estate ?? estateOf(dir, binary).estate;
+/** A live root's estate: the run's when `estate` names one, else choudoufu's resolved name when it was read, else the name its files write. */
+export function resolvedEstate(dir: string, binary = "choudoufu", estate?: string): string | undefined {
+  return estate ?? knownLiveSetup(dir)?.estate ?? estateOf(dir, binary).estate;
 }
 
 /**
@@ -231,7 +264,8 @@ export function rootBackendAttrs(dir: string, binary = "choudoufu"): Record<stri
  */
 export function liveRecordStore(dir: string, estate: string, binary = "choudoufu"): RecordStore | undefined {
   if (liveBlockText(dir, binary) === undefined) return undefined;
-  const s = knownLiveSetup(dir)?.store;
+  // An instance read as `estate` first, then the directory as live-check resolved it.
+  const s = (knownLiveSetup(dir, estate) ?? knownLiveSetup(dir))?.store;
   if (!s) return writtenRecordStore(dir, estate, binary);
   if (s.kind === "local") return { kind: "local", dir: resolve(dir, s.bucket || ".tofu-records"), prefix: s.prefix };
   if (s.kind === "s3" && s.bucket) {
@@ -250,6 +284,7 @@ const STORE_FROM: Record<string, string> = {
 
 const ESTATE_FROM: Record<EstateSource, string> = {
   explicit: "named by its live block",
+  flag: "named for this run with -estate",
   tags: "from its tofu-estate tags",
   backend_key: "from the backend key",
   root_path: "from the root's path",

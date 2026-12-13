@@ -65,6 +65,7 @@ describe("AWS carve-out table", () => {
       "aws_cognito_user_pool", "aws_appautoscaling_target",
       "aws_efs_mount_target", "aws_efs_access_point",
       "aws_sqs_queue_policy", "aws_sns_topic_policy",
+      "aws_network_acl", "aws_vpc_security_group_ingress_rule", "aws_vpc_security_group_egress_rule",
     ]) {
       expect(types.has(t)).toBe(true);
     }
@@ -94,6 +95,16 @@ describe("applyAwsMapper", () => {
     expect(mappedKeys).toContain("bucket");
     expect(mappedKeys).toContain("tags");
     expect(mappedKeys).not.toContain("force_destroy"); // stays unmapped
+  });
+
+  test("a security group rule names its group, and an ACL its VPC", () => {
+    const rule = { id: "sgr-1", security_group_id: "sg-1", ip_protocol: "tcp", from_port: 443, to_port: 443, cidr_ipv4: "10.0.0.0/16", referenced_security_group_id: "sg-2" };
+    expect(awsCarveType("aws_vpc_security_group_ingress_rule")!.nativeType).toBe("AWS::EC2::SecurityGroupIngress");
+    expect(applyAwsMapper(awsCarveType("aws_vpc_security_group_ingress_rule")!, rule).props).toEqual({ GroupId: "sg-1", IpProtocol: "tcp", FromPort: 443, ToPort: 443, CidrIp: "10.0.0.0/16", SourceSecurityGroupId: "sg-2" });
+    expect(awsCarveType("aws_vpc_security_group_egress_rule")!.nativeType).toBe("AWS::EC2::SecurityGroupEgress");
+    expect(applyAwsMapper(awsCarveType("aws_vpc_security_group_egress_rule")!, rule).props).toEqual({ GroupId: "sg-1", IpProtocol: "tcp", FromPort: 443, ToPort: 443, CidrIp: "10.0.0.0/16", DestinationSecurityGroupId: "sg-2" });
+    expect(awsCarveType("aws_network_acl")!.nativeType).toBe("AWS::EC2::NetworkAcl");
+    expect(applyAwsMapper(awsCarveType("aws_network_acl")!, { id: "acl-1", vpc_id: "vpc-1", tags: { Name: "a" } }).props).toEqual({ VpcId: "vpc-1", Tags: [{ Key: "Name", Value: "a" }] });
   });
 
   test("parses a JSON-string policy into an object", () => {

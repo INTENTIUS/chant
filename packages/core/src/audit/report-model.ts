@@ -148,6 +148,12 @@ export interface AuditReportJson {
    */
   truncated?: { limit: number; flag: string };
   /**
+   * Present when the run was given `--exclude`: the globs, and how many files
+   * they left out of every audit. Absent otherwise. An additive field, so the
+   * schema version stays.
+   */
+  excluded?: { patterns: string[]; count: number };
+  /**
    * Lexicons whose files were found but not read, because an optional parser
    * is not installed (#5083). A lexicon listed here has no findings because it
    * was skipped, not because it is clean. Absent when every lexicon was read.
@@ -329,6 +335,7 @@ export function buildReportJson(
     catalog?: Record<string, RuleMeta>;
     unclaimed?: UnclaimedFile[];
     truncated?: { limit: number; flag: string };
+    excluded?: { patterns: string[]; count: number };
     skipped?: AuditSkip[];
   } = {},
 ): AuditReportJson {
@@ -363,6 +370,7 @@ export function buildReportJson(
     })),
     unclaimed: opts.unclaimed && opts.unclaimed.length > 0 ? opts.unclaimed : undefined,
     truncated: opts.truncated,
+    excluded: opts.excluded,
     skipped: opts.skipped && opts.skipped.length > 0 ? opts.skipped : undefined,
   };
 }

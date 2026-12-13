@@ -1,0 +1,60 @@
+{
+  "result": [
+    {
+      "queue_id": "cf4b570370db40e6991ab8583c9cca02",
+      "queue_name": "cs1-jobs",
+      "settings": {
+        "delivery_delay": 0,
+        "message_retention_period": 86400
+      },
+      "created_on": "2026-12-13T05:45:17.35136Z",
+      "modified_on": "2026-12-13T05:45:17.35136Z",
+      "producers_total_count": 1,
+      "producers": [
+        {
+          "script": "cs1-api",
+          "type": "worker"
+        }
+      ],
+      "consumers_total_count": 1,
+      "consumers": [
+        {
+          "script": "cs1-api",
+          "dead_letter_queue": "cs1-jobs-dead",
+          "settings": {
+            "batch_size": 10,
+            "max_retries": 3,
+            "max_wait_time_ms": 5000,
+            "retry_delay": 0
+          },
+          "consumer_id": "42a4076759fd43fdb379f847f7cdf006",
+          "type": "worker"
+        }
+      ]
+    },
+    {
+      "queue_id": "c443a6c706f542c6b4042f679728e631",
+      "queue_name": "cs1-jobs-dead",
+      "settings": {
+        "delivery_delay": 0,
+        "message_retention_period": 86400
+      },
+      "created_on": "2026-12-13T05:45:17.770464Z",
+      "modified_on": "2026-12-13T05:45:17.770464Z",
+      "producers_total_count": 0,
+      "producers": [],
+      "consumers_total_count": 0,
+      "consumers": []
+    }
+  ],
+  "success": true,
+  "errors": null,
+  "messages": null,
+  "result_info": {
+    "page": 1,
+    "per_page": 100,
+    "count": 2,
+    "total_count": 2,
+    "total_pages": 1
+  }
+}

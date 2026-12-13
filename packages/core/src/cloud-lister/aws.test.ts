@@ -45,6 +45,9 @@ describe("signV4", () => {
 describe("listing aws", () => {
   it("lists each type per region, pages, and fills the listing-result shape", async () => {
     const fake = fakeFetcher((call) => {
+      if (call.method === "GET") {
+        return { status: 200, headers: {}, body: "<ListAllMyBucketsResult><Buckets><Bucket><Name>web-assets</Name><BucketRegion>us-east-1</BucketRegion></Bucket><Bucket><Name>logs</Name><BucketRegion>us-east-1</BucketRegion></Bucket></Buckets></ListAllMyBucketsResult>" };
+      }
       const { TypeName, NextToken } = typeOf(call);
       if (TypeName === "AWS::S3::Bucket" && !NextToken) {
         return json(200, {
@@ -75,7 +78,7 @@ describe("listing aws", () => {
     expect(result.listing).toBe("v1");
     expect(result.source).toEqual({ name: "chant-lister", version: "0.30.2" });
     expect(result.scope.types).toEqual(["AWS::RDS::DBInstance", "AWS::S3::Bucket"]);
-    expect(fake.calls.every((c) => c.url === `${ENDPOINT}/`)).toBe(true);
+    expect(fake.calls.every((c) => new URL(c.url).origin === ENDPOINT)).toBe(true);
     expect(fake.calls[0].headers.authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=test\/\d{8}\/us-east-1\/cloudcontrolapi\/aws4_request/);
     expect(fake.calls[0].headers["x-amz-target"]).toBe("CloudApiService.ListResources");
 
@@ -225,5 +228,76 @@ describe("listing aws", () => {
     ).rejects.toThrow(/needs static credentials/);
     expect(chains.count.aws).toBe(0);
     expect(fake.calls).toEqual([]);
+  });
+
+  describe("an S3 bucket is recorded under its home region", () => {
+    const xml = (body: string) => ({ status: 200, headers: { "content-type": "application/xml" }, body });
+    const listAll = (names: string[]) => json(200, { ResourceDescriptions: names.map((n) => ({ Identifier: n, Properties: JSON.stringify({ BucketName: n }) })) });
+    const bucketsXml = (rows: Array<[string, string | undefined]>) =>
+      xml(`<?xml version="1.0"?><ListAllMyBucketsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Buckets>${rows
+        .map(([n, r]) => `<Bucket><Name>${n}</Name>${r !== undefined ? `<BucketRegion>${r}</BucketRegion>` : ""}</Bucket>`)
+        .join("")}</Buckets></ListAllMyBucketsResult>`);
+    const run = (fake: ReturnType<typeof fakeFetcher>, locations: string[]) =>
+      listCloud(
+        { substrate: "aws", scopeId: "000000000000", locations, types: ["AWS::S3::Bucket"] },
+        target(),
+        { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [] },
+      );
+    const where = (r: Awaited<ReturnType<typeof run>>) => Object.fromEntries(r.resources.map((x) => [x.nativeId, x.location]));
+
+    it("lists once for two regions, files each bucket under its own, and leaves out a third region's", async () => {
+      const fake = fakeFetcher((call) => {
+        if (call.method === "POST") return listAll(["east1", "east2", "west2"]);
+        return bucketsXml([["east1", "us-east-1"], ["east2", "us-east-2"], ["west2", "us-west-2"]]);
+      });
+      const result = await run(fake, ["us-east-2", "us-east-1"]);
+      expect(fake.calls.filter((c) => c.method === "POST").length).toBe(1);
+      expect(where(result)).toEqual({ east1: "us-east-1", east2: "us-east-2" });
+      expect(result.resources.map((r) => r.id)).toEqual(["aws/000000000000/us-east-1/AWS::S3::Bucket/east1", "aws/000000000000/us-east-2/AWS::S3::Bucket/east2"]);
+      expect(result.coverage).toEqual([
+        { listedType: "AWS::S3::Bucket", location: "us-east-1", verdict: "listed" },
+        { listedType: "AWS::S3::Bucket", location: "us-east-2", verdict: "listed" },
+      ]);
+      expect(result.notes).toHaveLength(1);
+      expect(result.notes[0]).toMatchObject({ code: "out-of-scope", listedType: "AWS::S3::Bucket" });
+      expect(result.notes[0].message).toContain("us-west-2 (1)");
+    });
+
+    it("reads a bucket ListBuckets does not name with GetBucketLocation: null is us-east-1, EU is eu-west-1", async () => {
+      const fake = fakeFetcher((call) => {
+        if (call.method === "POST") return listAll(["nullish", "legacy", "plain"]);
+        const u = new URL(call.url);
+        if (u.pathname === "/") return bucketsXml([["nullish", undefined], ["legacy", ""]]);
+        if (u.pathname === "/nullish") return xml('<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/"/>');
+        if (u.pathname === "/legacy") return xml('<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">EU</LocationConstraint>');
+        if (u.pathname === "/plain") return xml('<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">us-east-2</LocationConstraint>');
+        return undefined;
+      });
+      const result = await run(fake, ["us-east-1", "eu-west-1", "us-east-2"]);
+      expect(where(result)).toEqual({ nullish: "us-east-1", legacy: "eu-west-1", plain: "us-east-2" });
+      expect(result.notes).toEqual([]);
+    });
+
+    it("records a bucket whose region read is denied as unknown, with a note, and does not fail the listing", async () => {
+      const fake = fakeFetcher((call) => {
+        if (call.method === "POST") return listAll(["ok", "denied"]);
+        const u = new URL(call.url);
+        if (u.pathname === "/") return { status: 403, headers: {}, body: "<Error><Code>AccessDenied</Code><Message>no s3:ListAllMyBuckets</Message></Error>" };
+        if (u.pathname === "/ok") return xml("<LocationConstraint>us-east-2</LocationConstraint>");
+        return { status: 403, headers: {}, body: "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>" };
+      });
+      const result = await run(fake, ["us-east-2"]);
+      expect(where(result)).toEqual({ ok: "us-east-2", denied: "unknown" });
+      expect(result.notes).toHaveLength(1);
+      expect(result.notes[0]).toMatchObject({ code: "read-failed", location: "unknown" });
+      expect(result.notes[0].message).toContain("AccessDenied");
+      expect(result.coverage).toEqual([expect.objectContaining({ location: "us-east-2", verdict: "read-failed" })]);
+    });
+
+    it("records a failed Cloud Control list under every region asked for", async () => {
+      const fake = fakeFetcher(() => json(400, { __type: "AccessDeniedException", message: "no" }));
+      const result = await run(fake, ["us-east-1", "us-east-2"]);
+      expect(result.coverage.map((c) => [c.location, c.verdict])).toEqual([["us-east-1", "no-credentials"], ["us-east-2", "no-credentials"]]);
+    });
   });
 });

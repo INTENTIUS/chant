@@ -6,9 +6,9 @@
 
 import { listedNodeId } from "./ids";
 import { readMarkers } from "./markers";
-import { maskProperties, maskTags } from "./mask";
+import { maskProperties, maskTags, redactPrincipals } from "./mask";
 import type { Transport, WireResponse } from "./transport";
-import type { CloudId, CloudScope, CoverageEntry, IndexNote, ListedResource } from "./types";
+import type { CloudId, CloudScope, CoverageEntry, IndexNote, ListedObjectFacts, ListedResource, MarkerCarrier, MarkerFact } from "./types";
 
 export interface ListerContext {
   scope: CloudScope;
@@ -30,10 +30,19 @@ export function buildResource(
     properties: Record<string, unknown>;
     observedAt: string;
     labels: boolean;
+    /** What the listing read about the object beside its properties. */
+    objectFacts?: ListedObjectFacts;
+    /** Fields read for markers when the tags hold none, in order (Cloudflare). */
+    markerFields?: ReadonlyArray<{ carrier: MarkerCarrier; values: Record<string, string> }>;
   },
 ): ListedResource {
-  const tags = maskTags(r.tags);
-  const markers = readMarkers(r.tags, { labels: r.labels });
+  const tags = redactPrincipals(maskTags(r.tags));
+  let markers: MarkerFact | undefined = readMarkers(r.tags, { labels: r.labels });
+  for (const f of r.markerFields ?? []) {
+    if (markers) break;
+    const m = readMarkers(f.values, { labels: false });
+    if (m) markers = { ...m, carrier: f.carrier };
+  }
   const cloudIds = dedupeCloudIds(r.cloudIds);
   return {
     id: listedNodeId({ substrate: ctx.scope.substrate, scopeId: ctx.scope.scopeId, location: r.location, listedType: r.listedType, nativeId: r.nativeId }),
@@ -42,9 +51,9 @@ export function buildResource(
     nativeId: r.nativeId,
     cloudIds,
     tags,
-    properties: maskProperties(r.properties),
+    properties: redactPrincipals(maskProperties(r.properties)),
     observedAt: r.observedAt,
-    facts: { ...(markers ? { markers } : {}), cloudIds, observedAt: r.observedAt },
+    facts: { ...(markers ? { markers } : {}), cloudIds, observedAt: r.observedAt, ...redactPrincipals(r.objectFacts ?? {}) },
   };
 }
 
@@ -95,6 +104,15 @@ export function describeFailure(res: WireResponse, code?: string, message?: stri
   if (code) parts.push(code);
   if (message) parts.push(message.length > 300 ? `${message.slice(0, 300)}...` : message);
   return parts.join(": ");
+}
+
+/**
+ * A stand-in failed response for a paged read that hit its page limit with
+ * more to read: the objects it did read are not the whole type, so the
+ * type's coverage is `read-failed`, never `listed`.
+ */
+export function pageLimitResponse(pages: number): WireResponse {
+  return { status: 599, headers: {}, body: JSON.stringify({ __type: "PageLimitReached", reason: "PageLimitReached", message: `stopped after ${pages} pages with more to read` }) };
 }
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

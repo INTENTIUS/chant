@@ -23,16 +23,19 @@ import { listAws, type AwsTarget } from "./aws";
 import { listAzure, type AzureTarget } from "./azure";
 import { listGcp, type GcpTarget } from "./gcp";
 import { listKubernetes, type KubernetesTarget } from "./kubernetes";
+import { CLOUDFLARE_API, listCloudflare, type CloudflareTarget } from "./cloudflare";
 import { sdkCredentialChains, type CredentialChains } from "./credentials";
 import { Transport, type Fetcher, type TlsOptions, type TransportOptions } from "./transport";
 import type { CloudScope, ListingResult } from "./types";
 
-export type { CloudScope, ListingResult, ListedResource, CoverageEntry, IndexNote, CloudId, ListedFacts, MarkerFact, Substrate, TagFilter } from "./types";
+export type { CloudScope, ListingResult, ListedResource, CoverageEntry, IndexNote, CloudId, ListedFacts, MarkerFact, Substrate, TagFilter, ListedObjectFacts, ListedFieldManager, ListedAccessBinding } from "./types";
 export type { AwsTarget } from "./aws";
 export type { AzureTarget } from "./azure";
 export type { GcpTarget } from "./gcp";
 export type { KubernetesTarget } from "./kubernetes";
-export { kubeTargetFromKubeconfig, workloadStatusView } from "./kubernetes";
+export type { CloudflareTarget } from "./cloudflare";
+export { CLOUDFLARE_KINDS, type CloudflareKind } from "./cloudflare-kinds";
+export { fieldManagersOf, kubeTargetFromKubeconfig, workloadStatusView } from "./kubernetes";
 export type { WorkloadStatus } from "./kubernetes";
 export { ListerConfigError } from "./credentials";
 export { MutatingCallRefused, READ_OPERATIONS } from "./guard";
@@ -46,7 +49,8 @@ export type SubstrateTarget =
   | { substrate: "aws"; aws: AwsTarget }
   | { substrate: "azure"; azure: AzureTarget }
   | { substrate: "gcp"; gcp: GcpTarget }
-  | { substrate: "kubernetes"; kubernetes: KubernetesTarget };
+  | { substrate: "kubernetes"; kubernetes: KubernetesTarget }
+  | { substrate: "cloudflare"; cloudflare: CloudflareTarget };
 
 export interface ListOptions {
   /** Replaces the network (tests). */
@@ -90,6 +94,8 @@ function endpointAndTls(target: SubstrateTarget): { endpoint?: string; tls?: Tls
       return { endpoint: target.gcp.endpoint, tls: target.gcp.tls };
     case "kubernetes":
       return { endpoint: target.kubernetes.server, tls: target.kubernetes.tls };
+    case "cloudflare":
+      return { endpoint: target.cloudflare.endpoint ?? CLOUDFLARE_API, tls: target.cloudflare.tls };
   }
 }
 
@@ -122,12 +128,15 @@ export async function listCloud(scope: CloudScope, target: SubstrateTarget, opti
     case "kubernetes":
       await listKubernetes(ctx, target.kubernetes, options.retryDelays);
       break;
+    case "cloudflare":
+      await listCloudflare(ctx, target.cloudflare, options.retryDelays);
+      break;
   }
   sortResult(ctx);
   return {
     listing: "v1",
     source: { name: "chant-lister", version: options.version ?? "unknown" },
-    scope: canonical,
+    scope: ctx.scope,
     startedAt,
     completedAt: now().toISOString(),
     resources: ctx.resources,

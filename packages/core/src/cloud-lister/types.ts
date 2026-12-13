@@ -15,7 +15,10 @@
  *  - every resource gets the path-style id the ruling names (Q2),
  *    `<substrate>/<scopeId>/<location>/<listedType>/<nativeId>` (packages/core/src/cloud-lister/ids.ts);
  *  - `facts` carries only what a cloud listing can read: `markers` (from tags
- *    and labels), `cloudIds` and `observedAt`. `ownership`, `ownedBy` and
+ *    and labels), `cloudIds` and `observedAt`, and what was read about the
+ *    object beside its properties (Kubernetes `fieldManagers`, GCP
+ *    `accessBindings`), which typing puts on the node as `listedFacts`.
+ *    `ownership`, `ownedBy` and
  *    `recordVersions` stay absent, because they are relative to an estate or
  *    stack and a record the lister never reads;
  *  - properties, tags and every string under them are masked before the
@@ -23,9 +26,12 @@
  */
 
 import type { UnobservedReason } from "../observation";
+import type { ListedObjectFacts } from "../graph-ir";
+
+export type { ListedAccessBinding, ListedFieldManager, ListedObjectFacts } from "../graph-ir";
 
 /** The four substrates the lister reads, one per run (ruling Q6). */
-export type Substrate = "aws" | "azure" | "gcp" | "kubernetes";
+export type Substrate = "aws" | "azure" | "gcp" | "kubernetes" | "cloudflare";
 
 /** A tag or label filter: every pair must match. */
 export type TagFilter = Readonly<Record<string, string>>;
@@ -44,6 +50,14 @@ export interface CloudScope {
   /** Types as the inventory API names them, sorted and deduplicated, or `"*"`. */
   types: readonly string[] | "*";
   tagFilter?: TagFilter;
+  /**
+   * GCP, filled by the lister: the project's id and number. Asset names
+   * carry the number for some types (`//logging.googleapis.com/projects/123456789012/...`)
+   * and the id for others (`//pubsub.googleapis.com/projects/my-project/...`),
+   * so a consumer equates the two from here. Not part of the scope key.
+   */
+  projectId?: string;
+  projectNumber?: string;
 }
 
 /**
@@ -69,7 +83,10 @@ export interface IndexNote {
     | "read-failed"      // a call failed after retries
     | "no-credentials"   // the call was refused for its credentials
     | "default-types"    // AWS with types "*": a fixed default set was listed
-    | "tag-filter";      // a tag filter narrows every entry to `filtered`
+    | "tag-filter"       // a tag filter narrows every entry to `filtered`
+    | "out-of-scope"     // AWS: objects whose home region is not among the regions asked for were left out
+    | "orphaned-child"   // GCP: child rows whose parent is not in the listing were left out
+    | "import-id";       // which cloud id to import, where the native id is not importable
   message: string;
   listedType?: string;
   location?: string;
@@ -78,6 +95,12 @@ export interface IndexNote {
 }
 
 /**
+ * To import an object, use its `import-id`. Every AWS and Azure row carries
+ * one. For an Azure role assignment it is ARM's spelling
+ * (`.../Microsoft.Authorization/roleAssignments/<guid>`), while the native id
+ * and the `provider-id`s keep the authorization table's `RoleAssignments`
+ * spelling, which a provider refuses on import.
+ *
  * A cloud id, kinds as chant#4520 ruled them (`EngineFacts.cloudIds`):
  * `arn` for an ARN, `import-id` for Cloud Control's identifier (what
  * `declaredIdentifier` builds and an import takes), `provider-id` for an ARM
@@ -96,10 +119,15 @@ export interface MarkerFact {
   address?: string;
   encoding: "plain" | "escaped" | "digest";
   source: "live";
+  /** Absent: read off tags or labels. Otherwise the field the object has in place of tags (Cloudflare). */
+  carrier?: MarkerCarrier;
 }
 
+/** A field read for markers on an object with no tags: a DNS record's comment, a list's description, a KV key's metadata. */
+export type MarkerCarrier = "comment" | "description" | "metadata";
+
 /** The facts a cloud listing can supply (ruling Q1: one nested object). */
-export interface ListedFacts {
+export interface ListedFacts extends ListedObjectFacts {
   markers?: MarkerFact;
   cloudIds: CloudId[];
   observedAt: string;
@@ -111,7 +139,11 @@ export interface ListedResource {
   id: string;
   listedType: string;
   location: string;
-  /** Cloud Control `Identifier`, the ARM id, the asset `name`, `namespace/name` or `name` for Kubernetes. */
+  /**
+   * Cloud Control `Identifier`, the ARM id as the Resource Graph table spells it,
+   * the asset `name`, `namespace/name` or `name` for Kubernetes. An identity,
+   * not necessarily what an import takes: import the `import-id` in `cloudIds`.
+   */
   nativeId: string;
   cloudIds: CloudId[];
   tags: Record<string, string>;

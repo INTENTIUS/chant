@@ -104,7 +104,17 @@ export interface RootRun {
   dir: string;
   env?: NodeJS.ProcessEnv;
   exec?: BinaryExec;
+  /**
+   * choudoufu only: the run's estate for one instance of a directory that
+   * runs as several, its configuration declaring none. `plan` and `apply`
+   * carry it as `-estate=<name>`; `show` takes none, and reads the plan file,
+   * which records it. Unset, no `-estate` is passed.
+   */
+  estate?: string;
 }
+
+/** `-estate=<name>` for a root run as one instance, else nothing. */
+const estateArgs = (r: Pick<RootRun, "estate">): string[] => (r.estate ? [`-estate=${r.estate}`] : []);
 
 const ran = async (r: RootRun, args: string[], label: string): Promise<{ stdout: string; out: string }> => {
   const exec = r.exec ?? runBinary;
@@ -149,7 +159,7 @@ export interface PlanRead {
 }
 
 async function planAndShow(r: RootRun, planArgs: string[], planFile: string): Promise<PlanRead> {
-  const plan = await ran(r, ["plan", "-input=false", "-no-color", ...planArgs, `-out=${planFile}`], "plan");
+  const plan = await ran(r, ["plan", "-input=false", "-no-color", ...estateArgs(r), ...planArgs, `-out=${planFile}`], "plan");
   const show = await ran(r, ["show", "-json", planFile], "show -json");
   let json: unknown;
   try {
@@ -196,7 +206,7 @@ export async function planCopy(
 
 /** Apply a saved plan, and nothing else: `apply -input=false -no-color <plan>`. */
 export async function applyPlanFile(r: RootRun & { planFile: string; lockTimeout?: string | false }): Promise<void> {
-  await ran(r, ["apply", "-input=false", "-no-color", ...lockTimeoutArgs("apply", r.lockTimeout ?? DEFAULT_LOCK_TIMEOUT, r.env ?? process.env), r.planFile], "apply");
+  await ran(r, ["apply", "-input=false", "-no-color", ...estateArgs(r), ...lockTimeoutArgs("apply", r.lockTimeout ?? DEFAULT_LOCK_TIMEOUT, r.env ?? process.env), r.planFile], "apply");
 }
 
 // ── the gate around them ────────────────────────────────────────────────────

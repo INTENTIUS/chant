@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { typeListing, type ListingLexicon, type ListingResult } from "@intentius/chant/lifecycle/type-listing";
 import { MASKED } from "@intentius/chant/deep-observation";
-import { azureKindForListedType, azureListedTypeForKind, azureListedTypeIndex } from "./listed-types";
+import { azureKindForListedType, azureListedTypeForKind, azureListedTypeIndex, azureUnlistedChildTypes } from "./listed-types";
 import { azurePlugin } from "./plugin";
 
 const here = import.meta.dirname;
@@ -23,7 +23,7 @@ const listing = JSON.parse(readFileSync(join(here, "testdata", "indexed", "listi
 const azure: ListingLexicon = {
   name: azurePlugin.name,
   deepNormalizationHooks: azurePlugin.deepNormalizationHooks,
-  listedTypes: { ...azurePlugin.listedTypes!, kindFor: (t) => azureKindForListedType(t, INDEX) },
+  listedTypes: { ...azurePlugin.listedTypes!, kindFor: (t) => azureKindForListedType(t, INDEX), unlistedChildTypes: (t) => azureUnlistedChildTypes(t, INDEX) },
 };
 
 describe("Resource Graph types to azure kinds", () => {
@@ -64,5 +64,47 @@ describe("the azure fixture listing as typed nodes", () => {
   it("masks a secret on an unmapped node too", () => {
     const w = doc.graph.nodes.find((n) => n.unmappedKind)!;
     expect((w.attrs.properties as Record<string, unknown>).connectionString).toBe(MASKED);
+  });
+});
+
+describe("children Resource Graph returns no row for", () => {
+  // Parents as a real read of a small estate listed them: a storage account
+  // whose container and a Service Bus namespace whose queues were declared
+  // and existed, but had no row.
+  const SUB = "00000000-0000-0000-0000-000000000000";
+  const row = (listedType: string, nativeId: string) => ({ listedType, location: "eastus2", nativeId, cloudIds: [], tags: {}, properties: {}, observedAt: "2026-12-13T05:07:53.138Z" });
+  const small: ListingResult = {
+    listing: "v1",
+    scope: { substrate: "azure", scopeId: SUB, locations: "*", types: "*" },
+    startedAt: "2026-12-13T05:07:53.138Z",
+    completedAt: "2026-12-13T05:07:54.052Z",
+    resources: [
+      row("microsoft.storage/storageaccounts", `/subscriptions/${SUB}/resourceGroups/cs1-rg/providers/Microsoft.Storage/storageAccounts/cs105e257data`),
+      row("microsoft.servicebus/namespaces", `/subscriptions/${SUB}/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-05e257-bus`),
+      row("microsoft.network/virtualnetworks", `/subscriptions/${SUB}/resourceGroups/cs1-rg/providers/Microsoft.Network/virtualNetworks/vnet`),
+      row("microsoft.network/virtualnetworks/subnets", `/subscriptions/${SUB}/resourceGroups/cs1-rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/apps`),
+      row("microsoft.resources/subscriptions", `/subscriptions/${SUB}`),
+    ],
+    coverage: [{ listedType: "*", location: "*", verdict: "listed" }],
+    notes: [],
+  };
+  const doc = typeListing(small, [azure]);
+  const unsupported = new Map(doc.coverage.filter((c) => c.verdict === "unsupported-kind").map((c) => [c.listedType, c.detail]));
+
+  it("marks each child type of a listed parent not listed, by the lexicon's kinds", () => {
+    expect(unsupported.get("microsoft.servicebus/namespaces/queues")).toBe("a child of microsoft.servicebus/namespaces the listing does not return as a row; not listed");
+    expect(unsupported.has("microsoft.storage/storageaccounts/blobservices/containers")).toBe(true);
+    expect(doc.coverage[0]).toEqual({ listedType: "*", location: "*", verdict: "listed" });
+  });
+
+  it("leaves out a child type the listing returned rows for, and resource groups, which it reads as rows", () => {
+    expect(unsupported.has("microsoft.network/virtualnetworks/subnets")).toBe(false);
+    expect(unsupported.has("microsoft.resources/subscriptions/resourcegroups")).toBe(false);
+  });
+
+  it("names the children once per parent in a needs-parent note", () => {
+    const notes = (doc.notes ?? []).filter((n) => n.kind === "needs-parent");
+    expect(notes.map((n) => n.listedType)).toEqual(expect.arrayContaining(["microsoft.servicebus/namespaces", "microsoft.storage/storageaccounts"]));
+    expect(notes.find((n) => n.listedType === "microsoft.servicebus/namespaces")!.message).toContain("microsoft.servicebus/namespaces/queues");
   });
 });

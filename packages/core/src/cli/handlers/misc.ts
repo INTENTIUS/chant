@@ -164,6 +164,7 @@ export async function runAudit(ctx: CommandContext): Promise<number> {
     theme,
     toolVersion: CHANT_VERSION,
     maxFiles,
+    exclude: args.exclude,
     ...presetArgs,
   });
   printAuditResult(result);
