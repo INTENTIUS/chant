@@ -45,7 +45,7 @@ A policy for the types you name:
   "Version": "2012-10-17",
   "Statement": [
     { "Effect": "Allow", "Action": ["cloudformation:ListResources"], "Resource": "*" },
-    { "Effect": "Allow", "Action": ["s3:ListAllMyBuckets", "s3:GetBucketTagging", "iam:ListRoles", "iam:ListRoleTags"], "Resource": "*" }
+    { "Effect": "Allow", "Action": ["s3:ListAllMyBuckets", "s3:GetBucketTagging", "iam:ListRoles", "iam:ListRoleTags", "iam:ListOpenIDConnectProviders", "iam:GetOpenIDConnectProvider"], "Resource": "*" }
   ]
 }
 ```
