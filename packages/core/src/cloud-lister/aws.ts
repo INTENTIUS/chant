@@ -54,6 +54,7 @@ export const DEFAULT_AWS_TYPES: readonly string[] = [
   "AWS::Events::EventBus",
   "AWS::IAM::InstanceProfile",
   "AWS::IAM::ManagedPolicy",
+  "AWS::IAM::OIDCProvider",
   "AWS::IAM::Role",
   "AWS::IAM::User",
   "AWS::KMS::Key",
