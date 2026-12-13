@@ -73,7 +73,8 @@ describe("listing azure", () => {
       { substrate: "azure", azure: { endpoint: ENDPOINT, token: "static-token" } },
       { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [] },
     );
-    expect(fake.calls.length).toBe(3);
+    // Two pages of Resources, then role assignments and custom role definitions.
+    expect(fake.calls.length).toBe(4);
     expect(fake.calls[0].url).toBe(`${ENDPOINT}/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`);
     expect(fake.calls[0].headers.authorization).toBe("Bearer static-token");
 
@@ -121,7 +122,9 @@ describe("listing azure", () => {
     expect(result.coverage).toEqual([
       { listedType: "*", location: "*", verdict: "no-credentials", detail: "HTTP 401: InvalidAuthenticationToken: The access token is invalid." },
       { listedType: "microsoft.authorization/roleassignments", location: "*", verdict: "no-credentials", detail: expect.stringContaining("not listed") },
+      { listedType: "microsoft.authorization/roledefinitions", location: "*", verdict: "no-credentials", detail: expect.stringContaining("InvalidAuthenticationToken") },
     ]);
+    expect(fake.calls).toHaveLength(1);
     expect(result.notes[0].code).toBe("no-credentials");
   });
 

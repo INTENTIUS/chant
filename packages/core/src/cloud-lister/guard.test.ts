@@ -139,8 +139,8 @@ describe("every call a lister makes is on the allowlist", () => {
       { substrate: "azure", azure: { endpoint: "https://localhost:4577", token: "static" } },
       { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [], onSend },
     );
-    // Resources with ResourceContainers, then AuthorizationResources: both are Resource Graph queries.
-    expect(fake.calls.length).toBe(2);
+    // Resources with ResourceContainers, then AuthorizationResources for role assignments and for custom role definitions: all Resource Graph queries.
+    expect(fake.calls.length).toBe(3);
   });
 
   it("gcp", async () => {
