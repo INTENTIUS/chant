@@ -58,6 +58,8 @@ The built-in `Reader` role on the subscription. Resource Graph returns only the 
 
 A run reads three tables: `Resources`, `ResourceContainers` (resource groups and the subscription's own row, `microsoft.resources/subscriptions`), and `AuthorizationResources`, the only table that holds role assignments. A role assignment is kept when its scope is a listed object or sits under one. Its native id is spelled as the table spells it (`.../Microsoft.Authorization/RoleAssignments/<guid>`), with ARM's spelling (`roleAssignments`) beside it as an `import-id`. When the subscription's row is not in the listing (a location or tag filter), assignments on objects outside the listing are left out, and an exact coverage entry for `microsoft.authorization/roleassignments` says `filtered`.
 
+A second `AuthorizationResources` query reads custom role definitions (`microsoft.authorization/roledefinitions` with `properties.type` of `CustomRole`) and keeps each one whose assignable scopes include the subscription or a scope under it. Built-in roles belong to the platform and stay out of the listing. A definition's native id keeps the table's spelling (`.../Microsoft.Authorization/RoleDefinitions/<guid>`), with ARM's `roleDefinitions` spelling as its `import-id`, and its coverage is an exact entry for the type. `Reader` includes `Microsoft.Authorization/roleAssignments/read` and `Microsoft.Authorization/roleDefinitions/read`, the two reads these queries need.
+
 ```sh
 az role assignment create --assignee <principal-id> --role Reader --scope /subscriptions/<subscription-id>
 ```
