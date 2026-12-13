@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { listCloud } from "./index";
-import { enableCommand, labelQuery } from "./gcp";
+import { enableCommand, labelQuery, UNSEARCHABLE_DETAIL } from "./gcp";
 import { fakeFetcher, json, refusingChains, steppingClock } from "./fakes";
 
 const PROJECT = "plc-corpus";
@@ -60,7 +60,8 @@ describe("listing gcp", () => {
     const topic = result.resources.find((r) => r.nativeId === TOPIC)!;
     expect(topic.location).toBe("global");
     expect((topic.properties.additionalAttributes as Record<string, unknown>).secretValue).toBe("<masked>");
-    expect(result.coverage).toEqual([{ listedType: "*", location: "*", verdict: "listed" }]);
+    expect(result.coverage.find((c) => c.listedType === "storage.googleapis.com/Bucket")).toEqual({ listedType: "storage.googleapis.com/Bucket", location: "*", verdict: "listed" });
+    expect(result.coverage.find((c) => c.listedType === "*")).toEqual({ listedType: "*", location: "*", verdict: "unsupported-kind", detail: UNSEARCHABLE_DETAIL });
   });
 
   it("filters locations after the search and puts types and labels in the request", async () => {
