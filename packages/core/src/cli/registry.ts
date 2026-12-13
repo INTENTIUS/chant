@@ -113,6 +113,8 @@ export interface ParsedArgs {
   selectAddress?: string;
   /** `chant carve emit --live-name <logicalId>` — CFN logical ID for live adoption */
   liveName?: string;
+  /** `chant carve emit --index <ref> --node <id>` (#5629): the index node to adopt. */
+  carveNode?: string;
   /** `chant carve bridge --apply-rewrites` — write rewritten survivor .tf in place */
   applyRewrites?: boolean;
   /** `chant carve apply --stack <name>` — ownership-marker stack for graduation */
@@ -574,6 +576,8 @@ export interface ParsedArgs {
   failOn?: string;
   /** `chant audit --max-files <n>` (#2528) — files the local walk takes before it stops (default 1000). */
   maxFiles?: number;
+  /** `chant audit --exclude <glob>` (repeatable) — paths the audit leaves out, relative to the audited path. */
+  exclude?: string[];
   /** `chant audit|lint --preset <name>` (#5118) — a named rule set and severity floor, `pull-request` today. */
   preset?: string;
   /** `chant audit|lint --baseline <file>` (#5118) — the same command's JSON or SARIF report on the base; only new findings are reported. */

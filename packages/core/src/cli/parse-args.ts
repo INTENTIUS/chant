@@ -342,6 +342,10 @@ export function parseArgs(args: string[]): ParsedArgs {
       result.selectAddress = args[++i];
     } else if (arg === "--live-name") {
       result.liveName = args[++i];
+    } else if (arg === "--node") {
+      // #5629 — `chant carve emit --index <ref> --node <id>`: the index node to adopt.
+      result.carveNode = args[++i];
+      if (!result.carveNode || result.carveNode.startsWith("-")) throw new Error("--node needs an index node id: --node <id>");
     } else if (arg === "--apply-rewrites") {
       result.applyRewrites = true;
     } else if (arg === "--stack") {
@@ -428,6 +432,10 @@ export function parseArgs(args: string[]): ParsedArgs {
     } else if (arg === "--max-files") {
       // Validated by the audit handler, like `--limit` below.
       result.maxFiles = Number(args[++i]);
+    } else if (arg === "--exclude") {
+      const value = args[++i];
+      if (value === undefined || value === "" || value.startsWith("-")) throw new Error("--exclude needs a glob: --exclude <glob>");
+      (result.exclude ??= []).push(value);
     } else if (arg === "--theme") {
       result.theme = args[++i];
     } else if (arg === "--stacks") {

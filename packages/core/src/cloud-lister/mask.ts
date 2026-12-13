@@ -19,6 +19,7 @@
  *  - any tag or label whose key matches the patterns.
  */
 
+import { createHash } from "node:crypto";
 import { isReferenceField, isSensitiveKey, podSecretNameView, SENSITIVE_KEY_PATTERNS } from "../sensitive-key";
 
 export { isSensitiveKey, SENSITIVE_KEY_PATTERNS };
@@ -147,4 +148,42 @@ export function maskKubernetesObject(obj: Record<string, unknown>, options: Mask
     if (view) masked.argoCluster = view;
   }
   return masked;
+}
+
+/**
+ * People are personal data, so a listing never stores who they are. A policy
+ * member of a person or a person's group (`user:`, `group:`, `domain:`, and
+ * their `deleted:` forms) keeps its member type and becomes
+ * `<type>:redacted-<12 hex>`, the first 12 hex of sha256 over the lowercased
+ * identity, so two grants to one person still compare equal and no address
+ * survives. A string that is a whole email address is redacted the same way
+ * (`redacted-<12 hex>`), unless it is a service account's: service account
+ * emails are resource names, needed to pair IAM members, and stay whole, as
+ * `serviceAccount:` members do.
+ */
+const PERSON_MEMBER = /^((?:deleted:)?(?:user|group|domain)):(.+)$/i;
+const EMAIL = /^[^\s@:/]+@[^\s@:/]+\.[^\s@:/]+$/;
+const SERVICE_ACCOUNT_EMAIL = /@[^@]*\.gserviceaccount\.com$/i;
+
+const shortHash = (s: string): string => createHash("sha256").update(s.trim().toLowerCase(), "utf8").digest("hex").slice(0, 12);
+
+/** One string with a person's identity redacted, or the string as it was. */
+export function redactPrincipal(value: string): string {
+  const m = PERSON_MEMBER.exec(value);
+  if (m) {
+    const who = m[2]!.split("?uid=")[0]!;
+    return `${m[1]}:redacted-${shortHash(who)}`;
+  }
+  if (EMAIL.test(value) && !SERVICE_ACCOUNT_EMAIL.test(value)) return `redacted-${shortHash(value)}`;
+  return value;
+}
+
+/** A deep copy with every string passed through {@link redactPrincipal}. */
+export function redactPrincipals<T>(value: T): T {
+  if (typeof value === "string") return redactPrincipal(value) as T;
+  if (Array.isArray(value)) return value.map((v) => redactPrincipals(v)) as T;
+  if (value === null || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = redactPrincipals(v);
+  return out as T;
 }

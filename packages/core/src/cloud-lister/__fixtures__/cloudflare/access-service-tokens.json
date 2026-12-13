@@ -1,0 +1,26 @@
+{
+  "result": [
+    {
+      "client_id": "1ba1d4bd95388f83de8750003d345b13.access",
+      "created_at": "2026-12-13T05:45:18Z",
+      "expires_at": "2027-12-13T05:45:18Z",
+      "id": "eeaa6320-830f-4223-bb04-2d7584ff6bd3",
+      "name": "cs1-ci",
+      "updated_at": "2026-12-13T05:45:18Z",
+      "duration": "8760h",
+      "client_secret_version": 1,
+      "enabled": true,
+      "tags": {}
+    }
+  ],
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result_info": {
+    "page": 1,
+    "per_page": 1000,
+    "count": 1,
+    "total_count": 1,
+    "total_pages": 1
+  }
+}

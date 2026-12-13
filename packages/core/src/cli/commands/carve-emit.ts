@@ -7,24 +7,30 @@
  *     (`chant import --from <env>` machinery — cloud→code, read-only export),
  *  3. writes a boundary report.
  *
+ * The resource's shape comes from one of three sources: the Terraform state
+ * (`--state`), a live CloudFormation import (`--env`), or a node of an index
+ * (`--index`, for a resource whose state cannot be read; ./carve-emit-index.ts).
+ *
  * It does not patch the surviving Terraform or apply anything — that is the
  * boundary-bridging and apply-graduation work (later PRs). This lands the
  * resource at the observe position: emitted, reversible, nothing mutated.
  */
 
 import { existsSync, statSync, writeFileSync, mkdirSync } from "fs";
-import { basename, join, resolve } from "path";
+import { basename, dirname, join, resolve } from "path";
 import { cdkNotSupported, isCloudAssembly } from "../../cdk/assembly";
-import { parseTerraformDir, Hcl2JsonNotInstalled } from "../../terraform/parse";
+import { parseTerraformEstate, Hcl2JsonNotInstalled } from "../../terraform/parse";
 import { boundaryReport, deferredParamName, type CarveReport } from "../../terraform/carve";
 import { carveEmitTypes, resolveTier } from "../../terraform/tier-map";
 import { resolveEmitProvider } from "../../terraform/carve-provider";
 import { readStateResource, type StateResource } from "../../terraform/state";
-import { writeCarveManifest, type CarveManifest } from "../../terraform/manifest";
+import { writeCarveManifest, type CarveEmitSource, type CarveIndexSource, type CarveManifest } from "../../terraform/manifest";
 import { adoptFromState, type DeferredParam, type FoldedContribution } from "../../terraform/adopt-state";
 import { generateTsConfig, getChantVersion, lexiconDependencyRange, SCAFFOLD_DEV_DEPENDENCIES } from "./init";
 import type { LexiconPlugin, ResourceSelector } from "../../lexicon";
 import type { ImportResult, LiveImportOptions } from "./import";
+import type { Hcl2JsonTree } from "../../terraform/types";
+import { adoptFromIndex, blockArguments, resourceBlock, type BlockArguments } from "./carve-emit-index";
 
 export interface CarveEmitOptions {
   /** Terraform estate directory (`--from`). */
@@ -42,6 +48,14 @@ export interface CarveEmitOptions {
   liveName?: string;
   /** Opt-in `.tfstate` for instance counts (`--state`). */
   statePath?: string;
+  /**
+   * An index to adopt from when the state cannot be read (`--index`): a file
+   * of index documents, or `<scope key>[@<version>]` in the project's index
+   * store, as `chant import --index` reads it.
+   */
+  index?: string;
+  /** The index node to adopt (`--node`), skipping the identity match. */
+  node?: string;
   /** Output directory for the emitted source (`--output`). */
   output?: string;
   /** Write the boundary report JSON here (`--report`). */
@@ -62,7 +76,11 @@ export interface CarveEmitResult {
   /** The selector used for the live adoption, for transparency (cloud path). */
   selector?: ResourceSelector;
   /** How the resource was adopted. */
-  source?: "tfstate" | "live";
+  source?: CarveEmitSource;
+  /** With `source: "index"`: the index version and node adopted. */
+  index?: CarveIndexSource;
+  /** Notes from writing the index node (`--index`). */
+  warnings?: string[];
   /** Emitted file path(s). */
   emittedFiles?: string[];
   /** Project files scaffolded around the emitted source (config, package.json). */
@@ -80,8 +98,34 @@ export async function carveEmit(opts: CarveEmitOptions, deps: CarveEmitDeps): Pr
   if (!opts.select) return { ok: false, error: "chant carve emit requires --select <tf-address>" };
   // Adoption source: --state adopts offline from tfstate (correct for a
   // Terraform-managed resource); --env adopts via the live cloud import path.
-  if (!opts.statePath && !opts.env) {
-    return { ok: false, error: "chant carve emit requires --state <tfstate> (offline, recommended) or --env <environment>" };
+  const sources = [opts.statePath && "--state", opts.env && "--env", opts.index && "--index"].filter(Boolean);
+  if (sources.length === 0) {
+    return {
+      ok: false,
+      error: "chant carve emit requires --state <tfstate> (offline, recommended), --index <ref> (when the state cannot be read) or --env <environment>",
+    };
+  }
+  if (opts.index && sources.length > 1) {
+    return { ok: false, error: `chant carve emit takes one adoption source; got ${sources.join(" and ")}` };
+  }
+  if (opts.node && !opts.index) {
+    return { ok: false, error: "--node names an index node; it goes with --index <ref>" };
+  }
+  if (opts.index) {
+    // The index path reads no state, so it cannot tell which instance of an
+    // expanded block or which module call a node belongs to.
+    if (opts.select.startsWith("module.")) {
+      return {
+        ok: false,
+        error: `${opts.select} is inside a module. carve emit --index adopts root-module resources only, since the module's arguments decide the resource's identity.`,
+      };
+    }
+    if (opts.select.includes("[")) {
+      return {
+        ok: false,
+        error: `${opts.select} names one instance of a count or for_each block. carve emit --index adopts a block that stands for one resource.`,
+      };
+    }
   }
   if (!existsSync(opts.from) || !statSync(opts.from).isDirectory()) {
     return { ok: false, error: `Not a directory: ${opts.from}` };
@@ -90,10 +134,15 @@ export async function carveEmit(opts: CarveEmitOptions, deps: CarveEmitDeps): Pr
 
   let report: CarveReport | null;
   let tfType: string | undefined;
+  let expansion: "count" | "for_each" | undefined;
+  let tree: Hcl2JsonTree = {};
   try {
-    const graph = await parseTerraformDir(opts.from, { statePath: opts.statePath });
-    report = boundaryReport(graph, opts.select);
-    tfType = graph.nodes.find((n) => n.address === opts.select)?.type;
+    const parsed = await parseTerraformEstate(opts.from, { statePath: opts.statePath });
+    tree = parsed.tree;
+    report = boundaryReport(parsed.graph, opts.select);
+    const node = parsed.graph.nodes.find((n) => n.address === opts.select);
+    tfType = node?.type;
+    expansion = node?.expansion;
   } catch (err) {
     if (err instanceof Hcl2JsonNotInstalled) return { ok: false, error: err.message };
     return { ok: false, error: `Failed to parse Terraform in ${opts.from}: ${err instanceof Error ? err.message : String(err)}` };
@@ -123,7 +172,69 @@ export async function carveEmit(opts: CarveEmitOptions, deps: CarveEmitDeps): Pr
     };
   }
 
+  if (opts.index && expansion) {
+    return {
+      ok: false,
+      error: `${opts.select} has ${expansion}, so it stands for an unknown number of resources. carve emit --index adopts a block that stands for one resource.`,
+    };
+  }
+
   if (opts.reportFile) writeFileSync(opts.reportFile, JSON.stringify(report, null, 2));
+
+  // ── Adoption path 3: from an index node (no state, no cloud call) ──
+  if (opts.index) {
+    const { loadIndexDocuments } = await import("./import-index");
+    let docs;
+    try {
+      docs = await loadIndexDocuments(opts.index, process.cwd());
+    } catch (err) {
+      return { ok: false, error: `Could not read the index ${opts.index}: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    const argsOf = (address: string): BlockArguments => {
+      const [type, ...rest] = address.split(".");
+      return blockArguments(resourceBlock(tree, type, rest.join(".")));
+    };
+    const foldArgs = new Map(report.carveSet.filter((m) => m.foldedInto).map((m) => [m.address, argsOf(m.address)]));
+    const adopted = adoptFromIndex({
+      select: opts.select,
+      tfType,
+      report,
+      provider,
+      args: argsOf(opts.select),
+      foldArgs,
+      docs,
+      ...(opts.node !== undefined ? { nodeId: opts.node } : {}),
+      plugins: deps.plugins,
+    });
+    if (!adopted.ok) return { ok: false, error: adopted.error, report };
+
+    const outDir = opts.output ?? join(opts.from, "carveout");
+    const srcDir = join(outDir, "src");
+    const emittedFiles: string[] = [];
+    for (const file of adopted.files) {
+      const path = join(srcDir, file.path);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, file.content);
+      emittedFiles.push(path);
+    }
+    // Deferred inputs are parameters of the generated source here, so the
+    // config declares no build parameters for them.
+    const scaffolded = scaffoldProject(outDir, provider.lexicon);
+    const index: CarveIndexSource = { ref: opts.index, version: adopted.version, node: adopted.node.id };
+    const manifestPath = persistManifest(outDir, opts, report, tfType, "index", emittedFiles, adopted.params, index);
+    return {
+      ok: true,
+      report,
+      source: "index",
+      index,
+      emittedFiles,
+      scaffolded,
+      manifestPath,
+      params: adopted.params,
+      folded: adopted.folded,
+      ...(adopted.warnings.length ? { warnings: adopted.warnings } : {}),
+    };
+  }
 
   // ── Adoption path 1: from .tfstate (offline, correct for TF-managed) ──
   if (opts.statePath) {
@@ -317,9 +428,10 @@ function persistManifest(
   opts: CarveEmitOptions,
   report: CarveReport,
   tfType: string | undefined,
-  source: "tfstate" | "live",
+  source: CarveEmitSource,
   files: string[],
   params: DeferredParam[] = [],
+  index?: CarveIndexSource,
 ): string {
   const manifest: CarveManifest = {
     version: 1,
@@ -330,6 +442,7 @@ function persistManifest(
     boundary: report,
     emit: {
       source,
+      ...(index ? { index } : {}),
       files: files.map((f) => resolve(f)),
       params: params.length
         ? Object.fromEntries(
@@ -350,6 +463,8 @@ export function formatCarveEmit(result: CarveEmitResult): string {
   lines.push(`Carved ${r.target} (peelability ${r.peelability}) — observe position, reversible.`);
   if (result.source === "tfstate") {
     lines.push("  Adopted from Terraform state (offline).");
+  } else if (result.source === "index" && result.index) {
+    lines.push(`  Adopted from index node ${result.index.node} (${result.index.version}); the Terraform state was not read.`);
   } else if (result.selector) {
     const named = result.selector.name ? ` (logical id "${result.selector.name}")` : "";
     lines.push(`  Adopted live as ${result.selector.type}${named}.`);
@@ -361,9 +476,14 @@ export function formatCarveEmit(result: CarveEmitResult): string {
     lines.push(`  Scaffolded a buildable chant project: ${result.scaffolded.map((f) => basename(f)).join(", ")} (npm install && npm run build).`);
   }
   if (result.params?.length) {
-    lines.push(`  Deferred input(s) declared as build params (override with --param <name>=<value>):`);
+    if (result.source === "index") {
+      lines.push(`  Deferred input(s) declared as parameters of the emitted source:`);
+    } else {
+      lines.push(`  Deferred input(s) declared as build params (override with --param <name>=<value>):`);
+    }
+    const from = result.source === "index" ? "the index" : "state";
     for (const p of result.params) {
-      const def = p.default !== undefined ? `default ${JSON.stringify(p.default)} from state` : "no default (required: false)";
+      const def = p.default !== undefined ? `default ${JSON.stringify(p.default)} from ${from}` : result.source === "index" ? "no default" : "no default (required: false)";
       lines.push(`    ${p.name} — was ${p.survivor}.${p.attrs.join("/")}; ${def}`);
     }
   }
@@ -383,6 +503,7 @@ export function formatCarveEmit(result: CarveEmitResult): string {
       });
     lines.push(`  Folded in: ${folded.join(", ")}`);
   }
+  for (const w of result.warnings ?? []) lines.push(`  ! ${w}`);
   lines.push("");
   lines.push("Boundary (not yet patched — that is `carve bridge`, the next step):");
   if (r.inbound.length === 0 && r.outbound.length === 0) {

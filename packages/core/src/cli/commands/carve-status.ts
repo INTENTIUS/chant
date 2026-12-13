@@ -16,6 +16,7 @@ import { join, relative, resolve } from "path";
 import {
   CARVE_MANIFEST_SUFFIX,
   readCarveManifest,
+  type CarveEmitSource,
   type CarveManifest,
 } from "../../terraform/manifest";
 
@@ -40,6 +41,12 @@ export interface CarveStatusRow {
   at: { emit?: string; bridge?: string; apply?: string };
   /** Emitted chant source file path(s), exactly as the manifest records them. */
   emittedFiles?: string[];
+  /** How `carve emit` adopted the resource, when it recorded an emit. */
+  source?: CarveEmitSource;
+  /** With `source: "index"`: the index version read, `<scope key>@<version>`. */
+  indexVersion?: string;
+  /** With `source: "index"`: the node adopted. */
+  indexNode?: string;
 }
 
 export interface CarveStatusOptions {
@@ -123,7 +130,8 @@ export function carveStatus(opts: CarveStatusOptions = {}): CarveStatusResult {
         ...(manifest.bridge?.at ? { bridge: manifest.bridge.at } : {}),
         ...(manifest.apply?.at ? { apply: manifest.apply.at } : {}),
       },
-      ...(manifest.emit ? { emittedFiles: manifest.emit.files } : {}),
+      ...(manifest.emit ? { emittedFiles: manifest.emit.files, source: manifest.emit.source } : {}),
+      ...(manifest.emit?.index ? { indexVersion: manifest.emit.index.version, indexNode: manifest.emit.index.node } : {}),
     });
   }
 
@@ -153,6 +161,9 @@ export function formatCarveStatus(result: CarveStatusResult): string {
     L.push(`    manifest: ${row.path}`);
     if (row.emittedFiles && row.emittedFiles.length > 0) {
       L.push(`    emitted:  ${row.emittedFiles.join(", ")}`);
+    }
+    if (row.source) {
+      L.push(`    source:   ${row.source}${row.indexVersion ? ` ${row.indexVersion}` : ""}${row.indexNode ? ` (node ${row.indexNode})` : ""}`);
     }
   }
   if (result.unreadable && result.unreadable.length > 0) {

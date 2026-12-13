@@ -4,7 +4,7 @@
 
 This page covers what a person has to set up before running it: the credentials, what a listing costs, and the one API that has to be switched on by hand.
 
-The lister only reads. Every request goes through one transport that refuses anything outside five read operations (`packages/core/src/cloud-lister/guard.ts`): Cloud Control `ListResources`, Resource Graph's query, Cloud Asset `searchAllResources`, Kubernetes discovery and Kubernetes LIST. The guard reads each call's method, path and target header, never a label the caller attaches. No cloud SDK client is built.
+The lister only reads. Every request goes through one transport that refuses anything outside its read operations (`packages/core/src/cloud-lister/guard.ts`): Cloud Control `ListResources`, S3 `ListBuckets` and `GetBucketLocation`, Resource Graph's query, Cloud Asset `searchAllResources` and `searchAllIamPolicies`, Kubernetes discovery and Kubernetes LIST. The guard reads each call's method, path and target header, never a label the caller attaches. No cloud SDK client is built.
 
 ## The command
 
@@ -14,7 +14,7 @@ chant index <aws|azure|gcp|kubernetes> [scope] [target] [--store <spec>] [--json
 
 - Scope: `--account`, `--subscription`, `--project`, `--cluster` or `--scope-id`; `--regions` (also `--locations`, `--namespaces`); `--types`; `--tag k=v`, repeatable. One run reads one scope and writes one version.
 - Target: `--endpoint`, `--ca`, `--insecure-skip-verify` (loopback endpoints only), `--anonymous` (gcp with an endpoint), `--kubeconfig`, `--context`.
-- Store: `--store local`, `local:<dir>`, `git-ref`, `git-ref:<ref>`, `s3`, `s3://<bucket>[/<prefix>]` or `none`. The read-only `orphan-branch` store is refused. Inside a chant project the default is the project's configured store. Outside one it is a `local` store in chant's per-user data directory, `$XDG_DATA_HOME/chant`, else `~/.local/share/chant`. `CHANT_INDEX_DIR` names that store's `index/` directory.
+- Store: `--store local`, `local:<dir>`, `git-ref`, `git-ref:<ref>`, `s3`, `s3://<bucket>[/<prefix>]`, `none` or `project` (the configured store of the chant project around the working directory, `git-ref` by default). The read-only `orphan-branch` store is refused. With no `--store` the run writes a `local` store in chant's per-user data directory, `$XDG_DATA_HOME/chant`, else `~/.local/share/chant`, inside a chant project or not, so it never writes into the surrounding repository. `CHANT_INDEX_DIR` names that store's `index/` directory.
 - Any action flag (`--apply`, `--deploy`, `--destroy`, `--rollback`, `--op`, `--yes` and the rest of `ACTION_FLAGS`) is refused before anything is read. Nothing is listed and nothing is written. The command starts no server and never publishes the store.
 
 The command reads `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_ENDPOINT_URL`, `AWS_REGION` and `AWS_DEFAULT_REGION` for aws, `CHANT_AZURE_TOKEN` for azure, `CHANT_GCP_TOKEN` for gcp and `KUBECONFIG` for kubernetes. The lister itself reads none of them.
@@ -25,7 +25,7 @@ The library function is `runCloudIndex(argv, options)`, with `indexCloud({ scope
 
 ## Credentials
 
-The lister is given its credentials directly. It reads no environment variables. When a run names an endpoint (an emulator), it takes static credentials only and never falls back to a credential chain. Without an endpoint, a run against a real cloud may use the cloud SDK's own chain, from optional peer packages installed beside chant: `@aws-sdk/credential-providers`, `@azure/identity`, `google-auth-library`. They are loaded only when a real-cloud run needs them, so chant's install and bundle do not grow.
+The lister is given its credentials directly. It reads no environment variables. When a run names an endpoint (an emulator), it takes static credentials only and never falls back to a credential chain. Without an endpoint, a run against a real cloud may use the cloud SDK's own chain, from optional peer packages installed beside chant: `@aws-sdk/credential-providers`, `@azure/identity`, `google-auth-library`. They are loaded only when a real-cloud run needs them, so chant's install and bundle do not grow. Azure's chain is `DefaultAzureCredential`, which takes an `az login` session. When a package is missing, the run says in one sentence which package to install and which token variable to set instead (for Azure, `CHANT_AZURE_TOKEN` from `az account get-access-token`).
 
 Below is the narrowest grant for each cloud.
 
@@ -56,13 +56,15 @@ The second statement changes with the types. If you would rather not maintain it
 
 The built-in `Reader` role on the subscription. Resource Graph returns only the resources the caller can read, so a narrower scope gives a smaller listing, not an error.
 
+A run reads three tables: `Resources`, `ResourceContainers` (resource groups and the subscription's own row, `microsoft.resources/subscriptions`), and `AuthorizationResources`, the only table that holds role assignments. A role assignment is kept when its scope is a listed object or sits under one. Its native id is spelled as the table spells it (`.../Microsoft.Authorization/RoleAssignments/<guid>`), with ARM's spelling (`roleAssignments`) beside it as an `import-id`. When the subscription's row is not in the listing (a location or tag filter), assignments on objects outside the listing are left out, and an exact coverage entry for `microsoft.authorization/roleassignments` says `filtered`.
+
 ```sh
 az role assignment create --assignee <principal-id> --role Reader --scope /subscriptions/<subscription-id>
 ```
 
 ### GCP
 
-`roles/cloudasset.viewer` on the project, which carries `cloudasset.assets.searchAllResources`:
+`roles/cloudasset.viewer` on the project, which carries `cloudasset.assets.searchAllResources` and `cloudasset.assets.searchAllIamPolicies`. The second reads the IAM policies of the listed resources, the only place a member grant shows; each listed resource with a policy carries its bindings (role and members) as `accessBindings`. If that search fails, the listing stands and a note says the grants were not read. The listing's scope also carries the project's id and number, because asset names use the number for some types and the id for others:
 
 ```sh
 gcloud projects add-iam-policy-binding <project> --member=<member> --role=roles/cloudasset.viewer
@@ -100,11 +102,13 @@ These are call counts taken from the code. Time per call has not been measured, 
 | Substrate | Calls for a full listing | What narrowing saves |
 |---|---|---|
 | AWS | one `ListResources` per page of 100, for every (type, region), with global types listed once | Types and regions cut calls in proportion. A tag filter saves nothing, because Cloud Control takes no filter: the lister lists in full and filters afterwards |
-| Azure | one query per page of 1000 rows for the whole subscription | Types, locations and tags all go into the query, so they cut pages |
+| Azure | one query per page of 1000 rows for the whole subscription, and one per page for its role assignments | Types, locations and tags all go into the first query, so they cut pages. Types that leave role assignments out skip the second |
 | GCP | one search per page of 500 results for the project | Types and labels go into the search. Locations are filtered afterwards, so they save nothing |
 | Kubernetes | about two discovery calls plus one per API group, then one LIST per page of 500 for each listable kind | A label filter goes into each LIST. Namespaces are filtered afterwards |
 
 Under a tag filter, every coverage entry reads `filtered`. A filtered listing cannot tell an untagged object from a missing one, so it cannot say anything is absent. A full listing costs the calls above.
+
+A listing that is known to be incomplete says so per type, so a type missing from it is never read as absent. A paged read that stops at its page limit, a Resource Graph result truncated with no token to page on, and a Kubernetes type whose group's discovery failed are `read-failed` (or `no-credentials`), and nothing read for them is kept. A GCP type the search does not serve is `unsupported-kind` on its own while the other named types are still listed; with every type, a note says that only Cloud Asset's searchable asset types are in the listing.
 
 ## Which emulators serve these APIs
 

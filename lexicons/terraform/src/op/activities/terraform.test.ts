@@ -608,6 +608,10 @@ describe("terraformPlanReadCommand (#4358)", () => {
       "tofu plan -input=false -lock=false -var-file=a.tfvars -var-file=b.tfvars -out=/t/p",
     );
   });
+
+  test("an instance's estate goes in as -estate", () => {
+    expect(terraformPlanReadCommand({ binary: "choudoufu", planFile: "/t/p", estate: "app-eu" })).toBe("choudoufu plan -input=false -lock=false -estate=app-eu -out=/t/p");
+  });
 });
 
 describe("terraformInitLine (#4358)", () => {

@@ -1,0 +1,97 @@
+{
+  "_comment": "Trimmed from a Cloud Asset read of a small Google estate: one asset per type, the project's id and number replaced, display names dropped; iamPolicies is searchAllIamPolicies' results for it.",
+  "assets": [
+    {
+      "assetType": "logging.googleapis.com/LogBucket",
+      "location": "global",
+      "name": "//logging.googleapis.com/projects/100000000001/locations/global/buckets/_Default",
+      "parentAssetType": "cloudresourcemanager.googleapis.com/Project",
+      "parentFullResourceName": "//cloudresourcemanager.googleapis.com/projects/demo-project-1",
+      "project": "projects/100000000001",
+      "state": "ACTIVE"
+    },
+    {
+      "assetType": "pubsub.googleapis.com/Subscription",
+      "labels": {
+        "demo": "cs1",
+        "goog-terraform-provisioned": "true"
+      },
+      "location": "global",
+      "name": "//pubsub.googleapis.com/projects/demo-project-1/subscriptions/cs1-jobs",
+      "parentAssetType": "cloudresourcemanager.googleapis.com/Project",
+      "parentFullResourceName": "//cloudresourcemanager.googleapis.com/projects/demo-project-1",
+      "project": "projects/100000000001"
+    },
+    {
+      "assetType": "storage.googleapis.com/Bucket",
+      "createTime": "2026-12-13T05:05:01Z",
+      "labels": {
+        "demo": "cs1",
+        "goog-terraform-provisioned": "true"
+      },
+      "location": "us-central1",
+      "name": "//storage.googleapis.com/cs1-demo-project-1-data",
+      "parentAssetType": "cloudresourcemanager.googleapis.com/Project",
+      "parentFullResourceName": "//cloudresourcemanager.googleapis.com/projects/demo-project-1",
+      "project": "projects/100000000001",
+      "updateTime": "2026-12-13T05:05:13Z"
+    },
+    {
+      "additionalAttributes": {
+        "email": "cs1-worker@demo-project-1.iam.gserviceaccount.com",
+        "oauth2ClientId": "100000000000000000001",
+        "uniqueId": "100000000000000000001"
+      },
+      "assetType": "iam.googleapis.com/ServiceAccount",
+      "location": "global",
+      "name": "//iam.googleapis.com/projects/demo-project-1/serviceAccounts/cs1-worker@demo-project-1.iam.gserviceaccount.com",
+      "parentAssetType": "cloudresourcemanager.googleapis.com/Project",
+      "parentFullResourceName": "//cloudresourcemanager.googleapis.com/projects/demo-project-1",
+      "project": "projects/100000000001",
+      "state": "ENABLED"
+    },
+    {
+      "additionalAttributes": {
+        "projectId": "demo-project-1"
+      },
+      "assetType": "cloudresourcemanager.googleapis.com/Project",
+      "createTime": "2019-11-02T20:55:46Z",
+      "location": "global",
+      "name": "//cloudresourcemanager.googleapis.com/projects/demo-project-1",
+      "project": "projects/100000000001",
+      "state": "ACTIVE"
+    }
+  ],
+  "iamPolicies": [
+    {
+      "assetType": "pubsub.googleapis.com/Subscription",
+      "policy": {
+        "bindings": [
+          {
+            "members": [
+              "serviceAccount:cs1-worker@demo-project-1.iam.gserviceaccount.com"
+            ],
+            "role": "roles/pubsub.subscriber"
+          }
+        ]
+      },
+      "project": "projects/100000000001",
+      "resource": "//pubsub.googleapis.com/projects/demo-project-1/subscriptions/cs1-jobs"
+    },
+    {
+      "assetType": "storage.googleapis.com/Bucket",
+      "policy": {
+        "bindings": [
+          {
+            "members": [
+              "serviceAccount:cs1-worker@demo-project-1.iam.gserviceaccount.com"
+            ],
+            "role": "roles/storage.objectAdmin"
+          }
+        ]
+      },
+      "project": "projects/100000000001",
+      "resource": "//storage.googleapis.com/cs1-demo-project-1-data"
+    }
+  ]
+}

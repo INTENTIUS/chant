@@ -1,0 +1,19 @@
+{
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result": {
+    "domains": [
+      {
+        "domain": "cs1-files.example.com",
+        "status": {
+          "ssl": "pending",
+          "ownership": "pending"
+        },
+        "zoneId": "023e105f4ecef8ad9ca31a8372d0c353",
+        "zoneName": "example.com",
+        "enabled": true
+      }
+    ]
+  }
+}

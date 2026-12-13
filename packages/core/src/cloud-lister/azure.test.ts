@@ -37,9 +37,9 @@ describe("the Resource Graph query", () => {
     );
   });
 
-  it("adds resource groups for every type", () => {
-    expect(resourceGraphQuery({ substrate: "azure", scopeId: SUB, types: "*", locations: "*" }).split("\n")[0]).toBe(
-      "Resources | union (ResourceContainers | where type =~ 'microsoft.resources/subscriptions/resourcegroups')",
+  it("adds resource groups and the subscription row for every type", () => {
+    expect(resourceGraphQuery({ substrate: "azure", scopeId: SUB, types: "*", locations: "*" })!.split("\n")[0]).toBe(
+      "Resources | union (ResourceContainers | where type in~ ('microsoft.resources/subscriptions/resourcegroups', 'microsoft.resources/subscriptions'))",
     );
   });
 
@@ -53,6 +53,7 @@ describe("listing azure", () => {
     const fake = fakeFetcher((call) => {
       const body = JSON.parse(call.body ?? "{}");
       expect(body.subscriptions).toEqual([SUB]);
+      if (body.query.startsWith("AuthorizationResources")) return json(200, { data: [] });
       if (!body.options.$skipToken) {
         return json(200, {
           totalRecords: 2,
@@ -72,7 +73,7 @@ describe("listing azure", () => {
       { substrate: "azure", azure: { endpoint: ENDPOINT, token: "static-token" } },
       { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [] },
     );
-    expect(fake.calls.length).toBe(2);
+    expect(fake.calls.length).toBe(3);
     expect(fake.calls[0].url).toBe(`${ENDPOINT}/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`);
     expect(fake.calls[0].headers.authorization).toBe("Bearer static-token");
 
@@ -81,6 +82,7 @@ describe("listing azure", () => {
     expect(sa.cloudIds).toEqual([
       { kind: "provider-id", value: ID_A },
       { kind: "provider-id", value: ID_A.toLowerCase() },
+      { kind: "import-id", value: ID_A },
     ]);
     expect(sa.facts.markers).toEqual({ owner: "web", encoding: "plain", source: "live" });
     expect(sa.properties).not.toHaveProperty("tags");
@@ -90,7 +92,7 @@ describe("listing azure", () => {
     expect((kv.properties.properties as Record<string, unknown>).adminPassword).toBe(MASKED);
     expect((kv.properties.properties as Record<string, unknown>).connectionString).toBe(MASKED);
 
-    expect(result.coverage).toEqual([{ listedType: "*", location: "*", verdict: "listed" }]);
+    expect(result.coverage).toContainEqual({ listedType: "*", location: "*", verdict: "listed" });
   });
 
   it("covers each named type and location", async () => {
@@ -116,7 +118,10 @@ describe("listing azure", () => {
       { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [] },
     );
     expect(result.resources).toEqual([]);
-    expect(result.coverage).toEqual([{ listedType: "*", location: "*", verdict: "no-credentials", detail: "HTTP 401: InvalidAuthenticationToken: The access token is invalid." }]);
+    expect(result.coverage).toEqual([
+      { listedType: "*", location: "*", verdict: "no-credentials", detail: "HTTP 401: InvalidAuthenticationToken: The access token is invalid." },
+      { listedType: "microsoft.authorization/roleassignments", location: "*", verdict: "no-credentials", detail: expect.stringContaining("not listed") },
+    ]);
     expect(result.notes[0].code).toBe("no-credentials");
   });
 

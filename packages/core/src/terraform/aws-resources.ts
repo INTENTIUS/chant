@@ -271,6 +271,16 @@ export const AWS_CARVE_TYPES: AwsCarveType[] = [
       iam_role_arn: "DeliverLogsPermissionArn", log_group_name: "LogGroupName", max_aggregation_interval: "MaxAggregationInterval" }, tags: true },
   { tfType: "aws_key_pair", tier: 1, nativeType: "AWS::EC2::KeyPair", ctor: "KeyPair", identityAttr: "key_name",
     fields: { key_name: "KeyName", public_key: "PublicKeyMaterial" }, tags: true },
+  { tfType: "aws_network_acl", tier: 2, nativeType: "AWS::EC2::NetworkAcl", ctor: "NetworkAcl",
+    fields: { vpc_id: "VpcId" }, tags: true },
+  { tfType: "aws_vpc_security_group_ingress_rule", tier: 1, nativeType: "AWS::EC2::SecurityGroupIngress", ctor: "EC2SecurityGroupIngress",
+    fields: { security_group_id: "GroupId", ip_protocol: "IpProtocol", from_port: "FromPort", to_port: "ToPort",
+      cidr_ipv4: "CidrIp", cidr_ipv6: "CidrIpv6", prefix_list_id: "SourcePrefixListId",
+      referenced_security_group_id: "SourceSecurityGroupId", description: "Description" } },
+  { tfType: "aws_vpc_security_group_egress_rule", tier: 1, nativeType: "AWS::EC2::SecurityGroupEgress", ctor: "SecurityGroupEgress",
+    fields: { security_group_id: "GroupId", ip_protocol: "IpProtocol", from_port: "FromPort", to_port: "ToPort",
+      cidr_ipv4: "CidrIp", cidr_ipv6: "CidrIpv6", prefix_list_id: "DestinationPrefixListId",
+      referenced_security_group_id: "DestinationSecurityGroupId", description: "Description" } },
 
   // ── Audit & observability ──
   { tfType: "aws_cloudtrail", tier: 2, nativeType: "AWS::CloudTrail::Trail", ctor: "Trail", identityAttr: "name",

@@ -1,0 +1,17 @@
+{
+  "result": [
+    {
+      "id": "23b935de7f71413891a915d2c2e0172b",
+      "name": "cs1_office",
+      "description": "cs1 office egress",
+      "kind": "ip",
+      "num_items": 2,
+      "num_referencing_filters": 0,
+      "created_on": "2026-12-13T05:45:19Z",
+      "modified_on": "2026-12-13T05:45:20Z"
+    }
+  ],
+  "success": true,
+  "errors": [],
+  "messages": []
+}

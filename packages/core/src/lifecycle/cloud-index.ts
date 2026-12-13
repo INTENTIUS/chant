@@ -28,14 +28,20 @@
  *
  * Where it writes:
  *
- *  - `--store <spec>`: a store from its spec ({@link planIndexStore});
- *  - else, inside a chant project (a `chant.config.ts` or `chant.config.json`
- *    in the working directory or above it): that project's configured store;
+ *  - `--store <spec>`: a store from its spec ({@link planIndexStore}).
+ *    `--store project` is the chant project's configured store (a
+ *    `chant.config.ts` or `chant.config.json` in the working directory or
+ *    above it), which by default is the `git-ref` store in that repository;
  *  - else (Q4): a `local` store in chant's per-user data directory,
  *    `$XDG_DATA_HOME/chant`, else `~/.local/share/chant`
  *    ({@link chantUserStoreDir}). `CHANT_INDEX_DIR`, when set, names that
  *    store's `index/` directory. A caller (behold) passes its own
  *    `defaultStoreDir` instead.
+ *
+ * With no `--store` a run never writes into the repository it was started
+ * in, chant project or not. Before, a run inside a chant project took that
+ * project's store, whose default kind is `git-ref`, so indexing a cloud from
+ * a checkout wrote `refs/chant/snapshots` into the checkout.
  *
  * Read-only:
  *
@@ -59,9 +65,12 @@
  *    (static credentials, when the first two are set), `AWS_ENDPOINT_URL`
  *    (the endpoint when `--endpoint` is absent), `AWS_REGION` then
  *    `AWS_DEFAULT_REGION` (the region when `--regions` is absent);
- *  - azure: `CHANT_AZURE_TOKEN` (an ARM bearer token);
+ *  - azure: `CHANT_AZURE_TOKEN` (an ARM bearer token). Without it, against
+ *    the real cloud, `@azure/identity`'s `DefaultAzureCredential`, which
+ *    takes an `az login` session;
  *  - gcp: `CHANT_GCP_TOKEN` (an OAuth access token);
  *  - kubernetes: `KUBECONFIG` (its first path) when `--kubeconfig` is absent;
+ *  - cloudflare: `CLOUDFLARE_API_TOKEN` (an API token; no file is read);
  *  - the store: `CHANT_INDEX_DIR`, `XDG_DATA_HOME`, and for `--store` the
  *    `CHANT_SNAPSHOT_*` variables ./snapshot-store.ts reads.
  *
@@ -95,7 +104,7 @@ import {
 } from "../cloud-lister/index";
 import type { TlsOptions } from "../cloud-lister/transport";
 import { deriveEdges, type EdgeLexicon } from "./derive-edges";
-import type { IndexDocument } from "./index-document";
+import { withDeclaredUnlisted, type DeclaredUnlisted, type IndexDocument, type IndexNote } from "./index-document";
 import { createSnapshotStore, resolveSnapshotStore, snapshotStoreConfig, type SnapshotStore, type StoreWrite } from "./snapshot-store";
 import { typeListing, type ListingLexicon } from "./type-listing";
 
@@ -119,6 +128,15 @@ export interface IndexCloudRequest {
   lexicons: readonly IndexLexicon[];
   /** The caller's version, for the stamp's `source.version`. Default chant's. */
   version?: string;
+  /**
+   * Types the source repository declares that have no listed counterpart,
+   * each with why. Each is written into the version's `coverage` as
+   * not covered ({@link withDeclaredUnlisted}), so a reader of the version
+   * sees it. Unset or empty, the coverage is the read's alone.
+   */
+  declaredUnlisted?: readonly DeclaredUnlisted[];
+  /** Notes about the run rather than the listing (a missing lexicon), stored first among the version's notes. */
+  notes?: readonly IndexNote[];
 }
 
 export interface IndexCloudDeps {
@@ -146,7 +164,9 @@ export async function indexCloud(req: IndexCloudRequest, deps: IndexCloudDeps = 
     throw new IndexUsageError(`the store ${req.store.where} is read-only`);
   }
   const listing = await (deps.list ?? listCloud)(req.scope, req.target, { ...(deps.listOptions ?? {}), version: req.version ?? CHANT_VERSION });
-  const doc = deriveEdges(typeListing(listing, req.lexicons), req.lexicons);
+  const derived = deriveEdges(typeListing(listing, req.lexicons), req.lexicons);
+  const declared = req.declaredUnlisted?.length ? withDeclaredUnlisted(derived, req.declaredUnlisted) : derived;
+  const doc = req.notes?.length ? { ...declared, notes: [...req.notes.map((n) => ({ ...n })), ...(declared.notes ?? [])] } : declared;
   let write: StoreWrite;
   try {
     write = (await req.store.writeIndex(doc)) ?? { written: false, reason: `the ${req.store.kind} store keeps nothing` };
@@ -183,13 +203,13 @@ export const ACTION_FLAGS: readonly string[] = [
   "--yes",
 ];
 
-const SUBSTRATES: Readonly<Record<string, Substrate>> = { aws: "aws", azure: "azure", gcp: "gcp", kubernetes: "kubernetes", k8s: "kubernetes" };
+const SUBSTRATES: Readonly<Record<string, Substrate>> = { aws: "aws", azure: "azure", gcp: "gcp", kubernetes: "kubernetes", k8s: "kubernetes", cloudflare: "cloudflare" };
 
 /** The chant lexicon that types each substrate's listed types. */
-export const SUBSTRATE_LEXICON: Readonly<Record<Substrate, string>> = { aws: "aws", azure: "azure", gcp: "gcp", kubernetes: "k8s" };
+export const SUBSTRATE_LEXICON: Readonly<Record<Substrate, string>> = { aws: "aws", azure: "azure", gcp: "gcp", kubernetes: "k8s", cloudflare: "cloudflare" };
 
 export function indexUsage(command = "chant index", storeDefault = "a local store in chant's per-user data directory ($XDG_DATA_HOME/chant, else ~/.local/share/chant)"): string {
-  return `${command} <aws|azure|gcp|kubernetes> [scope] [target] [--store <spec>] [--json]
+  return `${command} <aws|azure|gcp|kubernetes|cloudflare> [scope] [target] [--store <spec>] [--json]
 
   Read one account, subscription, project or cluster through its inventory
   API, type it through chant's lexicons, add derived edges, and write one
@@ -204,6 +224,7 @@ Scope:
                       kubernetes, which defaults to the kubeconfig's cluster).
   --regions <r,...>   Regions or locations (kubernetes: namespaces). AWS needs
                       them named (default AWS_REGION); others default to all.
+                      Cloudflare: \`account\` and zone names.
   --locations <l,...> Same as --regions.
   --types <t,...>     Types as the inventory API names them (default: all,
                       or a fixed default set for AWS).
@@ -213,8 +234,14 @@ Target:
   --endpoint <url>    An emulator's endpoint. With one, credentials must be
                       static: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY,
                       CHANT_AZURE_TOKEN, CHANT_GCP_TOKEN or --anonymous.
+                      Cloudflare always reads CLOUDFLARE_API_TOKEN.
                       No SDK default credential chain is used. AWS also reads
                       AWS_ENDPOINT_URL.
+                      Without one, a static token still wins; else azure
+                      signs in through @azure/identity (az login included),
+                      gcp through google-auth-library, aws through
+                      @aws-sdk/credential-providers, each installed beside
+                      chant.
   --anonymous         gcp with --endpoint: send no token (floci-gcp).
   --ca <file>         A CA bundle for the endpoint's TLS.
   --insecure-skip-verify
@@ -225,9 +252,11 @@ Target:
 
 Store:
   --store <spec>      local, local:<dir>, git-ref, git-ref:<ref>, s3,
-                      s3://<bucket>[/<prefix>], or none.
-                      Default: the chant project's store when run inside one,
-                      else ${storeDefault}.
+                      s3://<bucket>[/<prefix>], none, or project (the store
+                      the chant project around the working directory
+                      configures, git-ref by default).
+                      Default: ${storeDefault}, wherever the
+                      command runs; nothing is written into the repository.
   --json              Print the result as one JSON object.
 
 Refused: any action flag (${ACTION_FLAGS.slice(0, 5).join(", ")} and the rest of
@@ -281,9 +310,9 @@ export function parseIndexArgs(argv: readonly string[], command = "chant index")
     }
   }
   const [first, ...rest] = argv;
-  if (!first || first.startsWith("-")) throw new IndexUsageError(`${command} needs a substrate: aws, azure, gcp or kubernetes`);
+  if (!first || first.startsWith("-")) throw new IndexUsageError(`${command} needs a substrate: aws, azure, gcp, kubernetes or cloudflare`);
   const substrate = SUBSTRATES[first];
-  if (!substrate) throw new IndexUsageError(`${command}: unknown substrate '${first}' (aws, azure, gcp or kubernetes)`);
+  if (!substrate) throw new IndexUsageError(`${command}: unknown substrate '${first}' (aws, azure, gcp, kubernetes or cloudflare)`);
   const out: IndexArgs = { substrate, tags: {}, anonymous: false, insecureSkipVerify: false, json: false };
   const scopeFlags = ["--account", "--subscription", "--project", "--cluster", "--scope-id"];
   for (let i = 0; i < rest.length; i++) {
@@ -423,6 +452,13 @@ export function scopeAndTarget(args: IndexArgs, deps: TargetDeps): { scope: Clou
         target: { substrate: "kubernetes", kubernetes: { server, ...(kube.token ? { token: kube.token } : {}), ...(kubeTls ? { tls: kubeTls } : {}) } },
       };
     }
+    case "cloudflare": {
+      const token = env.CLOUDFLARE_API_TOKEN || undefined;
+      return {
+        scope: { substrate: "cloudflare", scopeId: needScope("--account <id>"), ...base },
+        target: { substrate: "cloudflare", cloudflare: { ...(endpoint !== undefined ? { endpoint } : {}), ...(token !== undefined ? { token } : {}), ...(tls ? { tls } : {}) } },
+      };
+    }
   }
 }
 
@@ -468,18 +504,21 @@ export function findChantProject(cwd: string, exists: (p: string) => boolean = e
  * The store a run writes to. `--store` takes ./snapshot-store.ts's kinds as a
  * spec: `local` (`.chant/store`, or `CHANT_SNAPSHOT_STORE_DIR`),
  * `local:<dir>`, `git-ref`, `git-ref:<ref>`, `s3` (from `CHANT_SNAPSHOT_S3_*`),
- * `s3://<bucket>[/<prefix>]`, `none`. The read-only `orphan-branch` store is
- * refused. With no `--store`: the project's store, else `defaultStoreDir`.
+ * `s3://<bucket>[/<prefix>]`, `none`, and `project`: the store of the chant
+ * project around `cwd`. The read-only `orphan-branch` store is refused. With
+ * no `--store`: `defaultStoreDir`, inside a project or not, so a run never
+ * writes into the surrounding repository unless asked to.
  */
 export function planIndexStore(o: { store?: string; cwd: string; env: Env; defaultStoreDir: () => string; exists?: (p: string) => boolean; command?: string }): StorePlan {
   const command = o.command ?? "chant index";
   const env: Record<string, string | undefined> = { ...o.env };
-  if (o.store === undefined) {
-    const project = findChantProject(o.cwd, o.exists);
-    if (project) return { kind: "project", projectDir: project };
-    return { kind: "user", dir: o.defaultStoreDir() };
-  }
+  if (o.store === undefined) return { kind: "user", dir: o.defaultStoreDir() };
   const spec = o.store.trim();
+  if (spec === "project") {
+    const project = findChantProject(o.cwd, o.exists);
+    if (!project) throw new IndexUsageError(`${command}: --store project needs a chant project (a chant.config.ts or chant.config.json) in ${o.cwd} or above it`);
+    return { kind: "project", projectDir: project };
+  }
   const colon = spec.indexOf(":");
   const head = spec.startsWith("s3://") ? "s3" : colon > 0 ? spec.slice(0, colon) : spec;
   const tail = spec.startsWith("s3://") ? spec.slice("s3://".length) : colon > 0 ? spec.slice(colon + 1) : undefined;
@@ -508,9 +547,9 @@ export function planIndexStore(o: { store?: string; cwd: string; env: Env; defau
     case "none":
       return { kind: "spec", spec, configured: { store: "none" }, env };
     case "orphan-branch":
-      throw new IndexUsageError(`${command}: the orphan-branch store is read-only; pass local, git-ref, s3 or none`);
+      throw new IndexUsageError(`${command}: the orphan-branch store is read-only; pass local, git-ref, s3, none or project`);
     default:
-      throw new IndexUsageError(`${command}: --store '${spec}' is not a store spec (local, local:<dir>, git-ref, git-ref:<ref>, s3, s3://<bucket>[/<prefix>], none)`);
+      throw new IndexUsageError(`${command}: --store '${spec}' is not a store spec (local, local:<dir>, git-ref, git-ref:<ref>, s3, s3://<bucket>[/<prefix>], none, project)`);
   }
 }
 
@@ -526,8 +565,19 @@ export async function openIndexStore(plan: StorePlan, cwd: string): Promise<Inde
   }
 }
 
+/** The substrate's lexicons, and when one is missing a note saying so and the command that installs it. */
+export interface SubstrateLexicons {
+  lexicons: IndexLexicon[];
+  note?: string;
+  /** The install command for a missing lexicon, printed under the note and kept in the stored version's note. */
+  command?: string;
+}
+
+/** The note kind a missing or listing-blind lexicon gets in the summary and the stored version. */
+export const NO_LEXICON_NOTE = "no-lexicon";
+
 /** The substrate's lexicon plugin, or a note saying why there is none. */
-export async function substrateLexicons(substrate: Substrate): Promise<{ lexicons: IndexLexicon[]; note?: string }> {
+export async function substrateLexicons(substrate: Substrate): Promise<SubstrateLexicons> {
   const name = SUBSTRATE_LEXICON[substrate];
   const pkg = `@intentius/chant-lexicon-${name}`;
   let plugin: IndexLexicon | undefined;
@@ -540,7 +590,8 @@ export async function substrateLexicons(substrate: Substrate): Promise<{ lexicon
   if (!plugin || typeof plugin.name !== "string") {
     return {
       lexicons: [],
-      note: `${pkg} is not installed, so ${substrate} objects are kept as nodes of unknown kind and get no derived edges; install it to type them`,
+      note: `${pkg} is not installed beside chant, so every ${substrate} object is kept as a node of unknown kind with no derived edges; install it and index again to type them`,
+      command: `npm install ${pkg}`,
     };
   }
   if (!plugin.listedTypes) {
@@ -562,14 +613,59 @@ export interface IndexSummary {
   version?: string;
   path?: string;
   reason?: string;
+  /** Every object in the version, whatever its type. */
   nodes: number;
   typed: number;
   unmapped: number;
   derivedEdges: number;
-  coverage: { listed: number; notObserved: number };
+  /** The run's type filter as given (`--types`), or `"*"` when it named none. */
+  types: readonly string[] | "*";
+  /**
+   * Objects of the types the run named. With a filter it is the count to
+   * print as "objects of the kinds this code uses"; with `types: "*"` it
+   * equals {@link nodes} and counts every kind the cloud holds, so a consumer
+   * with its own kinds counts them from {@link byListedType} instead.
+   */
+  matchingNodes: number;
+  /** Objects per listed type, sorted by type. */
+  byListedType: Record<string, number>;
+  /** `declaredUnlisted`: declared types with no listed counterpart, which `notObserved` leaves out. */
+  coverage: { listed: number; notObserved: number; declaredUnlisted: number };
+  /**
+   * The run's notes for a person: a missing lexicon and the types no lexicon
+   * kind maps are folded into one note with counts. Every note, one per
+   * type, stays in the stored version's `notes`.
+   */
   notes: string[];
   /** The same notes with their kind and, where there is one, the command to run yourself. */
   noteDetails: Array<{ kind?: string; message: string; command?: string }>;
+}
+
+/**
+ * The stored version's notes as the summary shows them: the per-type
+ * `unmapped-type` notes become one note with counts, folded into the
+ * `no-lexicon` note when the lexicon is missing outright.
+ */
+export function summaryNotes(doc: IndexDocument): IndexSummary["noteDetails"] {
+  const all = doc.notes ?? [];
+  const unmappedTypes = all.filter((n) => n.kind === "unmapped-type").map((n) => n.listedType ?? "");
+  const unmappedNodes = doc.graph.nodes.filter((n) => n.unmappedKind === true).length;
+  const counts = `${unmappedNodes} object${unmappedNodes === 1 ? "" : "s"} of ${unmappedTypes.length} type${unmappedTypes.length === 1 ? "" : "s"}`;
+  const out: IndexSummary["noteDetails"] = [];
+  const noLexicon = all.some((n) => n.kind === NO_LEXICON_NOTE);
+  for (const n of all) {
+    if (n.kind === "unmapped-type") continue;
+    const message = n.kind === NO_LEXICON_NOTE && unmappedTypes.length > 0 ? `${n.message} (${counts} kept as unknown kind; each type is in the stored version's notes)` : n.message;
+    out.push({ kind: n.kind, message, ...(n.command ? { command: n.command } : {}) });
+  }
+  if (!noLexicon && unmappedTypes.length > 0) {
+    const shown = unmappedTypes.slice(0, 3).join(", ");
+    out.push({
+      kind: "unmapped-type",
+      message: `no lexicon kind maps ${counts} (${shown}${unmappedTypes.length > 3 ? ", ..." : ""}); they are kept as nodes of unknown kind, and each type is in the stored version's notes`,
+    });
+  }
+  return out;
 }
 
 /** A kind that repeats more than this many times prints as one line with a count. */
@@ -608,25 +704,34 @@ export interface RunCloudIndexOptions extends IndexCloudDeps {
   stdout?: (s: string) => void;
   stderr?: (s: string) => void;
   /** The substrate's lexicons; tests pass a table. */
-  lexicons?: (substrate: Substrate) => Promise<{ lexicons: IndexLexicon[]; note?: string }>;
+  lexicons?: (substrate: Substrate) => Promise<SubstrateLexicons>;
   /** Builds the store; tests pass a fake. */
   openStore?: (plan: StorePlan, cwd: string) => Promise<IndexStore>;
   readFile?: (path: string) => string;
   exists?: (path: string) => boolean;
   /** The caller's version, for the stamp's `source.version`. Default chant's. */
   version?: string;
+  /** Types the source repository declares with no listed counterpart, written into the version's coverage ({@link IndexCloudRequest.declaredUnlisted}). */
+  declaredUnlisted?: readonly DeclaredUnlisted[];
 }
 
-function summarize(doc: IndexDocument): Pick<IndexSummary, "nodes" | "typed" | "unmapped" | "derivedEdges" | "coverage"> {
+function summarize(doc: IndexDocument, types: readonly string[] | "*"): Pick<IndexSummary, "nodes" | "typed" | "unmapped" | "derivedEdges" | "coverage" | "types" | "matchingNodes" | "byListedType"> {
   const nodes = doc.graph.nodes;
   const unmapped = nodes.filter((n) => n.unmappedKind === true).length;
   const listed = doc.coverage.filter((c) => c.verdict === "listed").length;
+  const declared = doc.coverage.filter((c) => c.declaredType !== undefined).length;
+  const byType = new Map<string, number>();
+  for (const n of nodes) byType.set(n.listedType ?? n.kind, (byType.get(n.listedType ?? n.kind) ?? 0) + 1);
+  const named = types === "*" ? undefined : new Set(types.map((t) => t.toLowerCase()));
   return {
     nodes: nodes.length,
     typed: nodes.length - unmapped,
     unmapped,
+    types,
+    matchingNodes: named ? nodes.filter((n) => named.has((n.listedType ?? n.kind).toLowerCase())).length : nodes.length,
+    byListedType: Object.fromEntries([...byType].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
     derivedEdges: doc.graph.edges.filter((e) => e.origin === "derived").length,
-    coverage: { listed, notObserved: doc.coverage.length - listed },
+    coverage: { listed, notObserved: doc.coverage.length - listed - declared, declaredUnlisted: declared },
   };
 }
 
@@ -699,7 +804,15 @@ export async function runCloudIndex(argv: readonly string[], opts: RunCloudIndex
   let result: IndexCloudResult;
   try {
     result = await indexCloud(
-      { scope, target, store, lexicons: lex.lexicons, ...(opts.version ? { version: opts.version } : {}) },
+      {
+        scope,
+        target,
+        store,
+        lexicons: lex.lexicons,
+        ...(opts.version ? { version: opts.version } : {}),
+        ...(opts.declaredUnlisted?.length ? { declaredUnlisted: opts.declaredUnlisted } : {}),
+        ...(lex.note ? { notes: [{ kind: NO_LEXICON_NOTE, message: lex.note, ...(lex.command ? { command: lex.command } : {}) }] } : {}),
+      },
       { ...(opts.list ? { list: opts.list } : {}), ...(opts.listOptions ? { listOptions: opts.listOptions } : {}) },
     );
   } catch (e) {
@@ -715,9 +828,7 @@ export async function runCloudIndex(argv: readonly string[], opts: RunCloudIndex
     return 1;
   }
   const { doc, write } = result;
-  const noteDetails: IndexSummary["noteDetails"] = [];
-  if (lex.note) noteDetails.push({ message: lex.note });
-  for (const n of doc.notes ?? []) noteDetails.push({ kind: n.kind, message: n.message, ...(n.command ? { command: n.command } : {}) });
+  const noteDetails = summaryNotes(doc);
   const notes = noteDetails.map((n) => n.message);
 
   const version = write.path ? basename(write.path) : undefined;
@@ -732,7 +843,7 @@ export async function runCloudIndex(argv: readonly string[], opts: RunCloudIndex
     ...(version ? { version } : {}),
     ...(write.path ? { path: write.path } : {}),
     ...(write.reason ? { reason: write.reason } : {}),
-    ...summarize(doc),
+    ...summarize(doc, scope.types),
     notes,
     noteDetails,
   };
@@ -741,7 +852,10 @@ export async function runCloudIndex(argv: readonly string[], opts: RunCloudIndex
     out(`${JSON.stringify(summary, null, 2)}\n`);
   } else {
     out(`${args.substrate} ${scope.scopeId}: ${summary.nodes} nodes (${summary.typed} typed, ${summary.unmapped} of unknown kind), ${summary.derivedEdges} derived edges\n`);
+    out(summary.types === "*" ? `types: every type (no --types), so ${summary.nodes} counts every kind the ${args.substrate === "kubernetes" ? "cluster" : "cloud"} holds\n` : `types: ${summary.types.length} named, ${summary.matchingNodes} nodes of those types\n`);
     out(`coverage: ${summary.coverage.listed} (type, location) listed, ${summary.coverage.notObserved} not observed\n`);
+    const declared = doc.coverage.filter((c) => c.declaredType !== undefined);
+    if (declared.length > 0) out(`not covered: ${declared.length} declared type${declared.length === 1 ? "" : "s"} with no listed counterpart: ${declared.map((c) => c.declaredType).join(", ")}\n`);
     for (const line of noteLines(noteDetails)) out(line);
     if (write.written) out(`${command}: wrote ${version} under ${summary.scopeKey} in ${store.where}\n`);
     else out(`${command}: wrote nothing to ${store.where}: ${write.reason ?? "the store kept nothing"}\n`);

@@ -1,0 +1,17 @@
+{
+  "result": [
+    {
+      "name": "greeting",
+      "metadata": {
+        "demo": "cs1"
+      }
+    }
+  ],
+  "errors": [],
+  "messages": [],
+  "success": true,
+  "result_info": {
+    "count": 1,
+    "cursor": ""
+  }
+}

@@ -2164,7 +2164,7 @@ function findPath(n: IRNode, t: Term, ir: GraphIR, byId: Map<string, IRNode>): P
  * `<substrate>/<scopeId>/<location>/<listedType>/<nativeId>`), printed whole:
  * its listed type holds `::`, which is not a stack qualification.
  */
-const INDEX_NODE_ID = /^(aws|azure|gcp|kubernetes)\/[^/]+\/[^/]+\/[^/]+\/./;
+const INDEX_NODE_ID = /^(aws|azure|gcp|kubernetes|cloudflare)\/[^/]+\/[^/]+\/[^/]+\/./;
 
 function bareId(id: string): string {
   if (INDEX_NODE_ID.test(id)) return id;

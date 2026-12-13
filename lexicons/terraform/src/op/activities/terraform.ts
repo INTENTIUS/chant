@@ -234,6 +234,15 @@ export interface TerraformRootArgs {
    * release. Absent: `terraform.binary`.
    */
   binary?: string;
+  /**
+   * choudoufu only: the run's estate for one instance of a directory that
+   * runs as several, its configuration declaring none. `terraformPlan`,
+   * `terraformApply` and `terraformPlanRead` pass it to `plan` and `apply` as
+   * `-estate=<name>`; `show` takes none and reads the plan file, which
+   * records it. The live reads keep their own `estate` rules. Absent, no
+   * `-estate` is passed.
+   */
+  estate?: string;
 }
 
 export interface TerraformInitArgs extends TerraformRootArgs {
@@ -696,8 +705,11 @@ export function terraformPlanCommand(opts: {
   targets?: string[];
   /** Extra flags after the fixed ones (#4545): `-lock-timeout`, `-cone`. */
   extra?: readonly string[];
+  /** choudoufu: the instance's estate, as `-estate=<name>`. */
+  estate?: string;
 }): string {
   const parts = [opts.binary, "plan", "-input=false", "-detailed-exitcode"];
+  if (opts.estate) parts.push(`-estate=${quoteArg(opts.estate)}`);
   if (opts.destroy) parts.push("-destroy");
   for (const flag of opts.extra ?? []) parts.push(quoteArg(flag));
   for (const target of [...new Set(opts.targets ?? [])].sort()) parts.push(`-target=${quoteArg(target)}`);
@@ -716,8 +728,8 @@ export function terraformPlanCommand(opts: {
  * block, and a matched one applies without re-prompting, exactly as stock's
  * own `apply <planfile>` does, so no `-auto-approve` is needed or passed.
  */
-export function terraformApplyCommand(opts: { binary: string; planFile: string; extra?: readonly string[] }): string {
-  const extra = (opts.extra ?? []).map((f) => ` ${quoteArg(f)}`).join("");
+export function terraformApplyCommand(opts: { binary: string; planFile: string; extra?: readonly string[]; estate?: string }): string {
+  const extra = [...(opts.estate ? [`-estate=${opts.estate}`] : []), ...(opts.extra ?? [])].map((f) => ` ${quoteArg(f)}`).join("");
   return `${opts.binary} apply -input=false${extra} ${quoteArg(opts.planFile)}`;
 }
 
@@ -1238,6 +1250,7 @@ export async function terraformPlan(
     ...(args.destroy ? { destroy: true } : {}),
     ...(args.targets && args.targets.length > 0 ? { targets: args.targets } : {}),
     ...(cone.length + lock.length > 0 ? { extra: [...cone, ...lock] } : {}),
+    ...(args.estate ? { estate: args.estate } : {}),
   });
 
   let changed: boolean;
@@ -1334,7 +1347,7 @@ export async function terraformApply(
 
   const planFile = args.planFile!;
   const lock = args.lockTimeout !== undefined ? lockTimeoutArgs("apply", args.lockTimeout) : [];
-  const cmd = terraformApplyCommand({ binary, planFile, ...(lock.length > 0 ? { extra: lock } : {}) });
+  const cmd = terraformApplyCommand({ binary, planFile, ...(lock.length > 0 ? { extra: lock } : {}), ...(args.estate ? { estate: args.estate } : {}) });
 
   try {
     const { stdout, stderr } = await run(cmd, dir, terraformEnvironment(root), signal);
@@ -1860,8 +1873,9 @@ export const PLAN_READ_FILE = "plan.tfplan";
  * read wants the document, not the boolean, so exit 0 is the only success.
  * The `-out` path is always outside the root (see {@link terraformPlanRead}).
  */
-export function terraformPlanReadCommand(opts: { binary: string; planFile: string; varFiles?: string[] }): string {
+export function terraformPlanReadCommand(opts: { binary: string; planFile: string; varFiles?: string[]; estate?: string }): string {
   const parts = [opts.binary, "plan", "-input=false", "-lock=false"];
+  if (opts.estate) parts.push(`-estate=${quoteArg(opts.estate)}`);
   for (const varFile of opts.varFiles ?? []) parts.push(`-var-file=${quoteArg(varFile)}`);
   parts.push(`-out=${quoteArg(opts.planFile)}`);
   return parts.join(" ");
@@ -2005,7 +2019,7 @@ export async function terraformPlanRead(
 
   const planDir = mkdtempSync(join(tmpdir(), PLAN_READ_DIR_PREFIX));
   const planFile = join(planDir, PLAN_READ_FILE);
-  const command = terraformPlanReadCommand({ binary, planFile, ...(root.varFiles ? { varFiles: root.varFiles } : {}) });
+  const command = terraformPlanReadCommand({ binary, planFile, ...(root.varFiles ? { varFiles: root.varFiles } : {}), ...(args.estate ? { estate: args.estate } : {}) });
   try {
     try {
       const { stderr } = await run(command, dir, env, signal);

@@ -6,11 +6,12 @@ import { formatError } from "../format";
 import type { CommandContext } from "../registry";
 
 /**
- * `chant carve emit --from <tf-dir> --select <address> (--state <tfstate> | --env <env>)`
+ * `chant carve emit --from <tf-dir> --select <address> (--state <tfstate> | --index <ref> [--node <id>] | --env <env>)`
  *
  * Adopts the selected Terraform resource into typed chant source. `--state`
  * adopts offline from the tfstate (no plugins); `--env` adopts via the live
- * cloud import path, for which the target lexicon is loaded lazily here — so a
+ * cloud import path, and `--index` writes an index node through the lexicon's
+ * index import seam; for both the target lexicon is loaded lazily here, so a
  * state-only carve never pays the plugin-load cost.
  */
 export async function runCarveEmit(ctx: CommandContext): Promise<number> {
@@ -22,7 +23,7 @@ export async function runCarveEmit(ctx: CommandContext): Promise<number> {
   // needs no edit here. A type no provider emits falls back to every lexicon
   // emit can adopt into, and carveEmit refuses the type properly afterwards.
   let plugins = ctx.plugins;
-  if (!args.statePath && args.env) {
+  if (!args.statePath && (args.env || args.index)) {
     const tfType = args.selectAddress?.split(".")[0] ?? "";
     const lexicon = resolveEmitProvider(tfType)?.lexicon;
     try {
@@ -39,6 +40,8 @@ export async function runCarveEmit(ctx: CommandContext): Promise<number> {
       env: args.env,
       liveName: args.liveName, // `--live-name <cfn-logical-id>`
       statePath: args.statePath,
+      index: args.index, // `--index <ref>`
+      node: args.carveNode, // `--node <id>`
       output: args.output,
       reportFile: args.reportFile,
     },

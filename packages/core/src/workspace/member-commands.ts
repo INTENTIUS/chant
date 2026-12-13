@@ -317,6 +317,7 @@ export function memberArgv(verb: WorkspaceVerb, unit: RunUnit, args: ParsedArgs)
     if (args.tier) argv.push("--tier", args.tier);
     if (args.failOn) argv.push("--fail-on", args.failOn);
     if (args.maxFiles !== undefined) argv.push("--max-files", String(args.maxFiles));
+    for (const g of args.exclude ?? []) argv.push("--exclude", g);
   } else {
     // graph. A reader project declares no environments, so a source read
     // leaves --env to the chant members. A live read needs one, and a reader

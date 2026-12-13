@@ -3,7 +3,8 @@
 // (typeListing, deriveEdges, a stamped write) over a fake lister, and that
 // nothing is written outside the store. Nothing here opens a socket: the lister
 // is faked, or the real one runs over a fake fetcher.
-import { mkdirSync, mkdtempSync, readdirSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -28,7 +29,7 @@ import {
   type StorePlan,
   type SubstrateTarget,
 } from "./cloud-index";
-import type { IndexDocument } from "./index-document";
+import { indexDocumentDigest, type IndexDocument } from "./index-document";
 import { createSnapshotStore } from "./snapshot-store";
 
 const ACCOUNT = "000000000000";
@@ -207,7 +208,7 @@ describe("chant index refuses every action flag", () => {
   it("an unknown flag is a usage error, not a pass", () => {
     expect(() => parseIndexArgs(["aws", "--frobnicate"])).toThrow(/unknown argument/);
     expect(() => parseIndexArgs(["--account", ACCOUNT])).toThrow(/needs a substrate/);
-    expect(() => parseIndexArgs(["cloudflare"])).toThrow(/unknown substrate/);
+    expect(() => parseIndexArgs(["digitalocean"])).toThrow(/unknown substrate/);
   });
 
   it("names the caller's command", () => {
@@ -430,6 +431,51 @@ describe("indexCloud, the library function", () => {
   });
 });
 
+describe("declared types with no listed counterpart", () => {
+  const scope: CloudScope = { substrate: "aws", scopeId: ACCOUNT, locations: ["us-east-1"], types: "*" };
+  const target: SubstrateTarget = { substrate: "aws", aws: { endpoint: ENDPOINT, credentials: { accessKeyId: "test", secretAccessKey: "test" } } };
+  const declared = [
+    { type: "aws_route53_record", reason: "no listed type answers for it" },
+    { type: "aws_iam_role_policy_attachment", reason: "an attachment has no listed object" },
+    { type: "aws_route53_record", reason: "a second reason is dropped" },
+    { type: "AWS::S3::Bucket", reason: "a type the coverage already holds is left out" },
+    { type: " ", reason: "an empty name is left out" },
+  ];
+
+  it("are written into the version's coverage after the read's own entries, sorted, once each, and the digest covers them", async () => {
+    const store = fakeStore();
+    const s = await store.openStore({ kind: "user", dir: "/unused" });
+    const plain = await indexCloud({ scope, target, store: s, lexicons: [] }, { list: fakeLister().list });
+    const r = await indexCloud({ scope, target, store: s, lexicons: [], declaredUnlisted: declared }, { list: fakeLister().list });
+    expect(r.doc.coverage.slice(0, 2)).toEqual(plain.doc.coverage);
+    expect(r.doc.coverage.slice(2)).toEqual([
+      { listedType: "aws_iam_role_policy_attachment", location: "*", verdict: "unsupported-kind", detail: "an attachment has no listed object", declaredType: "aws_iam_role_policy_attachment" },
+      { listedType: "aws_route53_record", location: "*", verdict: "unsupported-kind", detail: "no listed type answers for it", declaredType: "aws_route53_record" },
+    ]);
+    expect(r.doc.stamp.digest).toBe(indexDocumentDigest(r.doc));
+    expect(r.doc.stamp.digest).not.toBe(plain.doc.stamp.digest);
+    expect(store.writes.at(-1)).toEqual(r.doc);
+  });
+
+  it("chant index counts them apart from what was not observed and names them", async () => {
+    const t = tempTree();
+    const base = { cwd: t.cwd, home: t.home, env: { ...EMULATOR_ENV, XDG_DATA_HOME: t.xdg }, stderr: () => {}, list: fakeLister().list, openStore: fakeStore().openStore, lexicons: noLexicons, declaredUnlisted: declared };
+    const json = capture();
+    expect(await runCloudIndex(["aws", "--endpoint", ENDPOINT, "--account", ACCOUNT, "--regions", "us-east-1", "--json"], { ...base, stdout: json.stdout })).toBe(0);
+    expect(JSON.parse(json.out.join(""))).toMatchObject({ coverage: { listed: 2, notObserved: 0, declaredUnlisted: 2 } });
+    const text = capture();
+    expect(await runCloudIndex(["aws", "--endpoint", ENDPOINT, "--account", ACCOUNT, "--regions", "us-east-1"], { ...base, list: fakeLister().list, stdout: text.stdout })).toBe(0);
+    expect(text.out.join("")).toContain("not covered: 2 declared types with no listed counterpart: aws_iam_role_policy_attachment, aws_route53_record\n");
+  });
+
+  it("with none given, the coverage is the read's alone", async () => {
+    const store = fakeStore();
+    const s = await store.openStore({ kind: "user", dir: "/unused" });
+    const r = await indexCloud({ scope, target, store: s, lexicons: [], declaredUnlisted: [] }, { list: fakeLister().list });
+    expect(r.doc.coverage.every((c) => c.declaredType === undefined)).toBe(true);
+  });
+});
+
 describe("scope and target from flags and the environment", () => {
   const deps = { cwd: "/w", home: "/h" };
   it("aws takes its region from AWS_REGION and its endpoint from AWS_ENDPOINT_URL", () => {
@@ -487,11 +533,14 @@ describe("the default store location (behold#1025 Q4)", () => {
     expect(store.opened).toEqual([{ kind: "user", dir: "/x/behold" }]);
   });
 
-  it("gives way to a chant project's store, and to --store", () => {
+  it("stays in the per-user store inside a chant project, and gives way to --store", () => {
     const exists = (p: string) => p === join("/proj", "chant.config.ts");
     const dflt = () => "/unused";
     expect(findChantProject(join("/proj", "sub"), exists)).toBe("/proj");
-    expect(planIndexStore({ cwd: join("/proj", "sub"), env: {}, defaultStoreDir: dflt, exists })).toEqual({ kind: "project", projectDir: "/proj" });
+    // A checkout with a chant config: no --store means the per-user store, never the project's git-ref.
+    expect(planIndexStore({ cwd: join("/proj", "sub"), env: {}, defaultStoreDir: () => "/u/chant", exists })).toEqual({ kind: "user", dir: "/u/chant" });
+    expect(planIndexStore({ store: "project", cwd: join("/proj", "sub"), env: {}, defaultStoreDir: dflt, exists })).toEqual({ kind: "project", projectDir: "/proj" });
+    expect(() => planIndexStore({ store: "project", cwd: "/w", env: {}, defaultStoreDir: dflt, exists })).toThrow(/needs a chant project/);
     const local = planIndexStore({ store: "local:out", cwd: "/w", env: {}, defaultStoreDir: dflt, exists });
     expect(local).toMatchObject({ kind: "spec", configured: { store: "local" }, env: { CHANT_SNAPSHOT_STORE: "local", CHANT_SNAPSHOT_STORE_DIR: join("/w", "out") } });
     const s3 = planIndexStore({ store: "s3://bucket/some/prefix/", cwd: "/w", env: {}, defaultStoreDir: dflt });
@@ -527,6 +576,78 @@ describe("chant index with the real local store", () => {
     const store = createSnapshotStore({ store: "local", dir: join(t.xdg, "chant") }, { cwd: t.cwd });
     const scopeKey = relative(storeIndex, versions[0]).split(sep).slice(0, -1).join("/");
     expect(await store.listIndex(scopeKey)).toHaveLength(2);
+  });
+});
+
+describe("a missing lexicon", () => {
+  it("is stored as a note with its install command and printed with it", async () => {
+    const store = fakeStore();
+    const lines: string[] = [];
+    const code = await runCloudIndex(["aws", "--endpoint", ENDPOINT, "--account", ACCOUNT, "--regions", "us-east-1"], {
+      env: EMULATOR_ENV,
+      cwd: "/",
+      exists: () => false,
+      stdout: (s) => lines.push(s),
+      stderr: () => {},
+      list: fakeLister().list,
+      openStore: store.openStore,
+      lexicons: async () => ({ lexicons: [], note: "@intentius/chant-lexicon-aws is not installed beside chant", command: "npm install @intentius/chant-lexicon-aws" }),
+    });
+    expect(code).toBe(0);
+    expect(store.writes[0].notes?.[0]).toEqual({ kind: "no-lexicon", message: "@intentius/chant-lexicon-aws is not installed beside chant", command: "npm install @intentius/chant-lexicon-aws" });
+    expect(lines.join("")).toContain("    run: npm install @intentius/chant-lexicon-aws\n");
+  });
+});
+
+describe("the run summary", () => {
+  const runJson = async (argv: string[], lexicons: RunCloudIndexOptions["lexicons"]) => {
+    const store = fakeStore();
+    const lines: string[] = [];
+    await runCloudIndex([...argv, "--json"], { env: EMULATOR_ENV, cwd: "/", exists: () => false, stdout: (s) => lines.push(s), stderr: () => {}, list: fakeLister().list, openStore: store.openStore, lexicons });
+    return { summary: JSON.parse(lines.join("")), stored: store.writes[0] };
+  };
+  const base = ["aws", "--endpoint", ENDPOINT, "--account", ACCOUNT, "--regions", "us-east-1"];
+
+  it("folds a missing lexicon and its unmapped types into one note, and keeps every type in the stored version", async () => {
+    const { summary, stored } = await runJson(base, async () => ({ lexicons: [], note: "@intentius/chant-lexicon-aws is not installed beside chant", command: "npm install @intentius/chant-lexicon-aws" }));
+    expect(summary.noteDetails).toEqual([
+      { kind: "no-lexicon", message: "@intentius/chant-lexicon-aws is not installed beside chant (2 objects of 2 types kept as unknown kind; each type is in the stored version's notes)", command: "npm install @intentius/chant-lexicon-aws" },
+    ]);
+    expect(stored.notes!.filter((n) => n.kind === "unmapped-type").map((n) => n.listedType)).toEqual(["AWS::IAM::Role", "AWS::S3::Bucket"]);
+  });
+
+  it("folds unmapped types into one note with a count when the lexicon is there", async () => {
+    const { summary } = await runJson(base, noLexicons);
+    expect(summary.noteDetails).toEqual([{ kind: "unmapped-type", message: expect.stringMatching(/^no lexicon kind maps 2 objects of 2 types \(AWS::IAM::Role, AWS::S3::Bucket\)/) }]);
+  });
+
+  it("counts the named types apart from every object", async () => {
+    const named = await runJson([...base, "--types", "AWS::S3::Bucket"], noLexicons);
+    expect(named.summary).toMatchObject({ nodes: 2, types: ["AWS::S3::Bucket"], matchingNodes: 1, byListedType: { "AWS::IAM::Role": 1, "AWS::S3::Bucket": 1 } });
+    const every = await runJson(base, noLexicons);
+    expect(every.summary).toMatchObject({ nodes: 2, types: "*", matchingNodes: 2 });
+  });
+});
+
+describe("chant index inside a git checkout that is a chant project", () => {
+  it("writes the per-user store and leaves the repository's refs alone", async () => {
+    const t = tempTree();
+    const git = (...args: string[]) => execFileSync("git", ["-C", t.cwd, ...args], { encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" } });
+    git("init", "-q");
+    writeFileSync(join(t.cwd, "chant.config.json"), "{}\n");
+    const env = { ...EMULATOR_ENV, XDG_DATA_HOME: t.xdg };
+    const code = await runCloudIndex(["aws", "--endpoint", ENDPOINT, "--account", ACCOUNT, "--regions", "us-east-1"], {
+      cwd: t.cwd,
+      home: t.home,
+      env,
+      stdout: () => {},
+      stderr: () => {},
+      list: fakeLister().list,
+      lexicons: noLexicons,
+    });
+    expect(code).toBe(0);
+    expect(git("for-each-ref").trim()).toBe("");
+    expect(files(t.xdg).some((f) => f.startsWith(join("chant", "index") + sep))).toBe(true);
   });
 });
 

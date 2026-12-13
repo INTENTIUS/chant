@@ -25,12 +25,13 @@ import { fakeFetcher, json, refusingChains, steppingClock } from "./fakes";
 const here = dirname(fileURLToPath(import.meta.url));
 
 describe("the read allowlist", () => {
-  it("is exactly the five read operations", () => {
+  it("is exactly the read operations", () => {
     expect(READ_OPERATIONS).toEqual({
-      aws: ["cloudcontrol:ListResources"],
+      aws: ["cloudcontrol:ListResources", "s3:ListBuckets", "s3:GetBucketLocation"],
       azure: ["resourcegraph:resources"],
-      gcp: ["cloudasset:searchAllResources"],
+      gcp: ["cloudasset:searchAllResources", "cloudasset:searchAllIamPolicies"],
       kubernetes: ["k8s:discovery", "k8s:list"],
+      cloudflare: ["cloudflare:list"],
     });
   });
 
@@ -56,6 +57,9 @@ const MUTATING: Array<[string, WireCall]> = [
   ["aws CancelResourceRequest", aws("CancelResourceRequest")],
   ["aws GetResource (not on the list either)", aws("GetResource")],
   ["aws a call with no target", { substrate: "aws", method: "POST", url: "http://localhost:4566/", headers: {}, body: "Action=CreateBucket" }],
+  ["aws an S3 PutBucketTagging", { substrate: "aws", method: "PUT", url: "http://localhost:4566/bucket?tagging", headers: {} }],
+  ["aws an S3 GET of a bucket's policy", { substrate: "aws", method: "GET", url: "http://localhost:4566/bucket?policy", headers: {} }],
+  ["aws an S3 object read", { substrate: "aws", method: "GET", url: "http://localhost:4566/bucket/key", headers: {} }],
   ["aws a PUT", { substrate: "aws", method: "PUT", url: "http://localhost:4566/bucket", headers: {} }],
   ["azure PUT on an ARM resource", { substrate: "azure", method: "PUT", url: "https://localhost:4577/subscriptions/s/resourceGroups/rg?api-version=2021-04-01", headers: {} }],
   ["azure DELETE on an ARM resource", { substrate: "azure", method: "DELETE", url: "https://localhost:4577/subscriptions/s/resourceGroups/rg?api-version=2021-04-01", headers: {} }],
@@ -65,6 +69,8 @@ const MUTATING: Array<[string, WireCall]> = [
   ["gcp batchEnable", { substrate: "gcp", method: "POST", url: "https://serviceusage.googleapis.com/v1/projects/p/services:batchEnable", headers: {} }],
   ["gcp a searchAllResources on the serviceusage host", { substrate: "gcp", method: "GET", url: "https://serviceusage.googleapis.com/v1/projects/p:searchAllResources", headers: {} }],
   ["gcp POST searchAllResources", { substrate: "gcp", method: "POST", url: "http://localhost:4588/cloudasset/v1/projects/p:searchAllResources", headers: {} }],
+  ["gcp setIamPolicy", { substrate: "gcp", method: "POST", url: "https://cloudresourcemanager.googleapis.com/v1/projects/p:setIamPolicy", headers: {} }],
+  ["gcp POST searchAllIamPolicies", { substrate: "gcp", method: "POST", url: "http://localhost:4588/cloudasset/v1/projects/p:searchAllIamPolicies", headers: {} }],
   ["gcp creating a feed", { substrate: "gcp", method: "POST", url: "https://cloudasset.googleapis.com/v1/projects/p/feeds", headers: {} }],
   ["gcp exportAssets", { substrate: "gcp", method: "GET", url: "https://cloudasset.googleapis.com/v1/projects/p:exportAssets", headers: {} }],
   ["k8s POST", { substrate: "kubernetes", method: "POST", url: "https://127.0.0.1:6443/api/v1/namespaces/default/pods", headers: {} }],
@@ -89,8 +95,11 @@ describe("the guard refuses every mutating call", () => {
 
   it("admits the four reads", () => {
     expect(classifyCall(aws("ListResources"))).toBe("cloudcontrol:ListResources");
+    expect(classifyCall({ substrate: "aws", method: "GET", url: "https://s3.us-east-1.amazonaws.com/?max-buckets=10000", headers: {} })).toBe("s3:ListBuckets");
+    expect(classifyCall({ substrate: "aws", method: "GET", url: "https://s3.us-east-1.amazonaws.com/some-bucket?location", headers: {} })).toBe("s3:GetBucketLocation");
     expect(classifyCall({ substrate: "azure", method: "POST", url: "https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01", headers: {} })).toBe("resourcegraph:resources");
     expect(classifyCall({ substrate: "gcp", method: "GET", url: "http://localhost:4588/cloudasset/v1/projects/p:searchAllResources?pageSize=500", headers: {} })).toBe("cloudasset:searchAllResources");
+    expect(classifyCall({ substrate: "gcp", method: "GET", url: "https://cloudasset.googleapis.com/v1/projects/p:searchAllIamPolicies?pageSize=500", headers: {} })).toBe("cloudasset:searchAllIamPolicies");
     expect(classifyCall({ substrate: "kubernetes", method: "GET", url: "https://h/apis/apps/v1", headers: {} })).toBe("k8s:discovery");
     expect(classifyCall({ substrate: "kubernetes", method: "GET", url: "https://h/apis/apps/v1/deployments?limit=500", headers: {} })).toBe("k8s:list");
   });
@@ -110,13 +119,17 @@ describe("every call a lister makes is on the allowlist", () => {
   const onSend = (call: WireCall, operation: string) => seen.push({ substrate: call.substrate, operation });
 
   it("aws", async () => {
-    const fake = fakeFetcher(() => json(200, { TypeName: "AWS::S3::Bucket", ResourceDescriptions: [] }));
+    const fake = fakeFetcher((call) =>
+      call.method === "GET"
+        ? { status: 200, headers: {}, body: "<ListAllMyBucketsResult><Buckets><Bucket><Name>b</Name><BucketRegion>us-east-1</BucketRegion></Bucket></Buckets></ListAllMyBucketsResult>" }
+        : json(200, { TypeName: "AWS::S3::Bucket", ResourceDescriptions: [{ Identifier: "b", Properties: "{}" }, { Identifier: "c", Properties: "{}" }] }),
+    );
     await listCloud(
       { substrate: "aws", scopeId: "000000000000", locations: ["us-east-1"], types: ["AWS::S3::Bucket", "AWS::IAM::Role"] },
       { substrate: "aws", aws: { endpoint: "http://localhost:4566", credentials: { accessKeyId: "test", secretAccessKey: "test" } } },
       { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [], onSend },
     );
-    expect(fake.calls.length).toBe(2);
+    expect(fake.calls.map((c) => c.method)).toEqual(["POST", "POST", "GET", "GET"]);
   });
 
   it("azure", async () => {
@@ -126,17 +139,21 @@ describe("every call a lister makes is on the allowlist", () => {
       { substrate: "azure", azure: { endpoint: "https://localhost:4577", token: "static" } },
       { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [], onSend },
     );
-    expect(fake.calls.length).toBe(1);
+    // Resources with ResourceContainers, then AuthorizationResources: both are Resource Graph queries.
+    expect(fake.calls.length).toBe(2);
   });
 
   it("gcp", async () => {
-    const fake = fakeFetcher(() => json(200, {}));
+    const fake = fakeFetcher((call) =>
+      call.url.includes(":searchAllResources") ? json(200, { results: [{ name: "//pubsub.googleapis.com/projects/plc-corpus/topics/t", assetType: "pubsub.googleapis.com/Topic" }] }) : json(200, {}),
+    );
     await listCloud(
       { substrate: "gcp", scopeId: "plc-corpus", locations: "*", types: "*" },
       { substrate: "gcp", gcp: { endpoint: "http://localhost:4588/cloudasset", token: null } },
       { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [], onSend },
     );
-    expect(fake.calls.length).toBe(1);
+    // searchAllResources, then searchAllIamPolicies for the listed resource's policy.
+    expect(fake.calls.length).toBe(2);
   });
 
   it("kubernetes", async () => {
@@ -160,7 +177,7 @@ describe("every call a lister makes is on the allowlist", () => {
       expect(READ_OPERATIONS[substrate as keyof typeof READ_OPERATIONS]).toContain(operation);
     }
     expect(new Set(seen.map((s) => s.operation))).toEqual(
-      new Set(["cloudcontrol:ListResources", "resourcegraph:resources", "cloudasset:searchAllResources", "k8s:discovery", "k8s:list"]),
+      new Set(["cloudcontrol:ListResources", "s3:ListBuckets", "s3:GetBucketLocation", "resourcegraph:resources", "cloudasset:searchAllResources", "cloudasset:searchAllIamPolicies", "k8s:discovery", "k8s:list"]),
     );
   });
 });

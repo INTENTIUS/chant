@@ -29,6 +29,7 @@ import { lexiconPackagesToInstall, lexiconSourceLabel, pathLexiconMap, recordedL
 import { readConfigFieldsStatically, readLexiconDeclarationsStatically, unknownPathLexiconsNotice } from "../../config-static";
 import { findProjectConfigPastFragments } from "../../config";
 import { CHANT_EXIT } from "../../exit-codes";
+import { EXCLUDE_FLAG, exclusionNote, parseExcludeGlobs, type AuditExclusion } from "../../audit/exclude";
 
 export type AuditFormat = "stylish" | "json" | "sarif" | "markdown" | "html";
 export type AuditTier = "merge-worthy" | "all";
@@ -81,6 +82,12 @@ export interface AuditCommandOptions {
    * (`--max-files`, #2528). Defaults to 1000. Local paths only.
    */
   maxFiles?: number;
+  /**
+   * Globs of paths to leave out (`--exclude`, repeatable), relative to `path`.
+   * No audit reads a file they match; the report states how many. A bad glob,
+   * or any glob with a URL target, is a usage error. See `audit/exclude.ts`.
+   */
+  exclude?: string[];
   /**
    * A named rule set and severity floor (`--preset`, #5118). Findings outside
    * it are left out, and the run fails on a merge-blocking finding unless
@@ -228,11 +235,12 @@ function missingLexiconHint(unclaimed: UnclaimedFile[], paths: ReadonlyMap<strin
 }
 
 /** Human-readable diagnostic for the zero-lexicon case. */
-function renderNoLexicons(target: string, unclaimed: UnclaimedFile[], paths: ReadonlyMap<string, string>, truncated?: AuditTruncation): string {
+function renderNoLexicons(target: string, unclaimed: UnclaimedFile[], paths: ReadonlyMap<string, string>, truncated?: AuditTruncation, excluded?: AuditExclusion): string {
   const lines: string[] = [];
   lines.push(`chant audit had nothing to look with: no audit lexicon is installed, so nothing under ${target} was inspected.`);
   lines.push("This is not a clean result. Detection and checks live in the lexicon packages.");
   if (truncated) lines.push("", `Note: ${truncationNote(truncated, target)}`);
+  if (excluded) lines.push("", `Note: ${exclusionNote(excluded)}`);
   const wanted = wantedLexicons(unclaimed);
   if (unclaimed.length > 0) {
     lines.push("", "Files that wanted a lexicon:");
@@ -253,7 +261,7 @@ function renderNoLexicons(target: string, unclaimed: UnclaimedFile[], paths: Rea
 }
 
 /** Machine-readable form of the zero-lexicon diagnostic (`status: "no-lexicons"`). */
-function renderNoLexiconsJson(target: string, unclaimed: UnclaimedFile[], paths: ReadonlyMap<string, string>, truncated?: AuditTruncation): string {
+function renderNoLexiconsJson(target: string, unclaimed: UnclaimedFile[], paths: ReadonlyMap<string, string>, truncated?: AuditTruncation, excluded?: AuditExclusion): string {
   const wanted = wantedLexicons(unclaimed);
   return JSON.stringify(
     {
@@ -267,6 +275,7 @@ function renderNoLexiconsJson(target: string, unclaimed: UnclaimedFile[], paths:
       missingLexicons: wanted,
       install: installLine(wanted.length > 0 ? wanted : [...AUDIT_LEXICONS], target, paths),
       truncated,
+      excluded,
     },
     null,
     2,
@@ -512,6 +521,17 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
   const failOn = options.failOn ?? (options.preset ? undefined : "none");
 
   const isUrl = /^https?:\/\//.test(options.path);
+  // `--exclude` is a usage error when a glob is bad, and for a URL target, whose
+  // files come from the host's tree API rather than the local walk (like --max-files).
+  let excludeGlobs: string[] | undefined;
+  if (options.exclude !== undefined) {
+    const parsed = parseExcludeGlobs(options.exclude);
+    if ("error" in parsed) return { success: false, output: "", findings: [], scanned: [], exitCode: CHANT_EXIT.failed, error: parsed.error };
+    if (isUrl) {
+      return { success: false, output: "", findings: [], scanned: [], exitCode: CHANT_EXIT.failed, error: `${EXCLUDE_FLAG} applies to a local path; a repository URL is fetched with its own limits.` };
+    }
+    excludeGlobs = parsed.globs;
+  }
   // chant#2589 — path lexicons the target declares, read without running its config.
   const pathLexicons = auditPathLexicons(options.path, isUrl);
 
@@ -523,6 +543,7 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
   const plugins = options.plugins ?? (await loadAuditPlugins());
   let candidates: RepoFile[];
   let truncated: AuditTruncation | undefined;
+  let excluded: AuditExclusion | undefined;
   if (isUrl) {
     try {
       // Fetch the whole repo's candidate files (all lexicons, not just CI) and
@@ -545,14 +566,17 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
     // Workspace members leave the root's audit only when a declaration exists
     // (#2525 rule 3); without one this is a few existsSync calls (#2527).
     const excludeDirs = await workspaceMemberDirs(options.path);
-    const walk = walkCandidates(options.path, { maxFiles: options.maxFiles, excludeDirs });
+    const walk = walkCandidates(options.path, { maxFiles: options.maxFiles, excludeDirs, exclude: excludeGlobs });
     candidates = walk.files;
     truncated = walkTruncation(walk);
+    excluded = walk.excluded;
   }
   // Every format but SARIF states a truncated scan in the report itself
   // (#2528). SARIF has no slot chant fills for it, so there it goes to stderr.
+  // The same goes for what `--exclude` left out.
   const warnings: AuditWarning[] =
     truncated && format === "sarif" ? [{ message: truncationNote(truncated, options.path) }] : [];
+  if (excluded && format === "sarif") warnings.push({ message: exclusionNote(excluded) });
   if (pathLexicons.notice !== undefined) warnings.push({ message: pathLexicons.notice });
   const withWarnings = warnings.length > 0 ? { warnings } : {};
     // A local target hands its directory to the classifier, so an input whose
@@ -587,8 +611,8 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
   if (plugins.length === 0) {
     const output =
       format === "json"
-        ? renderNoLexiconsJson(options.path, unclaimed, pathLexicons.paths, truncated)
-        : renderNoLexicons(options.path, unclaimed, pathLexicons.paths, truncated);
+        ? renderNoLexiconsJson(options.path, unclaimed, pathLexicons.paths, truncated, excluded)
+        : renderNoLexicons(options.path, unclaimed, pathLexicons.paths, truncated, excluded);
     return { success: true, status: "no-lexicons", output, findings: [...secretsFindings, ...wranglerFindings, ...nginxFindings, ...terraformStateFindings], scanned: [], unclaimed, exitCode: NO_LEXICONS_EXIT_CODE, stream: format === "json" ? "stdout" : "stderr", ...withWarnings };
   }
 
@@ -597,6 +621,7 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
   if (inputs.length === 0 && secretsFindings.length === 0 && wranglerFindings.length === 0 && nginxFindings.length === 0 && terraformStateFindings.length === 0) {
     let output = `No auditable files found under ${options.path}.${missingLexiconNote ? ` ${missingLexiconNote}` : ""}`;
     if (truncated) output += `\n\nNote: ${truncationNote(truncated, options.path)}`;
+    if (excluded) output += `\n\nNote: ${exclusionNote(excluded)}`;
     return { success: true, status: "ok", output, findings: [], scanned: [], unclaimed, exitCode: 0, ...withWarnings };
   }
 
@@ -639,6 +664,7 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
     for (const n of placed.notices) notes.push(`Tool notice ${n.checkId} in ${n.file}: ${n.message}`);
     notes.push(presetSummary(options.preset, placed, options.baseline !== undefined));
   }
+  if (excluded) notes.unshift(exclusionNote(excluded));
   if (truncated) notes.unshift(truncationNote(truncated, options.path));
   if (missingLexiconNote) notes.push(missingLexiconNote);
   // A skipped lexicon is stated in the report when the report is read as text
@@ -698,7 +724,7 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
   switch (format) {
     case "json": {
       const snapshot = await buildSnapshot(options, scanned, isUrl);
-      output = JSON.stringify(buildReportJson(findings, { snapshot, toolVersion: options.toolVersion, catalog, unclaimed, truncated, skipped: skips }), null, 2);
+      output = JSON.stringify(buildReportJson(findings, { snapshot, toolVersion: options.toolVersion, catalog, unclaimed, truncated, excluded, skipped: skips }), null, 2);
       break;
     }
     case "sarif":
@@ -709,7 +735,7 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
       break;
     case "html": {
       const snapshot = await buildSnapshot(options, scanned, isUrl);
-      output = renderHtml(findings, { files, resolveSha, resolveDigest, notes, snapshot, theme: options.theme, template: options.template, catalog, truncated, skipped: skips });
+      output = renderHtml(findings, { files, resolveSha, resolveDigest, notes, snapshot, theme: options.theme, template: options.template, catalog, truncated, excluded, skipped: skips });
       break;
     }
     default:

@@ -41,6 +41,7 @@ import type { LexiconPlugin } from "../lexicon";
 import type { AuditInput, AuditLexicon } from "./core";
 import { isNginxConfigPath } from "./nginx";
 import { walkDiscovery } from "../discovery/walk";
+import { compileExclude, type AuditExclusion } from "./exclude";
 import { findProjectConfig } from "../project-root";
 import type { DiscoveryGlobs } from "../config";
 import { gitignoreCoversTerraformState, isTerraformStatePath, nestedGitignoreCovering } from "./terraform-state";
@@ -119,8 +120,16 @@ function auditGlobs(root: string): DiscoveryGlobs | undefined {
  * exactly `max` files, or one whose remaining entries are all skipped
  * directories, was not truncated.
  */
-function walkFiles(root: string, state: { max: number; truncated: boolean }, excludeDirs?: readonly string[]): string[] {
+function walkFiles(
+  root: string,
+  state: { max: number; truncated: boolean },
+  excludeDirs?: readonly string[],
+  commandExclude?: { globs: readonly string[]; count: number },
+): string[] {
+  const commandExcluded = commandExclude ? compileExclude(root, commandExclude.globs) : undefined;
   return walkDiscovery({
+    commandExcluded,
+    onCommandExcluded: commandExclude ? () => void commandExclude.count++ : undefined,
     walker: "audit",
     root,
     excludeDirs,
@@ -649,6 +658,11 @@ export interface CandidateWalkOptions {
    * caller resolves them, since that is async and this walk is not.
    */
   excludeDirs?: readonly string[];
+  /**
+   * `chant audit --exclude` globs, relative to the root. Files they match are
+   * never read, by any audit, and are counted in {@link CandidateWalk.excluded}.
+   */
+  exclude?: readonly string[];
 }
 
 /** What the local walk read, plus what it knows about its own limits. */
@@ -658,6 +672,8 @@ export interface CandidateWalk {
   maxFiles: number;
   /** True when the walk stopped at `maxFiles` with files left unread. */
   truncated: boolean;
+  /** Present when `exclude` was given: the globs and how many files they left out. */
+  excluded?: AuditExclusion;
 }
 
 /** The walk half of `discoverByDetection`: candidate files read into memory, paths relative to the root. */
@@ -671,7 +687,8 @@ export function collectCandidates(root: string): RepoFile[] {
  */
 export function walkCandidates(root: string, opts: CandidateWalkOptions = {}): CandidateWalk {
   const state = { max: opts.maxFiles ?? DEFAULT_MAX_WALK_FILES, truncated: false };
-  const all = walkFiles(root, state, opts.excludeDirs);
+  const commandExclude = opts.exclude ? { globs: opts.exclude, count: 0 } : undefined;
+  const all = walkFiles(root, state, opts.excludeDirs, commandExclude);
   // TF023 reads paths, not content: a `.tfstate` can be tens of megabytes of
   // machine-generated JSON, and the finding is that it is in the repository at
   // all. The `.gitignore` files are what separate "committed" from "merely on
@@ -707,5 +724,10 @@ export function walkCandidates(root: string, opts: CandidateWalkOptions = {}): C
     const content = readSafe(full);
     if (content !== undefined) files.push({ path, content });
   }
-  return { files, maxFiles: state.max, truncated: state.truncated };
+  return {
+    files,
+    maxFiles: state.max,
+    truncated: state.truncated,
+    ...(commandExclude ? { excluded: { patterns: [...commandExclude.globs], count: commandExclude.count } } : {}),
+  };
 }

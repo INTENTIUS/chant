@@ -75,6 +75,36 @@ describe("carve status", () => {
     });
   });
 
+  test("a row for an index emit shows its source and the index version it read (#5629)", () => {
+    withDir((dir) => {
+      const m = { ...manifest("aws_s3_bucket.assets"), tfType: "aws_s3_bucket" };
+      const version = "cloud/aws/111111111111/0123456789ab@20261026T091403Z-abcdef012345";
+      m.emit = {
+        source: "index",
+        index: { ref: "index.json", version, node: "aws/111111111111/us-east-1/AWS::S3::Bucket/myapp-assets-prod" },
+        files: ["src/main.ts"],
+        at: "t1",
+      };
+      writeCarveManifest(dir, m);
+      const tfstate = { ...manifest("aws_sqs_queue.jobs"), emit: { source: "tfstate" as const, files: ["src/jobs.ts"], at: "t1" } };
+      writeCarveManifest(dir, tfstate);
+
+      const res = carveStatus({ from: dir });
+      const [indexRow, stateRow] = res.carves!;
+      expect(indexRow.target).toBe("aws_s3_bucket.assets");
+      expect(indexRow.stage).toBe("emitted");
+      expect(indexRow.source).toBe("index");
+      expect(indexRow.indexVersion).toBe(version);
+      expect(indexRow.indexNode).toBe("aws/111111111111/us-east-1/AWS::S3::Bucket/myapp-assets-prod");
+      expect(stateRow.source).toBe("tfstate");
+      expect(stateRow.indexVersion).toBeUndefined();
+
+      const text = formatCarveStatus(res);
+      expect(text).toContain(`source:   index ${version}`);
+      expect(text).toContain("source:   tfstate");
+    });
+  });
+
   test("reports unreadable manifest files instead of failing or silently dropping them", () => {
     withDir((dir) => {
       writeCarveManifest(dir, manifest("aws_s3_bucket.assets"));

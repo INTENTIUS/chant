@@ -65,8 +65,28 @@ export function azureObservedTree(properties: Record<string, unknown>): Record<s
   return buildLiveProperties(properties as ArmResourceShowResponse);
 }
 
+/**
+ * Resource Graph types the lister reads as rows although they sit under
+ * another type: resource groups (ResourceContainers, under the subscription).
+ */
+const LISTED_AS_ROWS = new Set([RESOURCE_GROUP_LISTED_TYPE]);
+
+/**
+ * The listed types of every child kind (at any depth) the lexicon knows
+ * under `listedType`, less those the lister reads as rows. Resource Graph
+ * holds no row for most of them (a storage account's containers, a Service
+ * Bus namespace's queues), so a listing is not exhaustive for them. Without
+ * a registry the answer is empty.
+ */
+export function azureUnlistedChildTypes(listedType: string, index: Map<string, string> | null = generatedIndex()): string[] {
+  if (!index) return [];
+  const prefix = `${listedType.toLowerCase()}/`;
+  return [...index.keys()].filter((t) => t.startsWith(prefix) && !LISTED_AS_ROWS.has(t)).sort();
+}
+
 export const azureListedTypes: ListedTypeMapping = {
   substrate: "azure",
   kindFor: (listedType) => azureKindForListedType(listedType),
   observedTree: (properties) => azureObservedTree(properties),
+  unlistedChildTypes: (listedType) => azureUnlistedChildTypes(listedType),
 };

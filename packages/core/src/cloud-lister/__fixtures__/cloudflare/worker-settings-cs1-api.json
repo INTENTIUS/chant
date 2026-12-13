@@ -1,0 +1,44 @@
+{
+  "result": {
+    "placement": {},
+    "compatibility_date": "2025-01-01",
+    "compatibility_flags": [],
+    "usage_model": "standard",
+    "tags": [],
+    "tail_consumers": [],
+    "logpush": false,
+    "annotations": {
+      "workers/triggered_by": "upload"
+    },
+    "bindings": [
+      {
+        "name": "CACHE",
+        "namespace_id": "43ed8b0ddb244d0c83841ab42dbde76a",
+        "type": "kv_namespace"
+      },
+      {
+        "database_id": "4912c39c-940e-43bd-b238-3aa2c14fdd00",
+        "id": "4912c39c-940e-43bd-b238-3aa2c14fdd00",
+        "name": "DB",
+        "type": "d1"
+      },
+      {
+        "name": "ENV",
+        "text": "prod",
+        "type": "plain_text"
+      },
+      {
+        "name": "JOBS",
+        "queue_name": "cs1-jobs",
+        "type": "queue"
+      },
+      {
+        "name": "PARTNER_TOKEN",
+        "type": "secret_text"
+      }
+    ]
+  },
+  "success": true,
+  "errors": [],
+  "messages": []
+}

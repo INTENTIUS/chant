@@ -1,0 +1,220 @@
+{
+  "_comment": "Trimmed from a Resource Graph read of a small Azure estate (Resources, ResourceContainers, AuthorizationResources), properties cut to a few keys and tenant ids dropped. The subscription row and the second role assignment are added in the shape the tables return.",
+  "subscription": "00000000-0000-0000-0000-000000000000",
+  "resources": [
+    {
+      "extendedLocation": null,
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.EventGrid/topics/cs1-events",
+      "identity": null,
+      "kind": "Azure",
+      "location": "eastus2",
+      "managedBy": "",
+      "name": "cs1-events",
+      "plan": null,
+      "properties": {
+        "provisioningState": "Succeeded"
+      },
+      "resourceGroup": "cs1-rg",
+      "sku": {
+        "name": "Basic"
+      },
+      "subscriptionId": "00000000-0000-0000-0000-000000000000",
+      "tags": {
+        "demo": "cs1",
+        "env": "prod",
+        "service": "jobs",
+        "team": "platform"
+      },
+      "type": "microsoft.eventgrid/topics",
+      "zones": null
+    },
+    {
+      "extendedLocation": null,
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/cs1-worker",
+      "identity": null,
+      "kind": "",
+      "location": "eastus2",
+      "managedBy": "",
+      "name": "cs1-worker",
+      "plan": null,
+      "properties": {
+        "principalId": "11111111-1111-1111-1111-111111111111"
+      },
+      "resourceGroup": "cs1-rg",
+      "sku": null,
+      "subscriptionId": "00000000-0000-0000-0000-000000000000",
+      "tags": {
+        "demo": "cs1",
+        "env": "prod",
+        "service": "jobs",
+        "team": "platform"
+      },
+      "type": "microsoft.managedidentity/userassignedidentities",
+      "zones": null
+    },
+    {
+      "extendedLocation": null,
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.OperationalInsights/workspaces/cs1-app",
+      "identity": null,
+      "kind": "",
+      "location": "eastus2",
+      "managedBy": "",
+      "name": "cs1-app",
+      "plan": null,
+      "properties": {
+        "provisioningState": "Succeeded"
+      },
+      "resourceGroup": "cs1-rg",
+      "sku": null,
+      "subscriptionId": "00000000-0000-0000-0000-000000000000",
+      "tags": {
+        "demo": "cs1",
+        "env": "prod",
+        "service": "jobs",
+        "team": "platform"
+      },
+      "type": "microsoft.operationalinsights/workspaces",
+      "zones": null
+    },
+    {
+      "extendedLocation": null,
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-05e257-bus",
+      "identity": null,
+      "kind": "",
+      "location": "eastus2",
+      "managedBy": "",
+      "name": "cs1-05e257-bus",
+      "plan": null,
+      "properties": {
+        "provisioningState": "Succeeded"
+      },
+      "resourceGroup": "cs1-rg",
+      "sku": {
+        "name": "Basic",
+        "tier": "Basic"
+      },
+      "subscriptionId": "00000000-0000-0000-0000-000000000000",
+      "tags": {
+        "demo": "cs1",
+        "env": "prod",
+        "service": "jobs",
+        "team": "platform"
+      },
+      "type": "microsoft.servicebus/namespaces",
+      "zones": null
+    },
+    {
+      "extendedLocation": null,
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.Storage/storageAccounts/cs105e257data",
+      "identity": {
+        "type": "None"
+      },
+      "kind": "StorageV2",
+      "location": "eastus2",
+      "managedBy": "",
+      "name": "cs105e257data",
+      "plan": null,
+      "properties": {
+        "provisioningState": "Succeeded"
+      },
+      "resourceGroup": "cs1-rg",
+      "sku": {
+        "name": "Standard_LRS",
+        "tier": "Standard"
+      },
+      "subscriptionId": "00000000-0000-0000-0000-000000000000",
+      "tags": {
+        "demo": "cs1",
+        "env": "prod",
+        "service": "jobs",
+        "team": "platform"
+      },
+      "type": "microsoft.storage/storageaccounts",
+      "zones": null
+    }
+  ],
+  "resourceContainers": [
+    {
+      "extendedLocation": null,
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg",
+      "identity": null,
+      "kind": "",
+      "location": "eastus2",
+      "managedBy": "",
+      "name": "cs1-rg",
+      "plan": null,
+      "properties": {
+        "provisioningState": "Succeeded"
+      },
+      "resourceGroup": "cs1-rg",
+      "sku": null,
+      "subscriptionId": "00000000-0000-0000-0000-000000000000",
+      "tags": {
+        "demo": "cs1",
+        "env": "prod",
+        "service": "jobs",
+        "team": "platform"
+      },
+      "type": "microsoft.resources/subscriptions/resourcegroups",
+      "zones": null
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000",
+      "name": "subscription",
+      "type": "microsoft.resources/subscriptions",
+      "location": "",
+      "resourceGroup": "",
+      "subscriptionId": "00000000-0000-0000-0000-000000000000",
+      "tags": null,
+      "properties": {
+        "state": "Enabled"
+      }
+    }
+  ],
+  "authorizationResources": [
+    {
+      "extendedLocation": null,
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-05e257-bus/queues/jobs/providers/Microsoft.Authorization/RoleAssignments/b61c8a65-3895-ec1d-5843-29272dda0972",
+      "identity": null,
+      "kind": "",
+      "location": "",
+      "managedBy": "",
+      "name": "b61c8a65-3895-ec1d-5843-29272dda0972",
+      "plan": null,
+      "properties": {
+        "principalId": "11111111-1111-1111-1111-111111111111",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "/providers/Microsoft.Authorization/RoleDefinitions/4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0",
+        "scope": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-05e257-bus/queues/jobs"
+      },
+      "resourceGroup": "cs1-rg",
+      "sku": null,
+      "subscriptionId": "00000000-0000-0000-0000-000000000000",
+      "tags": null,
+      "type": "microsoft.authorization/roleassignments",
+      "zones": null
+    },
+    {
+      "extendedLocation": null,
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG/providers/Microsoft.Authorization/RoleAssignments/00000000-0000-0000-0000-0000000000aa",
+      "identity": null,
+      "kind": "",
+      "location": "",
+      "managedBy": "",
+      "name": "00000000-0000-0000-0000-0000000000aa",
+      "plan": null,
+      "properties": {
+        "principalId": "11111111-1111-1111-1111-111111111111",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "/providers/Microsoft.Authorization/RoleDefinitions/4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0",
+        "scope": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG"
+      },
+      "resourceGroup": "networkwatcherrg",
+      "sku": null,
+      "subscriptionId": "00000000-0000-0000-0000-000000000000",
+      "tags": null,
+      "type": "microsoft.authorization/roleassignments",
+      "zones": null
+    }
+  ]
+}

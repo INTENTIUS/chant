@@ -49,6 +49,6 @@ export function parseListedNodeId(id: string): ListedNodeIdParts | undefined {
     rest = rest.slice(at + 1);
   }
   const [substrate, scopeId, location, listedType] = parts;
-  if (substrate !== "aws" && substrate !== "azure" && substrate !== "gcp" && substrate !== "kubernetes") return undefined;
+  if (substrate !== "aws" && substrate !== "azure" && substrate !== "gcp" && substrate !== "kubernetes" && substrate !== "cloudflare") return undefined;
   return { substrate, scopeId, location, listedType, nativeId: rest };
 }

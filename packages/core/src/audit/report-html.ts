@@ -33,6 +33,8 @@ export interface RenderHtmlOptions extends BuildModelOptions {
   notes?: string[];
   /** A truncated local walk (#2528), carried into the embedded JSON report. */
   truncated?: { limit: number; flag: string };
+  /** `--exclude`, carried into the embedded JSON report. */
+  excluded?: { patterns: string[]; count: number };
   /** Lexicons skipped for want of a parser (#5083), carried into the embedded JSON report. */
   skipped?: AuditSkip[];
 }
@@ -198,7 +200,7 @@ export function renderHtml(findings: AuditFinding[], opts: RenderHtmlOptions = {
 
   // Machine-readable data embedded so the HTML report is also parseable.
   // `<` escaped so the JSON can't break out of the <script> element.
-  const dataJson = JSON.stringify(buildReportJson(findings, { snapshot: opts.snapshot, truncated: opts.truncated, skipped: opts.skipped }), null, 0).replace(/</g, "\\u003c");
+  const dataJson = JSON.stringify(buildReportJson(findings, { snapshot: opts.snapshot, truncated: opts.truncated, excluded: opts.excluded, skipped: opts.skipped }), null, 0).replace(/</g, "\\u003c");
   const dataScript = `<script type="application/json" id="chant-audit-report">${dataJson}</script>`;
 
   let body: string;

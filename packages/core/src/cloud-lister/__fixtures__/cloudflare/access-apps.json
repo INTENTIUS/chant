@@ -1,0 +1,63 @@
+{
+  "result": [
+    {
+      "id": "476511a9-2349-4ffb-97cd-0036519e51cd",
+      "uid": "476511a9-2349-4ffb-97cd-0036519e51cd",
+      "type": "self_hosted",
+      "name": "cs1-portal",
+      "aud": "76e7eaac2b27c05cc83e1a61433b769825e6fe52b1daf14b697834044ccc5823",
+      "created_at": "2026-12-13T06:12:08Z",
+      "updated_at": "2026-12-13T06:12:08Z",
+      "domain": "cs1-portal.example.com",
+      "self_hosted_domains": [
+        "cs1-portal.example.com"
+      ],
+      "destinations": [
+        {
+          "type": "public",
+          "uri": "cs1-portal.example.com"
+        }
+      ],
+      "app_launcher_visible": true,
+      "allowed_idps": [],
+      "tags": [],
+      "auto_redirect_to_identity": false,
+      "policies": [
+        {
+          "created_at": "2026-12-13T06:12:08Z",
+          "decision": "allow",
+          "exclude": [],
+          "id": "91a33824-3055-4de9-b88f-50d274bdb32b",
+          "include": [
+            {
+              "group": {
+                "id": "39abe276-8c7c-434d-bba5-5dfd716668f1"
+              }
+            }
+          ],
+          "name": "cs1-staff-allow",
+          "require": [],
+          "uid": "91a33824-3055-4de9-b88f-50d274bdb32b",
+          "updated_at": "2026-12-13T06:12:08Z",
+          "reusable": false,
+          "precedence": 1
+        }
+      ],
+      "session_duration": "24h",
+      "enable_binding_cookie": false,
+      "http_only_cookie_attribute": true,
+      "options_preflight_bypass": false,
+      "eager_redirect_cookie_setting": true
+    }
+  ],
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result_info": {
+    "page": 1,
+    "per_page": 1000,
+    "count": 1,
+    "total_count": 1,
+    "total_pages": 1
+  }
+}
