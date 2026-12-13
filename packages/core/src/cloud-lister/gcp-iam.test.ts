@@ -61,7 +61,8 @@ describe("gcp IAM policies on listed resources", () => {
   it("says the grants were not read when the IAM search fails, and keeps the listing", async () => {
     const result = await run(fakeFetcher(asset({ iam: "missing" })));
     expect(result.resources).toHaveLength(fixture.assets.length);
-    expect(result.coverage).toEqual([{ listedType: "*", location: "*", verdict: "listed" }]);
+    expect(result.coverage.filter((c) => c.verdict === "listed").map((c) => c.listedType)).toEqual(expect.arrayContaining(["storage.googleapis.com/Bucket", "pubsub.googleapis.com/Subscription"]));
+    expect(result.coverage.find((c) => c.listedType === "*")?.verdict).toBe("unsupported-kind");
     const note = result.notes.find((n) => n.message.startsWith("searchAllIamPolicies"))!;
     expect(note.code).toBe("read-failed");
     expect(note.message).toMatch(/says nothing about its grants/);

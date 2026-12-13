@@ -1564,6 +1564,13 @@ export const EGRESS_CATALOGUE: readonly EgressSite[] = [
     why: "Compares the committed dogwood pin against upstream for `scripts/check-dogwood-freshness.ts`. The transport is injectable, which is why the comparison half is unit-tested without a network.",
   },
   {
+    file: "scripts/generate-gcp-searchable-types.ts",
+    primitives: ["fetch"],
+    phase: "maintenance",
+    destination: "the published Cloud Asset Inventory asset types page on `cloud.google.com`",
+    why: "Regenerates `packages/core/src/cloud-lister/gcp-searchable-types.ts`, the asset types Cloud Asset search serves, which the Google Cloud lister names one by one in its coverage. Run by hand with `npm run generate:gcp-searchable-types`; never by a CLI command or a test.",
+  },
+  {
     file: "scripts/prior-art-sweep.ts",
     primitives: ["fetch"],
     phase: "maintenance",
