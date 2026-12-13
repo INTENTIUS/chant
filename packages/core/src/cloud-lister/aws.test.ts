@@ -124,6 +124,60 @@ describe("listing aws", () => {
     expect(result.coverage).toEqual([{ listedType: "AWS::IAM::Role", location: "global", verdict: "listed" }]);
   });
 
+  it("lists an IAM OIDC provider once as global, with its ARN as native id, its tags and its properties", async () => {
+    const arn = "arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-2.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE";
+    const fake = fakeFetcher(() =>
+      json(200, {
+        ResourceDescriptions: [
+          {
+            Identifier: arn,
+            Properties: JSON.stringify({
+              Arn: arn,
+              Url: "https://oidc.eks.us-east-2.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE",
+              ClientIdList: ["sts.amazonaws.com"],
+              ThumbprintList: ["9e99a48a9960b14926bb7f3b02e22da2b0ab7280"],
+              Tags: [{ Key: "env", Value: "prod" }],
+            }),
+          },
+        ],
+      }),
+    );
+    const result = await listCloud(
+      { substrate: "aws", scopeId: "123456789012", locations: ["us-east-2"], types: ["AWS::IAM::OIDCProvider"] },
+      target(),
+      { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [] },
+    );
+    expect(fake.calls.length).toBe(1);
+    expect(typeOf(fake.calls[0]).TypeName).toBe("AWS::IAM::OIDCProvider");
+    expect(result.resources.length).toBe(1);
+    const r = result.resources[0];
+    expect(r.nativeId).toBe(arn);
+    expect(r.tags).toEqual({ env: "prod" });
+    expect(r.cloudIds).toEqual([
+      { kind: "arn", value: arn },
+      { kind: "import-id", value: arn },
+    ]);
+    expect(r.properties.Url).toBe("https://oidc.eks.us-east-2.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE");
+    expect(r.properties.ClientIdList).toEqual(["sts.amazonaws.com"]);
+    expect(r.properties.ThumbprintList).toEqual(["9e99a48a9960b14926bb7f3b02e22da2b0ab7280"]);
+    expect(result.coverage).toEqual([{ listedType: "AWS::IAM::OIDCProvider", location: "global", verdict: "listed" }]);
+  });
+
+  it("gives an IAM OIDC provider the coverage verdict a denied IAM role listing gets", async () => {
+    const run = async (type: string) => {
+      const fake = fakeFetcher(() => json(400, { __type: "AccessDeniedException", message: "no" }));
+      const result = await listCloud(
+        { substrate: "aws", scopeId: "123456789012", locations: ["us-east-2"], types: [type] },
+        target(),
+        { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [] },
+      );
+      return result.coverage.map((c) => [c.location, c.verdict]);
+    };
+    const role = await run("AWS::IAM::Role");
+    expect(role).toEqual([["global", "no-credentials"]]);
+    expect(await run("AWS::IAM::OIDCProvider")).toEqual(role);
+  });
+
   it("marks a service-linked IAM role platformMade and leaves an ordinary role unmarked", async () => {
     const role = (name: string, path: string, withPath: boolean) => ({
       Identifier: name,
