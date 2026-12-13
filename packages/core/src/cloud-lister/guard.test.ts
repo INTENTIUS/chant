@@ -202,7 +202,8 @@ describe("the lister sources", () => {
       const targets = [...text.matchAll(/CloudApiService\.([A-Za-z]+)/g)].map((m) => m[1]);
       for (const t of targets) expect(t, f).toBe("ListResources");
       expect(text, f).not.toMatch(/:(enable|disable|batchEnable|exportAssets)\b|\/feeds\b/);
-      expect(text, f).not.toMatch(/serviceusage\.googleapis\.com/);
+      // A Service Usage call names its host in a URL. The searchable-types list names the same host as an asset type, which is data.
+      expect(text, f).not.toMatch(/\/\/serviceusage\.googleapis\.com/);
     }
   });
 
