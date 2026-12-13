@@ -5,6 +5,8 @@
  * (`microsoft.resources/subscriptions`). A second query reads role
  * assignments from `AuthorizationResources`, the only table that holds them,
  * and keeps those scoped at or under a listed object ({@link listRoleAssignments}).
+ * A third reads the custom role definitions from the same table and keeps
+ * those assignable in the subscription ({@link listRoleDefinitions}).
  *
  * Resource Graph answers for every ARM type with one call shape, so coverage
  * is the scope's own types and locations, each `listed` (or `filtered` under
@@ -40,6 +42,10 @@ const RESOURCE_GROUP_TYPE = "microsoft.resources/subscriptions/resourcegroups";
 export const SUBSCRIPTION_TYPE = "microsoft.resources/subscriptions";
 /** Role assignments live only in the AuthorizationResources table. */
 export const ROLE_ASSIGNMENT_TYPE = "microsoft.authorization/roleassignments";
+/** Role definitions live only in the AuthorizationResources table; custom ones are listed. */
+export const ROLE_DEFINITION_TYPE = "microsoft.authorization/roledefinitions";
+/** The types read from AuthorizationResources rather than Resources. */
+const AUTHORIZATION_TYPES: ReadonlySet<string> = new Set([ROLE_ASSIGNMENT_TYPE, ROLE_DEFINITION_TYPE]);
 const CONTAINER_TYPES = [RESOURCE_GROUP_TYPE, SUBSCRIPTION_TYPE];
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 10_000;
@@ -57,9 +63,9 @@ function list(values: readonly string[], what: string): string {
 
 const wants = (scope: ListerContext["scope"], type: string): boolean => scope.types === "*" || scope.types.some((t) => t.toLowerCase() === type);
 
-/** The scope's types that the Resources and ResourceContainers query answers (role assignments are not there). */
+/** The scope's types that the Resources and ResourceContainers query answers (role assignments and definitions are not there). */
 function resourceTypes(scope: ListerContext["scope"]): readonly string[] | "*" {
-  return scope.types === "*" ? "*" : scope.types.filter((t) => t.toLowerCase() !== ROLE_ASSIGNMENT_TYPE);
+  return scope.types === "*" ? "*" : scope.types.filter((t) => !AUTHORIZATION_TYPES.has(t.toLowerCase()));
 }
 
 /**
@@ -85,6 +91,14 @@ export function resourceGraphQuery(scope: ListerContext["scope"]): string | unde
 /** The KQL for the subscription's role assignments. Exported for tests. */
 export function roleAssignmentQuery(): string {
   return [`AuthorizationResources`, `| where type =~ '${ROLE_ASSIGNMENT_TYPE}'`, PROJECTION, "| order by id asc"].join("\n");
+}
+
+/**
+ * The KQL for the custom role definitions. Built-in roles are the platform's
+ * and stay out. Exported for tests.
+ */
+export function roleDefinitionQuery(): string {
+  return [`AuthorizationResources`, `| where type =~ '${ROLE_DEFINITION_TYPE}'`, `| where properties.type =~ 'CustomRole'`, PROJECTION, "| order by id asc"].join("\n");
 }
 
 /**
@@ -215,6 +229,9 @@ export async function listAzure(
       if (wants(scope, ROLE_ASSIGNMENT_TYPE)) {
         ctx.coverage.push({ listedType: ROLE_ASSIGNMENT_TYPE, location: "*", verdict, detail: "role assignments are kept by the resources they are scoped to, and those were not listed" });
       }
+      if (wants(scope, ROLE_DEFINITION_TYPE)) {
+        ctx.coverage.push({ listedType: ROLE_DEFINITION_TYPE, location: "*", verdict, detail: `the Resource Graph query that runs before this one failed: ${detail}` });
+      }
       return;
     }
     for (const { row, observedAt } of answer.rows) {
@@ -232,6 +249,7 @@ export async function listAzure(
   }
 
   if (wants(scope, ROLE_ASSIGNMENT_TYPE)) await listRoleAssignments(ctx, url, token, found, retryDelays);
+  if (wants(scope, ROLE_DEFINITION_TYPE)) await listRoleDefinitions(ctx, url, token, found, retryDelays);
   for (const r of found) ctx.resources.push(buildResource(ctx, r));
 }
 
@@ -298,4 +316,54 @@ async function listRoleAssignments(
     verdict: "filtered",
     detail: `only role assignments scoped at or under a listed resource, resource group or subscription are kept (${kept} kept, ${left} on objects outside this listing); list ${SUBSCRIPTION_TYPE} with every location to keep them all`,
   });
+}
+
+/** Whether a scope is the subscription or sits under it (ids compared lowercase). */
+function inSubscription(at: string, subscriptionId: string): boolean {
+  const s = at.toLowerCase().replace(/\/+$/, "");
+  return s === subscriptionId || s.startsWith(`${subscriptionId}/`);
+}
+
+/**
+ * The custom role definitions assignable in the subscription: an assignable
+ * scope is the subscription or a scope under it (a resource group, a
+ * resource). Built-in roles are the platform's and are left to it; the query
+ * asks for custom roles and the rows are checked again here. The id is kept as
+ * the table spells it (`.../RoleDefinitions/<guid>`), with ARM's spelling
+ * (`roleDefinitions`) as the `import-id`.
+ *
+ * Coverage: an exact entry for the type when the query ran, `listed` (or
+ * `filtered` under a tag filter, which keeps none, since role definitions
+ * carry no tags), and the query's failure verdict when it was refused.
+ */
+async function listRoleDefinitions(
+  ctx: ListerContext,
+  url: string,
+  token: string,
+  found: Parameters<typeof buildResource>[1][],
+  retryDelays?: readonly number[],
+): Promise<void> {
+  const { scope } = ctx;
+  if (scope.tagFilter && Object.keys(scope.tagFilter).length > 0) {
+    ctx.coverage.push({ listedType: ROLE_DEFINITION_TYPE, location: "*", verdict: "filtered", detail: `tag filter ${JSON.stringify(scope.tagFilter)} matches tagged objects, and role definitions carry no tags` });
+    return;
+  }
+  const answer = await queryAll(ctx, url, token, roleDefinitionQuery(), retryDelays);
+  if ("failed" in answer) {
+    const { verdict, detail } = answer.failed;
+    ctx.coverage.push({ listedType: ROLE_DEFINITION_TYPE, location: "*", verdict, detail });
+    ctx.notes.push({ code: verdict, listedType: ROLE_DEFINITION_TYPE, message: `the AuthorizationResources query for custom role definitions on subscription ${scope.scopeId} failed: ${detail}` });
+    return;
+  }
+  const subscriptionId = `/subscriptions/${scope.scopeId}`.toLowerCase();
+  for (const { row, observedAt } of answer.rows) {
+    if (String(row.type ?? "").toLowerCase() !== ROLE_DEFINITION_TYPE) continue;
+    const props = (row.properties ?? {}) as { type?: unknown; assignableScopes?: unknown };
+    if (String(props.type ?? "").toLowerCase() !== "customrole") continue;
+    const scopes = Array.isArray(props.assignableScopes) ? props.assignableScopes.filter((s): s is string => typeof s === "string") : [];
+    if (!scopes.some((s) => inSubscription(s, subscriptionId))) continue;
+    const r = toFound(row, observedAt, true);
+    if (r) found.push(r);
+  }
+  ctx.coverage.push({ listedType: ROLE_DEFINITION_TYPE, location: "*", verdict: "listed" });
 }

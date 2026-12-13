@@ -118,11 +118,36 @@ const ASSIGNMENT = {
   },
 };
 
+const ROLE_DEFINITION_ID = `/subscriptions/${SUB}/providers/Microsoft.Authorization/RoleDefinitions/00000000-0000-0000-0000-0000000000cc`;
+const ROLE_DEFINITION = {
+  id: ROLE_DEFINITION_ID,
+  name: "00000000-0000-0000-0000-0000000000cc",
+  type: "microsoft.authorization/roledefinitions",
+  location: "",
+  properties: {
+    roleName: "web-keys-reader",
+    type: "CustomRole",
+    description: "reads the web app's storage keys and vault secrets",
+    assignableScopes: [RG],
+    permissions: [
+      {
+        actions: ["Microsoft.Storage/storageAccounts/listKeys/action", "Microsoft.KeyVault/vaults/secrets/read"],
+        notActions: [],
+        dataActions: ["Microsoft.KeyVault/vaults/secrets/getSecret/action"],
+        notDataActions: [],
+      },
+    ],
+    createdBy: "00000000-0000-0000-0000-0000000000dd",
+    updatedBy: "00000000-0000-0000-0000-0000000000dd",
+  },
+};
+
 const AZURE: typeof AWS = {
   scope: { substrate: "azure", scopeId: SUB, locations: "*", types: "*" },
   target: { substrate: "azure", azure: { endpoint: "https://localhost:4577", token: "static-token" } },
   route: (call) => {
     const body = JSON.parse(call.body ?? "{}") as { query: string };
+    if (body.query.startsWith("AuthorizationResources") && body.query.includes("roledefinitions")) return json(200, { data: [ROLE_DEFINITION] });
     if (body.query.startsWith("AuthorizationResources")) return json(200, { data: [ASSIGNMENT] });
     return json(200, { data: [INSIGHTS, STORAGE, SITE] });
   },
@@ -382,6 +407,8 @@ describe("the paths other readers take off a stored listing survive", () => {
     // choudoufu pairing: an Azure role assignment's properties.scope, principalId, roleDefinitionId.
     const azure = await list(AZURE);
     expect(props(azure, ASSIGNMENT_ID).properties).toEqual(ASSIGNMENT.properties);
+    // A custom role definition's role name, assignable scopes and permission actions (secrets/read, listKeys/action).
+    expect(props(azure, ROLE_DEFINITION_ID).properties).toEqual(ROLE_DEFINITION.properties);
     // Names and tags, read for the name route and for pairing by tag.
     expect(props(azure, STORAGE_ID).name).toBe("webassets");
     expect(azure.resources.find((r) => r.nativeId === STORAGE_ID)!.tags).toEqual({ team: "web" });
