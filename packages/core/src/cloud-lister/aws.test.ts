@@ -124,6 +124,31 @@ describe("listing aws", () => {
     expect(result.coverage).toEqual([{ listedType: "AWS::IAM::Role", location: "global", verdict: "listed" }]);
   });
 
+  it("marks a service-linked IAM role platformMade and leaves an ordinary role unmarked", async () => {
+    const role = (name: string, path: string, withPath: boolean) => ({
+      Identifier: name,
+      Properties: JSON.stringify({ RoleName: name, Arn: `arn:aws:iam::123456789012:role${path}${name}`, ...(withPath ? { Path: path } : {}) }),
+    });
+    const fake = fakeFetcher(() =>
+      json(200, {
+        ResourceDescriptions: [
+          role("AWSServiceRoleForElasticLoadBalancing", "/aws-service-role/elasticloadbalancing.amazonaws.com/", true),
+          role("AWSServiceRoleForSupport", "/aws-service-role/support.amazonaws.com/", false),
+          role("app-role", "/", true),
+        ],
+      }),
+    );
+    const result = await listCloud(
+      { substrate: "aws", scopeId: "123456789012", locations: ["us-east-1"], types: ["AWS::IAM::Role"] },
+      target(),
+      { fetcher: fake.fetcher, chains: refusingChains(), now: steppingClock(), retryDelays: [] },
+    );
+    const by = (n: string) => result.resources.find((r) => r.nativeId === n)!;
+    expect(by("AWSServiceRoleForElasticLoadBalancing").facts.platformMade).toMatch(/service-linked role/);
+    expect(by("AWSServiceRoleForSupport").facts.platformMade).toMatch(/service-linked role/);
+    expect(by("app-role").facts.platformMade).toBeUndefined();
+  });
+
   it("gives an SQS queue its ARN, built from the account, region and name (#5285)", async () => {
     const fake = fakeFetcher((call) => {
       const { TypeName } = typeOf(call);
