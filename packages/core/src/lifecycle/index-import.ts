@@ -21,7 +21,7 @@
  *   target is imported into the same group and the lexicon can spell the
  *   value as a reference to it. Otherwise the value stays a literal, and a
  *   comment in the file names the edge and why;
- * - a value the listing masked (`[REDACTED]`) is never written. Each one
+ * - a value the listing masked (`[REDACTED]`, or the lister's `<masked>`) is never written. Each one
  *   becomes a parameter to fill in;
  * - a property the lexicon requires that the listing does not hold (a
  *   listing returns part of a resource's model) becomes a parameter to fill
@@ -37,6 +37,7 @@
  */
 import { createHash } from "node:crypto";
 import { MASKED } from "../deep-observation";
+import { MASKED as LISTED_MASKED } from "../cloud-lister/mask";
 import type { IREdge, IRNode } from "../graph-ir";
 import { readPath } from "../graph-refs";
 import type { ParameterIR, ResourceIR, TemplateIR } from "../import/parser";
@@ -425,9 +426,9 @@ function getExact(tree: unknown, parts: ReadonlyArray<string | number>): unknown
   return cur;
 }
 
-/** Every masked leaf, in key order. */
+/** Every masked leaf, in key order: the typing pass's marker and the lister's. */
 function maskedPaths(tree: unknown, at: LeafPath = ROOT): LeafPath[] {
-  if (tree === MASKED) return [at];
+  if (tree === MASKED || tree === LISTED_MASKED) return [at];
   if (Array.isArray(tree)) return tree.flatMap((v, j) => maskedPaths(v, childPath(at, j)));
   if (tree === null || typeof tree !== "object") return [];
   return Object.keys(tree as Record<string, unknown>)

@@ -95,6 +95,19 @@ rules:
 
 That rule includes Secrets. To leave them out, list the resources by name instead of `"*"`. The lister masks a Secret's `data` and `stringData` either way, so no value is stored, but the grant should still match what you mean to read. A kubeconfig user with an `exec` plugin or an `auth-provider` is refused, because the lister takes static credentials only. Mint a token for it instead (`kubectl create token <serviceaccount>`).
 
+## Masked values
+
+Every lister stores each object's properties as the inventory API returned them: Cloud Control's `Properties`, a Resource Graph row, a Cloud Asset result with its `additionalAttributes`, the Kubernetes object, the Cloudflare object. One masking pass in `buildResource` (`packages/core/src/cloud-lister/mask.ts`) runs over all of them before the listing exists, and writes `<masked>` in place of each credential, so a reader can tell a masked value from an absent one. It reads key names and the shape around them:
+
+- A value under a name in the shared secret list (`password`, `secret`, `token`, `private key`, `credential`, `connection string`) is masked whatever its type.
+- A string under a provider's credential name is masked: a name ending in `key` or `keys` after another word (`InstrumentationKey`, `primaryKey`, `apiKey`), a shared access signature (`sasUrl`, `sharedAccessSignature`), certificate material (`certificateData`, `pfxBlob`), `passphrase`, and boot scripts (`userData`, `customData`). Index and lookup keys (`partitionKey`, `S3Key`, `KmsKey`), public keys, booleans such as `allowSharedKeyAccess`, and values that name a resource (an ARN, an ARM id, a Google resource name) keep their values.
+- In a name/value pair (`{Key, Value}`, `{name, value}`) whose name is credential-shaped, the value is masked.
+- An environment variable set (`Environment.Variables`, `EnvironmentVariables`, an `Environment` list of pairs, `appSettings`) keeps its names and masks every value. A Kubernetes container's `env` keeps its values, because the components pass reads the Service names they hold, and masks those whose variable name is credential-shaped.
+- A Kubernetes Secret's `data` and `stringData` are masked whole. The `last-applied-configuration` annotation is masked by the same rules as the object it repeats.
+- Tags and labels with a credential-shaped key are masked. A person's identity in a policy member, and an email address other than a service account's, becomes a short hash.
+
+Names, ids, tags, labels and every other property keep their values, since pairing, the components pass and the name and tag routes read them.
+
 ## Listing cost
 
 These are call counts taken from the code. Time per call has not been measured, and the maintainer's emulator and real-cloud runs will fill it in.
