@@ -1,4 +1,5 @@
 import { describe, test, expect } from "vitest";
+import { DEFAULT_AWS_TYPES } from "../cloud-lister/aws";
 import { AWS_CARVE_TYPES, AWS_FOLD_MAPPERS, awsCarveType, applyAwsMapper, applyAwsFold } from "./aws-resources";
 import { tierMap, foldParentOf, identityAttrOf, canBridge, dataSourceShapeOf, canCarveEmit, carveEmitTypes } from "./tier-map";
 import { canAdoptFromState } from "./adopt-state";
@@ -83,6 +84,47 @@ describe("AWS carve-out table", () => {
       if (seen) expect(t.ctor).toBe(seen);
       else byNative.set(t.nativeType, t.ctor);
     }
+  });
+});
+
+describe("lister default types", () => {
+  // A native type the lister lists by default but no Terraform type maps to is
+  // never requested by a caller that derives its listing from Terraform code.
+  const EXCEPTIONS: Record<string, string> = {};
+
+  test("every default listed type has a carve entry or a stated exception", () => {
+    const mapped = new Set(AWS_CARVE_TYPES.map((t) => t.nativeType));
+    const missing = DEFAULT_AWS_TYPES.filter((t) => !mapped.has(t) && !(t in EXCEPTIONS));
+    expect(missing).toEqual([]);
+  });
+
+  test("exceptions name a reason and are still default types without an entry", () => {
+    const mapped = new Set(AWS_CARVE_TYPES.map((t) => t.nativeType));
+    for (const [type, reason] of Object.entries(EXCEPTIONS)) {
+      expect(reason.length).toBeGreaterThan(0);
+      expect(DEFAULT_AWS_TYPES).toContain(type);
+      expect(mapped.has(type)).toBe(false);
+    }
+  });
+});
+
+describe("aws_iam_openid_connect_provider", () => {
+  test("maps to AWS::IAM::OIDCProvider and carries its attributes", () => {
+    const entry = awsCarveType("aws_iam_openid_connect_provider")!;
+    expect(entry.nativeType).toBe("AWS::IAM::OIDCProvider");
+    expect(entry.ctor).toBe("OIDCProvider");
+    const { props } = applyAwsMapper(entry, {
+      url: "https://token.example.com",
+      client_id_list: ["sts.amazonaws.com"],
+      thumbprint_list: ["0000000000000000000000000000000000000000"],
+      tags: { Name: "ci" },
+    });
+    expect(props).toEqual({
+      Url: "https://token.example.com",
+      ClientIdList: ["sts.amazonaws.com"],
+      ThumbprintList: ["0000000000000000000000000000000000000000"],
+      Tags: [{ Key: "Name", Value: "ci" }],
+    });
   });
 });
 

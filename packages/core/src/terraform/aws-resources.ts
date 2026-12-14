@@ -122,6 +122,17 @@ export const AWS_CARVE_TYPES: AwsCarveType[] = [
     fields: { name: "ManagedPolicyName", policy: json("PolicyDocument"), description: "Description", path: "Path" } },
   { tfType: "aws_iam_instance_profile", tier: 1, nativeType: "AWS::IAM::InstanceProfile", ctor: "InstanceProfile", identityAttr: "name",
     fields: { name: "InstanceProfileName", path: "Path", role: { prop: "Roles", transform: (v) => (v === undefined ? v : [v]) } } },
+  // Global; imported by ARN, which is also the native identifier.
+  { tfType: "aws_iam_openid_connect_provider", tier: 1, nativeType: "AWS::IAM::OIDCProvider", ctor: "OIDCProvider",
+    fields: { url: "Url", client_id_list: "ClientIdList", thumbprint_list: "ThumbprintList" }, tags: true },
+
+  // ── Delivery & events ──
+  // Import id is the distribution id, which is the native identifier.
+  { tfType: "aws_cloudfront_distribution", tier: 3, nativeType: "AWS::CloudFront::Distribution", ctor: "CfDistribution",
+    fields: {}, tags: true },
+  // Import id is the bus name, which is the native identifier.
+  { tfType: "aws_cloudwatch_event_bus", tier: 1, nativeType: "AWS::Events::EventBus", ctor: "EventBus", identityAttr: "name",
+    fields: { name: "Name" }, tags: true },
 
   // ── Registry, keys, secrets, config ──
   { tfType: "aws_ecr_repository", tier: 1, nativeType: "AWS::ECR::Repository", ctor: "ECRRepository", identityAttr: "name",
