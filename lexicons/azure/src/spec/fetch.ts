@@ -112,7 +112,7 @@ export interface ArmSchemaDefinition {
  * dropped out of the naive "latest by date" pick), and accept the surface
  * with `chant dev surface-diff lexicons/azure --update-snapshot --bump`.
  */
-export const AZURE_SCHEMA_COMMIT = "a1a176c7a0969c020e972d3a97c3f3a331ca05e9";
+export const AZURE_SCHEMA_COMMIT = "389a3e32df2c4ca4215b4ae2c3b616e21718fcc1";
 
 const TARBALL_URL = `https://github.com/Azure/azure-resource-manager-schemas/archive/${AZURE_SCHEMA_COMMIT}.tar.gz`;
 const CACHE_DIR = join(homedir(), ".chant");
