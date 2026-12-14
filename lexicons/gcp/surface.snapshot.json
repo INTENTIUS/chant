@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-23T19:22:52.694Z",
+  "generatedAt": "2026-12-14T23:57:33.765Z",
   "entries": {
     "ACL": {
       "kind": "resource",
@@ -12,6 +12,25 @@
         "status_observedGeneration",
         "uid"
       ]
+    },
+    "ACLConfig": {
+      "kind": "resource",
+      "resourceType": "GCP::Discoveryengine::ACLConfig",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "ACLConfig_IdpConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::ACLConfig.idpConfig"
+    },
+    "ACLConfig_IdpConfig_ExternalIdpConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::ACLConfig.externalIdpConfig"
     },
     "ACL_AclEntry": {
       "kind": "property",
@@ -1226,6 +1245,33 @@
         "uid"
       ]
     },
+    "ApplicationTemplate": {
+      "kind": "resource",
+      "resourceType": "GCP::Designcenter::ApplicationTemplate",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "ApplicationTemplate_ApplicationParameter": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::ApplicationTemplate.applicationParameters"
+    },
+    "ApplicationTemplate_RootInputVariable": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::ApplicationTemplate.rootInputVariables"
+    },
+    "ApplicationTemplate_RootOutputVariable": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::ApplicationTemplate.rootOutputVariables"
+    },
+    "ApplicationTemplate_SaasRuntimeContext": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::ApplicationTemplate.saasRuntimeContext"
+    },
     "Application_Attributes": {
       "kind": "property",
       "resourceType": "GCP::Apphub::Application.attributes"
@@ -1370,6 +1416,37 @@
     "Assignment_Assignee_OrganizationRef": {
       "kind": "property",
       "resourceType": "GCP::Bigqueryreservation::Assignment.organizationRef"
+    },
+    "Assistant": {
+      "kind": "resource",
+      "resourceType": "GCP::Discoveryengine::Assistant",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "Assistant_CustomerPolicy": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::Assistant.customerPolicy"
+    },
+    "Assistant_CustomerPolicy_DataProtectionPolicy": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::Assistant.dataProtectionPolicy"
+    },
+    "Assistant_CustomerPolicy_ModelArmorConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::Assistant.modelArmorConfig"
+    },
+    "Assistant_GenerationConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::Assistant.generationConfig"
+    },
+    "Assistant_GenerationConfig_SystemInstruction": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::Assistant.systemInstruction"
     },
     "AttachedCluster": {
       "kind": "resource",
@@ -2024,6 +2101,14 @@
       "kind": "property",
       "resourceType": "GCP::Compute::BackendService.securitySettings"
     },
+    "BackendService_StrongSessionAffinityCookie": {
+      "kind": "property",
+      "resourceType": "GCP::Compute::BackendService.strongSessionAffinityCookie"
+    },
+    "BackendService_StrongSessionAffinityCookie_Ttl": {
+      "kind": "property",
+      "resourceType": "GCP::Compute::BackendService.ttl"
+    },
     "BackendService_Subsetting": {
       "kind": "property",
       "resourceType": "GCP::Compute::BackendService.subsetting"
@@ -2332,6 +2417,101 @@
     "BigLakeDatabase_HiveOptions": {
       "kind": "property",
       "resourceType": "GCP::Bigquerybiglake::BigLakeDatabase.hiveOptions"
+    },
+    "BigLakeHiveCatalog": {
+      "kind": "resource",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeHiveCatalog",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "BigLakeHiveDatabase": {
+      "kind": "resource",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeHiveDatabase",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "BigLakeHiveTable": {
+      "kind": "resource",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeHiveTable",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "BigLakeHiveTable_PartitionKey": {
+      "kind": "property",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeHiveTable.partitionKeys"
+    },
+    "BigLakeHiveTable_StorageDescriptor": {
+      "kind": "property",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeHiveTable.storageDescriptor"
+    },
+    "BigLakeHiveTable_StorageDescriptor_SerdeInfo": {
+      "kind": "property",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeHiveTable.serdeInfo"
+    },
+    "BigLakeHiveTable_StorageDescriptor_SkewedInfo": {
+      "kind": "property",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeHiveTable.skewedInfo"
+    },
+    "BigLakeIcebergCatalog": {
+      "kind": "resource",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeIcebergCatalog",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "BigLakeIcebergCatalog_FederatedCatalogOptions": {
+      "kind": "property",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeIcebergCatalog.federatedCatalogOptions"
+    },
+    "BigLakeIcebergCatalog_FederatedCatalogOptions_GlueCatalogInfo": {
+      "kind": "property",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeIcebergCatalog.glueCatalogInfo"
+    },
+    "BigLakeIcebergCatalog_FederatedCatalogOptions_RefreshOptions": {
+      "kind": "property",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeIcebergCatalog.refreshOptions"
+    },
+    "BigLakeIcebergCatalog_FederatedCatalogOptions_SnowflakeCatalogInfo": {
+      "kind": "property",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeIcebergCatalog.snowflakeCatalogInfo"
+    },
+    "BigLakeIcebergCatalog_FederatedCatalogOptions_UnityCatalogInfo": {
+      "kind": "property",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeIcebergCatalog.unityCatalogInfo"
+    },
+    "BigLakeIcebergCatalog_RestrictedLocationsConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeIcebergCatalog.restrictedLocationsConfig"
+    },
+    "BigLakeIcebergNamespace": {
+      "kind": "resource",
+      "resourceType": "GCP::Bigquerybiglake::BigLakeIcebergNamespace",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
     },
     "BigLakeTable": {
       "kind": "resource",
@@ -2700,6 +2880,21 @@
       "kind": "property",
       "resourceType": "GCP::Blockchainnodeengine::BlockchainNode.validatorConfig"
     },
+    "BlueGreenDeployment": {
+      "kind": "resource",
+      "resourceType": "GCP::Sql::BlueGreenDeployment",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "BlueGreenDeployment_RequestedConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Sql::BlueGreenDeployment.requestedConfig"
+    },
     "Blueprint": {
       "kind": "resource",
       "resourceType": "GCP::Telcoautomation::Blueprint",
@@ -2833,6 +3028,77 @@
     "Budget_ThresholdRule": {
       "kind": "property",
       "resourceType": "GCP::Billingbudgets::Budget.thresholdRules"
+    },
+    "Build": {
+      "kind": "resource",
+      "resourceType": "GCP::Cloudbuild::Build",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "Build_Artifacts": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.artifacts"
+    },
+    "Build_Artifacts_Objects": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.objects"
+    },
+    "Build_AvailableSecrets": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.availableSecrets"
+    },
+    "Build_Dependency": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.dependencies"
+    },
+    "Build_GitConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.gitConfig"
+    },
+    "Build_GitConfig_Http": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.http"
+    },
+    "Build_Options": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.options"
+    },
+    "Build_Options_Pool": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.pool"
+    },
+    "Build_Secret": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.secrets"
+    },
+    "Build_Source": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.source"
+    },
+    "Build_Source_GitSource": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.gitSource"
+    },
+    "Build_Source_RepoSource": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.repoSource"
+    },
+    "Build_Source_StorageSource": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.storageSource"
+    },
+    "Build_Source_StorageSourceManifest": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.storageSourceManifest"
+    },
+    "Build_Step": {
+      "kind": "property",
+      "resourceType": "GCP::Cloudbuild::Build.steps"
     },
     "CAPool": {
       "kind": "resource",
@@ -3036,6 +3302,21 @@
       "kind": "property",
       "resourceType": "GCP::Videostitcher::CDNKey.tokenConfig"
     },
+    "CMEKConfig": {
+      "kind": "resource",
+      "resourceType": "GCP::Discoveryengine::CMEKConfig",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "CMEKConfig_SingleRegionKey": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::CMEKConfig.singleRegionKeys"
+    },
     "CachedContent": {
       "kind": "resource",
       "resourceType": "GCP::Aiplatform::CachedContent",
@@ -3088,6 +3369,56 @@
         "status_state",
         "uid"
       ]
+    },
+    "CatalogTemplate": {
+      "kind": "resource",
+      "resourceType": "GCP::Designcenter::CatalogTemplate",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "CatalogTemplateRevision": {
+      "kind": "resource",
+      "resourceType": "GCP::Designcenter::CatalogTemplateRevision",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "CatalogTemplateRevision_ApplicationParameter": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::CatalogTemplateRevision.applicationParameters"
+    },
+    "CatalogTemplateRevision_DeveloperConnectSourceConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::CatalogTemplateRevision.developerConnectSourceConfig"
+    },
+    "CatalogTemplateRevision_DeveloperConnectSourceConfig_Reference": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::CatalogTemplateRevision.reference"
+    },
+    "CatalogTemplateRevision_GitSource": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::CatalogTemplateRevision.gitSource"
+    },
+    "CatalogTemplateRevision_MetadataInput": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::CatalogTemplateRevision.metadataInput"
+    },
+    "CatalogTemplateRevision_MetadataInput_Spec": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::CatalogTemplateRevision.spec"
+    },
+    "CatalogTemplateRevision_OciRepo": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::CatalogTemplateRevision.ociRepo"
     },
     "CertificateAuthority": {
       "kind": "resource",
@@ -3274,6 +3605,10 @@
       "kind": "property",
       "resourceType": "GCP::Ces::Agent.remoteDialogflowAgent"
     },
+    "CesAgent_ToolRef": {
+      "kind": "property",
+      "resourceType": "GCP::Ces::Agent.toolRefs"
+    },
     "CesAgent_Toolset": {
       "kind": "property",
       "resourceType": "GCP::Ces::Agent.toolsets"
@@ -3419,6 +3754,25 @@
     "ClientTLSPolicy_ServerValidationCa": {
       "kind": "property",
       "resourceType": "GCP::Networksecurity::ClientTLSPolicy.serverValidationCa"
+    },
+    "Clip": {
+      "kind": "resource",
+      "resourceType": "GCP::Livestream::Clip",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "Clip_ClipManifest": {
+      "kind": "property",
+      "resourceType": "GCP::Livestream::Clip.clipManifests"
+    },
+    "Clip_Slice": {
+      "kind": "property",
+      "resourceType": "GCP::Livestream::Clip.slices"
     },
     "CloudBatchResourceAllowance": {
       "kind": "resource",
@@ -3822,6 +4176,17 @@
       "kind": "property",
       "resourceType": "GCP::Clouddeploy::Release.buildArtifacts"
     },
+    "ClouddeployRollout": {
+      "kind": "resource",
+      "resourceType": "GCP::Clouddeploy::Rollout",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
     "ClouddmsPrivateConnection": {
       "kind": "resource",
       "resourceType": "GCP::Clouddms::PrivateConnection",
@@ -3960,17 +4325,6 @@
       "kind": "property",
       "resourceType": "GCP::Redis::ClusterEndpoint.clusterEndpoints"
     },
-    "Collector": {
-      "kind": "resource",
-      "resourceType": "GCP::Rapidmigrationassessment::Collector",
-      "attrs": [
-        "name",
-        "namespace",
-        "status_externalRef",
-        "status_observedGeneration",
-        "uid"
-      ]
-    },
     "CompanionAgent": {
       "kind": "resource",
       "resourceType": "GCP::Dialogflow::CompanionAgent",
@@ -4004,6 +4358,37 @@
         "status_observedGeneration",
         "uid"
       ]
+    },
+    "Component": {
+      "kind": "resource",
+      "resourceType": "GCP::Designcenter::Component",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "Component_ApplicationInfo": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Component.applicationInfo"
+    },
+    "Component_ApplicationInfo_Attributes": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Component.attributes"
+    },
+    "Component_ApplicationInfo_Scope": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Component.scope"
+    },
+    "Component_InputVariableAlias": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Component.inputVariableAliases"
+    },
+    "Component_Parameter": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Component.parameters"
     },
     "ComposerEnvironment": {
       "kind": "resource",
@@ -4071,6 +4456,17 @@
     "ComposerEnvironment_StorageConfig": {
       "kind": "property",
       "resourceType": "GCP::Composer::Environment.storageConfig"
+    },
+    "CompositeHealthCheck": {
+      "kind": "resource",
+      "resourceType": "GCP::Compute::CompositeHealthCheck",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
     },
     "ComputeAddress": {
       "kind": "resource",
@@ -4869,17 +5265,6 @@
       "kind": "property",
       "resourceType": "GCP::Dataplex::Content.sqlScript"
     },
-    "ContentwarehouseDocument": {
-      "kind": "resource",
-      "resourceType": "GCP::Contentwarehouse::Document",
-      "attrs": [
-        "name",
-        "namespace",
-        "status_externalRef",
-        "status_observedGeneration",
-        "uid"
-      ]
-    },
     "Context": {
       "kind": "resource",
       "resourceType": "GCP::Aiplatform::Context",
@@ -5199,6 +5584,7 @@
       "attrs": [
         "name",
         "namespace",
+        "status_externalRef",
         "status_observedGeneration",
         "status_selfLink",
         "uid"
@@ -5376,6 +5762,37 @@
       "kind": "property",
       "resourceType": "GCP::Chronicle::DataAccessScope.deniedDataAccessLabels"
     },
+    "DataAgent": {
+      "kind": "resource",
+      "resourceType": "GCP::Geminidataanalytics::DataAgent",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "DataAgent_BigqueryAgentAnalyticsTable": {
+      "kind": "property",
+      "resourceType": "GCP::Geminidataanalytics::DataAgent.bigqueryAgentAnalyticsTable"
+    },
+    "DataAgent_BigqueryAgentAnalyticsTable_Schema": {
+      "kind": "property",
+      "resourceType": "GCP::Geminidataanalytics::DataAgent.schema"
+    },
+    "DataAgent_DataAnalyticsAgent": {
+      "kind": "property",
+      "resourceType": "GCP::Geminidataanalytics::DataAgent.dataAnalyticsAgent"
+    },
+    "DataAgent_DataAnalyticsAgent_PublishedContext": {
+      "kind": "property",
+      "resourceType": "GCP::Geminidataanalytics::DataAgent.publishedContext"
+    },
+    "DataAgent_DataAnalyticsAgent_StagingContext": {
+      "kind": "property",
+      "resourceType": "GCP::Geminidataanalytics::DataAgent.stagingContext"
+    },
     "DataAsset": {
       "kind": "resource",
       "resourceType": "GCP::Dataplex::DataAsset",
@@ -5386,48 +5803,6 @@
         "status_observedGeneration",
         "uid"
       ]
-    },
-    "DataAttribute": {
-      "kind": "resource",
-      "resourceType": "GCP::Dataplex::DataAttribute",
-      "attrs": [
-        "name",
-        "namespace",
-        "status_externalRef",
-        "status_observedGeneration",
-        "uid"
-      ]
-    },
-    "DataAttributeBinding": {
-      "kind": "resource",
-      "resourceType": "GCP::Dataplex::DataAttributeBinding",
-      "attrs": [
-        "name",
-        "namespace",
-        "status_externalRef",
-        "status_observedGeneration",
-        "uid"
-      ]
-    },
-    "DataAttributeBinding_AttributeRef": {
-      "kind": "property",
-      "resourceType": "GCP::Dataplex::DataAttributeBinding.attributeRefs"
-    },
-    "DataAttributeBinding_Path": {
-      "kind": "property",
-      "resourceType": "GCP::Dataplex::DataAttributeBinding.paths"
-    },
-    "DataAttributeBinding_ResourceRef": {
-      "kind": "property",
-      "resourceType": "GCP::Dataplex::DataAttributeBinding.resourceRef"
-    },
-    "DataAttribute_DataAccessSpec": {
-      "kind": "property",
-      "resourceType": "GCP::Dataplex::DataAttribute.dataAccessSpec"
-    },
-    "DataAttribute_ResourceAccessSpec": {
-      "kind": "property",
-      "resourceType": "GCP::Dataplex::DataAttribute.resourceAccessSpec"
     },
     "DataExchange": {
       "kind": "resource",
@@ -5631,17 +6006,6 @@
     "DataTable_ScopeInfo": {
       "kind": "property",
       "resourceType": "GCP::Chronicle::DataTable.scopeInfo"
-    },
-    "DataTaxonomy": {
-      "kind": "resource",
-      "resourceType": "GCP::Dataplex::DataTaxonomy",
-      "attrs": [
-        "name",
-        "namespace",
-        "status_externalRef",
-        "status_observedGeneration",
-        "uid"
-      ]
     },
     "Database": {
       "kind": "resource",
@@ -6522,6 +6886,114 @@
       "kind": "property",
       "resourceType": "GCP::Deploymentmanager::Deployment.config"
     },
+    "DesigncenterApplication": {
+      "kind": "resource",
+      "resourceType": "GCP::Designcenter::Application",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "DesigncenterApplication_AppParameter": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.appParameters"
+    },
+    "DesigncenterApplication_Attributes": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.attributes"
+    },
+    "DesigncenterApplication_Attributes_Criticality": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.criticality"
+    },
+    "DesigncenterApplication_Attributes_Environment": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.environment"
+    },
+    "DesigncenterApplication_ComponentParameter": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.componentParameters"
+    },
+    "DesigncenterApplication_CompositeApplicationParameters": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.compositeApplicationParameters"
+    },
+    "DesigncenterApplication_ConnectionConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.connectionConfigs"
+    },
+    "DesigncenterApplication_DeploymentTarget": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.deploymentTarget"
+    },
+    "DesigncenterApplication_DeploymentTarget_GkeDeploymentTarget": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.gkeDeploymentTarget"
+    },
+    "DesigncenterApplication_RolesAPIsConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.rolesAPIsConfig"
+    },
+    "DesigncenterApplication_Scope": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.scope"
+    },
+    "DesigncenterApplication_Source": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Application.source"
+    },
+    "DesigncenterCatalog": {
+      "kind": "resource",
+      "resourceType": "GCP::Designcenter::Catalog",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "DesigncenterConnection": {
+      "kind": "resource",
+      "resourceType": "GCP::Designcenter::Connection",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "DesigncenterConnection_DestinationComponentParameter": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Connection.destinationComponentParameters"
+    },
+    "DesigncenterConnection_SourceComponentParameter": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Connection.sourceComponentParameters"
+    },
+    "DesigncenterPolicy": {
+      "kind": "resource",
+      "resourceType": "GCP::Designcenter::Policy",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "DesigncenterPolicy_ApplyCondition": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Policy.applyConditions"
+    },
+    "DesigncenterPolicy_CloudControlConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Designcenter::Policy.cloudControlConfigs"
+    },
     "Destination": {
       "kind": "resource",
       "resourceType": "GCP::Networkconnectivity::Destination",
@@ -6984,6 +7456,29 @@
       "kind": "property",
       "resourceType": "GCP::Dialogflowcx::EntityType.excludedPhrases"
     },
+    "DialogflowcxGenerator": {
+      "kind": "resource",
+      "resourceType": "GCP::Dialogflowcx::Generator",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "DialogflowcxGenerator_ModelParameter": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflowcx::Generator.modelParameter"
+    },
+    "DialogflowcxGenerator_Placeholder": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflowcx::Generator.placeholders"
+    },
+    "DialogflowcxGenerator_PromptText": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflowcx::Generator.promptText"
+    },
     "DialogflowcxIntent": {
       "kind": "resource",
       "resourceType": "GCP::Dialogflowcx::Intent",
@@ -7003,6 +7498,52 @@
     "DialogflowcxIntent_TrainingPhras": {
       "kind": "property",
       "resourceType": "GCP::Dialogflowcx::Intent.trainingPhrases"
+    },
+    "DialogflowcxTool": {
+      "kind": "resource",
+      "resourceType": "GCP::Dialogflowcx::Tool",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "DialogflowcxTool_DataStoreSpec": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflowcx::Tool.dataStoreSpec"
+    },
+    "DialogflowcxTool_FunctionSpec": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflowcx::Tool.functionSpec"
+    },
+    "DialogflowcxTool_OpenAPISpec": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflowcx::Tool.openAPISpec"
+    },
+    "DialogflowcxTool_OpenAPISpec_Authentication": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflowcx::Tool.authentication"
+    },
+    "DialogflowcxTool_OpenAPISpec_ServiceDirectoryConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflowcx::Tool.serviceDirectoryConfig"
+    },
+    "DialogflowcxTool_OpenAPISpec_TlsConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflowcx::Tool.tlsConfig"
+    },
+    "DirectoryPolicy": {
+      "kind": "resource",
+      "resourceType": "GCP::Lustre::DirectoryPolicy",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
     },
     "DiscoveredService": {
       "kind": "resource",
@@ -8979,6 +9520,25 @@
       "kind": "property",
       "resourceType": "GCP::Cloudsecuritycompliance::Framework.organizationRef"
     },
+    "FtpUser": {
+      "kind": "resource",
+      "resourceType": "GCP::Ftp::User",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "FtpUser_StorageDirectoryMapping": {
+      "kind": "property",
+      "resourceType": "GCP::Ftp::User.storageDirectoryMappings"
+    },
+    "FtpUser_UserCredential": {
+      "kind": "property",
+      "resourceType": "GCP::Ftp::User.userCredentials"
+    },
     "Fulfillment": {
       "kind": "resource",
       "resourceType": "GCP::Dialogflow::Fulfillment",
@@ -9187,6 +9747,10 @@
     "GKECluster_AddonsConfig_ParallelstoreCsiDriverConfig": {
       "kind": "property",
       "resourceType": "GCP::Container::Cluster.parallelstoreCsiDriverConfig"
+    },
+    "GKECluster_AddonsConfig_RayOperatorConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Container::Cluster.rayOperatorConfig"
     },
     "GKECluster_AuthenticatorGroupsConfig": {
       "kind": "property",
@@ -9525,10 +10089,6 @@
         "uid"
       ]
     },
-    "GeminidataanalyticsConversation_AgentRef": {
-      "kind": "property",
-      "resourceType": "GCP::Geminidataanalytics::Conversation.agentRefs"
-    },
     "Generator": {
       "kind": "resource",
       "resourceType": "GCP::Dialogflow::Generator",
@@ -9539,6 +10099,45 @@
         "status_observedGeneration",
         "uid"
       ]
+    },
+    "GeneratorEvaluation": {
+      "kind": "resource",
+      "resourceType": "GCP::Dialogflow::GeneratorEvaluation",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "GeneratorEvaluation_GeneratorEvaluationConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflow::GeneratorEvaluation.generatorEvaluationConfig"
+    },
+    "GeneratorEvaluation_GeneratorEvaluationConfig_InputDataConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflow::GeneratorEvaluation.inputDataConfig"
+    },
+    "GeneratorEvaluation_GeneratorEvaluationConfig_SummarizationConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflow::GeneratorEvaluation.summarizationConfig"
+    },
+    "GeneratorEvaluation_InitialGenerator": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflow::GeneratorEvaluation.initialGenerator"
+    },
+    "GeneratorEvaluation_InitialGenerator_FreeFormContext": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflow::GeneratorEvaluation.freeFormContext"
+    },
+    "GeneratorEvaluation_InitialGenerator_InferenceParameter": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflow::GeneratorEvaluation.inferenceParameter"
+    },
+    "GeneratorEvaluation_InitialGenerator_SummarizationContext": {
+      "kind": "property",
+      "resourceType": "GCP::Dialogflow::GeneratorEvaluation.summarizationContext"
     },
     "Generator_FreeFormContext": {
       "kind": "property",
@@ -10042,6 +10641,7 @@
       "attrs": [
         "name",
         "namespace",
+        "status_externalRef",
         "status_observedGeneration",
         "status_selfLink",
         "uid"
@@ -10460,6 +11060,17 @@
       "kind": "property",
       "resourceType": "GCP::Compute::Image.rawDisk"
     },
+    "ImportDataFile": {
+      "kind": "resource",
+      "resourceType": "GCP::Migrationcenter::ImportDataFile",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
     "ImportJob": {
       "kind": "resource",
       "resourceType": "GCP::Kms::ImportJob",
@@ -10624,6 +11235,21 @@
         "status_zone",
         "uid"
       ]
+    },
+    "InstanceGroupManagerResizeRequest": {
+      "kind": "resource",
+      "resourceType": "GCP::Compute::InstanceGroupManagerResizeRequest",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "InstanceGroupManagerResizeRequest_RequestedRunDuration": {
+      "kind": "property",
+      "resourceType": "GCP::Compute::InstanceGroupManagerResizeRequest.requestedRunDuration"
     },
     "InstanceGroupManager_AutoHealingPolicy": {
       "kind": "property",
@@ -11123,6 +11749,17 @@
       "kind": "property",
       "resourceType": "GCP::Dataplex::Lake.serviceRef"
     },
+    "License": {
+      "kind": "resource",
+      "resourceType": "GCP::Compute::License",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
     "LicenseConfig": {
       "kind": "resource",
       "resourceType": "GCP::Discoveryengine::LicenseConfig",
@@ -11141,6 +11778,14 @@
     "LicenseConfig_StartDate": {
       "kind": "property",
       "resourceType": "GCP::Discoveryengine::LicenseConfig.startDate"
+    },
+    "License_MinimumRetention": {
+      "kind": "property",
+      "resourceType": "GCP::Compute::License.minimumRetention"
+    },
+    "License_ResourceRequirements": {
+      "kind": "property",
+      "resourceType": "GCP::Compute::License.resourceRequirements"
     },
     "Lien": {
       "kind": "resource",
@@ -11451,6 +12096,17 @@
         "uid"
       ]
     },
+    "LustreInstance": {
+      "kind": "resource",
+      "resourceType": "GCP::Lustre::Instance",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
     "Machine": {
       "kind": "resource",
       "resourceType": "GCP::Edgecontainer::Machine",
@@ -11745,6 +12401,21 @@
         "status_observedGeneration",
         "uid"
       ]
+    },
+    "MemorystoreACLPolicy": {
+      "kind": "resource",
+      "resourceType": "GCP::Memorystore::ACLPolicy",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "MemorystoreACLPolicy_Rule": {
+      "kind": "property",
+      "resourceType": "GCP::Memorystore::ACLPolicy.rules"
     },
     "MemorystoreInstance": {
       "kind": "resource",
@@ -12099,6 +12770,25 @@
         "uid"
       ]
     },
+    "Mirror": {
+      "kind": "resource",
+      "resourceType": "GCP::Lustre::Mirror",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "Mirror_GcsPath": {
+      "kind": "property",
+      "resourceType": "GCP::Lustre::Mirror.gcsPath"
+    },
+    "Mirror_LustrePath": {
+      "kind": "property",
+      "resourceType": "GCP::Lustre::Mirror.lustrePath"
+    },
     "MirroringDeployment": {
       "kind": "resource",
       "resourceType": "GCP::Networksecurity::MirroringDeployment",
@@ -12411,6 +13101,29 @@
         "uid"
       ]
     },
+    "NasJob": {
+      "kind": "resource",
+      "resourceType": "GCP::Aiplatform::NasJob",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "NasJob_EncryptionSpec": {
+      "kind": "property",
+      "resourceType": "GCP::Aiplatform::NasJob.encryptionSpec"
+    },
+    "NasJob_NasJobSpec": {
+      "kind": "property",
+      "resourceType": "GCP::Aiplatform::NasJob.nasJobSpec"
+    },
+    "NasJob_NasJobSpec_MultiTrialAlgorithmSpec": {
+      "kind": "property",
+      "resourceType": "GCP::Aiplatform::NasJob.multiTrialAlgorithmSpec"
+    },
     "NativeDashboard": {
       "kind": "resource",
       "resourceType": "GCP::Chronicle::NativeDashboard",
@@ -12429,6 +13142,17 @@
     "NetappBackupVault": {
       "kind": "resource",
       "resourceType": "GCP::Netapp::BackupVault",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "NetappStoragePool": {
+      "kind": "resource",
+      "resourceType": "GCP::Netapp::StoragePool",
       "attrs": [
         "name",
         "namespace",
@@ -13181,6 +13905,17 @@
       "kind": "property",
       "resourceType": "GCP::Osconfig::OSPolicyAssignment.disruptionBudget"
     },
+    "ObservabilityLink": {
+      "kind": "resource",
+      "resourceType": "GCP::Observability::Link",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
     "Occurrence": {
       "kind": "resource",
       "resourceType": "GCP::Containeranalysis::Occurrence",
@@ -13916,6 +14651,29 @@
       "kind": "property",
       "resourceType": "GCP::Networkconnectivity::PolicyBasedRoute.virtualMachine"
     },
+    "PolicyBinding": {
+      "kind": "resource",
+      "resourceType": "GCP::Iam::PolicyBinding",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "PolicyBinding_Condition": {
+      "kind": "property",
+      "resourceType": "GCP::Iam::PolicyBinding.condition"
+    },
+    "PolicyBinding_OrganizationRef": {
+      "kind": "property",
+      "resourceType": "GCP::Iam::PolicyBinding.organizationRef"
+    },
+    "PolicyBinding_Target": {
+      "kind": "property",
+      "resourceType": "GCP::Iam::PolicyBinding.target"
+    },
     "PolicyTag": {
       "kind": "resource",
       "resourceType": "GCP::Datacatalog::PolicyTag",
@@ -14198,32 +14956,6 @@
       "kind": "property",
       "resourceType": "GCP::Documentai::ProcessorVersion.deprecationInfo"
     },
-    "Product": {
-      "kind": "resource",
-      "resourceType": "GCP::Vision::Product",
-      "attrs": [
-        "name",
-        "namespace",
-        "status_externalRef",
-        "status_observedGeneration",
-        "uid"
-      ]
-    },
-    "ProductSet": {
-      "kind": "resource",
-      "resourceType": "GCP::Vision::ProductSet",
-      "attrs": [
-        "name",
-        "namespace",
-        "status_externalRef",
-        "status_observedGeneration",
-        "uid"
-      ]
-    },
-    "Product_ProductLabel": {
-      "kind": "property",
-      "resourceType": "GCP::Vision::Product.productLabels"
-    },
     "ProjectDefaultConfig": {
       "kind": "resource",
       "resourceType": "GCP::Identityplatform::ProjectDefaultConfig",
@@ -14358,6 +15090,17 @@
     "PubSubTopic_SchemaSettings": {
       "kind": "property",
       "resourceType": "GCP::Pubsub::Topic.schemaSettings"
+    },
+    "PublicAdvertisedPrefix": {
+      "kind": "resource",
+      "resourceType": "GCP::Compute::PublicAdvertisedPrefix",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
     },
     "PubsubliteReservation": {
       "kind": "resource",
@@ -14590,6 +15333,21 @@
       "kind": "property",
       "resourceType": "GCP::Speech::Recognizer.defaultRecognitionConfig"
     },
+    "RedisACLPolicy": {
+      "kind": "resource",
+      "resourceType": "GCP::Redis::ACLPolicy",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "RedisACLPolicy_Rule": {
+      "kind": "property",
+      "resourceType": "GCP::Redis::ACLPolicy.rules"
+    },
     "RedisCluster": {
       "kind": "resource",
       "resourceType": "GCP::Redis::Cluster",
@@ -14685,21 +15443,6 @@
     "RedisInstance_PersistenceConfig": {
       "kind": "property",
       "resourceType": "GCP::Redis::Instance.persistenceConfig"
-    },
-    "ReferenceImage": {
-      "kind": "resource",
-      "resourceType": "GCP::Vision::ReferenceImage",
-      "attrs": [
-        "name",
-        "namespace",
-        "status_externalRef",
-        "status_observedGeneration",
-        "uid"
-      ]
-    },
-    "ReferenceImage_BoundingPoly": {
-      "kind": "property",
-      "resourceType": "GCP::Vision::ReferenceImage.boundingPolys"
     },
     "ReferenceList": {
       "kind": "resource",
@@ -15092,6 +15835,33 @@
       "kind": "property",
       "resourceType": "GCP::Gkebackup::RestorePlan.selectedNamespaces"
     },
+    "RestoreTemplate": {
+      "kind": "resource",
+      "resourceType": "GCP::Backupdr::RestoreTemplate",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "RestoreTemplate_BackupSelectionConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Backupdr::RestoreTemplate.backupSelectionConfig"
+    },
+    "RestoreTemplate_PostRestoreConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Backupdr::RestoreTemplate.postRestoreConfig"
+    },
+    "RestoreTemplate_PreRestoreConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Backupdr::RestoreTemplate.preRestoreConfig"
+    },
+    "RestoreTemplate_VerificationConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Backupdr::RestoreTemplate.verificationConfig"
+    },
     "RestoreVerificationPlan": {
       "kind": "resource",
       "resourceType": "GCP::Backupdr::RestoreVerificationPlan",
@@ -15118,6 +15888,21 @@
     "Restore_VolumeDataRestorePolicyOverride": {
       "kind": "property",
       "resourceType": "GCP::Gkebackup::Restore.volumeDataRestorePolicyOverrides"
+    },
+    "RetailCatalog": {
+      "kind": "resource",
+      "resourceType": "GCP::Retail::Catalog",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "RetailCatalog_ProductLevelConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Retail::Catalog.productLevelConfig"
     },
     "RetailControl": {
       "kind": "resource",
@@ -15362,21 +16147,6 @@
         "status_observedGeneration",
         "uid"
       ]
-    },
-    "RuleSet": {
-      "kind": "resource",
-      "resourceType": "GCP::Contentwarehouse::RuleSet",
-      "attrs": [
-        "name",
-        "namespace",
-        "status_externalRef",
-        "status_observedGeneration",
-        "uid"
-      ]
-    },
-    "RuleSet_Rule": {
-      "kind": "property",
-      "resourceType": "GCP::Contentwarehouse::RuleSet.rules"
     },
     "RunWorkerPool": {
       "kind": "resource",
@@ -16650,6 +17420,17 @@
       "kind": "property",
       "resourceType": "GCP::Iap::Settings.projectWebRef"
     },
+    "Share": {
+      "kind": "resource",
+      "resourceType": "GCP::Designcenter::Share",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
     "SharedVPCHostProject": {
       "kind": "resource",
       "resourceType": "GCP::Compute::SharedVPCHostProject",
@@ -16704,6 +17485,41 @@
         "uid"
       ]
     },
+    "Skill": {
+      "kind": "resource",
+      "resourceType": "GCP::Agentregistry::Skill",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "Skill_DefaultRevisionRef": {
+      "kind": "property",
+      "resourceType": "GCP::Agentregistry::Skill.defaultRevisionRef"
+    },
+    "Skill_InitialRevision": {
+      "kind": "property",
+      "resourceType": "GCP::Agentregistry::Skill.initialRevision"
+    },
+    "Skill_InitialRevision_ArchiveUploadSource": {
+      "kind": "property",
+      "resourceType": "GCP::Agentregistry::Skill.archiveUploadSource"
+    },
+    "Skill_InitialRevision_GcsSource": {
+      "kind": "property",
+      "resourceType": "GCP::Agentregistry::Skill.gcsSource"
+    },
+    "Skill_PublisherRef": {
+      "kind": "property",
+      "resourceType": "GCP::Agentregistry::Skill.publisherRef"
+    },
+    "Skill_ScanningConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Agentregistry::Skill.scanningConfig"
+    },
     "Slate": {
       "kind": "resource",
       "resourceType": "GCP::Videostitcher::Slate",
@@ -16745,6 +17561,17 @@
     "SourcerepoRepository_PubsubConfig": {
       "kind": "property",
       "resourceType": "GCP::Sourcerepo::Repository.pubsubConfigs"
+    },
+    "Space": {
+      "kind": "resource",
+      "resourceType": "GCP::Designcenter::Space",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
     },
     "SpannerBackupSchedule": {
       "kind": "resource",
@@ -17330,21 +18157,6 @@
         "status_observedGeneration",
         "uid"
       ]
-    },
-    "SynonymSet": {
-      "kind": "resource",
-      "resourceType": "GCP::Contentwarehouse::SynonymSet",
-      "attrs": [
-        "name",
-        "namespace",
-        "status_externalRef",
-        "status_observedGeneration",
-        "uid"
-      ]
-    },
-    "SynonymSet_Synonym": {
-      "kind": "property",
-      "resourceType": "GCP::Contentwarehouse::SynonymSet.synonyms"
     },
     "TCPRoute": {
       "kind": "resource",
@@ -18960,6 +19772,81 @@
         "uid"
       ]
     },
+    "Volume": {
+      "kind": "resource",
+      "resourceType": "GCP::Netapp::Volume",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "Volume_BackupConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.backupConfig"
+    },
+    "Volume_BlockDevice": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.blockDevices"
+    },
+    "Volume_CacheParameters": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.cacheParameters"
+    },
+    "Volume_CacheParameters_CacheConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.cacheConfig"
+    },
+    "Volume_ExportPolicy": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.exportPolicy"
+    },
+    "Volume_HybridReplicationParameters": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.hybridReplicationParameters"
+    },
+    "Volume_LargeCapacityConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.largeCapacityConfig"
+    },
+    "Volume_RestoreParameters": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.restoreParameters"
+    },
+    "Volume_RestoreParameters_SourceBackupRef": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.sourceBackupRef"
+    },
+    "Volume_RestoreParameters_SourceSnapshotRef": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.sourceSnapshotRef"
+    },
+    "Volume_SnapshotPolicy": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.snapshotPolicy"
+    },
+    "Volume_SnapshotPolicy_DailySchedule": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.dailySchedule"
+    },
+    "Volume_SnapshotPolicy_HourlySchedule": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.hourlySchedule"
+    },
+    "Volume_SnapshotPolicy_MonthlySchedule": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.monthlySchedule"
+    },
+    "Volume_SnapshotPolicy_WeeklySchedule": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.weeklySchedule"
+    },
+    "Volume_TieringPolicy": {
+      "kind": "property",
+      "resourceType": "GCP::Netapp::Volume.tieringPolicy"
+    },
     "VpnConnection": {
       "kind": "resource",
       "resourceType": "GCP::Edgecontainer::VpnConnection",
@@ -19047,6 +19934,45 @@
     "Webhook_ServiceDirectory_GenericWebService": {
       "kind": "property",
       "resourceType": "GCP::Dialogflowcx::Webhook.genericWebService"
+    },
+    "WidgetConfig": {
+      "kind": "resource",
+      "resourceType": "GCP::Discoveryengine::WidgetConfig",
+      "attrs": [
+        "name",
+        "namespace",
+        "status_externalRef",
+        "status_observedGeneration",
+        "uid"
+      ]
+    },
+    "WidgetConfig_AccessSettings": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::WidgetConfig.accessSettings"
+    },
+    "WidgetConfig_HomepageSetting": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::WidgetConfig.homepageSetting"
+    },
+    "WidgetConfig_UiBranding": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::WidgetConfig.uiBranding"
+    },
+    "WidgetConfig_UiBranding_Logo": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::WidgetConfig.logo"
+    },
+    "WidgetConfig_UiSettings": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::WidgetConfig.uiSettings"
+    },
+    "WidgetConfig_UiSettings_GenerativeAnswerConfig": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::WidgetConfig.generativeAnswerConfig"
+    },
+    "WidgetConfig_UiSettings_SearchAddonSpec": {
+      "kind": "property",
+      "resourceType": "GCP::Discoveryengine::WidgetConfig.searchAddonSpec"
     },
     "WorkerPool": {
       "kind": "resource",

@@ -26,3 +26,34 @@ These names still exist with the changes listed. Code that sets a dropped proper
 | Name | Change |
 |---|---|
 | `Tensorboard` | attributes dropped: `status_blobStoragePathPrefix`, `status_createTime`, `status_name`, `status_runCount`, `status_updateTime` |
+
+## 0.126.0 (spec v1.162.0 to v1.163.0)
+
+Upgraded on 2026-12-14.
+
+### Removed
+
+These names are gone from the lexicon and nothing replaces them. Code that imports one no longer builds until the import is taken out.
+
+| Name | Resource type |
+|---|---|
+| `Collector` | `GCP::Rapidmigrationassessment::Collector` |
+| `ContentwarehouseDocument` | `GCP::Contentwarehouse::Document` |
+| `DataAttribute` | `GCP::Dataplex::DataAttribute` |
+| `DataAttributeBinding` | `GCP::Dataplex::DataAttributeBinding` |
+| `DataAttributeBinding_AttributeRef` | `GCP::Dataplex::DataAttributeBinding.attributeRefs` |
+| `DataAttributeBinding_Path` | `GCP::Dataplex::DataAttributeBinding.paths` |
+| `DataAttributeBinding_ResourceRef` | `GCP::Dataplex::DataAttributeBinding.resourceRef` |
+| `DataAttribute_DataAccessSpec` | `GCP::Dataplex::DataAttribute.dataAccessSpec` |
+| `DataAttribute_ResourceAccessSpec` | `GCP::Dataplex::DataAttribute.resourceAccessSpec` |
+| `DataTaxonomy` | `GCP::Dataplex::DataTaxonomy` |
+| `GeminidataanalyticsConversation_AgentRef` | `GCP::Geminidataanalytics::Conversation.agentRefs` |
+| `Product` | `GCP::Vision::Product` |
+| `ProductSet` | `GCP::Vision::ProductSet` |
+| `Product_ProductLabel` | `GCP::Vision::Product.productLabels` |
+| `ReferenceImage` | `GCP::Vision::ReferenceImage` |
+| `ReferenceImage_BoundingPoly` | `GCP::Vision::ReferenceImage.boundingPolys` |
+| `RuleSet` | `GCP::Contentwarehouse::RuleSet` |
+| `RuleSet_Rule` | `GCP::Contentwarehouse::RuleSet.rules` |
+| `SynonymSet` | `GCP::Contentwarehouse::SynonymSet` |
+| `SynonymSet_Synonym` | `GCP::Contentwarehouse::SynonymSet.synonyms` |
