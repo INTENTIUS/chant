@@ -1,0 +1,116 @@
+# chant components, environment staging: add this file as a pipeline in Azure DevOps and run it from the pipeline's page.
+
+trigger: none
+pr: none
+variables:
+  CHANT_ENV: staging
+stages:
+  - stage: wave_1
+    displayName: wave 1
+    dependsOn: []
+    jobs:
+      - job: shared_alb
+        displayName: Deploy shared-alb to staging
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - script: |-
+              set -e
+              chant run --components shared-alb --env staging --dump-outputs shared-alb.outputs.json
+            displayName: chant run --components shared-alb
+          - script: |-
+              set -e
+              d="$(Agent.TempDirectory)/chant-keep/components-staging-shared-alb"
+              mkdir -p "$d"
+              touch "$d/.chant-keep"
+              for p in shared-alb.outputs.json; do
+                if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+              done
+            displayName: Gather what shared-alb's later jobs read
+            condition: always()
+          - task: PublishPipelineArtifact@1
+            displayName: Keep what shared-alb's later jobs read
+            condition: always()
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/chant-keep/components-staging-shared-alb'
+              artifact: components-staging-shared-alb-$(System.JobAttempt)
+  - stage: wave_2
+    displayName: wave 2
+    dependsOn:
+      - wave_1
+    jobs:
+      - job: api
+        displayName: Deploy api to staging
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - task: DownloadPipelineArtifact@2
+            displayName: Download the outputs of shared-alb
+            inputs:
+              buildType: current
+              targetPath: '$(Agent.TempDirectory)/chant-take'
+          - script: |-
+              set -e
+              for b in components-staging-shared-alb; do
+                d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+              done
+            displayName: Take the outputs of shared-alb
+          - script: |-
+              set -e
+              chant run --components api --env staging --seed-outputs shared-alb.outputs.json --digest-file api.digest
+            displayName: chant run --components api
+          - script: |-
+              set -e
+              d="$(Agent.TempDirectory)/chant-keep/components-staging-api"
+              mkdir -p "$d"
+              touch "$d/.chant-keep"
+              for p in dist/api.tar api.digest; do
+                if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+              done
+            displayName: Gather what api's later jobs read
+            condition: always()
+          - task: PublishPipelineArtifact@1
+            displayName: Keep what api's later jobs read
+            condition: always()
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/chant-keep/components-staging-api'
+              artifact: components-staging-api-$(System.JobAttempt)
+  - stage: promote
+    displayName: promote to prod
+    dependsOn:
+      - wave_2
+    jobs:
+      - job: promote_prod
+        displayName: Promote to prod
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - task: DownloadPipelineArtifact@2
+            displayName: Download the digests and build archives
+            inputs:
+              buildType: current
+              targetPath: '$(Agent.TempDirectory)/chant-take'
+          - script: |-
+              set -e
+              for b in components-staging-api; do
+                d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+              done
+            displayName: Take the digests and build archives
+          - script: |-
+              set -e
+              chant components promote --from staging --to prod --digest "api=$(cut -d= -f2- api.digest)"
+            displayName: chant components promote --to prod

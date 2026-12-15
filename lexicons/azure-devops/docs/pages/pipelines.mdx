@@ -1,0 +1,69 @@
+---
+title: "Azure Pipelines"
+description: "What chant writes for Azure DevOps: a pipeline per Op, an Op waves spec as stages, a component project's deploy, and the OIDC login, with what each generator refuses."
+diataxis: reference
+order: 1
+---
+
+Three commands write Azure Pipelines files. Each file is added as a pipeline in Azure DevOps once; after that Azure Pipelines reads it from the branch it runs on.
+
+| Command | Writes |
+|---|---|
+| `chant run --generate azure-devops` | One pipeline per Op that declares a trigger, in `.azure-pipelines/<op>.yml` |
+| `chant run --generate azure-devops --spec waves.json` | The Op waves spec as one pipeline, a stage per wave, in `.azure-pipelines/<name>.yml` |
+| `chant build --components --generate azure-devops` | A component project's deploy pipeline, or its gated-wave pipeline |
+
+A workspace member's Op file is named `<member>-<op>.yml`. Its push trigger is filtered to the member's directory and the file itself, and its steps run in the member's directory.
+
+## Ops
+
+| Op trigger | Pipeline |
+|---|---|
+| `cron` | `trigger: none`, `pr: none` and a `schedules:` entry on `main` with `always: true`, so it runs whether or not the code changed. Azure Pipelines reads the cron in UTC. |
+| `push` | `trigger:` on the Op's branches, `main` when it names none, and `pr: none` |
+| `pull_request` | `trigger: none` and `pr: none`. The header says to add the pipeline as the build validation of the branch policy on the target branch, which is how Azure Repos runs a pipeline on a pull request. Its checkout keeps no token in git's config. |
+
+The job checks out the whole history, runs the Op's `setup` scripts, then `chant run <op>` with the Op's `variables` as the step's environment. An Op with an `environment` runs as a deployment job to that environment, so the environment's approvals and checks hold it. An Op's `artifacts` are published as pipeline artifacts. An Op's `runner` names an agent pool: a string is the pool, and an array is the pool and its demands. Without one the job runs on `ubuntu-latest`. The `azureDevOps.pool` option sets the pool for every job.
+
+## Op waves
+
+Each wave is a stage that depends on the stage before. A wave with shares gets a job that plans and decides the gate, then a job per share that depends on it. The decision and each job's outcome are kept as pipeline artifacts, and a later job downloads the newest attempt of each.
+
+- A wave that waits at its gate exits 3, which fails its job and stops the stages after it. Approve the digest it prints with `chant approve`, then rerun the stage's failed jobs.
+- A job whose runs failed exits 1. The step marks it partially succeeded and the stages after it run what does not depend on those runs.
+- A wave's or group's `environment` makes its applying jobs deployment jobs to that environment.
+- Every job pushes to `chant/lifecycle` with the job's token, so the build service needs Contribute on the repository.
+- The `notify` variables reach every command step from the pipeline variables of the same names. Set them as secret variables on the pipeline.
+- The pipeline runs on a push to the spec's branches, and by hand.
+
+## Components
+
+The deploy pipeline has a stage per wave of the component graph and a job per component, run by hand (`trigger: none`). A job hands its outputs to the jobs of the components that depend on it as a pipeline artifact. With `promoteTo`, the building jobs keep their archives and digests, and a last stage promotes the digests this run recorded. The gated-wave pipeline has a stage per wave, each running `chant components fan-out` for its wave and handing the attempt record to the next.
+
+## Cloud login
+
+A job that trades for a cloud identity requests the pipeline's OIDC token from Azure DevOps for a service connection, then trades it with the cloud before chant runs. Name the service connection for each cloud by its id:
+
+```ts
+{
+  azureDevOps: {
+    serviceConnections: {
+      aws: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      azure: "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+    },
+  },
+}
+```
+
+The step maps `$(System.AccessToken)` into its environment and posts to the job's `SYSTEM_OIDCREQUESTURI` with it. The token's issuer and subject are those of that service connection, so the cloud's trust names them. The step unsets the access token, the request URL and every token before chant runs. A cloud with no service connection named is refused.
+
+## Refused
+
+Each generator refuses by name what it cannot write for Azure Pipelines:
+
+- an Op's `findingMode` other than `report`, since chant has no Azure DevOps forge client to open an issue or comment on a pull request;
+- an Op's `agent`, `commit`, `reviewAgent`, `update` and `permissions`, a GitHub action in `setup`, a runner group, `build: "newest"` on a push trigger, and `cloud` on a pull request trigger;
+- an Op waves spec's `resume`, `control`, `defaultBranch`, a `respond` with `summary`, a `rest` wave, the `pr-review` and `pull-request` approvals, and `idTokens`;
+- the components pull request loop (`prLoop`), and a promote stage on the gated-wave pipeline.
+
+chant has no Azure DevOps forge client, so comment commands, the plan note on a pull request and pull request approvals are not available here, and the generated jobs carry no job guard.

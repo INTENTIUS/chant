@@ -1,0 +1,17 @@
+{
+  "name": "azure-devops-nightly-drift-example",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "chant build src --lexicon azure-devops -o azure-pipelines.yml",
+    "lint": "chant lint src"
+  },
+  "dependencies": {
+    "@intentius/chant": "*",
+    "@intentius/chant-lexicon-azure-devops": "*"
+  },
+  "devDependencies": {
+    "typescript": "*"
+  }
+}

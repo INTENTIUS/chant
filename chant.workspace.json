@@ -162,6 +162,23 @@
       ]
     },
     {
+      "name": "lexicon-azure-devops",
+      "dir": "lexicons/azure-devops",
+      "kind": "other",
+      "because": "an npm workspace package with no chant project",
+      "generated": [
+        {
+          "path": "src/lint/post-synth/index.ts",
+          "generator": "npx tsx src/codegen/generate-cli.ts",
+          "sources": [
+            "packages/core/src/codegen/generate-post-synth-barrel.ts",
+            "lexicons/azure-devops/src/codegen/generate.ts",
+            "lexicons/azure-devops/src/lint/post-synth"
+          ]
+        }
+      ]
+    },
+    {
       "name": "lexicon-cedar",
       "dir": "lexicons/cedar",
       "kind": "other",

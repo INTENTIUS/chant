@@ -113,6 +113,16 @@ describe("ciRun", () => {
     expect(ciRun({ ...GITHUB, GITHUB_ACTIONS: "true", FORGEJO_ACTIONS: "true" }).forge).toBe("forgejo");
     expect(ciRun({})).toEqual({});
   });
+
+  test("reads an Azure Pipelines run's results page, project and repository, and commit, with no forge (#5350)", () => {
+    const env = { TF_BUILD: "True", SYSTEM_COLLECTIONURI: "https://dev.azure.com/acme/", SYSTEM_TEAMPROJECT: "Data Platform", BUILD_BUILDID: "412", BUILD_REPOSITORY_NAME: "db", BUILD_SOURCEVERSION: "abc123" };
+    expect(ciRun(env)).toEqual({
+      url: "https://dev.azure.com/acme/Data%20Platform/_build/results?buildId=412",
+      repository: "Data Platform/db",
+      commit: "abc123",
+    });
+    expect(ciRun({ ...env, TF_BUILD: undefined })).toEqual({});
+  });
 });
 
 describe("the chat messages", () => {

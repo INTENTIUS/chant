@@ -1,0 +1,24 @@
+# chant Op plan: add this file as a pipeline in Azure DevOps.
+# It runs on pull requests: add it as the build validation of the branch policy on main.
+
+trigger: none
+pr: none
+variables:
+  CHANT_LOG: info
+jobs:
+  - job: plan
+    displayName: chant run plan
+    pool:
+      vmImage: ubuntu-latest
+    container: node:22
+    steps:
+      - checkout: self
+        fetchDepth: 0
+      - script: |-
+          set -e
+          npm ci
+        displayName: Install tools
+      - script: |-
+          set -e
+          chant run plan
+        displayName: chant run plan

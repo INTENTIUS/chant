@@ -183,18 +183,25 @@ export type NotifyFields = Omit<NotifyEvent, "schema" | "id" | "at" | "project" 
   run?: NotifyRun;
 };
 
-/** The CI run, from its environment: GitHub Actions, Forgejo Actions or GitLab CI. */
+/**
+ * The CI run, from its environment: GitHub Actions, Forgejo Actions, GitLab
+ * CI or Azure Pipelines. An Azure Pipelines run (#5350, `TF_BUILD`) gives
+ * its build's results page, `<project>/<repository>` and the commit; its
+ * `forge` stays unset, since the event's forges are the three above.
+ */
 export function ciRun(env: NodeJS.ProcessEnv): NotifyRun {
   const out: NotifyRun = {};
+  const ado = env.TF_BUILD === "True" || env.TF_BUILD === "true";
   if (env.CI_JOB_URL) out.url = env.CI_JOB_URL;
   else if (env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID) out.url = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
   else if (env.CI_PIPELINE_URL) out.url = env.CI_PIPELINE_URL;
+  else if (ado && env.SYSTEM_COLLECTIONURI && env.SYSTEM_TEAMPROJECT && env.BUILD_BUILDID) out.url = `${env.SYSTEM_COLLECTIONURI.replace(/\/+$/, "")}/${encodeURIComponent(env.SYSTEM_TEAMPROJECT)}/_build/results?buildId=${env.BUILD_BUILDID}`;
   if (env.GITLAB_CI === "true") out.forge = "gitlab";
   else if (env.GITEA_ACTIONS === "true" || env.FORGEJO_ACTIONS === "true") out.forge = "forgejo";
   else if (env.GITHUB_ACTIONS === "true") out.forge = "github";
-  const repository = env.GITHUB_REPOSITORY || env.CI_PROJECT_PATH;
+  const repository = env.GITHUB_REPOSITORY || env.CI_PROJECT_PATH || (ado && env.SYSTEM_TEAMPROJECT && env.BUILD_REPOSITORY_NAME ? `${env.SYSTEM_TEAMPROJECT}/${env.BUILD_REPOSITORY_NAME}` : undefined);
   if (repository) out.repository = repository;
-  const commit = env.GITHUB_SHA || env.CI_COMMIT_SHA;
+  const commit = env.GITHUB_SHA || env.CI_COMMIT_SHA || (ado ? env.BUILD_SOURCEVERSION : undefined);
   if (commit) out.commit = commit;
   return out;
 }

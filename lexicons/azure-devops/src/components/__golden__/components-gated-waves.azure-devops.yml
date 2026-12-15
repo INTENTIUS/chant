@@ -1,0 +1,133 @@
+# chant components, environment prod: add this file as a pipeline in Azure DevOps and run it from the pipeline's page.
+# A wave that waits at its gate fails its job; approve it with chant approve, then rerun the stage's failed jobs.
+
+trigger: none
+pr: none
+variables:
+  CHANT_ENV: prod
+stages:
+  - stage: wave_1
+    displayName: wave 1
+    dependsOn: []
+    jobs:
+      - job: wave_1
+        displayName: Fan out wave 1 behind rollout-wave-1
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - script: |-
+              set -e
+              chant components fan-out --base HEAD~1 --env prod --wave-gate rollout --wave 1 --resume .chant/fan-out.json
+            displayName: chant components fan-out --wave 1
+          - script: |-
+              set -e
+              d="$(Agent.TempDirectory)/chant-keep/components-prod-fan-out-wave-1"
+              mkdir -p "$d"
+              touch "$d/.chant-keep"
+              for p in .chant/fan-out.json; do
+                if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+              done
+            displayName: Gather the attempt record
+            condition: always()
+          - task: PublishPipelineArtifact@1
+            displayName: Keep the attempt record
+            condition: always()
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/chant-keep/components-prod-fan-out-wave-1'
+              artifact: components-prod-fan-out-wave-1-$(System.JobAttempt)
+  - stage: wave_2
+    displayName: wave 2
+    dependsOn:
+      - wave_1
+    jobs:
+      - job: wave_2
+        displayName: Fan out wave 2 behind rollout-wave-2
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - task: DownloadPipelineArtifact@2
+            displayName: Download the attempt record
+            inputs:
+              buildType: current
+              targetPath: '$(Agent.TempDirectory)/chant-take'
+          - script: |-
+              set -e
+              for b in components-prod-fan-out-wave-1; do
+                d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+              done
+            displayName: Take the attempt record
+          - script: |-
+              set -e
+              chant components fan-out --base HEAD~1 --env prod --wave-gate rollout --wave 2 --resume .chant/fan-out.json
+            displayName: chant components fan-out --wave 2
+          - script: |-
+              set -e
+              d="$(Agent.TempDirectory)/chant-keep/components-prod-fan-out-wave-2"
+              mkdir -p "$d"
+              touch "$d/.chant-keep"
+              for p in .chant/fan-out.json; do
+                if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+              done
+            displayName: Gather the attempt record
+            condition: always()
+          - task: PublishPipelineArtifact@1
+            displayName: Keep the attempt record
+            condition: always()
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/chant-keep/components-prod-fan-out-wave-2'
+              artifact: components-prod-fan-out-wave-2-$(System.JobAttempt)
+  - stage: wave_3
+    displayName: wave 3
+    dependsOn:
+      - wave_2
+    jobs:
+      - job: wave_3
+        displayName: Fan out wave 3 behind rollout-wave-3
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - task: DownloadPipelineArtifact@2
+            displayName: Download the attempt record
+            inputs:
+              buildType: current
+              targetPath: '$(Agent.TempDirectory)/chant-take'
+          - script: |-
+              set -e
+              for b in components-prod-fan-out-wave-2; do
+                d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+              done
+            displayName: Take the attempt record
+          - script: |-
+              set -e
+              chant components fan-out --base HEAD~1 --env prod --wave-gate rollout --wave 3 --resume .chant/fan-out.json
+            displayName: chant components fan-out --wave 3
+          - script: |-
+              set -e
+              d="$(Agent.TempDirectory)/chant-keep/components-prod-fan-out-wave-3"
+              mkdir -p "$d"
+              touch "$d/.chant-keep"
+              for p in .chant/fan-out.json; do
+                if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+              done
+            displayName: Gather the attempt record
+            condition: always()
+          - task: PublishPipelineArtifact@1
+            displayName: Keep the attempt record
+            condition: always()
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/chant-keep/components-prod-fan-out-wave-3'
+              artifact: components-prod-fan-out-wave-3-$(System.JobAttempt)

@@ -1,0 +1,116 @@
+# chant components, environment staging: add this file as a pipeline in Azure DevOps and run it from the pipeline's page.
+
+trigger: none
+pr: none
+variables:
+  CHANT_ENV: staging
+stages:
+  - stage: wave_1
+    displayName: wave 1
+    dependsOn: []
+    jobs:
+      - job: network
+        displayName: Deploy network to staging
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - script: |-
+              set -e
+              chant run --components network --env staging --dump-outputs network.outputs.json
+            displayName: chant run --components network
+          - script: |-
+              set -e
+              d="$(Agent.TempDirectory)/chant-keep/components-staging-network"
+              mkdir -p "$d"
+              touch "$d/.chant-keep"
+              for p in network.outputs.json; do
+                if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+              done
+            displayName: Gather what network's later jobs read
+            condition: always()
+          - task: PublishPipelineArtifact@1
+            displayName: Keep what network's later jobs read
+            condition: always()
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/chant-keep/components-staging-network'
+              artifact: components-staging-network-$(System.JobAttempt)
+  - stage: wave_2
+    displayName: wave 2
+    dependsOn:
+      - wave_1
+    jobs:
+      - job: db
+        displayName: Deploy db to staging
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - task: DownloadPipelineArtifact@2
+            displayName: Download the outputs of network
+            inputs:
+              buildType: current
+              targetPath: '$(Agent.TempDirectory)/chant-take'
+          - script: |-
+              set -e
+              for b in components-staging-network; do
+                d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+              done
+            displayName: Take the outputs of network
+          - script: |-
+              set -e
+              chant run --components db --env staging --seed-outputs network.outputs.json --dump-outputs db.outputs.json
+            displayName: chant run --components db
+          - script: |-
+              set -e
+              d="$(Agent.TempDirectory)/chant-keep/components-staging-db"
+              mkdir -p "$d"
+              touch "$d/.chant-keep"
+              for p in db.outputs.json; do
+                if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+              done
+            displayName: Gather what db's later jobs read
+            condition: always()
+          - task: PublishPipelineArtifact@1
+            displayName: Keep what db's later jobs read
+            condition: always()
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/chant-keep/components-staging-db'
+              artifact: components-staging-db-$(System.JobAttempt)
+  - stage: wave_3
+    displayName: wave 3
+    dependsOn:
+      - wave_2
+    jobs:
+      - job: api
+        displayName: Deploy api to staging
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - task: DownloadPipelineArtifact@2
+            displayName: Download the outputs of network, db
+            inputs:
+              buildType: current
+              targetPath: '$(Agent.TempDirectory)/chant-take'
+          - script: |-
+              set -e
+              for b in components-staging-network components-staging-db; do
+                d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+              done
+            displayName: Take the outputs of network, db
+          - script: |-
+              set -e
+              chant run --components api --env staging --seed-outputs network.outputs.json --seed-outputs db.outputs.json
+            displayName: chant run --components api

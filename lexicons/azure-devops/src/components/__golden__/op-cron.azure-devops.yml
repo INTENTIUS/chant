@@ -1,0 +1,26 @@
+# chant Op drift-check: add this file as a pipeline in Azure DevOps.
+# It runs on the cron 17 4 * * *, in UTC, on main.
+
+trigger: none
+pr: none
+schedules:
+  - cron: '17 4 * * *'
+    displayName: chant drift-check
+    branches:
+      include:
+        - main
+    always: true
+jobs:
+  - job: drift_check
+    displayName: chant run drift-check
+    pool:
+      vmImage: ubuntu-latest
+    container: node:22
+    steps:
+      - checkout: self
+        fetchDepth: 0
+        persistCredentials: true
+      - script: |-
+          set -e
+          chant run drift-check
+        displayName: chant run drift-check

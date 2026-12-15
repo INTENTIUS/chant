@@ -97,6 +97,21 @@
       ]
     },
     {
+      "name": "lexicon-azure-devops",
+      "dir": "lexicon-azure-devops",
+      "kind": "chant",
+      "generated": [
+        {
+          "path": "chant.config.ts",
+          "generator": "npx tsx ../../scripts/generate-release-members.ts --file lexicon-azure-devops/chant.config.ts -o chant.config.ts"
+        },
+        {
+          "path": "packages.component.ts",
+          "generator": "npx tsx ../../scripts/generate-release-members.ts --file lexicon-azure-devops/packages.component.ts -o packages.component.ts"
+        }
+      ]
+    },
+    {
       "name": "lexicon-cedar",
       "dir": "lexicon-cedar",
       "kind": "chant",

@@ -20,6 +20,7 @@ export const LEXICONS = [
 		{ label: 'GitHub Actions', href: '/lexicons/github/' },
 		{ label: 'GitLab CI/CD', href: '/lexicons/gitlab/' },
 		{ label: 'Forgejo Actions', href: '/lexicons/forgejo/' },
+		{ label: 'Azure Pipelines', href: '/lexicons/azure-devops/' },
 	] },
 	{ label: 'Observability', links: [
 		{ label: 'OpenTelemetry Collector', href: '/lexicons/otel/' },
