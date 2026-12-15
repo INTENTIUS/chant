@@ -17,6 +17,7 @@
 
 import { readFileSync } from "node:fs";
 import { forgeFromEnv, type ForgeKind, type PrForge } from "./pr-forge";
+import { forgeFromAnyEnv } from "./pr-forge-azure-devops";
 
 /** The pull request's head from a GitHub-style `pull_request` run's event payload, or undefined for any other run. */
 export function pullRequestEventHead(env: Record<string, string | undefined>): string | undefined {
@@ -45,7 +46,8 @@ export function plannedForHead(head: string, env: Record<string, string | undefi
 
 /** {@link forgeFromEnv}, whose statuses for the run's merge preview go on the pull request's head (#4964). */
 export function forgeFromJobEnv(kind: ForgeKind, env: Record<string, string | undefined> = process.env, fetchImpl?: Parameters<typeof forgeFromEnv>[2]): PrForge {
-  const forge = forgeFromEnv(kind, env, fetchImpl);
+  // #5350: an Azure DevOps job gets the Azure DevOps client.
+  const forge = forgeFromAnyEnv(kind, env, fetchImpl);
   const merge = env.GITHUB_SHA;
   const head = kind === "gitlab" ? undefined : pullRequestEventHead(env);
   if (!head || !merge || head === merge) return forge;

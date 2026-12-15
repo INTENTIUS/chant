@@ -162,6 +162,49 @@ export function engineSetupLines(perLexicon: ReadonlyArray<readonly string[] | u
  */
 export const PR_LOOP_EVENTS_DIR = `${PR_LOOP_REPORT_DIR}/run-events`;
 
+/**
+ * An Azure Pipelines macro for a pipeline variable (#5350): `$(NAME)`, which
+ * a step's `env:` maps in. A secret variable reaches a script only this way.
+ */
+export function azureMacro(name: string): string {
+  return `$(${name})`;
+}
+
+/**
+ * The options of the pull request loop the Azure Pipelines generator writes
+ * (#5350): the plan on a pull request's build validation run, the
+ * `plan-note` job after it, the record on a push to the target branch, the
+ * stale marking and the comment-command poll. Every other option is
+ * refused by name, so a pipeline never says it does what it does not.
+ */
+export const AZURE_PR_LOOP_OPTIONS: ReadonlySet<string> = new Set([
+  "gate", "branch", "events", "reportUrl", "build", "buildCommand", "words", "engineSetup", "variables", "secrets",
+  "parallelism", "refresh", "staleNotes", "noteCommands", "respond", "decide", "runners", "requireRunnerStart", "commentTargets",
+]);
+
+/** Why the Azure Pipelines pull request loop has no `key`, for the refusal. */
+function azureLoopRefusal(key: string): string {
+  if (key === "applyOnMerge" || key === "waveGate") return `${key}: an Azure Pipelines pull request loop records on merge, and a release deploys; it has no apply on merge`;
+  if (key === "applyBeforeMerge" || key === "applyRequires" || key === "applyMerge") return `${key}: an Azure Pipelines pull request loop has no apply before merge`;
+  return `${key} has no Azure Pipelines form in the pull request loop`;
+}
+
+/** Refuse each pull request loop option the Azure Pipelines generator does not write (#5350). */
+export function assertAzurePrLoop(options: PrLoopPipelineOptions): void {
+  for (const [key, value] of Object.entries(options)) {
+    if (AZURE_PR_LOOP_OPTIONS.has(key)) continue;
+    if (value === undefined || value === false || (typeof value === "object" && value !== null && Object.keys(value).length === 0)) continue;
+    throw new Error(`--generate azure-devops: ${azureLoopRefusal(key)}`);
+  }
+}
+
+/**
+ * The line an Azure Pipelines build validation run sets `BASE_SHA` with
+ * (#5350): the run checks out the pull request's merge commit, whose first
+ * parent is the target branch's commit it merged with.
+ */
+export const AZURE_PR_BASE = 'BASE_SHA="$(git rev-parse --verify "HEAD^1^{commit}")" && export BASE_SHA';
+
 /** The `prLoop` generator option (`ComponentPipelineOptions.prLoop`). */
 export interface PrLoopPipelineOptions {
   /** The gate the apply waits on. Default `pr-apply`. */
@@ -529,7 +572,8 @@ export function prLoopPassedEnv(forge: ForgeKind, options: Pick<PrLoopPipelineOp
     if (key in out) throw new Error(`${key} is both a variable and a passed secret of the pull request jobs; give one`);
     if (forge === "gitlab") {
       if (key !== secret) out[key] = `$${secret}`;
-    } else out[key] = githubSecret(secret);
+    } else if (forge === "azure-devops") out[key] = azureMacro(secret);
+    else out[key] = githubSecret(secret);
   }
   return out;
 }
@@ -593,6 +637,7 @@ export interface PrCommentLockJob {
  */
 export function prCommentLockJobs(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "locks" | "words"> = {}): PrCommentLockJob[] {
   if (options.locks !== "plan") return [];
+  if (forge === "azure-devops") throw new Error("ci.locks: plan has no Azure Pipelines jobs; the pull request loop there takes no locks");
   const words = resolveProductWords(options.words);
   const github = forge !== "gitlab";
   const out: PrCommentLockJob[] = [];
@@ -660,7 +705,7 @@ const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
  */
 export function prActionJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "actionJob" | "words"> = {}): PrActionJob | undefined {
   if (!options.actionJob) return undefined;
-  if (forge === "gitlab") throw new Error("the action job runs on GitHub and Forgejo, whose workflows start on a comment and on a dispatch with inputs; on GitLab, run the product's action verb from a pipeline of its own");
+  if (forge === "gitlab" || forge === "azure-devops") throw new Error(`the action job runs on GitHub and Forgejo, whose workflows start on a comment and on a dispatch with inputs; on ${forge === "gitlab" ? "GitLab" : "Azure DevOps"}, run the product's action verb from a pipeline of its own`);
   const words = resolveProductWords(options.words);
   const typed = commandWord(words, "action");
   if (typed === undefined) throw new Error(`--action-job answers /${words.product} <action command>, and the words name no action command; name one in the words' commands, or drop --action-job`);
@@ -700,15 +745,17 @@ export const GITLAB_NOTE_COMMANDS_VAR = "CHANT_NOTE_COMMANDS";
 /**
  * The note-commands job's command (#4785): `chant components pr-notes
  * --forge gitlab`, with a flag for each job the pipeline has that a command
- * starts. Undefined without `noteCommands`; refused on GitHub and Forgejo,
- * which start a workflow on a comment.
+ * starts. Azure Pipelines (#5350) starts no run on a pull request comment
+ * either, so it polls with `--forge azure-devops`. Undefined without
+ * `noteCommands`; refused on GitHub and Forgejo, which start a workflow on
+ * a comment.
  */
 export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "noteCommands" | "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "waveGate" | "locks" | "branch" | "words"> = {}): { command: string } | undefined {
   if (!options.noteCommands) return undefined;
-  if (forge !== "gitlab") throw new Error(`--note-commands polls GitLab's merge request notes, and ${forge} starts a workflow on a comment; drop --note-commands`);
+  if (forge !== "gitlab" && forge !== "azure-devops") throw new Error(`--note-commands polls the merge request notes of GitLab and the pull request threads of Azure DevOps, and ${forge} starts a workflow on a comment; drop --note-commands`);
   const words = resolveProductWords(options.words);
   const command = [
-    "chant", "components", "pr-notes", "--forge", "gitlab",
+    "chant", "components", "pr-notes", "--forge", forge,
     ...(options.branch ? ["--branch", JSON.stringify(options.branch)] : []),
     ...(options.previewComment ? ["--preview-comment"] : []),
     ...(options.applyBeforeMerge ? ["--apply-before-merge"] : []),
@@ -772,6 +819,7 @@ export interface PrCommentPreviewJob {
  */
 export function prCommentPreviewJob(forge: ForgeKind, env: string, options: PrLoopPipelineOptions = {}, member?: string): PrCommentPreviewJob | undefined {
   if (!options.previewComment) return undefined;
+  if (forge === "azure-devops") throw new Error("--preview-comment has no Azure Pipelines job; a plan comment there runs the pull request's build validation again");
   const words = resolveProductWords(options.words);
   const comment = commentLine(words, "plan");
   if (!comment) throw new Error(`--preview-comment answers /${words.product} <plan command>, and the words name no plan command; name one in the words' commands, or drop --preview-comment`);
@@ -888,6 +936,8 @@ export function prLoopBuildLines(env: string, options: PrLoopPipelineOptions = {
  * the commands then run in its directory, so `--output` is relative to it.
  */
 export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelineOptions = {}, member?: string): PrLoopJob[] {
+  const ado = forge === "azure-devops";
+  if (ado) assertAzurePrLoop(options);
   const gate = options.gate ?? PR_APPLY_GATE;
   const early = options.applyBeforeMerge === true;
   if (early && options.applyOnMerge) throw new Error("--apply-before-merge applies an open pull request and a merge records, so it takes no --apply-on-merge; pass one of them");
@@ -907,12 +957,13 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
     ...(options.events ? ["--events-json"] : []),
     ...(options.reportUrl ? ["--report-url", JSON.stringify(options.reportUrl)] : []),
   ];
-  const github = forge !== "gitlab";
+  const github = forge === "github" || forge === "forgejo";
   const buildLines = prLoopBuildLines(env, options);
   const build = buildLines.length > 0 ? { build: buildLines } : {};
   // #5348: the environment's config and secret set; the plan job gets its config and record alone.
-  const set = options.environmentSets ? resolveEnvironmentSet(options.environmentSets, env) : undefined;
-  const setInputs = set ? environmentSetJobInputs(set, forge) : undefined;
+  const set = options.environmentSets && !ado ? resolveEnvironmentSet(options.environmentSets, env) : undefined;
+  const setForge = forge as Exclude<ForgeKind, "azure-devops">;
+  const setInputs = set ? environmentSetJobInputs(set, setForge) : undefined;
   // A name the set gives, a secret included, replaces the pipeline's entry in every job, the plan's too.
   const mine = new Set(set ? [...set.config, ...set.secrets].map((v) => v.name) : []);
   const passed = (inputs: { variables: Record<string, string>; secrets: Record<string, string> } | undefined): Record<string, string> => {
@@ -951,18 +1002,23 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
     ...(options.events ? ["--events-json"] : []),
     ...(options.reportUrl ? ["--report-url", JSON.stringify(options.reportUrl)] : []),
   ];
-  const runEnv = (env: Record<string, string>): Record<string, string> => (github ? { ...env, [RUNNER_KEY_ENV]: `\${{ secrets.${RUNNER_KEY_ENV} }}` } : env);
+  // #5350: an Azure Pipelines secret variable reaches a step only mapped in by name.
+  const runEnv = (env: Record<string, string>): Record<string, string> => (github ? { ...env, [RUNNER_KEY_ENV]: `\${{ secrets.${RUNNER_KEY_ENV} }}` } : ado ? { ...env, [RUNNER_KEY_ENV]: azureMacro(RUNNER_KEY_ENV), SYSTEM_ACCESSTOKEN: "$(System.AccessToken)" } : env);
   // #4295: the plan runs the pull request's code, so it gets no forge token. It writes the note and the
   // status into its report (--no-status), and the plan-note job posts them (prLoopPostJob).
   // #5348: the plan's variables carry the set's config and record, never its secrets.
   const planJobEnv: Record<string, string> = set
-    ? { ...passed(environmentSetJobInputs(set, forge, { secrets: false })), ...(github ? { GITHUB_TOKEN: GITHUB_JOB_TOKEN } : {}), ...(options.events ? { CHANT_RUN_EVENTS_DIR: PR_LOOP_EVENTS_DIR } : {}) }
+    ? { ...passed(environmentSetJobInputs(set, setForge, { secrets: false })), ...(github ? { GITHUB_TOKEN: GITHUB_JOB_TOKEN } : {}), ...(options.events ? { CHANT_RUN_EVENTS_DIR: PR_LOOP_EVENTS_DIR } : {}) }
     : jobEnv;
+  // #5350: an Azure Pipelines build validation run names its pull request; the base is set from the merge commit (AZURE_PR_BASE).
   const planEnv = github
     ? { BASE_SHA: "${{ github.event.pull_request.base.sha }}", PR_NUMBER: "${{ github.event.pull_request.number }}", ...withoutForgeTokens(planJobEnv) }
-    : { BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA", PR_NUMBER: "$CI_MERGE_REQUEST_IID", ...withoutForgeTokens(planJobEnv) };
+    : ado
+      ? { PR_NUMBER: azureMacro("System.PullRequest.PullRequestId"), ...withoutForgeTokens(planJobEnv) }
+      : { BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA", PR_NUMBER: "$CI_MERGE_REQUEST_IID", ...withoutForgeTokens(planJobEnv) };
   const greenBranch = github ? JSON.stringify(options.branch ?? "main") : options.branch ? JSON.stringify(options.branch) : "$CI_DEFAULT_BRANCH";
-  const applyEnv = github ? { BASE_SHA: "${{ github.event.before }}", ...jobEnv } : { BASE_SHA: "$CI_COMMIT_BEFORE_SHA", ...jobEnv };
+  // #5350: Azure Pipelines names no commit a push replaced, so the record's base comes from the fallback alone.
+  const applyEnv = github ? { BASE_SHA: "${{ github.event.before }}", ...jobEnv } : ado ? { ...jobEnv } : { BASE_SHA: "$CI_COMMIT_BEFORE_SHA", ...jobEnv };
   // #4301: the apply before merge runs in a job of the target branch, whose commit is the base, at the pull request's head.
   const mergeSecret = github && options.applyMerge ? { [options.applyMerge.tokenEnv]: `\${{ secrets.${options.applyMerge.tokenEnv} }}` } : {};
   const earlyEnv = github
@@ -1002,7 +1058,9 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
   const bin = options.words?.bin;
   // #4629: the apply posts a failed apply's triage and a refused one's diff as CHANT_RESPOND says.
   // #5335: with wave-refused: summary, the model's settings and key too. #5399: with agentFacts, the facts a failed apply records and the relay key.
-  const respondEnv = { ...prLoopRespondEnv(options), ...waveSummaryJobEnv(forge, options.respond?.["wave-refused"], options.waveSummary), ...(opWavesAgentFactsEnv(forge, options.agentFacts) ?? {}) };
+  const respondEnv = ado
+    ? prLoopRespondEnv(options)
+    : { ...prLoopRespondEnv(options), ...waveSummaryJobEnv(setForge, options.respond?.["wave-refused"], options.waveSummary), ...(opWavesAgentFactsEnv(setForge, options.agentFacts) ?? {}) };
   const withRespond = (job: PrLoopJob): PrLoopJob => (Object.keys(respondEnv).length > 0 ? { ...job, env: { ...job.env, ...respondEnv }, run: { ...job.run, env: { ...job.run.env, ...respondEnv } } } : job);
   return [
     {
@@ -1010,6 +1068,7 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
       // With `waveGate` the plan's note says the later waves may stop at their own gates (#4003).
       command: ["chant", "components", "pr-plan", "--base", '"$BASE_SHA"', "--pr", '"$PR_NUMBER"', ...common, ...(options.waveGate ? ["--wave-gate", options.waveGate] : []), ...parallelism, ...(options.commentTargets ? ["--comment-targets"] : []), ...(options.refresh ? ["--refresh"] : []), "--no-status"].join(" "),
       env: planEnv,
+      ...(ado ? { setup: [AZURE_PR_BASE] } : {}),
       ...build,
       ...(planRunner !== undefined ? { runner: planRunner } : {}),
       // #4328: no runner key either. The step drops it, but the job's environment is the pull request's code's too.
@@ -1020,7 +1079,7 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
       jobName: "record",
       command: ["chant", "components", "pr-record", "--base", '"$BASE_SHA"', ...common].join(" "),
       env: applyEnv,
-      ...withFetch([github ? githubBaseFallback(options.branch) : gitlabBaseFallback(options.branch)]),
+      ...withFetch([github ? githubBaseFallback(options.branch) : ado ? azureBaseFallback(options.branch) : gitlabBaseFallback(options.branch)]),
       ...build,
       // The record runs on merge, where the apply would.
       ...(applyRunner !== undefined ? { runner: applyRunner } : {}),
@@ -1053,15 +1112,33 @@ export const PR_PLAN_NOTE_JOB = "plan-note";
  * `output` (#5003) is the report directory, `--output`: a product plan's
  * `reportDir`, default {@link PR_LOOP_REPORT_DIR}.
  */
-export function prLoopPostJob(forge: ForgeKind, env: string, member?: string, words?: Pick<CiProductWordsInput, "bin">, opts: { staleNotes?: boolean; output?: string } & Pick<PrLoopPipelineOptions, "respond" | "decide"> = {}): { command: string; env: Record<string, string> } {
+export function prLoopPostJob(forge: ForgeKind, env: string, member?: string, words?: Pick<CiProductWordsInput, "bin">, opts: { staleNotes?: boolean; output?: string } & Pick<PrLoopPipelineOptions, "respond" | "decide"> = {}): PrLoopPostJob {
   // #4629: the responses as CHANT_RESPOND, and with the description check its decide service on the line.
   const respondEnv = prLoopRespondEnv(opts);
   const decide = opts.respond?.description === "check" && opts.decide ? ` --decide-backend ${JSON.stringify(opts.decide.backend)} --decide-model ${JSON.stringify(opts.decide.model)}` : "";
   const job = prLoopPostJobBase(forge, env, member, words, opts);
-  return decide || Object.keys(respondEnv).length > 0 ? { command: `${job.command}${decide}`, env: { ...job.env, ...respondEnv } } : job;
+  return decide || Object.keys(respondEnv).length > 0 ? { ...job, command: `${job.command}${decide}`, env: { ...job.env, ...respondEnv } } : job;
 }
 
-function prLoopPostJobBase(forge: ForgeKind, env: string, member: string | undefined, words: Pick<CiProductWordsInput, "bin"> | undefined, opts: { staleNotes?: boolean; output?: string }): { command: string; env: Record<string, string> } {
+/** The plan-note job's command, the values its step reads, and on Azure Pipelines its job variables and the lines before the command (#5350). */
+export interface PrLoopPostJob {
+  command: string;
+  env: Record<string, string>;
+  /** Azure Pipelines: job variables, `PLAN_RESULT` from the plan job's result. */
+  variables?: Record<string, string>;
+  /** Azure Pipelines: shell lines before the command, which turn the plan job's result into the word `pr-post --result` takes. */
+  setup?: string[];
+}
+
+/**
+ * The line that turns an Azure Pipelines job result (`Succeeded`,
+ * `SucceededWithIssues`, `Failed`, `Canceled`, `Skipped`) in `PLAN_RESULT`
+ * into the word `pr-post --result` takes (#5350).
+ */
+export const AZURE_PLAN_RESULT =
+  'case "$PLAN_RESULT" in Succeeded|SucceededWithIssues) PLAN_RESULT=success ;; Failed) PLAN_RESULT=failure ;; Canceled) PLAN_RESULT=cancelled ;; *) PLAN_RESULT=skipped ;; esac; export PLAN_RESULT';
+
+function prLoopPostJobBase(forge: ForgeKind, env: string, member: string | undefined, words: Pick<CiProductWordsInput, "bin"> | undefined, opts: { staleNotes?: boolean; output?: string }): PrLoopPostJob {
   // #4628: with staleNotes the note carries the target branch's commit, so a later push can mark it stale.
   const tip = opts.staleNotes ? ["--tip", '"$TIP_SHA"'] : [];
   const output = opts.output ?? PR_LOOP_REPORT_DIR;
@@ -1078,6 +1155,19 @@ function prLoopPostJobBase(forge: ForgeKind, env: string, member: string | undef
     "--result", '"$PLAN_RESULT"',
     ...tip,
   ].join(" ");
+  if (forge === "azure-devops") {
+    // #5350: the job runs in the same build validation run as the plan, after it, with the job's token mapped in.
+    return {
+      command: withProductBin(command, words?.bin),
+      env: {
+        PR_NUMBER: azureMacro("System.PullRequest.PullRequestId"),
+        HEAD_SHA: azureMacro("System.PullRequest.SourceCommitId"),
+        SYSTEM_ACCESSTOKEN: azureMacro("System.AccessToken"),
+      },
+      variables: { PLAN_RESULT: "$[ dependencies.plan.result ]" },
+      setup: [AZURE_PLAN_RESULT, ...(opts.staleNotes ? ['TIP_SHA="$(git rev-parse HEAD)" && export TIP_SHA'] : [])],
+    };
+  }
   return {
     command: withProductBin(command, words?.bin),
     env: {
@@ -1119,7 +1209,12 @@ export function prStaleJob(forge: ForgeKind, env: string, options: Pick<PrLoopPi
   ].join(" ");
   return {
     command: withProductBin(command, words.bin),
-    env: forge === "gitlab" ? { TIP_SHA: "$CI_COMMIT_SHA" } : { TIP_SHA: "${{ github.sha }}", GITHUB_TOKEN: GITHUB_JOB_TOKEN },
+    env:
+      forge === "gitlab"
+        ? { TIP_SHA: "$CI_COMMIT_SHA" }
+        : forge === "azure-devops"
+          ? { TIP_SHA: azureMacro("Build.SourceVersion"), SYSTEM_ACCESSTOKEN: azureMacro("System.AccessToken") }
+          : { TIP_SHA: "${{ github.sha }}", GITHUB_TOKEN: GITHUB_JOB_TOKEN },
   };
 }
 
@@ -1329,6 +1424,17 @@ export function githubBaseFallback(branch?: string): string {
   return pushBaseFallback(JSON.stringify(branch ?? "main"), "$GITHUB_SHA");
 }
 
+/**
+ * Azure Pipelines names no commit a push replaced (#5350), so the record
+ * job's `BASE_SHA` starts empty and the line settles it as
+ * {@link pushBaseFallback} does from the pushed commit
+ * (`BUILD_SOURCEVERSION`): its parent when it is the target branch's tip,
+ * which a completed pull request's merge or squash commit is.
+ */
+export function azureBaseFallback(branch?: string): string {
+  return pushBaseFallback(JSON.stringify(branch ?? "main"), "$BUILD_SOURCEVERSION");
+}
+
 export { PR_ENV_REPORT_DIR } from "../ci-jobs";
 
 /** The cron the generated `env-sweep` job runs on (#4298): hourly, at a minute off the hour. */
@@ -1366,6 +1472,7 @@ export const PR_ENV_POST_JOB = "env-post";
  * Each writes its report under {@link PR_ENV_REPORT_DIR}.
  */
 export function prEnvJobs(forge: ForgeKind, options: PrLoopPipelineOptions = {}, member?: string): PrEnvJob[] {
+  if (forge === "azure-devops") throw new Error("a pull request environment (--pr-env) has no Azure Pipelines jobs");
   const github = forge !== "gitlab";
   const out = ["--output", PR_ENV_REPORT_DIR, ...(member ? ["--member", member] : [])];
   const common = ["--forge", forge, ...out];

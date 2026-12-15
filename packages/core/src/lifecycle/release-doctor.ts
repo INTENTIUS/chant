@@ -281,6 +281,10 @@ async function checkLifecycleBranch(ctx: Ctx, groups: ReadonlySet<import("../wor
   const remote = forgeOfCheckout(ctx.cwd);
   if (!remote) return null;
   const t: DoctorTarget = { kind: "lifecycle", name: `${LIFECYCLE_BRANCH} on ${remote.kind} ${remote.repo}`, checks: [] };
+  if (remote.kind === "azure-devops") {
+    t.checks.push({ check: "lifecycle-protected", status: "unknown", message: `chant does not read Azure Repos branch policies, so whether ${LIFECYCLE_BRANCH} refuses force pushes and deletions is not known`, fix: `Deny Force push on ${LIFECYCLE_BRANCH} in the repository's security settings.` });
+    return t;
+  }
   const source = FORGE_TOKEN_ORDER[remote.kind].find((n) => ctx.env[n]?.trim());
   if (!source) {
     t.checks.push({ check: "lifecycle-protected", status: "unknown", message: `no token to ask ${remote.kind} whether ${LIFECYCLE_BRANCH} refuses force pushes and deletions is set: ${FORGE_TOKEN_ORDER[remote.kind].join(", ")}`, fix: `Set ${FORGE_TOKEN_ORDER[remote.kind][0]} to a token that reads ${remote.repo}.` });

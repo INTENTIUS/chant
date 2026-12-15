@@ -21,9 +21,9 @@
  * so the environment's approvals and checks hold it. A job with `cloud`
  * trades the pipeline's OIDC token first (./cloud-login.ts).
  *
- * The Op's finding mode is `report`: what posts on a pull request or an
- * issue goes through a forge client chant has for GitHub, GitLab and Forgejo,
- * so `issue`, `comment`, `pull-request` and `merge-request` are refused by
+ * The Op's finding mode is `report`: an Op's pipeline opens an issue or
+ * comments on a pull request on GitHub, GitLab and Forgejo only, so
+ * `issue`, `comment`, `pull-request` and `merge-request` are refused by
  * name. A pull request's job keeps no token in git's config, and takes no
  * `cloud`, since the pull request's code runs in its job before a trade
  * could. Also refused by name: an agent, a commit job, a review split, an update on drift,
@@ -58,7 +58,7 @@ function assertAdoOp(spec: ScheduledOpSpec): void {
   }
   const mode = spec.findingMode ?? "report";
   if (mode !== "report") {
-    throw new Error(`Scheduled Op "${spec.name}" has findingMode "${mode}", which posts through a forge client chant has for GitHub, GitLab and Forgejo; on Azure Pipelines use findingMode "report"`);
+    throw new Error(`Scheduled Op "${spec.name}" has findingMode "${mode}", which opens an issue or comments on a pull request from an Op's pipeline, which chant writes for GitHub, GitLab and Forgejo; on Azure Pipelines use findingMode "report"`);
   }
 }
 

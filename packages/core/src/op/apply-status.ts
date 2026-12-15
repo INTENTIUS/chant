@@ -35,7 +35,7 @@
 
 import { applyOutcomeOf } from "../control/applied";
 import { earlierWaveOutcomes, passesThrough, type WaveMemberOutcome } from "../wave-blocked";
-import type { ForgeStatusState, PrForge } from "../pr-forge";
+import type { ForgeKind, ForgeStatusState, PrForge } from "../pr-forge";
 import { readOpWaveRestNote, withChainOutcomes } from "./op-waves-follow-on";
 
 /** The apply statuses option of an Op waves pipeline (#4987), `OpWavesPipelineOptions.applyStatus`. */
@@ -79,7 +79,7 @@ export interface OpWaveApplyStatus {
  * The apply status after wave `wave` of `of`, from the outcome files under
  * `dirs`. Undefined when wave `wave` wrote no outcome.
  */
-export function opWaveApplyStatus(dirs: readonly string[], wave: number, of: number, forge: "github" | "forgejo" | "gitlab"): OpWaveApplyStatus | undefined {
+export function opWaveApplyStatus(dirs: readonly string[], wave: number, of: number, forge: ForgeKind): OpWaveApplyStatus | undefined {
   // #4998: a follow-on's note carries the outcomes of the chain's earlier runs, which the status adds up with this run's.
   const members = withChainOutcomes(earlierWaveOutcomes(dirs, wave + 1).members, readOpWaveRestNote(dirs), wave + 1);
   if (![...members.values()].some((m) => m.wave === wave)) return undefined;

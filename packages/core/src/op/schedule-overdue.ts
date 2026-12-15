@@ -290,6 +290,7 @@ const HINT: Record<ForgeKind, string> = {
   github: "GitHub turns a scheduled workflow off after 60 days with no activity in the repository. Turn the workflow on again under Actions, or run it by hand",
   gitlab: "A GitLab project runs a scheduled Op only from a pipeline schedule. Check its schedule under CI/CD > Schedules",
   forgejo: "Check that Actions is on for the repository and a runner is up, or run the workflow by hand",
+  "azure-devops": "Check that the pipeline is enabled and that its schedules: entry names the branch, or run the pipeline by hand",
 };
 
 /** GitLab: what no active schedule does, in the words of the job's selector (#4789). */

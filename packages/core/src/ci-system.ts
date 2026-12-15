@@ -11,7 +11,7 @@
  * A CI system's value is the name of the lexicon that writes its pipeline
  * files, the one `chant build --components --generate <name>` takes:
  * `github` (GitHub Actions), `gitlab` (GitLab CI), `forgejo` (Forgejo
- * Actions) and `prow` (Prow, whose jobs the prow lexicon declares and generates). Prow runs
+ * Actions), `azure-devops` (Azure Pipelines, for Azure Repos) and `prow` (Prow, whose jobs the prow lexicon declares and generates). Prow runs
  * jobs for GitHub repositories, so `prow` pairs with the `github` forge only.
  *
  * Code that reads the forge's API takes the forge (`ForgeKind`, ./pr-forge.ts).
@@ -22,16 +22,17 @@
 import type { ForgeKind } from "./pr-forge";
 
 /** What runs the jobs: the name of the lexicon that writes its pipeline files. */
-export type CiSystem = "github" | "gitlab" | "forgejo" | "prow";
+export type CiSystem = "github" | "gitlab" | "forgejo" | "azure-devops" | "prow";
 
 /** Every CI system chant writes pipelines for, the defaults first. */
-export const CI_SYSTEMS: readonly CiSystem[] = ["github", "gitlab", "forgejo", "prow"];
+export const CI_SYSTEMS: readonly CiSystem[] = ["github", "gitlab", "forgejo", "azure-devops", "prow"];
 
 /** The forges each CI system runs jobs for. */
 export const CI_SYSTEM_FORGES: Readonly<Record<CiSystem, readonly ForgeKind[]>> = {
   github: ["github"],
   gitlab: ["gitlab"],
   forgejo: ["forgejo"],
+  "azure-devops": ["azure-devops"],
   prow: ["github"],
 };
 

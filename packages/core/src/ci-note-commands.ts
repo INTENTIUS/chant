@@ -32,6 +32,7 @@ import { GITLAB_COMMIT_ARG_VAR, GITLAB_COMMIT_PR_VAR, GITLAB_COMMIT_WORD_VAR } f
 import { parseProductComment, productStatusContext, type CiProductCommand, type CiProductWords, type ParsedProductComment } from "./ci-product-words";
 import { commandLine, commentTerms, forkReply, memberReply, notRunReply, rejectNotRecorded } from "./ci-comment-replies";
 import { GITLAB_APPLY_PR_VAR, GITLAB_LOCK_PR_VAR, GITLAB_PREVIEW_PR_VAR, GITLAB_UNLOCK_PR_VAR, PREVIEW_COMMENT_ENV } from "./components/pr-pipeline";
+import { azureDevOpsForge } from "./pr-forge-azure-devops";
 import { ForgeApiError, type ForgeFetch, type ForgeKind, type GitlabForgeOptions, type PrForge } from "./pr-forge";
 import type { ForgeReads, PullRequestDetail, PullRequestNote, RunJob, WorkflowRun } from "./pr-forge-reads";
 import type { DecideBeforeMergeInput, WavesBeforeMergeJobs } from "./op/before-merge-decide";
@@ -46,6 +47,9 @@ export const NOTE_COMMANDS_NEWER_PIPELINES = 50;
 
 /** GitLab's roles, least first, as `ForgeReads.permission` names them. */
 export const GITLAB_ROLES = ["minimal", "guest", "planner", "reporter", "developer", "maintainer", "owner"] as const;
+
+/** The permissions the Azure DevOps reads name (#5350), lowest first: a command needs `contribute`. */
+export const AZURE_DEVOPS_ROLES = ["read", "contribute"] as const;
 
 /** The marker a reply carries, naming the note it answers: `<!-- <product>:note=<id> -->`, terragucci's own. */
 export function noteCommandMarker(product: string, id: number): string {
@@ -92,6 +96,44 @@ export function gitlabPipelines(opts: GitlabForgeOptions): GitlabPipelines {
     start: (ref, variables) => post("/pipeline", { ref, variables: Object.entries(variables).map(([key, value]) => ({ key, value, variable_type: "env_var" })) }),
     startMergeRequest: (iid) => post(`/merge_requests/${iid}/pipelines`),
     retryJob: (job) => post(`/jobs/${job}/retry`),
+  };
+}
+
+/** The build policy's type in Azure DevOps (#5350): its evaluations are what a requeue starts a build for. */
+export const AZURE_BUILD_POLICY_TYPE = "0609b952-1397-4640-95ec-e00a01b2c241";
+
+/**
+ * The writes the poll makes on Azure DevOps (#5350). A plan comment runs the
+ * pull request's build validation again: the poll requeues each build policy
+ * evaluation of the pull request, and Azure DevOps queues a new run of the
+ * pipeline for it. Azure Pipelines starts no run of a branch with variables
+ * here, and retries no job, so those throw.
+ */
+export function azureDevOpsPipelines(opts: { collectionUri: string; project: string; repository: string; token?: string; fetch?: ForgeFetch }): GitlabPipelines {
+  const client = azureDevOpsForge(opts);
+  const project = `/${encodeURIComponent(opts.project)}`;
+  const none = (what: string) => async (): Promise<never> => {
+    throw new Error(`the Azure DevOps poll ${what}`);
+  };
+  return {
+    start: none("starts no run of a branch with variables"),
+    retryJob: none("retries no job"),
+    async startMergeRequest(pr) {
+      const got = await client.get(`${client.repoPath}`);
+      const projectId = typeof got === "object" && got !== null && typeof (got as { project?: { id?: unknown } }).project?.id === "string" ? (got as { project: { id: string } }).project.id : undefined;
+      if (!projectId) throw new Error("Azure DevOps did not say which project the repository is in");
+      const artifact = `vstfs:///CodeReview/CodeReviewId/${projectId}/${pr}`;
+      const listed = await client.send("GET", `${project}/_apis/policy/evaluations?artifactId=${encodeURIComponent(artifact)}`, undefined, "7.1-preview.1");
+      const evaluations = (typeof listed === "object" && listed !== null && Array.isArray((listed as { value?: unknown }).value) ? (listed as { value: unknown[] }).value : []) as Array<Record<string, unknown>>;
+      const builds = evaluations.filter((e) => {
+        const type = (e.configuration as { type?: { id?: unknown } } | undefined)?.type?.id;
+        const enabled = (e.configuration as { isEnabled?: unknown } | undefined)?.isEnabled !== false;
+        return type === AZURE_BUILD_POLICY_TYPE && enabled && e.status !== "notApplicable" && typeof e.evaluationId === "string";
+      });
+      if (builds.length === 0) throw new Error(`pull request ${pr} has no build validation policy to run again; add one on its target branch`);
+      for (const e of builds) await client.send("PATCH", `${project}/_apis/policy/evaluations/${encodeURIComponent(e.evaluationId as string)}`, undefined, "7.1-preview.1");
+      return { url: `${opts.collectionUri.replace(/\/+$/, "")}/${project.slice(1)}/_git/${encodeURIComponent(opts.repository)}/pullrequest/${pr}` };
+    },
   };
 }
 
@@ -187,7 +229,9 @@ export interface NoteCommandsOptions {
   runs: NoteCommandRuns;
   log: NoteLog;
   /** The least role that may ask. Default `developer`. */
-  minRole?: (typeof GITLAB_ROLES)[number];
+  minRole?: string;
+  /** The forge's roles, lowest first. Default {@link GITLAB_ROLES}; {@link AZURE_DEVOPS_ROLES} on Azure DevOps (#5350). */
+  roles?: readonly string[];
   /** The poll's clock. Default: now. */
   now?: Date;
   windowMinutes?: number;
@@ -213,7 +257,8 @@ export async function pollNoteCommands(o: NoteCommandsOptions): Promise<NotePoll
   const now = o.now ?? new Date();
   const since = new Date(now.getTime() - (o.windowMinutes ?? NOTE_COMMANDS_WINDOW_MINUTES) * 60_000).toISOString();
   const at = now.toISOString();
-  const least = GITLAB_ROLES.indexOf(o.minRole ?? "developer");
+  const roles = o.roles ?? GITLAB_ROLES;
+  const least = roles.indexOf(o.minRole ?? (o.roles ? roles[roles.length - 1]! : "developer"));
   let me: { login: string; id?: number } | undefined;
   let mrs: PullRequestDetail[];
   try {
@@ -222,7 +267,7 @@ export async function pollNoteCommands(o: NoteCommandsOptions): Promise<NotePoll
   } catch (e) {
     return { outcomes: [], fail: `could not list the merge requests (${message(e)})` };
   }
-  if (!me) return { outcomes: [], fail: "GitLab did not say which user the job's token acts as, so no reply can be told apart" };
+  if (!me) return { outcomes: [], fail: `${o.reads.kind === "azure-devops" ? "Azure DevOps" : "GitLab"} did not say which user the job's token acts as, so no reply can be told apart` };
   const mine = (n: PullRequestNote): boolean => (me!.id !== undefined && n.authorId === me!.id) || n.author === me!.login;
   const marker = new RegExp(`<!-- ${o.words.product.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:note=(\\d+) -->`, "g");
   const outcomes: NoteOutcome[] = [];
@@ -284,8 +329,9 @@ async function answer(o: NoteCommandsOptions, mr: PullRequestDetail, note: PullR
     return broke(`could not read ${note.author}'s access, so nothing runs (${message(e)})`);
   }
   if (role === undefined) return silent(`${note.author} is not a member of the project, so the note is ignored`);
-  const level = GITLAB_ROLES.indexOf(role as (typeof GITLAB_ROLES)[number]);
-  if (level < least) return silent(`${note.author} is ${role} on the project, below ${GITLAB_ROLES[least]}, so the note is ignored`);
+  const roles = o.roles ?? GITLAB_ROLES;
+  const level = roles.indexOf(role);
+  if (level < least) return silent(`${note.author} is ${role} on the ${o.reads.kind === "azure-devops" ? "repository" : "project"}, below ${roles[least]}, so the note is ignored`);
   if (parsed.kind === "refused") return reply(parsed.reason);
 
   let run: NoteRun;
@@ -615,6 +661,49 @@ async function wavesBeforeMergeRun(jobs: ChantNoteJobs, deps: NonNullable<ChantN
   if (done.kind !== "ran") return done.kind === "fail" ? { kind: "fail", reason: done.reason } : { kind: "reply", text: done.text };
   const through = parsed.wave !== undefined && parsed.wave < jobs.waves!.count ? ` through wave ${parsed.wave}` : "";
   return { kind: "pipeline", ref: c.base, variables: variables!, doing: `${c.words.verbs.apply[0]} !${c.mr.number}'s head ${short(c.mr.headSha ?? "")}${through} before it merges` };
+}
+
+/**
+ * What a comment runs in chant's Azure Pipelines pull request loop (#5350).
+ * A plan comment on an open pull request runs its build validation again;
+ * an apply gets the sentence for a loop that records on merge, where a
+ * release deploys; a reject is recorded as on GitLab. Every other command
+ * gets the words' reply for it, else chant's.
+ */
+export function azureNoteRuns(opts: Pick<ChantNoteRunsOptions, "reject"> & { members?: readonly string[] } = {}): NoteCommandRuns {
+  return ({ mr, note, parsed, words }): NoteRun | Promise<NoteRun> => {
+    const at = `pull request ${mr.number}`;
+    const member = parsed.kind === "plan" || parsed.kind === "action" ? parsed.member : undefined;
+    if (member !== undefined && opts.members && !opts.members.includes(member)) return { kind: "reply", text: memberReply(words, member, opts.members, "azure-devops") };
+    if (!mr.sameRepo) return { kind: "reply", text: forkReply(words, "azure-devops") };
+    const open = mr.state === "open";
+    switch (parsed.kind) {
+      case "plan":
+        if (!open) return { kind: "reply", text: `${at} is not open, so it is not ${words.verbs.plan[1]}` };
+        return { kind: "merge-request-pipeline", doing: `${words.verbs.plan[0]} ${at} again` };
+      case "apply":
+        if (words.replies?.apply !== undefined) return { kind: "reply", text: words.replies.apply };
+        if (open) return { kind: "reply", text: `${at} is not merged, and this repository records a pull request's plan when it merges: a release deploys it` };
+        if (mr.state === "closed") return { kind: "reply", text: `${at} was abandoned, so there is nothing of it to ${words.verbs.apply[0]}` };
+        return { kind: "reply", text: `${at} is merged, and a merge here records the plan: a release deploys it` };
+      case "reject": {
+        const reject = opts.reject;
+        if (!reject) return { kind: "reply", text: rejectNotRecorded(words, "azure-devops") };
+        const { reason, stage } = parsed;
+        return import("./ci-comment-reject").then(async ({ decideCommentReject }) => {
+          const done = await decideCommentReject({ reject, words, user: note.author ?? "", reason, ...(stage !== undefined ? { stage } : {}) });
+          return done.kind === "fail" ? { kind: "fail" as const, reason: done.reason } : { kind: "reply" as const, text: done.text };
+        });
+      }
+      case "commit":
+        return { kind: "reply", text: `\`/${words.product} ${parsed.word}\` does not run here` };
+      case "lock":
+      case "unlock":
+      case "agent":
+      case "action":
+        return { kind: "reply", text: notRunReply(words, parsed.kind, "azure-devops") };
+    }
+  };
 }
 
 /** The directory on `chant/lifecycle` that keeps the notes the poll answered. */

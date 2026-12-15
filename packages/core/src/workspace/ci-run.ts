@@ -88,6 +88,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PR_APPLY_RECORD, PR_ENV_POST_JOB, PR_ENV_REPORT_DIR, PR_LOOP_REPORT_DIR, prEnvJobs, prLoopJobs, prLoopSetup, PR_LOOP_IMAGE, type PrEnvJob, type PrLoopJob, type PrLoopPipelineOptions } from "../components/pr-pipeline";
+import { detectAnyForge, forgeFromAnyEnv } from "../pr-forge-azure-devops";
 import { detectForge, ForgeEnvironmentError, forgeFromEnv, FORGE_KINDS, type CommitStatus, type ForgeKind, type PrForge } from "../pr-forge";
 import { holdsForgeToken, withoutForgeTokens } from "../ci-handover";
 import { postPlanReport } from "../pr-post";
@@ -454,10 +455,11 @@ export function ciStatusFromEnv(input: { forge: ForgeKind; hostEnv: Record<strin
     throw new CiRunError(`--status-url takes an http or https URL template such as https://host/reports/{key}, not ${JSON.stringify(input.statusUrl)}`);
   }
   const env = input.hostEnv;
-  const hasToken = Boolean(env.CHANT_FORGE_TOKEN ?? env.GITHUB_TOKEN ?? env.GH_TOKEN);
+  // #5350: on Azure Pipelines the job's own token, mapped into the step, or chant's variable for another.
+  const hasToken = input.forge === "azure-devops" ? Boolean(env.CHANT_AZURE_DEVOPS_TOKEN ?? env.SYSTEM_ACCESSTOKEN) : Boolean(env.CHANT_FORGE_TOKEN ?? env.GITHUB_TOKEN ?? env.GH_TOKEN);
   if (!hasToken) return {};
   try {
-    const client = forgeFromEnv(input.forge, env);
+    const client = forgeFromAnyEnv(input.forge, env);
     if (!client.setCommitStatus) return {};
     return { status: { client: { setCommitStatus: client.setCommitStatus.bind(client) }, ...(input.statusUrl ? { urlTemplate: input.statusUrl } : {}) } };
   } catch (err) {
@@ -830,7 +832,7 @@ function planPoster(req: CiRunRequest, hostEnv: Record<string, string | undefine
   if (req.planForge) return { forge: req.planForge, ...(warning ? { warning } : {}) };
   if (!holdsForgeToken(hostEnv)) return undefined;
   try {
-    return { forge: forgeFromEnv(req.forge, hostEnv), ...(warning ? { warning } : {}) };
+    return { forge: forgeFromAnyEnv(req.forge, hostEnv), ...(warning ? { warning } : {}) };
   } catch (err) {
     return { error: `the plan's note and status will not be posted: ${message(err)}` };
   }
@@ -1286,9 +1288,9 @@ export async function runCiRun(ctx: CommandContext): Promise<number> {
     // #4330: an environment job's environment is pr-<n>; the sweep's run is recorded under --env, else local.
     const env = args.env ?? (isCiEnvJob(job) ? (args.pr !== undefined && job !== "env-sweep" ? `pr-${args.pr}` : "local") : undefined);
     if (!env) throw new CiRunError("--env names the environment the pipeline is for, as chant build --components --generate <lexicon> --pr-loop took it: --env <env>");
-    const forge = args.forge ?? detectForge(process.env);
-    if (!forge) throw new CiRunError("--forge names the forge the job posts to: --forge github|gitlab|forgejo");
-    if (!(FORGE_KINDS as readonly string[]).includes(forge)) throw new CiRunError(`--forge takes github, gitlab or forgejo, not ${JSON.stringify(forge)}`);
+    const forge = args.forge ?? detectAnyForge(process.env);
+    if (!forge) throw new CiRunError("--forge names the forge the job posts to: --forge github|gitlab|forgejo|azure-devops");
+    if (!(FORGE_KINDS as readonly string[]).includes(forge)) throw new CiRunError(`--forge takes ${FORGE_KINDS.join(", ")}, not ${JSON.stringify(forge)}`);
     for (const name of args.passEnv ?? []) if (!ENV_NAME.test(name)) throw new CiRunError(`--pass-env takes a variable's name, not ${JSON.stringify(name)}`);
     const fromFlag = args.key !== undefined;
     // #4099: without --key or CHANT_RUNNER_KEY, the host's key that --setup-key made, if there is one. Like the variable, an unlisted one only warns.

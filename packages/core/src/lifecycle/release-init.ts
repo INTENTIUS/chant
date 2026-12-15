@@ -430,7 +430,8 @@ export function detectProject(root: string): ProjectFacts {
 
   const remote = git(root, ["remote", "get-url", "origin"])?.trim();
   const at = remote ? forgeOfRemote(remote) : undefined;
-  const origin = at ? { kind: at.kind, host: at.host, repo: at.repo } : null;
+  // The release scaffold writes GitHub, GitLab and Forgejo workflows; an Azure Repos origin names none of them.
+  const origin = at && at.kind !== "azure-devops" ? { kind: at.kind, host: at.host, repo: at.repo } : null;
   const workflowForge = isDir(join(top, ".github", "workflows")) ? "github" : isDir(join(top, ".forgejo", "workflows")) ? "forgejo" : existsSync(join(top, ".gitlab-ci.yml")) ? "gitlab" : (origin?.kind ?? "github");
   const ciFiles = [
     ...[".github/workflows", ".forgejo/workflows", ".gitea/workflows"].flatMap((d) =>

@@ -73,7 +73,7 @@ describe("forgeTargetWith (#4800)", () => {
 
 describe("forgeTargetFromFlags (#4800)", () => {
   test("checks the flags as a command line gives them", () => {
-    expect(() => forgeTargetOptionsFromFlags({ forge: "bitbucket" })).toThrow('--forge must be one of github, gitlab, forgejo, got "bitbucket"');
+    expect(() => forgeTargetOptionsFromFlags({ forge: "bitbucket" })).toThrow('--forge must be one of github, gitlab, forgejo, azure-devops, got "bitbucket"');
     expect(() => forgeTargetOptionsFromFlags({ pr: "0" })).toThrow('--pr must be a pull request number, got "0"');
     expect(() => forgeTargetOptionsFromFlags({ url: "gitlab.example" })).toThrow(ForgeFlagError);
     expect(forgeTargetOptionsFromFlags({ forge: "gitlab", repo: " g/p ", pr: "4", apiUrl: "https://gl/api/v4", tokenEnv: "MY", url: "" })).toEqual({ kind: "gitlab", repo: "g/p", pr: 4, apiUrl: "https://gl/api/v4", tokenEnv: "MY" });

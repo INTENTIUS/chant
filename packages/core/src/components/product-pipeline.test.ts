@@ -235,7 +235,7 @@ describe("GitLab's comment commands by polling the notes (#4785)", () => {
 
   test("refused on GitHub and Forgejo, which start a workflow on a comment", () => {
     for (const forge of ["github", "forgejo"] as const) {
-      expect(() => productPipelineJobs(forge, "production", { words: PLYWOOD, waves, locks: "plan", noteCommands: true })).toThrow(/--note-commands polls GitLab's merge request notes/);
+      expect(() => productPipelineJobs(forge, "production", { words: PLYWOOD, waves, locks: "plan", noteCommands: true })).toThrow(/--note-commands polls the merge request notes of GitLab and the pull request threads of Azure DevOps/);
     }
   });
 });

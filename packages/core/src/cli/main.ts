@@ -1409,7 +1409,11 @@ Component release ledger + status:
                             it (--forge gitlab [--branch <b>]
                             [--preview-comment] [--apply-before-merge]
                             [--apply-on-merge] [--locks]); each answered
-                            note is recorded on chant/lifecycle
+                            note is recorded on chant/lifecycle. Azure
+                            DevOps (#5350): --forge azure-devops reads the
+                            pull requests' threads, and a plan comment
+                            from an identity with Contribute runs the
+                            build validation again
   components pr-comment    GitHub and Forgejo (#4946): answer a comment
                             command no other job of the pipeline takes:
                             a refusal, a command the pipeline runs no job

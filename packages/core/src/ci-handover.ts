@@ -84,8 +84,8 @@ export function restartWithout(shell: "sh" | "bash", vars: readonly string[], ma
 /** The line a GitLab plan job starts its script with: GitLab runs the script in one shell, so the unset holds for every line after it. */
 export const GITLAB_DROP_FORGE_TOKENS = `unset ${FORGE_TOKEN_VARS.join(" ")}`;
 
-/** The forges whose plan job hands its report on through job outputs. GitLab passes the artifact to the next job itself. */
-export type HandoverForge = Exclude<ForgeKind, "gitlab">;
+/** The forges whose plan job hands its report on through job outputs. GitLab passes the artifact to the next job itself, and Azure Pipelines hands it on as a pipeline artifact. */
+export type HandoverForge = Exclude<ForgeKind, "gitlab" | "azure-devops">;
 
 /**
  * How many outputs the plan job hands its report on in, and the most

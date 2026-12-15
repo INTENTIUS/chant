@@ -3,7 +3,8 @@
  * (a merge request note on GitLab) on a pull request up to date, set a commit
  * status, keep one tracking issue in the repository, list who approved a pull
  * request, find the pull request that merged a commit, and open or edit a
- * pull request (a merge request on GitLab) for a branch.
+ * pull request (a merge request on GitLab) for a branch. The Azure DevOps
+ * client (#5350) is in ./pr-forge-azure-devops.ts.
  *
  * The pull-request loop (#3183) uses the note, the status and the review
  * calls. `reconcilePr`'s `comment` and `issue` finding modes post through the
@@ -33,9 +34,9 @@
 
 import { readFileSync } from "node:fs";
 
-export type ForgeKind = "github" | "gitlab" | "forgejo";
+export type ForgeKind = "github" | "gitlab" | "forgejo" | "azure-devops";
 
-export const FORGE_KINDS: readonly ForgeKind[] = ["github", "gitlab", "forgejo"];
+export const FORGE_KINDS: readonly ForgeKind[] = ["github", "gitlab", "forgejo", "azure-devops"];
 
 /** The subset of the WHATWG `fetch` the clients use. */
 export type ForgeFetch = (
@@ -734,7 +735,7 @@ const notFound = (err: unknown): boolean => err instanceof ForgeApiError && err.
 
 const byNumber = (a: { number: number }, b: { number: number }): number => a.number - b.number;
 
-const DEFAULT_HOST: Record<ForgeKind, string | null> = { github: "github.com", gitlab: "gitlab.com", forgejo: null };
+const DEFAULT_HOST: Partial<Record<ForgeKind, string | null>> = { github: "github.com", gitlab: "gitlab.com", forgejo: null };
 
 /** `<forge>:<login>` on the forge's default host, `<forge>@<host>:<login>` elsewhere, lower-cased (#3163's form). */
 export function forgePrincipalOf(kind: ForgeKind, host: string, login: string): string {
@@ -794,7 +795,7 @@ const str = (v: unknown): string | undefined => (typeof v === "string" ? v : und
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : undefined);
 
 /** A comment, note or issue as the shared recipes read it. `id` is an issue's number or iid. */
-interface Thread {
+export interface Thread {
   id: number;
   body: string;
   title?: string;
@@ -805,7 +806,7 @@ interface Thread {
 }
 
 /** The calls each forge makes for the shared comment and issue recipes. */
-interface Threads {
+export interface Threads {
   comments(pr: number): Promise<Thread[]>;
   addComment(pr: number, body: string): Promise<Thread | undefined>;
   editComment(pr: number, id: number, body: string): Promise<Thread | undefined>;
@@ -882,7 +883,7 @@ function sameIssue(open: IssueFinding, finding: IssueFinding, sameWhen: TrackIss
 }
 
 /** The recipes every client shares, over its own {@link Threads}. */
-function threadCalls(t: Threads): Pick<PrForge, "upsertComment" | "upsertNote" | "findComment" | "addComment" | "addIssueComment" | "trackIssue" | "findIssue" | "upsertIssue"> {
+export function threadCalls(t: Threads): Pick<PrForge, "upsertComment" | "upsertNote" | "findComment" | "addComment" | "addIssueComment" | "trackIssue" | "findIssue" | "upsertIssue"> {
   const added = (made: Thread | undefined): AddedComment => ({ id: made?.id ?? 0, ...(made?.url ? { url: made.url } : {}) });
   return {
     addComment: async (pr, body) => added(await t.addComment(pr, body)),
@@ -1903,12 +1904,13 @@ export function detectForge(env: Env = process.env): ForgeKind | undefined {
   return undefined;
 }
 
+
 /** Where a CI job posts: the forge, the repository, the token, and the pull request and commit when there are ones. */
 export interface ForgeTarget {
   kind: ForgeKind;
-  /** The REST base: `https://api.github.com`, `<host>/api/v3`, `<host>/api/v1`, or `<host>/api/v4`. */
+  /** The REST base: `https://api.github.com`, `<host>/api/v3`, `<host>/api/v1`, `<host>/api/v4`, or Azure DevOps's collection URI. */
   apiBase: string;
-  /** `owner/name` on GitHub and Forgejo; the project id or path on GitLab. */
+  /** `owner/name` on GitHub and Forgejo; the project id or path on GitLab; `<project>/<repository id>` on Azure DevOps. */
   repo: string;
   /** Lower-cased. */
   host: string;
@@ -1949,6 +1951,7 @@ export const FORGE_TOKEN_ORDER: Record<ForgeKind, readonly string[]> = {
   github: ["CHANT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
   forgejo: ["CHANT_FORGEJO_TOKEN", "FORGEJO_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
   gitlab: ["CHANT_GITLAB_TOKEN", "GITLAB_TOKEN", "CI_JOB_TOKEN"],
+  "azure-devops": ["CHANT_AZURE_DEVOPS_TOKEN", "SYSTEM_ACCESSTOKEN"],
 };
 
 /** The pull request and its head from a GitHub-style event payload, or from the ref. */
@@ -1990,17 +1993,25 @@ function prFromEvent(payload: unknown, ref: string | undefined): { pr?: number; 
  *   request's project before the pipeline's (a fork's merge request runs in
  *   the fork), `CI_MERGE_REQUEST_IID`, `CI_COMMIT_SHA`, `CI_PIPELINE_URL`.
  *
+ * Azure Pipelines on Azure Repos (#5350) is read by the Azure DevOps module
+ * (./pr-forge-azure-devops.ts), apart so this file's bundles stay under
+ * their ceilings: `forgeFromAnyEnv` and `forgeTargetFromAnyEnv` there.
+ *
  * The token is read in {@link FORGE_TOKEN_ORDER}, or from `tokenEnv` alone.
  */
 export function forgeTargetFromEnv(env: Env = process.env, opts: ForgeTargetOptions = {}): ForgeTarget {
   const kind = opts.kind ?? detectForge(env);
   if (!kind) throw new ForgeEnvironmentError(undefined, []);
+  // #5350: the Azure DevOps client is in its own module, so this file's bundles stay under their ceilings.
+  if (kind === "azure-devops") throw new Error("Azure DevOps: use pr-forge-azure-devops");
   const pick = (...names: string[]): string | undefined => names.map((n) => env[n]?.trim()).find((v) => v !== undefined && v !== "");
   const names = opts.tokenEnv ? [opts.tokenEnv] : FORGE_TOKEN_ORDER[kind];
   const tokenSource = names.find((n) => env[n]?.trim());
   const token = tokenSource ? env[tokenSource]!.trim() : undefined;
   const missing: string[] = [];
   const tokenMissing = `a token (${names.join(", ")})`;
+
+
 
   if (kind === "gitlab") {
     const server = pick("CI_SERVER_URL")?.replace(/\/+$/, "");
@@ -2084,6 +2095,8 @@ export function forgeClient(target: ForgeTarget, fetchImpl?: ForgeFetch): PrForg
       ...f,
     });
   }
+
   const opts = { apiBase: target.apiBase, repo: target.repo, token: target.token, host: target.host, ...run, ...f };
   return target.kind === "forgejo" ? forgejoForge(opts) : githubForge(opts);
 }
+

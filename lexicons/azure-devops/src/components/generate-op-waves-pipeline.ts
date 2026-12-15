@@ -26,6 +26,11 @@
  * step from the pipeline variables of the same names, as `$(NAME)`, so a
  * secret variable holding a webhook's URL or key works.
  *
+ * Every job starts with the job guard (`@intentius/chant/ci-job-guard`),
+ * before the checkout and any trade: it stops a job that runs from a branch
+ * the spec does not name (`BUILD_SOURCEBRANCH`), or, for a deployment job,
+ * in another environment than its wave's (`ENVIRONMENT_NAME`).
+ *
  * Every job keeps its outcome file as a pipeline artifact, and each later job
  * takes every earlier one's, newest attempt first, so a rerun job and the
  * waves after it read each wave's last outcome.
@@ -40,6 +45,8 @@
  */
 
 import { CI_IMAGE, wavesNamedBranches } from "@intentius/chant/ci-jobs";
+import { JOB_GUARD_ENV, jobGuardLine, jobGuardSpec, opWaveJobLabel } from "@intentius/chant/ci-job-guard";
+import { resolveProductWords } from "@intentius/chant/ci-product-words";
 import { notifyVariables, opWaveGroupOf, opWaveJobs, opWaveJobTimeout, opWaveOf, type OpWaveJob, type OpWavesSpec } from "@intentius/chant/op/op-waves";
 import { opWavesWorkflowFile } from "@intentius/chant/op/op-waves-names";
 import type { OpWavesPipelineOptions, OpWavesPipelineResult } from "@intentius/chant/lexicon";
@@ -119,6 +126,7 @@ export function buildAzureDevOpsOpWavesDoc(spec: OpWavesSpec, options: OpWavesPi
   const image = options.image ?? CI_IMAGE;
   const notify = secretEnv(notifyVariables(spec.notify));
   const branches = wavesNamedBranches(spec);
+  const product = resolveProductWords(options.words ?? {}).product;
   const name = (j: string) => adoName(j);
   const stages: Array<Record<string, unknown>> = [];
   const earlier: OpWaveJob[] = [];
@@ -132,7 +140,10 @@ export function buildAzureDevOpsOpWavesDoc(spec: OpWavesSpec, options: OpWavesPi
       const where = group ? `${subject} wave "${wave.name}" job group "${group.name}"` : `${subject} wave "${wave.name}"`;
       const cloud = job.kind === "decide" ? wave.cloud : (group?.cloud ?? wave.cloud);
       const trade = cloud ? adoTradeLines(where, cloud, options.azureDevOps) : [];
-      const steps: Array<Record<string, unknown>> = [CHECKOUT_STEP];
+      const environment = job.kind === "decide" ? undefined : (group?.environment ?? wave.environment);
+      // The guard first, before the checkout and the trade.
+      const guard = jobGuardSpec({ forge: "azure-devops", job: opWaveJobLabel(spec.name, job), product, ...(environment ? { environment: environment.name } : {}), branches });
+      const steps: Array<Record<string, unknown>> = [scriptStep([jobGuardLine(guard)], "Check the job runs where the spec set it to run", { env: { [JOB_GUARD_ENV]: JSON.stringify(guard) } }), CHECKOUT_STEP];
       if (earlier.length > 0) steps.push(...takeSteps(earlier.map((j) => outcomeArtifact(spec, j)), "the earlier jobs' outcomes"));
       if (job.kind === "share") steps.push(...takeSteps([decisionArtifact(spec, k)], `wave ${k}'s decision`));
       steps.push(...setupSteps(where, [...(opWaveOf(spec, job).setup ?? []), ...(job.kind === "share" ? (group?.setup ?? []) : [])]));
@@ -143,7 +154,6 @@ export function buildAzureDevOpsOpWavesDoc(spec: OpWavesSpec, options: OpWavesPi
       );
       if (job.kind === "decide" && job.record) steps.push(...keepSteps(decisionArtifact(spec, k), [job.record], `wave ${k}'s decision`));
       steps.push(...keepSteps(outcomeArtifact(spec, job), [job.outcome], "the job's outcome"));
-      const environment = job.kind === "decide" ? undefined : (group?.environment ?? wave.environment);
       const runner = (job.kind === "share" ? group?.runner : undefined) ?? wave.runner ?? spec.runner;
       return adoJob(name(job.jobName), describe(job), {
         pool: adoPool(`${where} runner`, runner, options.azureDevOps),
