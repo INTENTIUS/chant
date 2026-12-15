@@ -20,6 +20,7 @@
  */
 
 import { TeamReadError } from "./ci-comment-allow";
+import { azureDevOpsForge } from "./pr-forge-azure-devops";
 import {
   ForgeApiError,
   type ForgeFetch,
@@ -909,8 +910,138 @@ export function gitlabReads(opts: GitlabForgeOptions): ForgeReads {
 }
 
 /** The reads for a {@link ForgeTarget}, the way `forgeClient` builds its client. */
+/**
+ * A comment's id on an Azure DevOps pull request (#5350): Azure DevOps
+ * numbers comments within their thread, so the poll's note id is the
+ * thread's id times this plus the comment's. A thread past this many
+ * comments is read up to it.
+ */
+export const AZURE_COMMENTS_PER_THREAD = 1000;
+
+/**
+ * The reads the comment poll makes on Azure DevOps (#5350), through the
+ * Azure DevOps client: the token's identity, the pull requests active or
+ * closed in the window, their threads' comments, their commits, and an
+ * author's permission, `contribute` when the identity holds Contribute on
+ * the repository, else `read`. Azure Pipelines has no reads of runs, jobs or
+ * artifacts here; those throw.
+ */
+export function azureDevOpsReads(opts: { collectionUri: string; project: string; repository: string; token?: string; host?: string; fetch?: ForgeFetch }): ForgeReads {
+  const client = azureDevOpsForge(opts);
+  const repo = client.repoPath;
+  const o = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+  const s = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
+  const n = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+  const branch = (ref: unknown): string => (s(ref) ?? "").replace(/^refs\/heads\//, "");
+  const state = (v: unknown): PullRequestDetail["state"] => (v === "completed" ? "merged" : v === "abandoned" ? "closed" : "open");
+  const detail = (v: unknown): PullRequestDetail | undefined => {
+    const p = o(v);
+    const number = n(p.pullRequestId);
+    if (number === undefined) return undefined;
+    const head = s(o(p.lastMergeSourceCommit).commitId);
+    const merge = p.status === "completed" ? s(o(p.lastMergeCommit).commitId) : undefined;
+    const base = branch(p.targetRefName);
+    const author = s(o(p.createdBy).uniqueName) ?? s(o(p.createdBy).displayName);
+    const updated = s(p.closedDate) ?? s(p.creationDate);
+    return {
+      number,
+      url: `${opts.collectionUri.replace(/\/+$/, "")}/${encodeURIComponent(opts.project)}/_git/${encodeURIComponent(opts.repository)}/pullrequest/${number}`,
+      title: s(p.title) ?? "",
+      body: s(p.description) ?? "",
+      state: state(p.status),
+      head: branch(p.sourceRefName),
+      ...(head ? { headSha: head } : {}),
+      ...(base ? { base } : {}),
+      ...(author ? { author } : {}),
+      sameRepo: p.forkSource === undefined || p.forkSource === null,
+      ...(merge ? { mergeCommit: merge } : {}),
+      ...(updated ? { updated } : {}),
+    };
+  };
+  const none = (what: string) => async (): Promise<never> => {
+    throw new Error(`chant reads no ${what} on Azure DevOps`);
+  };
+  const pulls = async (query: string): Promise<PullRequestDetail[]> => (await client.list(`${repo}/pullrequests?${query}`)).map(detail).filter((d): d is PullRequestDetail => d !== undefined);
+  return {
+    kind: "azure-devops",
+    async tokenUser() {
+      const me = await client.self();
+      return me ? { login: me.login } : undefined;
+    },
+    async pullRequest(pr) {
+      try {
+        return detail(await client.get(`${repo}/pullRequests/${pr}`));
+      } catch (e) {
+        if (e instanceof ForgeApiError && e.status === 404) return undefined;
+        throw e;
+      }
+    },
+    async pullRequestsFrom(from, fromOpts = {}) {
+      const all = await pulls(`searchCriteria.status=all${fromOpts.prefix ? "" : `&searchCriteria.sourceRefName=${encodeURIComponent(`refs/heads/${from}`)}`}`);
+      return all.filter((p) => p.sameRepo && (fromOpts.prefix ? p.head.startsWith(from) : p.head === from)).sort((a, b) => b.number - a.number);
+    },
+    async pullRequestNotes(pr) {
+      const out: PullRequestNote[] = [];
+      for (const thread of (o(await client.get(`${repo}/pullRequests/${pr}/threads`)).value as unknown[] | undefined) ?? []) {
+        const t = o(thread);
+        const tid = n(t.id);
+        if (tid === undefined || t.isDeleted === true) continue;
+        for (const comment of Array.isArray(t.comments) ? t.comments : []) {
+          const c = o(comment);
+          const cid = n(c.id);
+          if (cid === undefined || cid >= AZURE_COMMENTS_PER_THREAD || c.isDeleted === true) continue;
+          const author = await client.authorOf(c.author);
+          const created = s(c.publishedDate);
+          out.push({
+            id: tid * AZURE_COMMENTS_PER_THREAD + cid,
+            body: s(c.content) ?? "",
+            ...(author ? { author } : {}),
+            system: c.commentType === "system" || c.commentType === 3,
+            ...(created ? { created } : {}),
+          });
+        }
+      }
+      return out.sort((a, b) => Date.parse(a.created ?? "") - Date.parse(b.created ?? "") || a.id - b.id);
+    },
+    checkRuns: async () => [],
+    async pullRequestCommits(pr) {
+      const person = (v: unknown): CommitPerson => {
+        const p = o(v);
+        return { ...(s(p.name) ? { name: s(p.name)! } : {}), ...(s(p.email) ? { email: s(p.email)! } : {}) };
+      };
+      return ((o(await client.get(`${repo}/pullRequests/${pr}/commits`)).value as unknown[] | undefined) ?? []).map((c) => ({ sha: s(o(c).commitId) ?? "", message: s(o(c).comment) ?? "", author: person(o(c).author), committer: person(o(c).committer) }));
+    },
+    async permission(login) {
+      const can = await client.contributes(login);
+      return can === undefined ? undefined : can ? "contribute" : "read";
+    },
+    async openPullRequests() {
+      return (await pulls("searchCriteria.status=active"))
+        .map((p) => ({ number: p.number, head: p.head, headSha: p.headSha ?? "", base: p.base ?? "", ...(p.author ? { author: p.author } : {}), fork: !p.sameRepo }))
+        .sort((a, b) => a.number - b.number);
+    },
+    headRuns: none("pipeline runs"),
+    branchRuns: none("pipeline runs"),
+    async pullRequestsUpdated(since, updatedOpts = {}) {
+      // Azure DevOps lists pull requests by when they were created or closed: the active ones, and those closed in the window.
+      const window = `searchCriteria.minTime=${encodeURIComponent(since)}&searchCriteria.queryTimeRangeType=closed`;
+      const found = [...(await pulls("searchCriteria.status=active")), ...(await pulls(`searchCriteria.status=completed&${window}`)), ...(await pulls(`searchCriteria.status=abandoned&${window}`))];
+      return found.sort((a, b) => Date.parse(b.updated ?? "") - Date.parse(a.updated ?? "") || b.number - a.number).slice(0, updatedOpts.limit ?? 500);
+    },
+    run: none("pipeline runs"),
+    runJobs: none("pipeline jobs"),
+    artifacts: none("pipeline artifacts"),
+    compare: none("comparisons"),
+    job: none("pipeline jobs"),
+  };
+}
+
 export function forgeReadsFor(target: ForgeTarget, fetchImpl?: ForgeFetch): ForgeReads {
   const f = fetchImpl ? { fetch: fetchImpl } : {};
+  if (target.kind === "azure-devops") {
+    const at = target.repo.lastIndexOf("/");
+    return azureDevOpsReads({ collectionUri: target.apiBase, project: target.repo.slice(0, at), repository: target.repo.slice(at + 1), token: target.token, host: target.host, ...f });
+  }
   if (target.kind === "gitlab") {
     return gitlabReads({ apiBase: target.apiBase, project: target.repo, token: target.token, host: target.host, ...(target.tokenHeader ? { tokenHeader: target.tokenHeader } : {}), ...f });
   }

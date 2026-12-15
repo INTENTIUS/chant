@@ -56,10 +56,21 @@ export function shQuote(value: string): string {
   return /^[A-Za-z0-9._\/:=@+-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-/** A script step: `set -e`, then the lines, with its name, variables and directory. */
+/**
+ * The step's variables read from a pipeline variable with no dot in its
+ * name, `$(NAME)`: a secret variable, or one the pipeline may not set.
+ * Azure Pipelines leaves a macro it cannot replace as written, so the step
+ * would see the text `$(NAME)`.
+ */
+function unsetMacros(env: Record<string, string> | undefined): string[] {
+  const names = Object.entries(env ?? {}).filter(([, v]) => /^\$\([A-Za-z_][A-Za-z0-9_]*\)$/.test(v)).map(([k]) => k);
+  return names.length > 0 ? [`for v in ${names.join(" ")}; do eval "x=\\"\\\${$v-}\\""; case "$x" in '$('*')') unset "$v" ;; esac; done`] : [];
+}
+
+/** A script step: `set -e`, then the lines, with its name, variables and directory. A variable whose pipeline variable is not set is unset. */
 export function scriptStep(lines: readonly string[], displayName: string, opts: { env?: Record<string, string>; dir?: string; condition?: string } = {}): Record<string, unknown> {
   return {
-    script: ["set -e", ...lines].join("\n"),
+    script: ["set -e", ...unsetMacros(opts.env), ...lines].join("\n"),
     displayName,
     ...(opts.condition ? { condition: opts.condition } : {}),
     ...(opts.dir ? { workingDirectory: opts.dir } : {}),

@@ -36,7 +36,7 @@ import {
   type CiProductWords,
   type CiProductWordsInput,
 } from "../ci-product-words";
-import { checkJobOptions, PR_LOOP_REPORT_DIR, prActionJob, prCommentLockJobs, prCommentPreviewJob, prLoopJobs, prLoopPostJob, prLoopRunner, prNoteCommandsJob, prStaleJob, withProductBin, type PrActionJob, type PrCommentLockJob, type PrCommentPreviewJob, type PrLoopJob, type PrLoopPipelineOptions } from "./pr-pipeline";
+import { assertAzurePrLoop, AZURE_PR_LOOP_OPTIONS, checkJobOptions, PR_LOOP_REPORT_DIR, prActionJob, prCommentLockJobs, prCommentPreviewJob, prLoopJobs, prLoopPostJob, prLoopRunner, prNoteCommandsJob, prStaleJob, withProductBin, type PrActionJob, type PrCommentLockJob, type PrCommentPreviewJob, type PrLoopJob, type PrLoopPipelineOptions } from "./pr-pipeline";
 import type { DriverComponent } from "./driver";
 import type { OpWavesPipelineOptions, ScheduledOpSpec } from "../lexicon";
 import type { CiRunner } from "../ci-jobs";
@@ -296,7 +296,7 @@ export interface ProductPipelineJobs {
    * `chant/lifecycle` that sets `CHANT_CONTROL_DIR`, so the note marks the
    * cross-stack edges.
    */
-  post: { command: string; env: Record<string, string>; control?: ControlNoteCheckout; runner?: CiRunner; evidence?: ProductPlanJob["evidence"] };
+  post: { command: string; env: Record<string, string>; variables?: Record<string, string>; setup?: string[]; control?: ControlNoteCheckout; runner?: CiRunner; evidence?: ProductPlanJob["evidence"] };
   /** The record job, when no waves apply on merge. */
   record?: PrLoopJob;
   /** The apply before merge, answering the apply comment, with `applyBeforeMerge`. */
@@ -543,6 +543,7 @@ export function productWavesSpec(spec: OpWavesSpec, wordsIn: CiProductWordsInput
  * words are refused when a command names a job the pipeline does not have.
  */
 export function productPipelineJobs(forge: ForgeKind, env: string, options: ProductPipelineOptions): ProductPipelineJobs {
+  if (forge === "azure-devops") assertAzureProductPipeline(options);
   const jobs: CiProductCommand[] = ["plan"];
   if (options.applyBeforeMerge || options.waves || options.componentWaves) jobs.push("apply");
   // #5061: the waves before merge with the reach line lock and unlock on a comment, in the comment job or the note poll.
@@ -695,7 +696,7 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   if (wavesJobNames !== undefined && !named) throw new Error("wavesJobNames names the waves' jobs, and there are none: give waves (or componentWaves)");
   // #5027: the waves' jobs under the product's names, the same the generator gives them from the same jobNames.
   const waveJobs = named && specFile ? opWaveJobs(named, specFile, { bin: words.bin, ...(wavesBeforeMerge ? { beforeMerge: true } : {}) }) : undefined;
-  const namedWaveJobs = waveJobs && wavesJobNames ? opWavesNamer(named!, forge, wavesJobNames).jobs(waveJobs) : waveJobs;
+  const namedWaveJobs = waveJobs && wavesJobNames ? opWavesNamer(named!, forge as Exclude<ForgeKind, "azure-devops">, wavesJobNames).jobs(waveJobs) : waveJobs;
   // #4946: the comment job answers what no other job of the pipeline takes, so it is told which jobs there are.
   if (options.commentJob) {
     // #4963's re-plan reply answers the same stray comments, so one of the two answers them.
@@ -752,7 +753,7 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
  */
 function productApplyJobs(spec: OpWavesSpec, chantJobs: readonly OpWaveJob[], named: readonly OpWaveJob[], forge: ForgeKind, jobNames: OpWavesJobNames, split: boolean): string[] {
   const out = named.map((j) => j.jobName);
-  if (split) out.push(...opWavesNamer(spec, forge, jobNames).jobs(opWaveSplitJobs(spec, chantJobs)).map((j) => j.jobName));
+  if (split) out.push(...opWavesNamer(spec, forge as Exclude<ForgeKind, "azure-devops">, jobNames).jobs(opWaveSplitJobs(spec, chantJobs)).map((j) => j.jobName));
   return [...new Set(out)];
 }
 
@@ -865,12 +866,40 @@ export function componentWavesSpec(
   };
 }
 
+/**
+ * The product pipeline options the Azure Pipelines generator writes (#5350):
+ * the pull request loop's plan, plan note, record, stale marking and
+ * comment-command poll, with the product's words. Every other option is
+ * refused by name.
+ */
+const AZURE_PRODUCT_OPTIONS: ReadonlySet<string> = new Set(["words", "member", "noteCommandsJob"]);
+
+function assertAzureProductPipeline(options: ProductPipelineOptions): void {
+  const loop: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(options)) {
+    if (AZURE_PRODUCT_OPTIONS.has(key)) continue;
+    if (AZURE_PR_LOOP_OPTIONS.has(key)) {
+      loop[key] = value;
+      continue;
+    }
+    if (value === undefined || value === false || (typeof value === "object" && value !== null && Object.keys(value).length === 0)) continue;
+    throw new Error(`--generate azure-devops: the product pipeline's ${key} has no Azure Pipelines form; its pipeline plans, posts the plan note, records on merge, marks stale notes and polls comment commands`);
+  }
+  assertAzurePrLoop(loop as PrLoopPipelineOptions);
+}
+
 /** GitLab's reserved top-level keys, which no job may be named. */
 const GITLAB_RESERVED = new Set(["default", "include", "stages", "variables", "workflow", "image", "services", "cache", "before_script", "after_script", "spec", "pages"]);
 
 /** The note poll's names (#5038), checked: only those the product gave, so a pipeline without them renders as before. */
 function noteCommandsNames(forge: ForgeKind, given: ProductNoteCommandsJobOptions | undefined): Pick<NonNullable<ProductPipelineJobs["noteCommands"]>, "jobName" | "stage" | "schedule"> {
   if (given === undefined) return {};
+  if (forge === "azure-devops") {
+    // #5350: the Azure Pipelines poll is one job named by the generator; only its name may change.
+    if (given.stage !== undefined || given.schedule !== undefined) throw new Error("noteCommandsJob.stage and schedule name a GitLab stage and pipeline schedule; the Azure Pipelines poll runs from the pipeline's schedules: entry");
+    if (given.jobName !== undefined && (typeof given.jobName !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(given.jobName))) throw new Error(`noteCommandsJob.jobName ${JSON.stringify(given.jobName)} is not an Azure Pipelines job name of letters, digits and _, not starting with a digit`);
+    return given.jobName !== undefined ? { jobName: given.jobName } : {};
+  }
   if (forge !== "gitlab") throw new Error(`noteCommandsJob names GitLab's note poll; on ${forge} the comment job (commentJob) answers comments`);
   const name = (what: string, v: unknown): string => {
     if (typeof v !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(v) || GITLAB_RESERVED.has(v)) throw new Error(`noteCommandsJob.${what} ${JSON.stringify(v)} is not a GitLab ${what === "stage" ? "stage" : "job"} name of letters, digits, _, . and -, and no GitLab keyword`);

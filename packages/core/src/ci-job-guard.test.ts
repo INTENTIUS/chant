@@ -6,7 +6,7 @@
 
 import { spawnSync } from "node:child_process";
 import { describe, expect, test } from "vitest";
-import { checkJob, describeJobGuard, JOB_GUARD_ENV, JOB_GUARD_JS, jobGuardSpec, jobSeen, opWaveJobLabel, parseJobGuardSpec, type JobGuardSpec } from "./ci-job-guard";
+import { checkJob, describeJobGuard, JOB_GUARD_AZURE_JS, JOB_GUARD_ENV, JOB_GUARD_JS, jobGuardSpec, jobSeen, opWaveJobLabel, parseJobGuardSpec, type JobGuardSpec } from "./ci-job-guard";
 import { CHANT_EXIT } from "./exit-codes";
 
 const jwt = (claims: Record<string, unknown>): string => `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
@@ -150,5 +150,31 @@ describe("the node -e program agrees with checkJob", () => {
 
   test("the program holds no single quote, so the shell line keeps it whole", () => {
     expect(JOB_GUARD_JS).not.toContain("'");
+  });
+});
+
+describe("the job guard on Azure Pipelines (#5350)", () => {
+  const spec = jobGuardSpec({ forge: "azure-devops", job: "wave 2 (prod) of deploy", environment: "prod", branches: ["main"], runner: "self-hosted" });
+  const run = (env: Record<string, string>) => spawnSync(process.execPath, ["-e", JOB_GUARD_AZURE_JS], { env: { PATH: process.env.PATH ?? "", [JOB_GUARD_ENV]: JSON.stringify(spec), ...env }, encoding: "utf-8" });
+
+  test("checks the branch and the deployment job's environment, and says the agent is not checked", async () => {
+    expect(spec).toEqual({ forge: "azure-devops", job: "wave 2 (prod) of deploy", forgeEnvironment: "prod", branches: ["main"] });
+    const ok = checkJob(spec, await jobSeen(spec, { BUILD_SOURCEBRANCH: "refs/heads/main", ENVIRONMENT_NAME: "prod" }));
+    expect(ok.problems).toEqual([]);
+    expect(ok.checked).toEqual(["forge environment prod", "ref refs/heads/main"]);
+    const wrong = checkJob(spec, await jobSeen(spec, { BUILD_SOURCEBRANCH: "refs/heads/grow" }));
+    expect(wrong.problems).toEqual(["forge environment: expected prod, found none", "ref: expected refs/heads/main, found refs/heads/grow"]);
+    // The program the step runs says the same.
+    expect(run({ BUILD_SOURCEBRANCH: "refs/heads/main", ENVIRONMENT_NAME: "prod" }).status).toBe(0);
+    const refused = run({ BUILD_SOURCEBRANCH: "refs/heads/grow", ENVIRONMENT_NAME: "prod" });
+    expect(refused.status).toBe(CHANT_EXIT.misplaced);
+    expect(refused.stderr).toContain("ref: expected refs/heads/main, found refs/heads/grow");
+    expect(JOB_GUARD_AZURE_JS).not.toContain("'");
+  });
+
+  test("refuses a default branch, a before-merge mode or a rest wave, which it cannot check there", () => {
+    expect(() => jobGuardSpec({ forge: "azure-devops", job: "j", branches: [], defaultBranch: true })).toThrow(/names no default branch/);
+    expect(() => jobGuardSpec({ forge: "azure-devops", job: "j", branches: ["main"], beforeMerge: { op: "o" } })).toThrow(/reads no decision/);
+    expect(parseJobGuardSpec(JSON.stringify(spec))).toEqual(spec);
   });
 });

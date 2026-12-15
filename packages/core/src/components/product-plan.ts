@@ -738,7 +738,8 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     const tradeSpec = own2 ? target?.trade : plan.trade;
     if (loginSpec && tradeSpec) throw new Error(`the product plan${name ? `'s target ${name}` : ""} gives both login and trade; the trade leaves no token for a login to read, so give one`);
     if (tradeSpec && tradedClouds(tradeSpec).length === 0) throw new Error(`the product plan${name ? `'s target ${name}` : ""} trades for no identity; give the trade a cloud`);
-    const login = loginSpec ? cloudLogin(forge, loginSpec) : undefined;
+    // #5350: the Azure Pipelines product pipeline refuses the product plan before this.
+    const login = loginSpec ? cloudLogin(forge as Exclude<ForgeKind, "azure-devops">, loginSpec) : undefined;
     const tradeTokens: Record<string, string> = tradeSpec ? Object.fromEntries(tradedClouds(tradeSpec).map((c) => [idTokenVar(c), tradeSpec[c]!.audience])) : {};
     const ownTokens = target?.idTokens ?? plan.idTokens;
     for (const [v, aud] of Object.entries(ownTokens ?? {})) {

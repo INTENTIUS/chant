@@ -38,7 +38,7 @@ describe("each forge's CI system defaults to its own", () => {
   });
 
   test("each CI system names the forge it serves when nothing names one", () => {
-    expect(CI_SYSTEMS.map(defaultForgeOf)).toEqual(["github", "gitlab", "forgejo", "github"]);
+    expect(CI_SYSTEMS.map(defaultForgeOf)).toEqual(["github", "gitlab", "forgejo", "azure-devops", "github"]);
   });
 });
 

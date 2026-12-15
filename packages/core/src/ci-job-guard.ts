@@ -23,12 +23,20 @@
  *                      at run time: GitLab's CI_DEFAULT_BRANCH, and on
  *                      GitHub and Forgejo CHANT_DEFAULT_BRANCH, which the
  *                      job sets from github.event.repository.default_branch.
+ *                      Azure Pipelines (#5350): ENVIRONMENT_NAME, which a
+ *                      deployment job sets.
  *   runner             GitLab: CI_RUNNER_TAGS holds each of the job's tags.
  *                      GitHub and Forgejo expose no labels, only whether the
  *                      runner is self-hosted: when the job's labels include
  *                      `self-hosted`, the token's runner_environment claim,
  *                      else RUNNER_ENVIRONMENT, is `self-hosted`. Neither
- *                      set: not checked.
+ *                      set: not checked. Azure Pipelines names the agent
+ *                      pool, not the agent's capabilities: not checked.
+ *
+ * On Azure Pipelines the ref is BUILD_SOURCEBRANCH, refs/heads/<branch>,
+ * and a spec with a default branch, a before-merge mode or a rest wave is
+ * refused when it is written: Azure Pipelines names no default branch, and
+ * the guard reads no decision there.
  *
  * The generated step runs {@link jobGuardLine}: `node -e` from `/`, as the
  * cloud trade does, so no file of the checkout is in reach and the guard
@@ -98,7 +106,7 @@ export const GITHUB_DEFAULT_BRANCH_ENV: Record<string, string> = { [JOB_DEFAULT_
 /** The audience of the token the guard requests on GitHub, which no cloud role should trust. */
 export const JOB_GUARD_AUDIENCE = "chant-check-job";
 
-export type JobGuardForge = "github" | "gitlab" | "forgejo";
+export type JobGuardForge = "github" | "gitlab" | "forgejo" | "azure-devops";
 
 /** Where a job is expected to run, as the step carries it. */
 export interface JobGuardSpec {
@@ -184,6 +192,18 @@ export interface JobGuardInput {
  * environment only in a job that may request a token; Forgejo never does.
  */
 export function jobGuardSpec(input: JobGuardInput): JobGuardSpec {
+  if (input.forge === "azure-devops") {
+    // #5350: Azure Pipelines names no default branch, and the guard reads no decision or follow-on record there.
+    if (input.defaultBranch === true) throw new Error(`${input.job}: the job guard on Azure Pipelines checks named branches only; the forge names no default branch at run time`);
+    if (input.beforeMerge || input.rest !== undefined) throw new Error(`${input.job}: the job guard on Azure Pipelines reads no decision on chant/lifecycle, so it takes no before-merge mode or rest wave`);
+    return {
+      forge: "azure-devops",
+      job: input.job,
+      ...(input.product && input.product !== "chant" ? { product: input.product } : {}),
+      ...(input.environment !== undefined ? { forgeEnvironment: input.environment } : {}),
+      branches: [...input.branches],
+    };
+  }
   const labels = input.runner === undefined ? [] : typeof input.runner === "string" ? [input.runner] : isRunnerGroup(input.runner) ? [...(input.runner.labels ?? [])] : [...input.runner];
   const readsEnvironment = input.forge === "gitlab" || (input.forge === "github" && input.idToken === true);
   return {
@@ -211,7 +231,7 @@ export function parseJobGuardSpec(raw: string | undefined): JobGuardSpec {
   }
   const o = v as Partial<JobGuardSpec> | null;
   if (!o || typeof o !== "object") throw new Error(`${JOB_GUARD_ENV} is not an object`);
-  if (o.forge !== "github" && o.forge !== "gitlab" && o.forge !== "forgejo") throw new Error(`${JOB_GUARD_ENV}.forge is ${JSON.stringify(o.forge)}; give github, gitlab or forgejo`);
+  if (o.forge !== "github" && o.forge !== "gitlab" && o.forge !== "forgejo" && o.forge !== "azure-devops") throw new Error(`${JOB_GUARD_ENV}.forge is ${JSON.stringify(o.forge)}; give github, gitlab, forgejo or azure-devops`);
   if (typeof o.job !== "string" || o.job === "") throw new Error(`${JOB_GUARD_ENV}.job names no job`);
   if (!Array.isArray(o.branches) || o.branches.some((b) => typeof b !== "string")) throw new Error(`${JOB_GUARD_ENV}.branches is not a list of branches`);
   if (o.defaultBranch !== undefined && o.defaultBranch !== true) throw new Error(`${JOB_GUARD_ENV}.defaultBranch is true or absent`);
@@ -316,6 +336,8 @@ export function checkJob(expect: JobGuardSpec, seen: JobSeen): JobGuardResult {
       else if (missing.length > 0) out.problems.push(`runner: expected tags ${want.join(", ")}, found ${have.length ? have.join(", ") : "none"}`);
       else out.checked.push(`runner tags ${want.join(", ")}`);
     }
+  } else if (expect.forge === "azure-devops") {
+    out.skipped.push("runner (Azure Pipelines names the agent pool, not the agent's labels)");
   } else if (expect.selfHosted) {
     if (seen.runnerEnvironment === undefined) out.skipped.push("runner (the runner says nothing about itself: no RUNNER_ENVIRONMENT)");
     else if (seen.runnerEnvironment !== "self-hosted") out.problems.push(`runner: expected self-hosted, found ${seen.runnerEnvironment}`);
@@ -373,6 +395,7 @@ export type LifecycleFileReader = (forge: JobGuardForge, env: NodeJS.ProcessEnv,
 
 /** The repository's git URL and the job token's basic credentials, as the guard fetches with them (#4984). */
 export function guardRemote(forge: JobGuardForge, env: NodeJS.ProcessEnv): { url: string; user: string; token: string } {
+  if (forge === "azure-devops") throw new Error("the job guard on Azure Pipelines reads nothing from chant/lifecycle");
   if (forge === "gitlab") {
     if (!env.CI_SERVER_URL || !env.CI_PROJECT_PATH) throw new Error("the job names no repository (no CI_SERVER_URL or CI_PROJECT_PATH)");
     return { url: `${env.CI_SERVER_URL.replace(/\/+$/, "")}/${env.CI_PROJECT_PATH}.git`, user: "gitlab-ci-token", token: env.CI_JOB_TOKEN ?? "" };
@@ -405,6 +428,10 @@ async function forgeSeen(expect: JobGuardSpec, env: NodeJS.ProcessEnv, fetchFn: 
   // #5032: the default branch, read only when the spec runs from it.
   const def = expect.defaultBranch ? env[defaultBranchVar(expect.forge)] : undefined;
   const defaultBranch = def !== undefined && def.trim() !== "" ? { defaultBranch: def.trim() } : {};
+  if (expect.forge === "azure-devops") {
+    // #5350: a deployment job names its environment; any other job runs in none.
+    return { forgeEnvironment: env.ENVIRONMENT_NAME || null, ...(env.BUILD_SOURCEBRANCH !== undefined ? { ref: env.BUILD_SOURCEBRANCH } : {}) };
+  }
   if (expect.forge === "gitlab") {
     return {
       ...defaultBranch,
@@ -516,7 +543,7 @@ const FOLLOW_ON_JS = [
  * branch, for a spec with `defaultBranch`; a job without it carries the
  * program as it was.
  */
-function jobGuardProgram(defaultBranch: boolean): string {
+function jobGuardProgram(defaultBranch: boolean, azure = false): string {
   const branchLines = defaultBranch
     ? [
         `const b=x.branches.filter((v)=>v!=="");const DV=x.forge==="gitlab"?"CI_DEFAULT_BRANCH":${JSON.stringify(JOB_DEFAULT_BRANCH_ENV)};const D=x.defaultBranch?String(E[DV]||"").trim():"";if(D!==""&&!b.includes(D))b.unshift(D);`,
@@ -529,13 +556,15 @@ function jobGuardProgram(defaultBranch: boolean): string {
   "const shown=(v)=>v===undefined||v===null||v===\"\"?\"none\":v;",
   `const fail=(m)=>{console.error("check-job: "+m);process.exit(${CHANT_EXIT.misplaced})};`,
   "let x;try{x=JSON.parse(E." + JOB_GUARD_ENV + "||\"\")}catch(e){fail(\"" + JOB_GUARD_ENV + " is not JSON\")}",
-  "if(!x||![\"github\",\"gitlab\",\"forgejo\"].includes(x.forge)||!Array.isArray(x.branches))fail(\"" + JOB_GUARD_ENV + " is not a guard spec\");",
+  // #5350: the Azure Pipelines program, apart so the others' programs stay as they were.
+  "if(!x||![" + (azure ? '\"azure-devops\"' : '\"github\",\"gitlab\",\"forgejo\"') + "].includes(x.forge)||!Array.isArray(x.branches))fail(\"" + JOB_GUARD_ENV + " is not a guard spec\");",
   'const tags=(r)=>{if(r===undefined)return undefined;const t=r.trim();if(t.startsWith("[")){try{const v=JSON.parse(t);if(Array.isArray(v))return v.map(String)}catch(e){}}return t===""?[]:t.split(",").map((s)=>s.trim()).filter((s)=>s!=="")};',
   'const claimsOf=(tok)=>{const p=tok.split(".")[1];if(!p)throw new Error("the forge\\u0027s OIDC token is not a JWT");const c=JSON.parse(Buffer.from(p.replace(/-/g,"+").replace(/_/g,"/"),"base64").toString("utf-8"));if(!c||typeof c!=="object")throw new Error("the forge\\u0027s OIDC token has no claims");return c};',
   ...BEFORE_MERGE_JS,
   ...FOLLOW_ON_JS,
   "async function seenOf(){",
   'if(x.forge==="gitlab")return foSeen(bmSeen({forgeEnvironment:E.CI_ENVIRONMENT_NAME||null,ref:E.CI_COMMIT_REF_NAME,refProtected:E.CI_COMMIT_REF_PROTECTED,runnerTags:tags(E.CI_RUNNER_TAGS)}));',
+  ...(azure ? ['if(x.forge==="azure-devops")return foSeen(bmSeen({forgeEnvironment:E.ENVIRONMENT_NAME||null,ref:E.BUILD_SOURCEBRANCH}));'] : []),
   "const s={ref:E.GITHUB_REF};let c;",
   'if(x.forge==="github"&&x.forgeEnvironment!==undefined){try{',
   'if(!E.ACTIONS_ID_TOKEN_REQUEST_URL||!E.ACTIONS_ID_TOKEN_REQUEST_TOKEN)throw new Error("the job may request no OIDC token (no ACTIONS_ID_TOKEN_REQUEST_URL); it needs the id-token: write permission");',
@@ -558,6 +587,7 @@ function jobGuardProgram(defaultBranch: boolean): string {
   "{const F=foProblems(x.rest,foRun,bmOn);P.push(...F.p);if(F.c){const G=!x.beforeMerge?[\"follow-on: this job names no op whose follow-on records it reads, so it admits no follow-on\"]:s.foErr!==undefined?[\"follow-on: the follow-on records on chant/lifecycle could not be read: \"+s.foErr]:foRecProblems(x.beforeMerge.op,foRun.wave,(bmOn?bmRun.head:foRun.commit)||\"\",bmOn?(bmRun.digest||\"\"):undefined,s.foRec);if(G.length)P.push(...G);else C.push(F.c)}}",
   'if(x.forge==="gitlab"){const w=x.runnerTags||[];if(w.length>0){const h=s.runnerTags;const miss=w.filter((t)=>!(h||[]).includes(t));',
   'if(h===undefined)P.push("runner: expected tags "+w.join(", ")+", and the job has no CI_RUNNER_TAGS");else if(miss.length>0)P.push("runner: expected tags "+w.join(", ")+", found "+(h.length?h.join(", "):"none"));else C.push("runner tags "+w.join(", "))}}',
+  ...(azure ? ['else if(x.forge==="azure-devops")S.push("runner (Azure Pipelines names the agent pool, not the agent\\u0027s labels)");'] : []),
   'else if(x.selfHosted){if(s.runnerEnvironment===undefined)S.push("runner (the runner says nothing about itself: no RUNNER_ENVIRONMENT)");else if(s.runnerEnvironment!=="self-hosted")P.push("runner: expected self-hosted, found "+s.runnerEnvironment);else C.push("self-hosted runner")}',
   'const at=(x.product||"chant")+" check-job: "+x.job;',
   'if(P.length>0){for(const p of P)console.error(at+": "+p);console.error(at+": this job does not run where the spec set it to run, so it stops before any credential is taken or code checked out");process.exit(' + CHANT_EXIT.misplaced + ")}",
@@ -572,13 +602,17 @@ export const JOB_GUARD_JS = jobGuardProgram(false);
 /** The same program for a spec with `defaultBranch` (#5032), which also reads the default branch. */
 export const JOB_GUARD_DEFAULT_BRANCH_JS = jobGuardProgram(true);
 
+/** The program for an Azure Pipelines job (#5350), which reads BUILD_SOURCEBRANCH and ENVIRONMENT_NAME. */
+export const JOB_GUARD_AZURE_JS = jobGuardProgram(false, true);
+
 /**
  * The shell line of the guard step: `node -e` from `/`, so no file of the
  * checkout is in reach. #5032: a spec with `defaultBranch` gets the program
  * that reads the default branch.
  */
-export function jobGuardLine(spec?: Pick<JobGuardSpec, "defaultBranch">): string {
-  return `(cd / && node -e '${spec?.defaultBranch ? JOB_GUARD_DEFAULT_BRANCH_JS : JOB_GUARD_JS}')`;
+export function jobGuardLine(spec?: Pick<JobGuardSpec, "defaultBranch"> & { forge?: JobGuardForge }): string {
+  const program = spec?.forge === "azure-devops" ? JOB_GUARD_AZURE_JS : spec?.defaultBranch ? JOB_GUARD_DEFAULT_BRANCH_JS : JOB_GUARD_JS;
+  return `(cd / && node -e '${program}')`;
 }
 
 /** How the guard's lines name an op-wave job: `wave 2 (prod) of deploy`, `share 1 of job group eu of wave 2 (prod) of deploy`. */

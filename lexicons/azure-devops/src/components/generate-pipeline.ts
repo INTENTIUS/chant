@@ -16,9 +16,11 @@
  *   record for the next. A wave that waits fails its job; approve it, then
  *   rerun the stage's failed jobs.
  *
- * The pull request loop (`prLoop`) posts its note, its statuses and its
- * replies through a forge client chant has for GitHub, GitLab and Forgejo,
- * and is refused by name.
+ * - The pull request loop (`prLoop`) is one pipeline that plans each pull
+ *   request in the run its build validation policy starts, posts the note
+ *   and status, records each merge, and with `noteCommands` polls the
+ *   threads for comment commands on a schedule (./generate-pr-pipeline.ts).
+ *   The loop's options with no Azure Pipelines form are refused by name.
  */
 
 import { resolveComponentGraph, type DriverComponent } from "@intentius/chant/components/driver";
@@ -28,6 +30,7 @@ import { CI_IMAGE, ciJobName, fillCommand } from "@intentius/chant/ci-jobs";
 import type { ComponentPipelineJob, ComponentPipelineOptions, ComponentPipelineResult } from "@intentius/chant/lexicon";
 import { emitPipelineYAML } from "../serializer";
 import { adoJob, adoName, adoPool, CHECKOUT_STEP, keepSteps, memberDir, scriptStep, takeSteps } from "./ado-jobs";
+import { azurePrLoopDoc, azurePrLoopJobs, azureRunners } from "./generate-pr-pipeline";
 
 /** The deploy pipeline's stages and jobs. */
 function deployDoc(components: DriverComponent[], env: string, options: ComponentPipelineOptions, image: string, dir: string | undefined): { stages: Array<Record<string, unknown>>; waveStages: string[]; jobs: ComponentPipelineJob[] } {
@@ -132,17 +135,33 @@ function gatedWaveDoc(components: DriverComponent[], env: string, options: Compo
 /**
  * `chant build --components --generate azure-devops`: the pipeline for a
  * component project. Throws for a dependency cycle or an unknown
- * dependency, as the other generators do, and for the pull request loop.
+ * dependency, as the other generators do.
  */
 export function generateAzureDevOpsPipeline(components: DriverComponent[], options: ComponentPipelineOptions = {}): ComponentPipelineResult {
   const env = options.env ?? "production";
   const image = options.image ?? CI_IMAGE;
   // Every graph is resolved first, so a cycle is refused whichever pipeline it is.
   resolveComponentGraph(components);
-  if (options.prLoop) {
-    throw new Error("--generate azure-devops writes no pull request loop: its plan note, statuses and comment replies go through a forge client chant has for GitHub, GitLab and Forgejo. Drop --pr-loop, or generate it for one of those");
-  }
   const dir = memberDir(options.member);
+  if (options.prLoop) {
+    if (options.gatedWaves || options.promoteTo !== undefined) throw new Error("--generate azure-devops writes the pull request loop on its own; drop --wave-gate and --promote-to with --pr-loop");
+    const loop = options.prLoop;
+    const jobs = azurePrLoopJobs(env, loop, options.member?.name);
+    const { doc, header, jobNames } = azurePrLoopDoc(jobs, {
+      env,
+      title: `chant pull request loop${options.member ? ` of member ${options.member.name}` : ""}, environment ${env}.`,
+      ...(loop.branch ? { branch: loop.branch } : {}),
+      image,
+      ...(options.beforeScript ? { beforeScript: options.beforeScript } : {}),
+      ...(options.extraScript ? { extraScript: options.extraScript } : {}),
+      ...(loop.engineSetup ? { engineSetup: loop.engineSetup } : {}),
+      ...(options.variables ? { variables: options.variables } : {}),
+      ...(dir ? { dir } : {}),
+      ...(options.azureDevOps ? { azureDevOps: options.azureDevOps } : {}),
+      ...azureRunners(loop),
+    });
+    return { yaml: emitPipelineYAML(doc, header), stages: jobNames, jobs: jobNames.map((j) => ({ jobName: j, component: "pull request loop", stage: j, needs: j === "plan_note" ? ["plan"] : [] })), env };
+  }
   let body: ReturnType<typeof deployDoc>;
   if (options.gatedWaves) {
     if (options.promoteTo !== undefined) throw new Error("a gated-wave pipeline has no promote job; drop --promote-to or --wave-gate");

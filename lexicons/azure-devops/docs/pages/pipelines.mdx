@@ -1,6 +1,6 @@
 ---
 title: "Azure Pipelines"
-description: "What chant writes for Azure DevOps: a pipeline per Op, an Op waves spec as stages, a component project's deploy, and the OIDC login, with what each generator refuses."
+description: "What chant writes for Azure DevOps: a pipeline per Op, an Op waves spec as stages, a component project's deploy, the pull request loop with its plan note and comment commands, and the OIDC login, with what each generator refuses."
 diataxis: reference
 order: 1
 ---
@@ -12,6 +12,7 @@ Three commands write Azure Pipelines files. Each file is added as a pipeline in 
 | `chant run --generate azure-devops` | One pipeline per Op that declares a trigger, in `.azure-pipelines/<op>.yml` |
 | `chant run --generate azure-devops --spec waves.json` | The Op waves spec as one pipeline, a stage per wave, in `.azure-pipelines/<name>.yml` |
 | `chant build --components --generate azure-devops` | A component project's deploy pipeline, or its gated-wave pipeline |
+| `chant build --components --pr-loop --generate azure-devops` | The pull request loop: plan, plan note, record on merge, and the comment-command poll |
 
 A workspace member's Op file is named `<member>-<op>.yml`. Its push trigger is filtered to the member's directory and the file itself, and its steps run in the member's directory.
 
@@ -35,10 +36,40 @@ Each wave is a stage that depends on the stage before. A wave with shares gets a
 - Every job pushes to `chant/lifecycle` with the job's token, so the build service needs Contribute on the repository.
 - The `notify` variables reach every command step from the pipeline variables of the same names. Set them as secret variables on the pipeline.
 - The pipeline runs on a push to the spec's branches, and by hand.
+- Every job starts with the job guard, before the checkout and any cloud trade. It stops a job that runs from a branch the spec does not name (`BUILD_SOURCEBRANCH`), and a deployment job that runs in another environment than its wave's (`ENVIRONMENT_NAME`), with exit 9. Azure Pipelines names the agent pool, not the agent's labels, so the runner is not checked.
 
 ## Components
 
 The deploy pipeline has a stage per wave of the component graph and a job per component, run by hand (`trigger: none`). A job hands its outputs to the jobs of the components that depend on it as a pipeline artifact. With `promoteTo`, the building jobs keep their archives and digests, and a last stage promotes the digests this run recorded. The gated-wave pipeline has a stage per wave, each running `chant components fan-out` for its wave and handing the attempt record to the next.
+
+## Pull request loop
+
+`--pr-loop` writes one pipeline. Each job runs for the reason Azure Pipelines started the run:
+
+| Run | Jobs |
+|---|---|
+| A pull request (`Build.Reason` is `PullRequest`) | `plan` checks out the merge commit without keeping a token, plans against its first parent (the target branch's tip), and keeps `.chant/pr` as an artifact. `plan_note` runs after it whatever it ended, checks out the target's tip, and posts the plan note and the plan status with the job's token. |
+| A push to the branch (`IndividualCI`, `BatchedCI`) | `record` records the merged change on `chant/lifecycle`. With `staleNotes`, `stale_notes` marks each open pull request's note posted against another commit of the branch stale. |
+| A schedule (`Schedule`), with `noteCommands` | `note_commands` reads the pull requests' threads for comment commands, every ten minutes. |
+
+Azure Repos runs a pipeline on a pull request from the target branch's build validation policy, never from the file's `pr:` section, so add the pipeline as the build validation of the branch policy on the target branch. Give the build service Contribute and Contribute to pull requests on the repository. A status check policy on the branch can require the plan status, `chant/plan`.
+
+The plan note is a pull request thread. chant keeps one thread per note, found again by the marker in its first comment, and edits that comment. The status goes on the head commit and on each active pull request at that head, since a branch policy's status check reads the pull request's statuses.
+
+An approval is a reviewer's vote: Approved (10) and Approved with suggestions (5) count, and Waiting for author (-5) or Rejected (-10) blocks. An author's vote never counts. With the forge rule, only a reviewer with Contribute on the repository counts. Azure DevOps keeps a vote across pushes unless the branch policy resets votes on new pushes, so turn that on to have a vote count for the commit it was cast on.
+
+A comment command comes from the threads, since Azure Pipelines starts no run on a comment. `note_commands` runs `chant components pr-notes --forge azure-devops`, which answers each new command from an identity with Contribute on the repository and records it on `chant/lifecycle`:
+
+- a plan comment on an open pull request runs its build validation again, by requeueing the build policy's evaluation;
+- an apply comment gets the sentence for a loop that records on merge, where a release deploys;
+- a reject comment is recorded when the product's words map a command onto reject;
+- every other command gets the words' reply for it.
+
+A product renders the same pipeline from its own words with `generateAzureDevOpsProductPipeline(env, options)` from `@intentius/chant-lexicon-azure-devops`. It takes the product pipeline's options (`productPipelineJobs`) and writes the plan, the plan note, the record, `staleNotes` and `noteCommands`, with `noteCommandsJob.jobName` naming the poll's job.
+
+A product that posts from its own job takes the client from `@intentius/chant/pr-forge-azure-devops`: `forgeFromAnyEnv("azure-devops")` reads the pipeline's variables and the token mapped in as `SYSTEM_ACCESSTOKEN`.
+
+The loop refuses by name the options it has no Azure Pipelines jobs for: an apply on merge or before merge, a wave gate, locks, the comment preview, an action job, a pull request environment, a cloud identity, environment sets, a control repo, evidence, a check job, the ref gate and agent facts. The product pipeline also refuses its waves, its comment job, its agent and commit jobs, and its own plan verb.
 
 ## Cloud login
 
@@ -61,9 +92,7 @@ The step maps `$(System.AccessToken)` into its environment and posts to the job'
 
 Each generator refuses by name what it cannot write for Azure Pipelines:
 
-- an Op's `findingMode` other than `report`, since chant has no Azure DevOps forge client to open an issue or comment on a pull request;
+- an Op's `findingMode` other than `report`, since the Azure DevOps client opens no work item and the Op pipeline comments on no pull request;
 - an Op's `agent`, `commit`, `reviewAgent`, `update` and `permissions`, a GitHub action in `setup`, a runner group, `build: "newest"` on a push trigger, and `cloud` on a pull request trigger;
 - an Op waves spec's `resume`, `control`, `defaultBranch`, a `respond` with `summary`, a `rest` wave, the `pr-review` and `pull-request` approvals, and `idTokens`;
-- the components pull request loop (`prLoop`), and a promote stage on the gated-wave pipeline.
-
-chant has no Azure DevOps forge client, so comment commands, the plan note on a pull request and pull request approvals are not available here, and the generated jobs carry no job guard.
+- the pull request loop's options listed under Pull request loop, and a promote stage on the gated-wave pipeline.

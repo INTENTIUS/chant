@@ -29,6 +29,7 @@ jobs:
               persistCredentials: true
             - script: |-
                 set -e
+                for v in TF_TOKEN; do eval "x=\"\${$v-}\""; case "$x" in '$('*')') unset "$v" ;; esac; done
                 chant run apply
               displayName: chant run apply
               env:

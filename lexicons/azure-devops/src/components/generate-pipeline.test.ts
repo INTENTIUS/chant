@@ -61,8 +61,8 @@ describe("chant build --components --generate azure-devops", () => {
     await expect(result.yaml).toMatchFileSnapshot("./__golden__/components-promote.azure-devops.yml");
   });
 
-  test("refuses the pull request loop by name, and a cycle as the other generators do", () => {
-    expect(() => generateAzureDevOpsPipeline(components, { prLoop: {} })).toThrow(/writes no pull request loop/);
+  test("refuses a pull request loop option with no Azure Pipelines form by name, and a cycle as the other generators do", () => {
+    expect(() => generateAzureDevOpsPipeline(components, { prLoop: { applyOnMerge: true } })).toThrow(/--generate azure-devops: .*applyOnMerge/);
     expect(() => generateAzureDevOpsPipeline([{ name: "a", dependsOn: ["b"], deploy: [] }, { name: "b", dependsOn: ["a"], deploy: [] }])).toThrow();
     expect(() => generateAzureDevOpsPipeline(components, { gatedWaves: { gate: "g" }, promoteTo: "prod" })).toThrow(/no promote job/);
   });

@@ -1,0 +1,105 @@
+# chant pull request loop, environment prod.
+# Add this file as a pipeline, and add a build validation policy on main that runs it: Azure Repos starts a pull request's run from that policy, not from the file.
+# The plan job checks out the pull request's merge commit and keeps no token; the plan_note job posts the note and status with the job's token from the target's tip.
+# Give the build service Contribute and Contribute to pull requests on the repository. A status check policy on the branch can require the plan status.
+
+trigger:
+  branches:
+    include:
+      - main
+pr: none
+variables:
+  CHANT_ENV: prod
+jobs:
+  - job: plan
+    displayName: Plan the pull request
+    condition: eq(variables['Build.Reason'], 'PullRequest')
+    pool:
+      vmImage: ubuntu-latest
+    container: node:22
+    steps:
+      - checkout: self
+        fetchDepth: 0
+      - script: |-
+          set -e
+          command -v tofu >/dev/null 2>&1 || (curl -fsSL https://get.opentofu.org/install-opentofu.sh -o /tmp/install-opentofu.sh && sh /tmp/install-opentofu.sh --install-method standalone)
+          BASE_SHA="$(git rev-parse --verify "HEAD^1^{commit}")" && export BASE_SHA
+          chant ci run plan --in-place --no-push --base "$BASE_SHA" --pr "$PR_NUMBER" --env prod --gate pr-apply --forge azure-devops
+        displayName: Plan
+        env:
+          PR_NUMBER: '$(System.PullRequest.PullRequestId)'
+      - script: |-
+          set -e
+          d="$(Agent.TempDirectory)/chant-keep/chant-pr-report"
+          mkdir -p "$d"
+          touch "$d/.chant-keep"
+          for p in .chant/pr; do
+            if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+          done
+        displayName: Gather the plan report
+        condition: always()
+      - task: PublishPipelineArtifact@1
+        displayName: Keep the plan report
+        condition: always()
+        inputs:
+          targetPath: '$(Agent.TempDirectory)/chant-keep/chant-pr-report'
+          artifact: chant-pr-report-$(System.JobAttempt)
+  - job: plan_note
+    displayName: Post the plan note and status
+    dependsOn:
+      - plan
+    condition: and(always(), eq(variables['Build.Reason'], 'PullRequest'))
+    pool:
+      vmImage: ubuntu-latest
+    container: node:22
+    variables:
+      PLAN_RESULT: '$[ dependencies.plan.result ]'
+    steps:
+      - checkout: self
+        fetchDepth: 0
+      - script: |-
+          set -e
+          git checkout --quiet --detach "HEAD^1"
+        displayName: Check out the target branch's tip
+      - task: DownloadPipelineArtifact@2
+        displayName: Download the plan report
+        inputs:
+          buildType: current
+          targetPath: '$(Agent.TempDirectory)/chant-take'
+      - script: |-
+          set -e
+          for b in chant-pr-report; do
+            d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+            if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+          done
+        displayName: Take the plan report
+      - script: |-
+          set -e
+          command -v tofu >/dev/null 2>&1 || (curl -fsSL https://get.opentofu.org/install-opentofu.sh -o /tmp/install-opentofu.sh && sh /tmp/install-opentofu.sh --install-method standalone)
+          case "$PLAN_RESULT" in Succeeded|SucceededWithIssues) PLAN_RESULT=success ;; Failed) PLAN_RESULT=failure ;; Canceled) PLAN_RESULT=cancelled ;; *) PLAN_RESULT=skipped ;; esac; export PLAN_RESULT
+          chant components pr-post --pr "$PR_NUMBER" --head "$HEAD_SHA" --env prod --output .chant/pr --forge azure-devops --result "$PLAN_RESULT"
+        displayName: Post the plan note
+        env:
+          PR_NUMBER: '$(System.PullRequest.PullRequestId)'
+          HEAD_SHA: '$(System.PullRequest.SourceCommitId)'
+          SYSTEM_ACCESSTOKEN: '$(System.AccessToken)'
+  - job: record
+    displayName: Record the merged change
+    condition: in(variables['Build.Reason'], 'IndividualCI', 'BatchedCI')
+    pool:
+      vmImage: ubuntu-latest
+    container: node:22
+    steps:
+      - checkout: self
+        fetchDepth: 0
+        persistCredentials: true
+      - script: |-
+          set -e
+          for v in CHANT_RUNNER_KEY; do eval "x=\"\${$v-}\""; case "$x" in '$('*')') unset "$v" ;; esac; done
+          command -v tofu >/dev/null 2>&1 || (curl -fsSL https://get.opentofu.org/install-opentofu.sh -o /tmp/install-opentofu.sh && sh /tmp/install-opentofu.sh --install-method standalone)
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then git fetch origin "main" && BASE_SHA="$(git merge-base FETCH_HEAD "$BUILD_SOURCEVERSION")"; if [ "$BASE_SHA" = "$BUILD_SOURCEVERSION" ]; then BASE_SHA="$(git rev-parse --verify --quiet "$BUILD_SOURCEVERSION^" || echo 4b825dc642cb6eb9a060e54bf8d69288fbee4904)"; fi; fi; export BASE_SHA
+          chant ci run record --in-place --base "$BASE_SHA" --env prod --gate pr-apply --forge azure-devops --branch "main"
+        displayName: Record
+        env:
+          CHANT_RUNNER_KEY: '$(CHANT_RUNNER_KEY)'
+          SYSTEM_ACCESSTOKEN: '$(System.AccessToken)'

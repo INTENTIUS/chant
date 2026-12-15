@@ -7,15 +7,22 @@
  * that answers it (`../../ci-note-commands.ts`). The flags name the jobs the
  * pipeline has, as `chant build --pr-loop --note-commands` wrote them. Each
  * answered note is recorded on `chant/lifecycle`.
+ *
+ * `--forge azure-devops` (#5350): Azure Pipelines starts no run on a
+ * comment either, so a scheduled run of the target branch reads the pull
+ * requests' threads the same way, answers a command from an identity with
+ * Contribute on the repository, and for a plan comment runs the pull
+ * request's build validation again (`azureNoteRuns`).
  */
 
 import { resolve } from "node:path";
 import { activeProductWords } from "../../ci-product-words";
-import { chantNoteRuns, gitlabPipelines, ledgerNoteLog, pollNoteCommands } from "../../ci-note-commands";
+import { AZURE_DEVOPS_ROLES, azureDevOpsPipelines, azureNoteRuns, chantNoteRuns, gitlabPipelines, ledgerNoteLog, pollNoteCommands } from "../../ci-note-commands";
 import { COMMENT_JOBS_ENV, type CommentJobs } from "../../ci-comment-commands";
 import { beforeMergeDeps, commentJobsFromEnv } from "./pr-comment";
 import { forgeFromEnv, forgeTargetFromEnv, type PrForge } from "../../pr-forge";
 import { forgeReadsFor } from "../../pr-forge-reads";
+import { azureForgeClient, azureForgeTarget } from "../../pr-forge-azure-devops";
 import { formatError, formatInfo, formatWarning } from "../format";
 import type { CommandContext } from "../registry";
 
@@ -26,7 +33,8 @@ const fail = (message: string): number => {
 
 export async function runComponentsPrNotes(ctx: CommandContext): Promise<number> {
   const { args } = ctx;
-  if (args.forge !== "gitlab") return fail("pr-notes polls GitLab's merge request notes: --forge gitlab (GitHub and Forgejo start a workflow on a comment)");
+  if (args.forge === "azure-devops") return runAzurePrNotes(ctx);
+  if (args.forge !== "gitlab") return fail("pr-notes polls GitLab's merge request notes and Azure DevOps's pull request threads: --forge gitlab or --forge azure-devops (GitHub and Forgejo start a workflow on a comment)");
   const env = process.env;
   const base = args.branch ?? env.CI_DEFAULT_BRANCH;
   if (!base) return fail("pr-notes needs the target branch: --branch <name>, or CI_DEFAULT_BRANCH in the environment");
@@ -83,9 +91,14 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
         }
       : {}),
   });
+  return report(polled, (mr) => `!${mr}`);
+}
+
+/** Print the poll's outcomes; 1 when any failed. */
+function report(polled: Awaited<ReturnType<typeof pollNoteCommands>>, at: (mr: number) => string): number {
   let failed = polled.fail !== undefined;
   for (const o of polled.outcomes) {
-    const line = `pr-notes: !${o.mr} note ${o.note}: ${o.reason}`;
+    const line = `pr-notes: ${at(o.mr)} note ${o.note}: ${o.reason}`;
     if (o.fail) {
       failed = true;
       console.error(formatWarning({ message: line }));
@@ -94,4 +107,40 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
   if (polled.fail) console.error(formatError({ message: `pr-notes: ${polled.fail}` }));
   if (polled.outcomes.length === 0 && !polled.fail) console.error(formatInfo("pr-notes: no new command"));
   return failed ? 1 : 0;
+}
+
+/** `--forge azure-devops` (#5350): the pull requests' threads, read on a schedule. */
+async function runAzurePrNotes(ctx: CommandContext): Promise<number> {
+  const { args } = ctx;
+  if (args.previewComment || args.applyBeforeMerge || args.applyOnMerge || args.locks) return fail("pr-notes --forge azure-devops answers the plan and reject comments of a loop that records on merge; it takes no --preview-comment, --apply-before-merge, --apply-on-merge or --locks");
+  const env = process.env;
+  let forge: PrForge;
+  let target: ReturnType<typeof forgeTargetFromEnv>;
+  try {
+    target = azureForgeTarget(env, { kind: "azure-devops" });
+    forge = azureForgeClient(target);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+  const base = args.branch ?? (await forge.defaultBranch?.().catch(() => undefined));
+  if (!base) return fail("pr-notes needs the target branch: --branch <name>");
+  const cwd = resolve(".");
+  const { fetchLifecycle } = await import("../../lifecycle/git");
+  await fetchLifecycle({ cwd });
+  const words = activeProductWords();
+  const { commentRejectFromEnv } = await import("../../ci-comment-reject");
+  const reject = await commentRejectFromEnv(words, env, cwd);
+  const at = target.repo.lastIndexOf("/");
+  const polled = await pollNoteCommands({
+    reads: forgeReadsFor(target),
+    forge,
+    pipelines: azureDevOpsPipelines({ collectionUri: target.apiBase, project: target.repo.slice(0, at), repository: target.repo.slice(at + 1), token: target.token }),
+    words,
+    base,
+    roles: AZURE_DEVOPS_ROLES,
+    runs: azureNoteRuns(reject ? { reject } : {}),
+    log: ledgerNoteLog({ cwd }),
+    env,
+  });
+  return report(polled, (mr) => `pull request ${mr}`);
 }
