@@ -1,0 +1,35 @@
+# chant Op apply: add this file as a pipeline in Azure DevOps.
+# It runs on each push to main, release.
+# Its job is a deployment to the environment prod; give the environment the approvals and checks that hold it.
+
+trigger:
+  branches:
+    include:
+      - main
+      - release
+pr: none
+variables:
+  CHANT_LOG: info
+jobs:
+  - deployment: apply
+    displayName: chant run apply
+    pool:
+      name: linux-pool
+      demands:
+        - docker
+    container: node:22
+    environment: prod
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - download: none
+            - checkout: self
+              fetchDepth: 0
+              persistCredentials: true
+            - script: |-
+                set -e
+                chant run apply
+              displayName: chant run apply
+              env:
+                TF_TOKEN: '$(TF_TOKEN)'

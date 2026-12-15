@@ -1,0 +1,19 @@
+# Nightly drift check.
+# Add this file as a pipeline once.
+
+trigger: none
+pr: none
+schedules:
+  - cron: '0 3 * * *'
+    displayName: nightly
+    branches:
+      include:
+        - main
+    always: true
+pool:
+  vmImage: ubuntu-latest
+steps:
+  - checkout: self
+    fetchDepth: 0
+  - script: npx chant run drift
+    displayName: chant run drift

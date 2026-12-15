@@ -126,6 +126,8 @@ const PIPELINE_DIRS: Record<string, string> = {
   gitlab: ".gitlab/ci",
   // #5189: a Prow job config, which the installation's job_config_path names.
   prow: "prow",
+  // #5350: Azure Pipelines reads a pipeline from any path; each file is added as a pipeline once.
+  "azure-devops": ".azure-pipelines",
 };
 
 /** The directory a forge's generated files go in for a member, relative to the repository root, or undefined for a forge chant doesn't know. */

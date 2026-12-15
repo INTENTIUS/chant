@@ -118,7 +118,7 @@ export async function generateOpsPipeline(
   if (!plugin?.generateOpPipeline) {
     return {
       success: false,
-      error: `Lexicon "${lexicon}" does not support Op generate mode (no generateOpPipeline). GitLab, GitHub, Forgejo and Prow are supported today.`,
+      error: `Lexicon "${lexicon}" does not support Op generate mode (no generateOpPipeline). GitLab, GitHub, Forgejo, Prow and Azure DevOps are supported today.`,
     };
   }
 
@@ -167,7 +167,7 @@ export async function generateOpWavesPipeline(
   if (!plugin?.generateOpWavesPipeline) {
     return {
       success: false,
-      error: `Lexicon "${lexicon}" does not render Op waves (no generateOpWavesPipeline). GitLab, GitHub, and Forgejo do.`,
+      error: `Lexicon "${lexicon}" does not render Op waves (no generateOpWavesPipeline). GitLab, GitHub, Forgejo and Azure DevOps do.`,
     };
   }
   try {

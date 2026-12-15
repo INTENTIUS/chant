@@ -1,0 +1,43 @@
+# chant Op apply of member billing: add this file as a pipeline in Azure DevOps.
+# It runs on each push to main.
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - services/billing
+      - .azure-pipelines/billing-apply.yml
+pr: none
+jobs:
+  - job: apply
+    displayName: chant run apply
+    pool:
+      vmImage: ubuntu-latest
+    container: node:22
+    steps:
+      - checkout: self
+        fetchDepth: 0
+        persistCredentials: true
+      - script: |-
+          set -e
+          chant run apply
+        displayName: chant run apply
+        workingDirectory: '$(Build.SourcesDirectory)/services/billing'
+      - script: |-
+          set -e
+          d="$(Agent.TempDirectory)/chant-keep/billing-apply-report"
+          mkdir -p "$d"
+          touch "$d/.chant-keep"
+          for p in services/billing/out/report.json; do
+            if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+          done
+        displayName: Gather the report files
+        condition: always()
+      - task: PublishPipelineArtifact@1
+        displayName: Keep the report files
+        condition: always()
+        inputs:
+          targetPath: '$(Agent.TempDirectory)/chant-keep/billing-apply-report'
+          artifact: billing-apply-report-$(System.JobAttempt)

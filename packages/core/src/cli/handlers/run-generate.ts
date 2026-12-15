@@ -42,6 +42,8 @@ export const DEFAULT_OP_PIPELINE_DIRS: Record<string, string> = {
   gitlab: ".",
   // #5189: one job config holding every Op's job.
   prow: "prow",
+  // #5350: an Azure Pipelines file per Op, each added as a pipeline once.
+  "azure-devops": ".azure-pipelines",
 };
 
 /** The first line of every file this command writes. */

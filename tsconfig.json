@@ -51,6 +51,12 @@
       "@intentius/chant-lexicon-azure/*": [
         "./lexicons/azure/src/*"
       ],
+      "@intentius/chant-lexicon-azure-devops": [
+        "./lexicons/azure-devops/src/index.ts"
+      ],
+      "@intentius/chant-lexicon-azure-devops/*": [
+        "./lexicons/azure-devops/src/*"
+      ],
       "@intentius/chant-lexicon-cedar": [
         "./lexicons/cedar/src/index.ts"
       ],

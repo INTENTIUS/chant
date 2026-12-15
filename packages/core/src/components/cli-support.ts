@@ -262,7 +262,7 @@ export async function computeComponentGraph(
   }
 }
 
-/** A generate-mode target lexicon name — any lexicon whose plugin implements `generateComponentPipeline` (gitlab, github, forgejo and prow today). */
+/** A generate-mode target lexicon name — any lexicon whose plugin implements `generateComponentPipeline` (gitlab, github, forgejo, prow and azure-devops today). */
 export type GenerateLexicon = string;
 
 /**
@@ -351,7 +351,7 @@ export async function generateComponentsPipeline(
   if (!plugin?.generateComponentPipeline) {
     return {
       success: false,
-      error: `Lexicon "${lexicon}" does not support generate mode (no generateComponentPipeline). GitLab, GitHub, Forgejo and Prow are supported today.`,
+      error: `Lexicon "${lexicon}" does not support generate mode (no generateComponentPipeline). GitLab, GitHub, Forgejo, Prow and Azure DevOps are supported today.`,
     };
   }
 

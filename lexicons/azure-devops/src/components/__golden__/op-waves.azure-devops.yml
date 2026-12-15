@@ -1,0 +1,283 @@
+# chant Op waves "migrations": one stage per wave, each depending on the one before. Add this file as a pipeline in Azure DevOps.
+# It runs on each push to main, and by hand.
+# A wave that waits at its gate exits 3 and stops the waves after it; approve the digest it prints, then rerun the stage's failed jobs.
+# A job whose runs failed exits 1 and ends partially succeeded, and the waves after it run what does not depend on those runs.
+# Every job pushes to chant/lifecycle with the job's token: give the build service Contribute on the repository.
+# Deployment jobs run in the environments production; their approvals and checks hold a job before chant's gate.
+# Set the pipeline variables CHANT_WEBHOOK_URL, CHANT_WEBHOOK_KEY, SLACK_WEBHOOK_URL, as secrets, for the notifications.
+
+trigger:
+  branches:
+    include:
+      - main
+pr: none
+stages:
+  - stage: wave_1_dev
+    displayName: wave 1 (dev)
+    dependsOn: []
+    jobs:
+      - job: wave_1_dev
+        displayName: Plan, gate and apply wave 1 (dev)
+        pool:
+          name: dev-pool
+        container: node:22
+        timeoutInMinutes: 180
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - script: |-
+              set -e
+              code=0
+              chant run wave --spec waves.json --wave 1 || code=$?
+              if [ "$code" -eq 1 ]; then
+                echo "##vso[task.complete result=SucceededWithIssues;]a run of this wave failed; the waves after it run what does not depend on it"
+                exit 0
+              fi
+              exit "$code"
+            displayName: Plan, gate and apply wave 1 (dev)
+            env:
+              CHANT_WEBHOOK_URL: '$(CHANT_WEBHOOK_URL)'
+              CHANT_WEBHOOK_KEY: '$(CHANT_WEBHOOK_KEY)'
+              SLACK_WEBHOOK_URL: '$(SLACK_WEBHOOK_URL)'
+              CHANT_LOCK_WAIT: '10500'
+          - script: |-
+              set -e
+              d="$(Agent.TempDirectory)/chant-keep/migrations-wave-1-dev-outcome"
+              mkdir -p "$d"
+              touch "$d/.chant-keep"
+              for p in .chant/op-waves/migrations/outcomes/outcome-wave-1.json; do
+                if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+              done
+            displayName: Gather the job's outcome
+            condition: always()
+          - task: PublishPipelineArtifact@1
+            displayName: Keep the job's outcome
+            condition: always()
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/chant-keep/migrations-wave-1-dev-outcome'
+              artifact: migrations-wave-1-dev-outcome-$(System.JobAttempt)
+  - stage: wave_2_prod
+    displayName: wave 2 (prod)
+    dependsOn:
+      - wave_1_dev
+    jobs:
+      - job: wave_2_prod_decide
+        displayName: Plan wave 2 (prod) and decide its gate
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        timeoutInMinutes: 180
+        variables:
+          STAGE: apply
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: true
+          - task: DownloadPipelineArtifact@2
+            displayName: Download the earlier jobs' outcomes
+            inputs:
+              buildType: current
+              targetPath: '$(Agent.TempDirectory)/chant-take'
+          - script: |-
+              set -e
+              for b in migrations-wave-1-dev-outcome; do
+                d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+              done
+            displayName: Take the earlier jobs' outcomes
+          - script: |-
+              set -e
+              code=0
+              chant run wave --spec waves.json --wave 2 --decide || code=$?
+              if [ "$code" -eq 1 ]; then
+                echo "##vso[task.complete result=SucceededWithIssues;]a run of this wave failed; the waves after it run what does not depend on it"
+                exit 0
+              fi
+              exit "$code"
+            displayName: Plan wave 2 (prod) and decide its gate
+            env:
+              CHANT_WEBHOOK_URL: '$(CHANT_WEBHOOK_URL)'
+              CHANT_WEBHOOK_KEY: '$(CHANT_WEBHOOK_KEY)'
+              SLACK_WEBHOOK_URL: '$(SLACK_WEBHOOK_URL)'
+              CHANT_LOCK_WAIT: '10500'
+          - script: |-
+              set -e
+              d="$(Agent.TempDirectory)/chant-keep/migrations-wave-2-decision"
+              mkdir -p "$d"
+              touch "$d/.chant-keep"
+              for p in .chant/op-waves/migrations/wave-2.json; do
+                if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+              done
+            displayName: Gather wave 2's decision
+            condition: always()
+          - task: PublishPipelineArtifact@1
+            displayName: Keep wave 2's decision
+            condition: always()
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/chant-keep/migrations-wave-2-decision'
+              artifact: migrations-wave-2-decision-$(System.JobAttempt)
+          - script: |-
+              set -e
+              d="$(Agent.TempDirectory)/chant-keep/migrations-wave-2-prod-decide-outcome"
+              mkdir -p "$d"
+              touch "$d/.chant-keep"
+              for p in .chant/op-waves/migrations/outcomes/outcome-wave-2.json; do
+                if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+              done
+            displayName: Gather the job's outcome
+            condition: always()
+          - task: PublishPipelineArtifact@1
+            displayName: Keep the job's outcome
+            condition: always()
+            inputs:
+              targetPath: '$(Agent.TempDirectory)/chant-keep/migrations-wave-2-prod-decide-outcome'
+              artifact: migrations-wave-2-prod-decide-outcome-$(System.JobAttempt)
+      - deployment: wave_2_prod_share_1
+        displayName: Apply share 1 of wave 2 (prod)
+        dependsOn:
+          - wave_2_prod_decide
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        timeoutInMinutes: 180
+        variables:
+          STAGE: apply
+        environment: production
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: none
+                - checkout: self
+                  fetchDepth: 0
+                  persistCredentials: true
+                - task: DownloadPipelineArtifact@2
+                  displayName: Download the earlier jobs' outcomes
+                  inputs:
+                    buildType: current
+                    targetPath: '$(Agent.TempDirectory)/chant-take'
+                - script: |-
+                    set -e
+                    for b in migrations-wave-1-dev-outcome; do
+                      d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                      if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+                    done
+                  displayName: Take the earlier jobs' outcomes
+                - task: DownloadPipelineArtifact@2
+                  displayName: Download wave 2's decision
+                  inputs:
+                    buildType: current
+                    targetPath: '$(Agent.TempDirectory)/chant-take'
+                - script: |-
+                    set -e
+                    for b in migrations-wave-2-decision; do
+                      d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                      if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+                    done
+                  displayName: Take wave 2's decision
+                - script: |-
+                    set -e
+                    code=0
+                    chant run wave --spec waves.json --wave 2 --share 1 || code=$?
+                    if [ "$code" -eq 1 ]; then
+                      echo "##vso[task.complete result=SucceededWithIssues;]a run of this wave failed; the waves after it run what does not depend on it"
+                      exit 0
+                    fi
+                    exit "$code"
+                  displayName: Apply share 1 of wave 2 (prod)
+                  env:
+                    CHANT_WEBHOOK_URL: '$(CHANT_WEBHOOK_URL)'
+                    CHANT_WEBHOOK_KEY: '$(CHANT_WEBHOOK_KEY)'
+                    SLACK_WEBHOOK_URL: '$(SLACK_WEBHOOK_URL)'
+                    CHANT_LOCK_WAIT: '10500'
+                - script: |-
+                    set -e
+                    d="$(Agent.TempDirectory)/chant-keep/migrations-wave-2-prod-share-1-outcome"
+                    mkdir -p "$d"
+                    touch "$d/.chant-keep"
+                    for p in .chant/op-waves/migrations/outcomes/outcome-wave-2-share-1.json; do
+                      if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+                    done
+                  displayName: Gather the job's outcome
+                  condition: always()
+                - task: PublishPipelineArtifact@1
+                  displayName: Keep the job's outcome
+                  condition: always()
+                  inputs:
+                    targetPath: '$(Agent.TempDirectory)/chant-keep/migrations-wave-2-prod-share-1-outcome'
+                    artifact: migrations-wave-2-prod-share-1-outcome-$(System.JobAttempt)
+      - deployment: wave_2_prod_share_2
+        displayName: Apply share 2 of wave 2 (prod)
+        dependsOn:
+          - wave_2_prod_decide
+        pool:
+          vmImage: ubuntu-latest
+        container: node:22
+        timeoutInMinutes: 180
+        variables:
+          STAGE: apply
+        environment: production
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: none
+                - checkout: self
+                  fetchDepth: 0
+                  persistCredentials: true
+                - task: DownloadPipelineArtifact@2
+                  displayName: Download the earlier jobs' outcomes
+                  inputs:
+                    buildType: current
+                    targetPath: '$(Agent.TempDirectory)/chant-take'
+                - script: |-
+                    set -e
+                    for b in migrations-wave-1-dev-outcome; do
+                      d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                      if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+                    done
+                  displayName: Take the earlier jobs' outcomes
+                - task: DownloadPipelineArtifact@2
+                  displayName: Download wave 2's decision
+                  inputs:
+                    buildType: current
+                    targetPath: '$(Agent.TempDirectory)/chant-take'
+                - script: |-
+                    set -e
+                    for b in migrations-wave-2-decision; do
+                      d="$(ls -d "$(Agent.TempDirectory)/chant-take/$b"-* 2>/dev/null | grep -E "/$b-[0-9]+$" | sort -V | tail -n 1 || true)"
+                      if [ -n "$d" ]; then tar -C "$d" --exclude=./.chant-keep -cf - . | tar -xf -; fi
+                    done
+                  displayName: Take wave 2's decision
+                - script: |-
+                    set -e
+                    code=0
+                    chant run wave --spec waves.json --wave 2 --share 2 || code=$?
+                    if [ "$code" -eq 1 ]; then
+                      echo "##vso[task.complete result=SucceededWithIssues;]a run of this wave failed; the waves after it run what does not depend on it"
+                      exit 0
+                    fi
+                    exit "$code"
+                  displayName: Apply share 2 of wave 2 (prod)
+                  env:
+                    CHANT_WEBHOOK_URL: '$(CHANT_WEBHOOK_URL)'
+                    CHANT_WEBHOOK_KEY: '$(CHANT_WEBHOOK_KEY)'
+                    SLACK_WEBHOOK_URL: '$(SLACK_WEBHOOK_URL)'
+                    CHANT_LOCK_WAIT: '10500'
+                - script: |-
+                    set -e
+                    d="$(Agent.TempDirectory)/chant-keep/migrations-wave-2-prod-share-2-outcome"
+                    mkdir -p "$d"
+                    touch "$d/.chant-keep"
+                    for p in .chant/op-waves/migrations/outcomes/outcome-wave-2-share-2.json; do
+                      if [ -e "$p" ]; then cp -R --parents "$p" "$d/"; fi
+                    done
+                  displayName: Gather the job's outcome
+                  condition: always()
+                - task: PublishPipelineArtifact@1
+                  displayName: Keep the job's outcome
+                  condition: always()
+                  inputs:
+                    targetPath: '$(Agent.TempDirectory)/chant-keep/migrations-wave-2-prod-share-2-outcome'
+                    artifact: migrations-wave-2-prod-share-2-outcome-$(System.JobAttempt)

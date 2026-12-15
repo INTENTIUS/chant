@@ -148,7 +148,7 @@ The `--sandbox` flag always wins over `build.sandbox` when both are present.
 
 ## Generate mode: CI pipelines from components
 
-`--components --generate <lexicon>` switches the build to the component discovery path. It reads every `*.component.ts` under the path and orders them by `dependsOn` into waves. Then the named lexicon's `generateComponentPipeline` renders those waves as CI stages and jobs. The forge lexicons implement it for GitHub Actions, GitLab CI and Forgejo Actions. The prow lexicon implements it too, and writes a [Prow job config](#prow-job-config). Naming any other lexicon fails with a message saying so.
+`--components --generate <lexicon>` switches the build to the component discovery path. It reads every `*.component.ts` under the path and orders them by `dependsOn` into waves. Then the named lexicon's `generateComponentPipeline` renders those waves as CI stages and jobs. The forge lexicons implement it for GitHub Actions, GitLab CI and Forgejo Actions. The prow lexicon implements it too, and writes a [Prow job config](#prow-job-config). The azure-devops lexicon writes the deploy and gated-wave pipelines for Azure Pipelines, and refuses `--pr-loop` ([Azure Pipelines](/chant/lexicons/azure-devops/pipelines/)). Naming any other lexicon fails with a message saying so.
 
 A component whose `enabled` is `false` under the bound parameters gets no job, and no other job needs it. These are the components [`chant run --components all`](/chant/cli/run/#run---components-nameallabc) runs, and a component that depends on a disabled one keeps its job with that dependency dropped.
 

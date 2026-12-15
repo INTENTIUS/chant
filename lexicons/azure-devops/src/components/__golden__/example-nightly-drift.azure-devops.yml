@@ -1,0 +1,24 @@
+# Nightly drift check: add this file as a pipeline in Azure DevOps.
+
+trigger: none
+pr: none
+schedules:
+  - cron: '0 3 * * *'
+    displayName: nightly drift check
+    branches:
+      include:
+        - main
+    always: true
+pool:
+  vmImage: ubuntu-latest
+steps:
+  - checkout: self
+    fetchDepth: 0
+  - task: NodeTool@0
+    displayName: Use Node 22
+    inputs:
+      versionSpec: '22.x'
+  - script: npm ci
+    displayName: Install
+  - script: npx chant run drift
+    displayName: chant run drift

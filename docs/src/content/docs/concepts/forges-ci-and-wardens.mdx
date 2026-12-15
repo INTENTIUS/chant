@@ -30,7 +30,7 @@ The chant-native git forge has no forge API, so a warden would have nothing to r
 
 ## Cloud-native CI services
 
-Today these services are declared as resources through the aws and gcp lexicons ([lexicons](/chant/lexicons/overview/)). chant does not render its pull-request or release pipeline for CodePipeline or Cloud Build, and it does not render one for Azure DevOps.
+Today these services are declared as resources through the aws and gcp lexicons ([lexicons](/chant/lexicons/overview/)). chant does not render its pull-request or release pipeline for CodePipeline or Cloud Build. For Azure DevOps it renders the pipelines of Ops and components with `--generate azure-devops` ([Azure Pipelines](/chant/lexicons/azure-devops/pipelines/)), and no pull-request or release pipeline.
 
 ## Pipelines, policy and resources are values in one estate
 

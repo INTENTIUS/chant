@@ -678,6 +678,25 @@ export interface ComponentPipelineOptions {
   forgeRepo?: string;
   /** Where the Prow jobs run and the Secrets they read (#5189). The prow generator alone reads it. */
   prow?: ProwPipelineSettings;
+  /** The agent pool and the service connections of the Azure Pipelines jobs (#5350). The azure-devops generator alone reads it. */
+  azureDevOps?: AzureDevOpsPipelineSettings;
+}
+
+/**
+ * The Azure Pipelines side of a generated pipeline (#5350). A job runs in
+ * `pool` unless a runner names another, and a job that trades for a cloud
+ * identity requests its OIDC token for the cloud's service connection.
+ */
+export interface AzureDevOpsPipelineSettings {
+  /** The agent pool every job runs in when no runner names one: a pool's `name` with its `demands`, or a Microsoft-hosted `vmImage`. Default `vmImage: ubuntu-latest`. */
+  pool?: { name: string; demands?: string[] } | { vmImage: string };
+  /**
+   * The service connection a job requests its OIDC token for, per cloud it
+   * trades for: the connection's id, a GUID. The token is issued for that
+   * connection, so the cloud's trust names its subject. A job that trades
+   * for a cloud with no connection here is refused.
+   */
+  serviceConnections?: Partial<Record<"aws" | "gcp" | "azure" | "pulumi", string>>;
 }
 
 /**
@@ -1181,7 +1200,7 @@ export interface OpPipelineResult {
  * of the spec file the jobs read.
  */
 export interface OpWavesPipelineOptions
-  extends Pick<ComponentPipelineOptions, "image" | "beforeScript" | "extraScript" | "variables" | "opsStage" | "opsFileName" | "runGroup"> {
+  extends Pick<ComponentPipelineOptions, "image" | "beforeScript" | "extraScript" | "variables" | "opsStage" | "opsFileName" | "runGroup" | "azureDevOps"> {
   /** The spec's path from the repository root. Every job runs `chant run wave --spec <specFile>`. */
   specFile: string;
   /**

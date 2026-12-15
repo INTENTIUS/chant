@@ -43,6 +43,7 @@ It separates PR-worthy security findings (with ready-to-apply fix diffs) from hy
 | [@intentius/chant](packages/core) | Type system, discovery, build pipeline, semantic lint engine, CLI |
 | [@intentius/chant-lexicon-aws](lexicons/aws) | AWS lexicon — S3, Lambda, IAM types + semantic lint rules |
 | [@intentius/chant-lexicon-azure](lexicons/azure) | Azure lexicon — ARM resource types, template functions |
+| [@intentius/chant-lexicon-azure-devops](lexicons/azure-devops) | Azure DevOps lexicon: Azure Pipelines files for Ops, Op waves and component deploys, with the OIDC login of a service connection |
 | [@intentius/chant-lexicon-cedar](lexicons/cedar) | Cedar lexicon — typed authoring for Cedar authorization policies |
 | [@intentius/chant-lexicon-cpln](lexicons/cpln) | Control Plane lexicon — GVCs, workloads, identities and secrets, with types generated from Control Plane's OpenAPI document |
 | [@intentius/chant-lexicon-docker](lexicons/docker) | Docker lexicon — Compose services, volumes and networks, and multi-stage Dockerfiles |
