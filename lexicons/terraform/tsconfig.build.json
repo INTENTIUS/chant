@@ -20,7 +20,8 @@
     "node_modules",
     "dist",
     "docs",
-    "src/lint/rules/fixtures/**/*-op.ts"
+    "src/lint/rules/fixtures/**/*-op.ts",
+    "src/__fixtures__/plan-policy/**"
   ],
   "tsc-alias": {
     "resolveFullPaths": true
