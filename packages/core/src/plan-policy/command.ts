@@ -4,8 +4,8 @@
  *
  * The contract a caller (choudoufu's `-policy-command`, a script) relies on:
  *
- * - stdin is one JSON document, the plan as the engine prints it
- *   (`terraform show -json <planfile>` for Terraform, OpenTofu and choudoufu).
+ * - stdin is one JSON document, the plan as the engine prints it. Core
+ *   names no engine; a lexicon's adapter reads the document.
  * - stdout is one JSON document,
  *   `{"denials":[{"rule","resource","message"}],"warnings":[...]}`, both
  *   arrays always present.
@@ -17,7 +17,7 @@
  *   after apply, or input that is not a JSON object.
  */
 import type { PlanVerdict } from "../plan-policy";
-import { PolicyFilesError, resolvePolicyFiles } from "./files";
+import { PolicyFilesError, resolvePolicyPaths, type PolicyFile } from "./files";
 
 export interface PlanPolicyCommandInput {
   /** The paths after `chant plan policy`. */
@@ -44,14 +44,14 @@ function refuse(message: string): PlanPolicyCommandResult {
 
 /** The whole command, without the process: what `../cli/handlers/plan-policy.ts` and the test helpers call. */
 export async function runPlanPolicyCommand(input: PlanPolicyCommandInput): Promise<PlanPolicyCommandResult> {
-  let files: string[];
+  let files: PolicyFile[];
   try {
-    files = resolvePolicyFiles(input.paths, input.cwd);
+    files = resolvePolicyPaths(input.paths, input.cwd);
   } catch (err) {
     if (err instanceof PolicyFilesError) return refuse(`${err.message}\nusage: ${PLAN_POLICY_USAGE}`);
     throw err;
   }
-  if (input.stdin.trim() === "") return refuse("no plan on stdin: pipe in the plan as JSON (terraform show -json <planfile>)");
+  if (input.stdin.trim() === "") return refuse("no plan on stdin: pipe in the plan as one JSON document");
   let plan: unknown;
   try {
     plan = JSON.parse(input.stdin);

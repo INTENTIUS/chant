@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -51,11 +51,51 @@ describe("plan policies in core, engine-neutral", () => {
     await expect(checkPlan(reader, {})).rejects.toThrow("reader (<test>): thing.a: after.size is known only after apply");
   });
 
+  it("names the field that is wrong in a finding (#5664)", async () => {
+    expect(() => deny("x", { rule: 5 as never })).toThrow("deny(): rule must be a non-empty string, not number 5");
+    expect(() => warn("x", { resource: { address: 7 } as never })).toThrow("warn(): resource must be a resource address or a resource change with a string address, not an object");
+    expect(() => deny("x", { address: 7 } as never)).toThrow(/deny\(\): the resource must be/);
+    expect(() => deny("x", 5 as never)).toThrow(/second argument/);
+    const forged = policy("forged", () => ({ [Symbol.for("chant.planPolicyFinding")]: true, level: "deny", message: 5 }) as never);
+    await expect(checkPlan(forged, {})).rejects.toThrow("returned a finding whose message is number 5, not a string");
+  });
+
+  it("checkPlan names an unnamed policy after the file, as the command does (#5664)", async () => {
+    const unnamed = policy(() => deny("x"));
+    expect((await checkPlan(unnamed, {}, { file: "./policy/t3-micro.ts" })).denials[0]!.rule).toBe("t3-micro");
+    expect((await checkPlan({ default: unnamed }, {}, { file: "/p/t3-micro.mts" })).denials[0]!.rule).toBe("t3-micro");
+    expect((await checkPlan(unnamed, {})).denials[0]!.rule).toBe("policy");
+  });
+
+  it("each policy reads its own copy of the plan, in process too (#5660)", async () => {
+    const plan = { changes: [1, 2, 3] };
+    const eats = policy("eats", (doc) => {
+      (doc as { changes: unknown[] }).changes.length = 0;
+      return null;
+    });
+    const counts = policy("counts", (doc) => deny(`${(doc as { changes: unknown[] }).changes.length}`));
+    expect((await checkPlan([eats, counts], plan)).denials).toEqual([{ rule: "counts", resource: "", message: "3" }]);
+    expect(plan.changes).toHaveLength(3);
+  });
+
+  it("the empty-stdin refusal names no engine (#5664)", async () => {
+    const none = await runPolicyCommand({ policies: RAW, plan: "  " });
+    expect(none.exitCode).toBe(1);
+    expect(none.stderr).toBe("chant plan policy: no plan on stdin: pipe in the plan as one JSON document\n");
+  });
+
   it("refuses a policy that returns something other than findings", async () => {
     const bad = policy("bad", () => ["not a finding"] as never);
     await expect(checkPlan(bad, {})).rejects.toThrow(/returned "not a finding"/);
     expect(() => deny("")).toThrow(/needs a message/);
     expect(warn("w", { address: "a.b" })).toMatchObject({ level: "warn", resource: "a.b" });
+  });
+});
+
+describe("the published build", () => {
+  it("leaves the plan policy fixtures out (#5664)", () => {
+    const config = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "tsconfig.build.json"), "utf-8")) as { exclude: string[] };
+    expect(config.exclude).toContain("src/plan-policy/__fixtures__/**");
   });
 });
 
@@ -70,5 +110,19 @@ describe("resolvePolicyFiles", () => {
     expect(() => resolvePolicyFiles([])).toThrow(/at least one/);
     const empty = mkdtempSync(join(tmpdir(), "chant-plan-policy-empty-"));
     expect(() => resolvePolicyFiles([empty])).toThrow(/holds no policy files/);
+  });
+
+  it("refuses a .cts or .cjs policy file, named or in a directory, rather than run it (#5664)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "chant-plan-policy-cjs-"));
+    writeFileSync(join(dir, "a.ts"), "");
+    writeFileSync(join(dir, "b.cjs"), "");
+    expect(() => resolvePolicyFiles([dir])).toThrow("holds b.cjs, a CommonJS file; a policy is a .ts, .mts, .js or .mjs file");
+    const named = mkdtempSync(join(tmpdir(), "chant-plan-policy-cts-"));
+    writeFileSync(join(named, "p.cts"), "");
+    expect(() => resolvePolicyFiles([join(named, "p.cts")])).toThrow(/is a CommonJS file/);
+    mkdirSync(join(named, "lib"));
+    writeFileSync(join(named, "lib", "helper.cjs"), "");
+    writeFileSync(join(named, "q.mts"), "");
+    expect(() => resolvePolicyFiles([named])).toThrow(/p\.cts, a CommonJS file/);
   });
 });

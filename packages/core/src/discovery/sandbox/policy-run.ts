@@ -1,5 +1,5 @@
 import { realpathSync, rmSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import type { PostSynthDiagnostic } from "../../lint/post-synth";
 import { bundleDriver } from "./bundle";
 import { generatePolicyDriverSource } from "./driver";
@@ -144,16 +144,25 @@ export async function runPoliciesSandboxed(options: SandboxPolicyOptions): Promi
   };
   const payloadBytes = Buffer.byteLength(JSON.stringify(payload), "utf-8");
 
+  let projectRealpath: string;
+  try {
+    projectRealpath = realpathSync(resolve(projectRoot));
+  } catch {
+    projectRealpath = resolve(projectRoot);
+  }
+
   const driverSource = generatePolicyDriverSource(policyPaths);
-  const { bundlePath, bundleDir, externalReadPaths, durationMs, bytes } = await bundleDriver(driverSource);
+  // #5659 — the bundle is built in this process, so it may read only what the
+  // child itself may: the project directory, chant's own modules and
+  // installed packages, as code or JSON, plus the directory of each declared
+  // policy module, so a module declared outside the project still bundles
+  // with its own imports. See `./bundle-guard.ts`.
+  const roots = [projectRealpath, ...policyPaths.map((p) => dirname(resolve(projectRoot, p)))];
+  const { bundlePath, bundleDir, externalReadPaths, durationMs, bytes } = await bundleDriver(driverSource, {
+    guard: { roots, what: "a lint.policies module" },
+  });
 
   try {
-    let projectRealpath: string;
-    try {
-      projectRealpath = realpathSync(resolve(projectRoot));
-    } catch {
-      projectRealpath = resolve(projectRoot);
-    }
 
     const childEnv: Record<string, string> = { PATH: process.env.PATH ?? "" };
     const activeEnv = process.env[ENV_VAR];

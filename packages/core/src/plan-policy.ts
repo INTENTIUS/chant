@@ -127,14 +127,26 @@ function finding(level: "deny" | "warn", message: string, at?: FindingSubject | 
   if (typeof message !== "string" || message.trim() === "") throw new TypeError(`${level}() needs a message`);
   let resource: string | undefined;
   let rule: string | undefined;
+  const subject = (value: unknown, where: string): string => {
+    if (typeof value === "string") return value;
+    if (value !== null && typeof value === "object" && typeof (value as { address?: unknown }).address === "string") {
+      return (value as { address: string }).address;
+    }
+    throw new TypeError(`${level}(): ${where} must be a resource address or a resource change with a string address, not ${shape(value)}`);
+  };
   if (typeof at === "string") resource = at;
   else if (at && typeof at === "object") {
-    if ("address" in at && typeof at.address === "string") resource = at.address;
+    if ("address" in at) resource = subject(at, "the resource");
     else {
       const opts = at as FindingOptions;
-      if (opts.resource !== undefined) resource = typeof opts.resource === "string" ? opts.resource : opts.resource.address;
-      rule = opts.rule;
+      if (opts.resource !== undefined) resource = subject(opts.resource, "resource");
+      if (opts.rule !== undefined) {
+        if (typeof opts.rule !== "string" || opts.rule.trim() === "") throw new TypeError(`${level}(): rule must be a non-empty string, not ${shape(opts.rule)}`);
+        rule = opts.rule;
+      }
     }
+  } else if (at !== undefined) {
+    throw new TypeError(`${level}(): the second argument must be a resource address, a resource change or { resource, rule }, not ${shape(at)}`);
   }
   return Object.freeze({
     [PLAN_FINDING]: true as const,
@@ -143,6 +155,13 @@ function finding(level: "deny" | "warn", message: string, at?: FindingSubject | 
     ...(resource !== undefined ? { resource } : {}),
     ...(rule !== undefined ? { rule } : {}),
   });
+}
+
+function shape(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "an array";
+  if (typeof value === "object") return "an object";
+  return `${typeof value} ${String(value)}`;
 }
 
 /** Refuse the plan. `at` names the resource: an address, a resource change, or `{ resource, rule }`. */
@@ -174,7 +193,7 @@ export interface LoadedPlanPolicy {
 
 /** The plan policies a module namespace exports, in export order. */
 export function planPoliciesOf(namespace: Record<string, unknown>, file: string): LoadedPlanPolicy[] {
-  const base = file.replace(/^.*[\\/]/, "").replace(/\.(m|c)?[jt]s$/, "");
+  const base = planPolicyFileRule(file);
   const out: LoadedPlanPolicy[] = [];
   const seen = new Set<unknown>();
   for (const [exportName, value] of Object.entries(namespace)) {
@@ -183,6 +202,11 @@ export function planPoliciesOf(namespace: Record<string, unknown>, file: string)
     out.push({ policy: value, file, rule: value.name ?? (exportName === "default" ? base : exportName) });
   }
   return out;
+}
+
+/** The rule name a file's unnamed default export takes: the file's base name without its extension. */
+export function planPolicyFileRule(file: string): string {
+  return file.replace(/^.*[\\/]/, "").replace(/\.(m|c)?[jt]s$/, "");
 }
 
 /** Thrown when a policy cannot be run to a verdict. The command reports it and exits non-zero. */
@@ -214,20 +238,42 @@ function collect(result: PlanPolicyResult, into: PlanFinding[], where: LoadedPla
   throw new PlanPolicyError(where.file, where.rule, `returned ${shown}, not deny(), warn(), an array of them or nothing`);
 }
 
+/** One verdict entry from a finding, its fields read once and checked: a finding not made by deny() or warn() is refused by the field that is wrong. */
+function entryOf(f: PlanFinding, where: LoadedPlanPolicy): { level: "deny" | "warn"; entry: PlanVerdictEntry } {
+  const level = f.level;
+  const rule = f.rule ?? where.rule;
+  const resource = f.resource ?? "";
+  const message = f.message;
+  const wrong = (field: string, value: unknown): never => {
+    throw new PlanPolicyError(where.file, where.rule, `returned a finding whose ${field} is ${shape(value)}, not a string; make findings with deny() and warn()`);
+  };
+  if (level !== "deny" && level !== "warn") wrong("level", level);
+  if (typeof rule !== "string") wrong("rule", rule);
+  if (typeof resource !== "string") wrong("resource", resource);
+  if (typeof message !== "string") wrong("message", message);
+  return { level, entry: { rule, resource, message } };
+}
+
+/** `structuredClone` as this module found it, so a policy that replaces the global later does not change how the next one's plan is copied. */
+const clonePlan: <T>(value: T) => T = globalThis.structuredClone;
+
 /**
  * Run `policies` over one plan document and gather the verdict. Any error a
  * policy throws, an unknown value read among them, stops the run: a policy
  * that could not finish has not passed.
+ *
+ * Each policy reads its own copy of the document, adapted afresh (#5660), so
+ * one that sorts, filters or writes to the plan, its `raw` included, does
+ * not change what the next one sees.
  */
 export async function evaluatePlanPolicies(policies: readonly LoadedPlanPolicy[], document: unknown): Promise<PlanVerdict> {
   const verdict: PlanVerdict = { denials: [], warnings: [] };
-  const adapted = new Map<PlanPolicy["adapt"], unknown>();
+  const pristine = clonePlan(document);
   for (const loaded of policies) {
     const { policy: p } = loaded;
     let plan: unknown;
     try {
-      if (!adapted.has(p.adapt)) adapted.set(p.adapt, p.adapt(document));
-      plan = adapted.get(p.adapt);
+      plan = p.adapt(clonePlan(pristine));
     } catch (err) {
       throw new PlanPolicyError(loaded.file, loaded.rule, `the plan could not be read: ${messageOf(err)}`, err);
     }
@@ -241,8 +287,8 @@ export async function evaluatePlanPolicies(policies: readonly LoadedPlanPolicy[]
     const findings: PlanFinding[] = [];
     collect(result, findings, loaded);
     for (const f of findings) {
-      const entry: PlanVerdictEntry = { rule: f.rule ?? loaded.rule, resource: f.resource ?? "", message: f.message };
-      (f.level === "deny" ? verdict.denials : verdict.warnings).push(entry);
+      const { level, entry } = entryOf(f, loaded);
+      (level === "deny" ? verdict.denials : verdict.warnings).push(entry);
     }
   }
   return verdict;
