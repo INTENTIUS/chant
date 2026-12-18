@@ -136,3 +136,13 @@ To fail a script on a denial:
 terraform show -json p | npx chant plan policy policy > verdict.json
 jq -e '.denials | length == 0' verdict.json
 ```
+
+## The same check in other tools
+
+choudoufu runs the command inside `plan` and `apply`, and refuses the operation on a denial:
+
+```bash
+choudoufu plan -policy-command='npx chant plan policy policy' -out=p
+```
+
+[One policy check, three languages](https://github.com/INTENTIUS/choudoufu/blob/main/live/POLICY-THREE-WAYS.md) writes one check in Rego, in a `.policy.hcl` file and in TypeScript, and runs each through choudoufu. terragucci checks every root's plan in a pipeline, and [One policy check, three ways](https://intentius.io/terragucci/guides/policy-three-ways/) runs the same check there through conftest, opa and an HCP Terraform policy set.
