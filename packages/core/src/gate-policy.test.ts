@@ -1,12 +1,16 @@
-import { describe, expect, test } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { beforeAll, describe, expect, test } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { installPolicyEngine } from "./policy-engine";
 import {
   assertGatePolicySettings,
   checkGatePolicy,
   conftestFindings,
   exportGatePolicy,
   gatePolicyArgv,
+  gatePolicyRulesProblem,
+  regoRules,
   opaFindings,
   type GatePolicyExec,
   type GatePolicyTree,
@@ -87,9 +91,9 @@ describe("running the engine (#4294)", () => {
   };
 
   test("the engines' own argv, and a command's placeholders filled", () => {
-    expect(gatePolicyArgv({}, { policy: "/p", input: "/i.json" })).toEqual(["conftest", "test", "--no-color", "--output", "json", "--policy", "/p", "--all-namespaces", "/i.json"]);
+    expect(gatePolicyArgv({}, { policy: "/p", input: "/i.json" })).toEqual(["conftest", "test", "--no-color", "--output", "json", "--show-builtin-errors", "--policy", "/p", "--all-namespaces", "/i.json"]);
     expect(gatePolicyArgv({ engine: "conftest", namespace: "infra" }, { policy: "/p", input: "/i.json" })).toContain("--namespace");
-    expect(gatePolicyArgv({ engine: "opa" }, { policy: "/p", input: "/i.json" })).toEqual(["opa", "eval", "--format", "json", "--data", "/p", "--input", "/i.json", "data.main"]);
+    expect(gatePolicyArgv({ engine: "opa" }, { policy: "/p", input: "/i.json" })).toEqual(["opa", "eval", "--format", "json", "--strict-builtin-errors", "--data", "/p", "--input", "/i.json", "data.main"]);
     expect(gatePolicyArgv({ engine: "opa", command: ["./bin/check", "--rules={policy}", "{input}"] }, { policy: "/p", input: "/i.json" })).toEqual(["./bin/check", "--rules=/p", "/i.json"]);
     // #4774: an installed engine runs from where it was installed; a command ignores it.
     expect(gatePolicyArgv({ engine: "opa" }, { policy: "/p", input: "/i.json", binary: "/cache/opa-1.21.4-linux-x64/opa" })[0]).toBe("/cache/opa-1.21.4-linux-x64/opa");
@@ -165,5 +169,127 @@ describe("ci.policy settings (#4294)", () => {
     expect(() => assertGatePolicySettings("ci.policy", { install: "yes" })).toThrow(/install must be true or false/);
     expect(() => assertGatePolicySettings("ci.policy", { install: true, command: ["./check", "{input}"] })).toThrow(/install and ci.policy.command cannot both be set/);
     expect(() => assertGatePolicySettings("ci.policy", [])).toThrow(/must be/);
+  });
+});
+
+describe("rules read from the source (#5653)", () => {
+  test("package and rule heads in every style; comments, strings and bodies do not count", () => {
+    const found = regoRules(`package infra.aws
+import rego.v1
+# deny_in_a_comment contains x if { true }
+default hold := false
+deny contains msg if {
+  msg := "deny_in_a_string contains x if {"
+}
+violation_size[msg] { msg := "old" }
+warn = msg { msg := "older" }
+deny_complete := true if input.x
+helper(x) := x
+`);
+    expect(found.packages).toEqual(["infra.aws"]);
+    expect(found.rules.sort()).toEqual(["infra.aws.deny", "infra.aws.deny_complete", "infra.aws.helper", "infra.aws.hold", "infra.aws.violation_size", "infra.aws.warn"]);
+  });
+
+  const dir = (files: Record<string, string>): string => {
+    const d = mkdtempSync(join(tmpdir(), "chant-rules-test-"));
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(join(d, name, ".."), { recursive: true });
+      writeFileSync(join(d, name), text);
+    }
+    return d;
+  };
+
+  test("a rule in another package, a package with no rule it reads, and an empty directory are problems", () => {
+    expect(gatePolicyRulesProblem(dir({ "a.rego": "package other\ndeny contains m if { m := 1 }\n" }), { engine: "opa" })).toMatch(/package other.*opa reads package main.*deny, violation, hold or warn/);
+    expect(gatePolicyRulesProblem(dir({ "a.rego": "package main\nallow := true\n" }), { engine: "opa" })).toMatch(/package main/);
+    expect(gatePolicyRulesProblem(dir({}), { engine: "opa" })).toMatch(/holds no Rego package/);
+    expect(gatePolicyRulesProblem(dir({ "a.rego": "package main\nallow := true\n" }), { engine: "conftest", namespace: "infra" })).toMatch(/conftest reads package infra/);
+  });
+
+  test("rules that exist pass the check, whatever their style; conftest reads every package", () => {
+    expect(gatePolicyRulesProblem(dir({ "a.rego": "package main\nwarn = m { m := 1 }\n" }), { engine: "opa" })).toBeUndefined();
+    expect(gatePolicyRulesProblem(dir({ "a.rego": "package main\ndeny_x := true if false\n" }), { engine: "opa" })).toBeUndefined();
+    expect(gatePolicyRulesProblem(dir({ "lib/a.rego": "package main.aws\nhold_iam contains m if { m := 1 }\n" }), { engine: "opa" })).toBeUndefined();
+    expect(gatePolicyRulesProblem(dir({ "a.rego": "package other\ndeny contains m if { m := 1 }\n" }), { engine: "conftest" })).toBeUndefined();
+    expect(gatePolicyRulesProblem(dir({ "a.rego": "package policy\ndeny contains m if { m := 1 }\n" }), { engine: "opa", namespace: "policy.deny" })).toBeUndefined();
+    // a directory that cannot be listed is the engine's to report
+    expect(gatePolicyRulesProblem("/no/such/dir", { engine: "opa" })).toBeUndefined();
+  });
+});
+
+describe("the pinned engines (#5652, #5653)", () => {
+  const bins = {} as Record<"opa" | "conftest", string>;
+  beforeAll(async () => {
+    bins.opa = await installPolicyEngine("opa");
+    bins.conftest = await installPolicyEngine("conftest");
+  }, 120_000);
+
+  const policy = (files: Record<string, string>): string => {
+    const d = mkdtempSync(join(tmpdir(), "chant-gate-policy-real-"));
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(join(d, name, ".."), { recursive: true });
+      writeFileSync(join(d, name), text);
+    }
+    return d;
+  };
+  const run = (engine: "opa" | "conftest", policyDir: string, input: unknown = {}, namespace?: string) =>
+    checkGatePolicy({ settings: { engine, ...(namespace ? { namespace } : {}) }, input, policyDir, binary: bins[engine] });
+
+  const TOO_BIG = `package main
+deny contains msg if {
+  to_number(input.size) > 10
+  msg := "too big"
+}
+`;
+
+  test.each(["opa", "conftest"] as const)("%s: a builtin that fails in a deny rule is an error naming it; a good value is denied", (engine) => {
+    const dir = policy({ "a.rego": TOO_BIG });
+    expect(run(engine, dir, { size: "20" }).result).toBe("denied");
+    expect(run(engine, dir, { size: "5" }).result).toBe("passed");
+    const bad = run(engine, dir, { size: "big" });
+    expect(bad.result).toBe("error");
+    expect(bad.error).toContain("to_number");
+  });
+
+  test.each(["opa", "conftest"] as const)("%s: a guard before the builtin keeps the rule defined", (engine) => {
+    const dir = policy({
+      "a.rego": `package main
+deny contains msg if {
+  regex.match("^[0-9]+$", input.size)
+  to_number(input.size) > 10
+  msg := "too big"
+}
+`,
+    });
+    expect(run(engine, dir, { size: "big" }).result).toBe("passed");
+    expect(run(engine, dir, { size: "20" }).result).toBe("denied");
+  });
+
+  test("a deny in another package: opa errors, conftest reads every package and denies", () => {
+    const dir = policy({ "a.rego": 'package other\ndeny contains msg if { msg := "no" }\n' });
+    expect(run("opa", dir)).toMatchObject({ result: "error", error: expect.stringContaining("package other") });
+    expect(run("conftest", dir).result).toBe("denied");
+  });
+
+  test.each(["opa", "conftest"] as const)("%s: a package with no deny, hold or warn rule is an error", (engine) => {
+    const dir = policy({ "a.rego": "package main\nallow := true\n" });
+    expect(run(engine, dir)).toMatchObject({ result: "error", error: expect.stringContaining("none has a rule ci.policy reads") });
+  });
+
+  test.each(["opa", "conftest"] as const)("%s: an empty directory is an error", (engine) => {
+    expect(run(engine, policy({})).result).toBe("error");
+  });
+
+  test.each(["opa", "conftest"] as const)("%s: rules that exist and do not match pass, complete rules included", (engine) => {
+    const dir = policy({
+      "a.rego": `package main
+deny contains msg if { input.x == 1; msg := "a set" }
+violation_complete := msg if { input.x == 1; msg := "a complete rule" }
+deny_flag := true if input.x == 1
+`,
+      "b.rego": "package main\nhold_flag := true if input.x == 1\n",
+    });
+    expect(run(engine, dir, { x: 2 })).toMatchObject({ result: "passed" });
+    expect(run(engine, dir, { x: 1 }).result).toBe("denied");
   });
 });

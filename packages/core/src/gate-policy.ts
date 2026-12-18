@@ -29,7 +29,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -257,6 +257,120 @@ export function gatePolicyVerdict(engine: GatePolicyEngine, found: GatePolicyFin
 
 const errorVerdict = (engine: GatePolicyEngine, error: string): GatePolicyVerdict => ({ result: "error", engine, denials: [], rules: [], holds: [], warnings: [], error });
 
+/** What the Rego source of a policy directory declares. */
+export interface RegoRules {
+  /** Every package, such as `main` or `infra.aws`, sorted, each once. */
+  packages: string[];
+  /** `<package>.<rule>` for each rule head, sorted, each once. */
+  rules: string[];
+}
+
+/** The Rego with comments and the insides of strings blanked, newlines kept. */
+function blankRego(src: string): string {
+  let out = "";
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]!;
+    if (c === "#") {
+      while (i < src.length && src[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === '"') {
+      out += '"';
+      for (i++; i < src.length && src[i] !== '"'; i++) {
+        if (src[i] === "\\") i++;
+        out += src[i] === "\n" ? "\n" : " ";
+      }
+      out += '"';
+    } else if (c === "`") {
+      out += "`";
+      for (i++; i < src.length && src[i] !== "`"; i++) out += src[i] === "\n" ? "\n" : " ";
+      out += "`";
+    } else out += c;
+  }
+  return out;
+}
+
+/**
+ * The packages and rule heads one Rego file declares, read from its source
+ * and not from any result: an old-style rule such as `deny = msg { ... }` is
+ * undefined when it does not match, so the engine's output cannot say it
+ * exists. A rule head is a name at the start of a line outside every bracket.
+ */
+export function regoRules(source: string): RegoRules {
+  const text = blankRego(source);
+  let pkg = "";
+  const rules = new Set<string>();
+  let depth = 0;
+  for (const line of text.split("\n")) {
+    if (depth === 0) {
+      const p = /^\s*package\s+([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*)/.exec(line);
+      if (p) pkg = p[1]!;
+      else {
+        const h = /^\s*(?:default\s+)?([A-Za-z_]\w*)\s*(?:[[.={(:]|contains\b|if\b)/.exec(line);
+        if (h && h[1] !== "import" && h[1] !== "package" && pkg) rules.add(`${pkg}.${h[1]}`);
+      }
+    }
+    for (const ch of line) {
+      if (ch === "{" || ch === "[" || ch === "(") depth++;
+      else if (ch === "}" || ch === "]" || ch === ")") depth = Math.max(0, depth - 1);
+    }
+  }
+  return { packages: pkg ? [pkg] : [], rules: [...rules] };
+}
+
+function regoFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    if (e.name.startsWith(".")) continue;
+    const full = join(dir, e.name);
+    if (e.isDirectory()) out.push(...regoFiles(full));
+    else if (e.name.endsWith(".rego")) out.push(full);
+  }
+  return out;
+}
+
+const COUNTING_RULE = (name: string): boolean => DENY_RULE.test(name) || HOLD_RULE.test(name) || WARN_RULE.test(name);
+
+/**
+ * Why a policy directory holds no rule the check reads (#5653), or undefined
+ * when it holds one, or when the directory cannot be listed (the engine then
+ * says why). A rule counts when its name is `deny`, `violation`, `hold` or
+ * `warn`, or one of those with a `_<name>` suffix, in a package the engine
+ * reads: `namespace` for opa (default `main`, and its child packages one
+ * level down), every package for conftest unless `namespace` is set. The
+ * rules are read from the `.rego` source, so a rule that exists and does not
+ * match, whatever its style, is not a problem.
+ */
+export function gatePolicyRulesProblem(policyDir: string, options: { engine?: GatePolicyEngine; namespace?: string } = {}): string | undefined {
+  const engine = options.engine ?? "conftest";
+  let declared: RegoRules[];
+  try {
+    declared = regoFiles(policyDir).map((f) => regoRules(readFileSync(f, "utf-8")));
+  } catch {
+    return undefined;
+  }
+  const packages = [...new Set(declared.flatMap((d) => d.packages))].sort();
+  const rules = [...new Set(declared.flatMap((d) => d.rules))];
+  const ns = options.namespace ?? (engine === "opa" ? "main" : undefined);
+  const reads = (pkg: string): boolean => {
+    if (ns === undefined) return true;
+    // opa reads the package and its children one level down; a namespace that names a rule is read through its package.
+    return pkg === ns || (engine === "opa" && pkg.startsWith(`${ns}.`) && !pkg.slice(ns.length + 1).includes("."));
+  };
+  const counts = (rule: string): boolean => {
+    const at = rule.lastIndexOf(".");
+    const pkg = rule.slice(0, at);
+    const name = rule.slice(at + 1);
+    if (!COUNTING_RULE(name)) return false;
+    if (reads(pkg)) return true;
+    return engine === "opa" && ns !== undefined && rule === ns;
+  };
+  if (rules.some(counts)) return undefined;
+  const where = ns === undefined ? "every package" : `package ${ns}`;
+  const names = "deny, violation, hold or warn, or one of them with a _<name> suffix such as deny_public_bucket";
+  const has = packages.length === 0 ? "the policy directory holds no Rego package" : `the policy directory defines package${packages.length === 1 ? "" : "s"} ${packages.join(", ")}`;
+  return `${has}, and none has a rule ci.policy reads: ${engine} reads ${where}, and counts rules named ${names}`;
+}
+
 /**
  * The argv one check runs: the settings' `command` with its placeholders
  * filled, or the engine's own. `binary` is the engine's executable when it
@@ -265,9 +379,11 @@ const errorVerdict = (engine: GatePolicyEngine, error: string): GatePolicyVerdic
 export function gatePolicyArgv(settings: GatePolicySettings, at: { policy: string; input: string; binary?: string }): string[] {
   if (settings.command) return settings.command.map((a) => a.replaceAll("{policy}", at.policy).replaceAll("{input}", at.input));
   if ((settings.engine ?? "conftest") === "opa") {
-    return [at.binary ?? "opa", "eval", "--format", "json", "--data", at.policy, "--input", at.input, `data.${settings.namespace ?? "main"}`];
+    // --strict-builtin-errors: a builtin that fails inside a rule is an error, not a rule that quietly does not match (#5652).
+    return [at.binary ?? "opa", "eval", "--format", "json", "--strict-builtin-errors", "--data", at.policy, "--input", at.input, `data.${settings.namespace ?? "main"}`];
   }
-  return [at.binary ?? "conftest", "test", "--no-color", "--output", "json", "--policy", at.policy, ...(settings.namespace ? ["--namespace", settings.namespace] : ["--all-namespaces"]), at.input];
+  // --show-builtin-errors: the same, for conftest (#5652).
+  return [at.binary ?? "conftest", "test", "--no-color", "--output", "json", "--show-builtin-errors", "--policy", at.policy, ...(settings.namespace ? ["--namespace", settings.namespace] : ["--all-namespaces"]), at.input];
 }
 
 /** What one run of the engine printed and how it exited. `status` is null when it did not start. */
@@ -300,6 +416,20 @@ export interface CheckGatePolicyOptions {
 
 const tail = (text: string): string => text.trim().split("\n").slice(-3).join(" ");
 
+/** The messages in opa's `errors` document, such as a builtin that failed: `to_number: strconv.ParseFloat: ...`. */
+function opaErrorMessages(stdout: string): string {
+  try {
+    const errors = (JSON.parse(stdout) as { errors?: Array<{ message?: unknown; location?: { file?: string; row?: number } }> }).errors;
+    if (!Array.isArray(errors)) return "";
+    return errors
+      .map((e) => (typeof e.message === "string" ? `${e.message}${e.location?.file ? ` (${e.location.file.split("/").pop()}:${e.location.row ?? 0})` : ""}` : ""))
+      .filter((m) => m !== "")
+      .join("; ");
+  } catch {
+    return "";
+  }
+}
+
 /** Run the engine once over `input` and read its answer. */
 export function checkGatePolicy(options: CheckGatePolicyOptions): GatePolicyVerdict {
   const { settings } = options;
@@ -312,9 +442,14 @@ export function checkGatePolicy(options: CheckGatePolicyOptions): GatePolicyVerd
     const r = (options.exec ?? defaultGatePolicyExec)(argv, options.cwd ?? options.policyDir);
     if (r.status === null) return errorVerdict(engine, `${argv[0]} did not run: ${tail(r.stderr) || "no such command"}`);
     const found = engine === "opa" ? opaFindings(r.stdout, settings.namespace ?? "main") : conftestFindings(r.stdout);
-    if (found === undefined) return errorVerdict(engine, `${argv[0]} gave no ${engine} result (exit ${r.status}): ${tail(r.stderr || r.stdout)}`);
+    if (found === undefined) return errorVerdict(engine, `${argv[0]} gave no ${engine} result (exit ${r.status}): ${(engine === "opa" ? opaErrorMessages(r.stdout) : "") || tail(r.stderr || r.stdout)}`);
     // conftest exits 1 on a denial and 2 or more when it could not run; opa exits 0 on a query it ran.
     if (found.denials.length === 0 && r.status !== 0) return errorVerdict(engine, `${argv[0]} exited ${r.status}: ${tail(r.stderr)}`);
+    // A policy that passes only because no rule it reads exists is not a pass (#5653).
+    if (found.denials.length === 0 && found.holds.length === 0 && !settings.command) {
+      const problem = gatePolicyRulesProblem(options.policyDir, { engine, ...(settings.namespace ? { namespace: settings.namespace } : {}) });
+      if (problem) return errorVerdict(engine, problem);
+    }
     return gatePolicyVerdict(engine, found);
   } finally {
     rmSync(work, { recursive: true, force: true });

@@ -166,7 +166,7 @@ describe("the policy reads the wave's cost as input.cost (#5334)", () => {
     git("config", "user.email", "t@example.com");
     git("config", "user.name", "t");
     mkdirSync(join(cwd, "policy"));
-    writeFileSync(join(cwd, "policy", "main.rego"), "package main\n");
+    writeFileSync(join(cwd, "policy", "main.rego"), "package main\nhold_cost contains msg if { false; msg := \"never\" }\n");
     writeFileSync(join(cwd, "chant.workspace.json"), JSON.stringify({ name: "acme", schema: 1, members: [{ name: "infra", dir: ".", kind: "other", because: "test" }], ci: { policy: { engine: "opa" } } }));
     git("add", ".");
     git("commit", "-q", "-m", "base");
