@@ -16,7 +16,10 @@
  *
  * conftest reads only rules whose value is a set or an array; a complete
  * deny rule or a hold rule under conftest is an error, since it would pass
- * even when it matches (#5661, `gatePolicyUnreadRulesProblem`).
+ * even when it matches (#5661, `gatePolicyUnreadRulesProblem`). conftest
+ * also skips a set item that is not a message, so chant runs one more rule
+ * beside the policy that names each such item, and the run is an error
+ * (#5665).
  * - `warn` and `warn_<name>` are advice. They fail nothing.
  *
  * There is no outcome that lets a plan apply with nobody approving it: a
@@ -258,8 +261,16 @@ function packageFindings(doc: Record<string, unknown>, out: GatePolicyFindings, 
  * value is the package: its rules are read by name. An array value is a
  * deny set named after the query. A query that is undefined has no rule
  * that matched. Undefined when the output is not that shape.
+ *
+ * `options.rule`: the namespace names a rule and not a package, as the
+ * policy's source says (`RegoRules.heads`, #5665). Its value is then read as
+ * one deny rule's, whatever its name: a set or an array of messages, `true`
+ * or a message denies, `false`, `""` or an empty collection passes, and any
+ * other value (an object, a number, `null`) is a problem. Without it an
+ * object value is read as a package, which is what a complete rule's object
+ * would be mistaken for.
  */
-export function opaFindings(stdout: string, namespace = "main"): GatePolicyFindings | undefined {
+export function opaFindings(stdout: string, namespace = "main", options: { rule?: boolean } = {}): GatePolicyFindings | undefined {
   let parsed: { result?: Array<{ expressions?: Array<{ value?: unknown }> }>; errors?: unknown };
   try {
     parsed = JSON.parse(stdout);
@@ -270,6 +281,12 @@ export function opaFindings(stdout: string, namespace = "main"): GatePolicyFindi
   const value = parsed.result?.[0]?.expressions?.[0]?.value;
   const out: GatePolicyFindings = { denials: [], holds: [], warnings: [] };
   if (value === undefined) return out;
+  if (options.rule) {
+    const said = ruleMessages(ruleName(namespace), value);
+    if (said === undefined) (out.problems ??= []).push(`${namespace} is ${shapeOf(value)}`);
+    else out.denials.push(...said.map((message) => ({ rule: namespace, message })));
+    return out;
+  }
   if (Array.isArray(value)) {
     out.denials.push(...value.map((v) => ({ rule: namespace, message: messageOf(v) })));
     return out;
@@ -473,6 +490,16 @@ function ruleScope(engine: GatePolicyEngine, namespace: string | undefined): (ru
 const ruleName = (rule: string): string => rule.slice(rule.lastIndexOf(".") + 1);
 
 /**
+ * Whether `namespace` names a rule the policy's source declares, and not a
+ * package (#5665): opa then gives the rule's value, which is read as a rule
+ * and never as a package. False when the source cannot be read.
+ */
+function namespaceIsRule(policyDir: string, namespace: string | undefined): boolean {
+  if (namespace === undefined) return false;
+  return (declaredRules(policyDir) ?? []).some((f) => f.declared.heads.some((h) => h.rule === namespace && h.kind !== "function"));
+}
+
+/**
  * Whether `engine` reads a rule head as a deny, hold or warn rule (#5661).
  * conftest reads `deny`, `violation` and `warn` rules whose value is a set
  * or an array, and never `hold`. opa reads every rule but a function and an
@@ -559,18 +586,72 @@ export function gatePolicyRulesProblem(policyDir: string, options: { engine?: Ga
 }
 
 /**
+ * The deny rule chant adds beside a policy under conftest (#5665). conftest
+ * skips a set item that is not a message: a number, `true`, `false`,
+ * `null`, an array, `""` or an object whose `msg` is `""`. A rule whose
+ * items are all such passes even when it matches, and conftest's output is
+ * the same as when it does not match. This rule reads each deny and
+ * violation rule's items again and gives one message for each such item.
+ */
+const CONFTEST_ITEM_CHECK = "deny_chant_unread_item";
+
+/** A Rego string literal. */
+const regoString = (s: string): string => JSON.stringify(s);
+
+/**
+ * The Rego of {@link CONFTEST_ITEM_CHECK} for each deny and violation rule
+ * conftest reads under `namespace` (every package when unset), by package,
+ * or undefined when there is none or the source cannot be read. The rules
+ * are named from the source (`regoRules`), so a rule the scanner does not
+ * see is not checked.
+ */
+function conftestItemChecks(policyDir: string, namespace: string | undefined): Map<string, string> | undefined {
+  const files = declaredRules(policyDir);
+  if (files === undefined) return undefined;
+  const inScope = ruleScope("conftest", namespace);
+  const byPackage = new Map<string, Set<string>>();
+  for (const { declared } of files) {
+    for (const head of declared.heads) {
+      if (!inScope(head.rule) || !DENY_RULE.test(ruleName(head.rule)) || ruleName(head.rule) === CONFTEST_ITEM_CHECK) continue;
+      if (head.kind !== "set" && head.kind !== "collection") continue;
+      const pkg = head.rule.slice(0, head.rule.lastIndexOf("."));
+      (byPackage.get(pkg) ?? byPackage.set(pkg, new Set()).get(pkg)!).add(ruleName(head.rule));
+    }
+  }
+  if (byPackage.size === 0) return undefined;
+  const out = new Map<string, string>();
+  for (const [pkg, names] of [...byPackage].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    // The item goes through JSON so the type checker, which knows the rule's item type, refuses none of the tests.
+    const each = (name: string): string => `some x in data.${pkg}[${regoString(name)}]\n\titem := json.unmarshal(json.marshal(x))`;
+    const bodies = [...names].sort().flatMap((name) => {
+      const id = `${pkg}.${name}`;
+      return [
+        `${CONFTEST_ITEM_CHECK} contains sprintf("%s gives %s, an item that is not a message", [${regoString(id)}, json.marshal(item)]) if {\n\t${each(name)}\n\tnot is_string(item)\n\tnot is_object(item)\n}`,
+        `${CONFTEST_ITEM_CHECK} contains ${regoString(`${id} gives "", an empty message`)} if {\n\t${each(name)}\n\titem == ""\n}`,
+        `${CONFTEST_ITEM_CHECK} contains ${regoString(`${id} gives an object whose msg is ""`)} if {\n\t${each(name)}\n\tis_object(item)\n\titem.msg == ""\n}`,
+      ];
+    });
+    out.set(pkg, `package ${pkg}\n\nimport rego.v1\n\n${bodies.join("\n\n")}\n`);
+  }
+  return out;
+}
+
+/**
  * The argv one check runs: the settings' `command` with its placeholders
  * filled, or the engine's own. `binary` is the engine's executable when it
  * is not the one on PATH, such as one `./policy-engine.ts` installed.
+ * `checks` is a second policy directory conftest reads beside the policy:
+ * chant's check of the items conftest would skip (#5665). It is not used
+ * with `command` or opa.
  */
-export function gatePolicyArgv(settings: GatePolicySettings, at: { policy: string; input: string; binary?: string }): string[] {
+export function gatePolicyArgv(settings: GatePolicySettings, at: { policy: string; input: string; binary?: string; checks?: string }): string[] {
   if (settings.command) return settings.command.map((a) => a.replaceAll("{policy}", at.policy).replaceAll("{input}", at.input));
   if ((settings.engine ?? "conftest") === "opa") {
     // --strict-builtin-errors: a builtin that fails inside a rule is an error, not a rule that quietly does not match (#5652).
     return [at.binary ?? "opa", "eval", "--format", "json", "--strict-builtin-errors", "--data", at.policy, "--input", at.input, `data.${settings.namespace ?? "main"}`];
   }
   // --show-builtin-errors: the same, for conftest (#5652).
-  return [at.binary ?? "conftest", "test", "--no-color", "--output", "json", "--show-builtin-errors", "--policy", at.policy, ...(settings.namespace ? ["--namespace", settings.namespace] : ["--all-namespaces"]), at.input];
+  return [at.binary ?? "conftest", "test", "--no-color", "--output", "json", "--show-builtin-errors", "--policy", at.policy, ...(at.checks ? ["--policy", at.checks] : []), ...(settings.namespace ? ["--namespace", settings.namespace] : ["--all-namespaces"]), at.input];
 }
 
 /** What one run of the engine printed and how it exited. `status` is null when it did not start. */
@@ -634,11 +715,28 @@ export function checkGatePolicy(options: CheckGatePolicyOptions): GatePolicyVerd
   try {
     const file = join(work, "input.json");
     writeFileSync(file, typeof options.input === "string" ? options.input : JSON.stringify(options.input));
-    const argv = gatePolicyArgv(settings, { policy: options.policyDir, input: file, ...(options.binary ? { binary: options.binary } : {}) });
+    // Under conftest, chant's check of the set items conftest would skip runs beside the policy (#5665).
+    const itemChecks = engine === "conftest" && !settings.command ? conftestItemChecks(options.policyDir, settings.namespace) : undefined;
+    let checks: string | undefined;
+    if (itemChecks) {
+      checks = join(work, "chant-checks");
+      mkdirSync(checks);
+      [...itemChecks.values()].forEach((rego, i) => writeFileSync(join(checks!, `items_${i}.rego`), rego));
+    }
+    const argv = gatePolicyArgv(settings, { policy: options.policyDir, input: file, ...(options.binary ? { binary: options.binary } : {}), ...(checks ? { checks } : {}) });
     const r = (options.exec ?? defaultGatePolicyExec)(argv, options.cwd ?? policyCwd(options.policyDir));
     if (r.status === null) return errorVerdict(engine, `${argv[0]} did not run: ${tail(r.stderr) || "no such command"}`);
-    const found = engine === "opa" ? opaFindings(r.stdout, settings.namespace ?? "main") : conftestFindings(r.stdout);
+    const found = engine === "opa" ? opaFindings(r.stdout, settings.namespace ?? "main", { rule: namespaceIsRule(options.policyDir, settings.namespace) }) : conftestFindings(r.stdout);
     if (found === undefined) return errorVerdict(engine, `${argv[0]} gave no ${engine} result (exit ${r.status}): ${(engine === "opa" ? opaErrorMessages(r.stdout) : "") || tail(r.stderr || r.stdout)}`);
+    if (checks) {
+      const skipped = found.denials.filter((d) => ruleName(d.rule) === CONFTEST_ITEM_CHECK);
+      if (skipped.length > 0) {
+        return errorVerdict(
+          engine,
+          `conftest skips ${skipped.length === 1 ? "a set item" : "set items"} that ${skipped.length === 1 ? "is" : "are"} not a message, and passes the rule even when it matches: ${skipped.map((d) => d.message).join("; ")}. A deny or violation item is read when it is a non-empty string or an object with a non-empty string msg; write it as deny contains msg if { ... } with msg a string`,
+        );
+      }
+    }
     if (found.problems?.length) {
       return errorVerdict(engine, `${engine} gave ${found.problems.length === 1 ? "a rule value" : "rule values"} ci.policy does not read: ${found.problems.join("; ")}. ${READ_SHAPES}; write it as deny contains msg if { ... }`);
     }

@@ -116,6 +116,20 @@ describe("reading the engine's answer (#4294)", () => {
     expect(opaFindings(opa({ deny: ["a"], deny_empty: {} }))).toEqual({ denials: [{ rule: "main.deny", message: "a" }], holds: [], warnings: [] });
   });
 
+  test("opa: a namespace that names a rule reads its value as one deny rule's, never as a package (#5665)", () => {
+    const read = (value: unknown) => opaFindings(opa(value), "main.deny", { rule: true });
+    expect(read({ size: "too big" })).toEqual({ denials: [], holds: [], warnings: [], problems: ['main.deny is an object {"size":"too big"}'] });
+    expect(read({ deny: ["a"] })?.problems).toEqual(['main.deny is an object {"deny":["a"]}']);
+    expect(read(3)?.problems).toEqual(["main.deny is the number 3"]);
+    expect(read(null)?.problems).toEqual(["main.deny is null"]);
+    expect(read(true)?.denials).toEqual([{ rule: "main.deny", message: "deny" }]);
+    expect(read("too big")?.denials).toEqual([{ rule: "main.deny", message: "too big" }]);
+    expect(read(["a", { msg: "b" }])?.denials).toEqual([{ rule: "main.deny", message: "a" }, { rule: "main.deny", message: "b" }]);
+    for (const none of [false, "", [], {}]) expect(read(none)).toEqual({ denials: [], holds: [], warnings: [] });
+    // without the option an object is a package, as before
+    expect(opaFindings(opa({ deny: ["a"] }), "main.deny")?.denials).toEqual([{ rule: "main.deny.deny", message: "a" }]);
+  });
+
   test("opa: a problem is an error that names the rule and the shapes that are read, even beside a denial (#5662)", () => {
     const exec: GatePolicyExec = () => ({ status: 0, stdout: opa({ deny: ["a"], deny_k: { size: "too big" } }), stderr: "" });
     const v = checkGatePolicy({ settings: { engine: "opa" }, input: {}, policyDir: "/p", exec });
@@ -134,6 +148,9 @@ describe("running the engine (#4294)", () => {
   test("the engines' own argv, and a command's placeholders filled", () => {
     expect(gatePolicyArgv({}, { policy: "/p", input: "/i.json" })).toEqual(["conftest", "test", "--no-color", "--output", "json", "--show-builtin-errors", "--policy", "/p", "--all-namespaces", "/i.json"]);
     expect(gatePolicyArgv({ engine: "conftest", namespace: "infra" }, { policy: "/p", input: "/i.json" })).toContain("--namespace");
+    // #5665: chant's item check is a second policy directory, for conftest only.
+    expect(gatePolicyArgv({}, { policy: "/p", input: "/i.json", checks: "/c" }).slice(6, 10)).toEqual(["--policy", "/p", "--policy", "/c"]);
+    expect(gatePolicyArgv({ engine: "opa" }, { policy: "/p", input: "/i.json", checks: "/c" })).not.toContain("/c");
     expect(gatePolicyArgv({ engine: "opa" }, { policy: "/p", input: "/i.json" })).toEqual(["opa", "eval", "--format", "json", "--strict-builtin-errors", "--data", "/p", "--input", "/i.json", "data.main"]);
     expect(gatePolicyArgv({ engine: "opa", command: ["./bin/check", "--rules={policy}", "{input}"] }, { policy: "/p", input: "/i.json" })).toEqual(["./bin/check", "--rules=/p", "/i.json"]);
     // #4774: an installed engine runs from where it was installed; a command ignores it.
@@ -476,6 +493,78 @@ describe("what each engine reads (#5661)", () => {
       // conftest never reads a complete deny rule (#5661); opa reads it, and it did not match.
       expect(run(engine, dir, { size: 1 }).result).toBe(engine === "opa" ? "passed" : "error");
     }
+  });
+
+  // #5665: a set item conftest skips. conftest 0.71.1 prints the same success for a match as for no match.
+  const SKIPPED_ITEMS: Record<string, string> = {
+    number: "deny contains 3 if { input.size > 10 }",
+    true: "deny contains true if { input.size > 10 }",
+    false: "deny contains false if { input.size > 10 }",
+    null: "deny contains null if { input.size > 10 }",
+    array: "deny contains [1, 2] if { input.size > 10 }",
+    "empty string": 'deny contains "" if { input.size > 10 }',
+    'object whose msg is ""': 'deny contains {"msg": ""} if { input.size > 10 }',
+    "a number through a variable": "deny contains x if { input.size > 10; x := input.size }",
+    "a collection rule": "deny := [3] if { input.size > 10 }",
+    "a violation rule": "violation_v contains true if { input.size > 10 }",
+  };
+  test.each(Object.entries(SKIPPED_ITEMS).flatMap(([item, rule]) => [undefined, "main"].map((namespace) => [item, namespace ?? "every namespace", rule, namespace] as const)))(
+    "conftest: a matched set item that is a %s (%s) is an error naming the rule; unmatched it passes; opa denies",
+    (_item, _ns, rule, namespace) => {
+      const dir = policy({ "p.rego": `package main\n${rule}\n` });
+      const name = /^(\w+)/.exec(rule)![1]!;
+      const settings = (engine: "opa" | "conftest") => ({ engine, ...(namespace ? { namespace } : {}) });
+      const v = checkGatePolicy({ settings: settings("conftest"), input: { size: 20 }, policyDir: dir, binary: bins.conftest });
+      expect(v.result).toBe("error");
+      expect(v.error).toContain(`main.${name} gives`);
+      expect(v.error).toContain("conftest skips");
+      expect(checkGatePolicy({ settings: settings("conftest"), input: { size: 1 }, policyDir: dir, binary: bins.conftest }).result).toBe("passed");
+      expect(checkGatePolicy({ settings: settings("opa"), input: { size: 20 }, policyDir: dir, binary: bins.opa }).result).toBe("denied");
+    },
+  );
+
+  test("conftest: a skipped item beside a message is an error, and an object with no msg is conftest's own error", () => {
+    const beside = policy({ "p.rego": 'package main\ndeny contains "too big" if { input.size > 10 }\ndeny contains 3 if { input.size > 10 }\n' });
+    expect(run("conftest", beside, { size: 20 })).toMatchObject({ result: "error", error: expect.stringContaining("main.deny gives 3") });
+    for (const item of ['{"a": 1}', '{"msg": 3}']) {
+      const dir = policy({ "p.rego": `package main\ndeny contains ${item} if { input.size > 10 }\n` });
+      expect(run("conftest", dir, { size: 20 })).toMatchObject({ result: "error", error: expect.stringContaining('"msg" field must be present and a string') });
+      expect(run("conftest", dir, { size: 1 }).result).toBe("passed");
+    }
+    // messages pass through untouched, in a child package too
+    const fine = policy({ "p.rego": 'package infra.aws\ndeny contains {"msg": "m"} if { input.size > 10 }\nviolation := ["v"] if { input.size > 10 }\n' });
+    expect(run("conftest", fine, { size: 20 })).toMatchObject({ result: "denied", rules: ["infra.aws.deny", "infra.aws.violation"] });
+    expect(run("conftest", fine, { size: 1 }).result).toBe("passed");
+  });
+
+  // #5665: a namespace that names a complete rule; opa gives the rule's value, which is no package.
+  const RULE_VALUES: Array<[string, string, "error" | "denied"]> = [
+    ["an object through a variable", 'x := {"size": "too big"}', "error"],
+    ["an object that looks like a package", 'x := {"deny": ["a"]}', "error"],
+    ["a number", "x := 3", "error"],
+    ["null", "x := null", "error"],
+    ["true", "x := true", "denied"],
+    ["a message", 'x := "too big"', "denied"],
+    ["an array of messages", 'x := ["too big"]', "denied"],
+  ];
+  test.each(RULE_VALUES.flatMap(([what, body, result]) => ["deny", "hold_x", "violation_y"].map((name) => [name, what, body, result] as const)))(
+    "opa: namespace main.%s, a complete rule whose value is %s",
+    (name, _what, body, result) => {
+      const dir = policy({ "p.rego": `package main\n${name} := x if { input.size > 10; ${body} }\n` });
+      const at = (size: number) => checkGatePolicy({ settings: { engine: "opa", namespace: `main.${name}` }, input: { size }, policyDir: dir, binary: bins.opa });
+      const v = at(20);
+      expect(v.result).toBe(result);
+      if (result === "error") expect(v.error).toContain(`main.${name} is`);
+      else expect(v.rules).toEqual([`main.${name}`]);
+      expect(at(1).result).toBe("passed");
+    },
+  );
+
+  test("opa: a namespace that names a package is still read as one, and the empty object a rule gives is no match (#5665)", () => {
+    const dir = policy({ "p.rego": 'package main.sub\ndeny contains "too big" if { input.size > 10 }\nchecks := x if { x := {} }\n' });
+    expect(checkGatePolicy({ settings: { engine: "opa", namespace: "main.sub" }, input: { size: 20 }, policyDir: dir, binary: bins.opa })).toMatchObject({ result: "denied", rules: ["main.sub.deny"] });
+    const empty = policy({ "p.rego": "package main\ndeny := x if { input.size > 10; x := {} }\n" });
+    expect(checkGatePolicy({ settings: { engine: "opa", namespace: "main.deny" }, input: { size: 20 }, policyDir: empty, binary: bins.opa }).result).toBe("passed");
   });
 
   test.each(["opa", "conftest"] as const)("%s: a function named deny is no rule", (engine) => {

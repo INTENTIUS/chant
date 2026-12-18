@@ -174,7 +174,17 @@ A rule is read by its value when it matches. Under opa:
 
 A message is a string, or an object with a string `msg`. opa gives any other item of a set as its JSON text. A `warn` rule's value that is none of these shapes is left out of the warnings, since a warning fails nothing.
 
-conftest reads a rule only when its value is a set or an array, and an item only when it is a string or an object with a string `msg`. Under conftest every other `deny`, `violation` or `hold` rule is an error ([below](#the-policy-comes-from-the-base)).
+conftest reads a rule only when its value is a set or an array. Under conftest every other `deny`, `violation` or `hold` rule is an error ([below](#the-policy-comes-from-the-base)). The items of a set or an array that matched are read as follows:
+
+| Item | opa | conftest |
+|---|---|---|
+| A string that is not empty, or an object with a string `msg` that is not empty | Denies | Denies |
+| A number, `true`, `false`, `null`, an array, `""`, or an object whose `msg` is `""` | Denies, with the item's JSON text as the message | An error that names the rule and the item |
+| An object with no `msg`, or a `msg` that is not a string | Denies, with the item's JSON text as the message | An error, from conftest |
+
+conftest prints the same result for such an item as for a rule that did not match. So under conftest chant runs one more rule beside the policy, `deny_chant_unread_item` in each package that has a `deny` or `violation` set or collection rule. It reads each of those rules' items again and gives one message for each item conftest would skip. Each such message turns the run into an error, even beside a denial. The rules it reads are named from the `.rego` source, as the check below names them. A policy with a `command` of its own does not get the extra rule. An `exception` rule that names `chant_unread_item` would turn it off, as it would any deny rule.
+
+A `namespace` can name one rule, such as `main.deny`, where it usually names a package. When the `.rego` source declares a rule by that name, opa's answer is read as that rule's value, as a deny rule whatever the rule's name: a set or an array of messages, `true` or a message denies, and an object, a number or `null` is an error that names the rule. An object is never read as a package there, even one whose keys look like rule names.
 
 An object rule gives an object: `deny[k] := msg`, `deny[msg] if { ... }`, `deny.x := msg`, `deny.x contains msg` and `deny := {"msg": "..."}` all do. Under either engine a `deny`, `violation` or `hold` object rule is an error that names it, whether or not it matches. Write it as a set rule, `deny contains msg if { ... }`.
 
