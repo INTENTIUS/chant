@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkPlan, runPolicyCommand } from "@intentius/chant/plan-policy/testing";
 import { isPlanVerdict } from "@intentius/chant/plan-policy";
-import { deny, policy, terraformPlan, NotAPlanError, UnknownPlanValueError } from "./plan-policy";
+import { deny, policy, terraformPlan, ErroredPlanError, NotAPlanError, UnknownPlanValueError } from "./plan-policy";
 import { TF030, TF036 } from "./plan-rules";
 
 const FIXTURES = join(import.meta.dirname, "__fixtures__", "plan-policy");
@@ -115,11 +115,51 @@ describe("the typed Terraform plan", () => {
     expect(() => r.after.ingress[0].cidr_blocks).toThrow("after.ingress[0].cidr_blocks is known only after apply");
     expect(() => r.after.ingress[1]).toThrow(UnknownPlanValueError);
     expect(() => JSON.stringify(r.after)).toThrow(UnknownPlanValueError);
-    expect(Object.keys(r.after)).toContain("id");
+    expect(Reflect.ownKeys(r.after)).toContain("id");
+    expect("id" in r.after).toBe(true);
+    expect(() => Object.keys(r.after)).toThrow(UnknownPlanValueError);
     expect(() => {
       (r.after as Record<string, unknown>).name = "x";
     }).toThrow(/read-only/);
   });
+
+  it("guards what a property descriptor hands back: an unknown value refuses, a known one is guarded (#5663)", () => {
+    const [r] = terraformPlan(
+      planOf({
+        address: "aws_instance.a",
+        type: "aws_instance",
+        actions: ["create"],
+        after: { tags: { team: "x" }, ebs: [{ size: 8 }] },
+        after_unknown: { ami: true, ebs: [{ kms_key_id: true }] },
+      }),
+    ).creates();
+    expect(() => Object.getOwnPropertyDescriptor(r.after, "ami")?.value).toThrow("aws_instance.a: after.ami is known only after apply");
+    expect(() => Object.getOwnPropertyDescriptors(r.after)).toThrow(UnknownPlanValueError);
+    expect(() => ({ ...r.after })).toThrow(UnknownPlanValueError);
+    expect(() => Object.assign({}, r.after)).toThrow(UnknownPlanValueError);
+    const tags = Object.getOwnPropertyDescriptor(r.after, "tags")!.value as Record<string, unknown>;
+    expect(tags.team).toBe("x");
+    expect(() => {
+      tags.team = "y";
+    }).toThrow(/read-only/);
+    const ebs = Object.getOwnPropertyDescriptor(r.after, "ebs")!.value as Array<Record<string, unknown>>;
+    expect(ebs[0]!.size).toBe(8);
+    expect(() => Object.getOwnPropertyDescriptor(ebs[0], "kms_key_id")).toThrow("after.ebs[0].kms_key_id is known only after apply");
+    expect(Object.getOwnPropertyDescriptor(ebs, "length")!.value).toBe(1);
+    expect(() => Object.setPrototypeOf(r.after.tags, null)).toThrow(/read-only/);
+    expect(() => Object.preventExtensions(r.after.tags)).toThrow(/read-only/);
+    expect(() => Object.freeze(r.after.tags)).toThrow(/read-only/);
+    expect(r.raw.address).toBe("aws_instance.a");
+  });
+
+  it("refuses a plan that errored, with its own message (#5663)", async () => {
+    expect(() => terraformPlan({ ...PLAN, errored: true })).toThrow(ErroredPlanError);
+    const result = await runPolicyCommand({ policies: join(FIXTURES, "deny"), plan: { ...PLAN, errored: true } });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("the plan errored");
+    expect(terraformPlan({ ...PLAN, errored: false }).resourceChanges.length).toBeGreaterThan(0);
+  }, 60_000);
 
   it("marks sensitive values and lets a policy read them", () => {
     const r = terraformPlan(PLAN).creates().find((c) => c.name === "big")!;

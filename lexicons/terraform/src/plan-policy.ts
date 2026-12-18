@@ -100,6 +100,16 @@ const UNKNOWN_HINT = (path: readonly PathStep[]) =>
  * a read reaches a value `unknown` marks. Enumerating keys includes the
  * unknown ones, so `Object.entries` and `JSON.stringify` refuse too rather
  * than skip them.
+ *
+ * Every trap that hands back a value or a descriptor is guarded (#5663):
+ * `get`; `getOwnPropertyDescriptor` (and so `Object.getOwnPropertyDescriptors`,
+ * `Object.keys`, `Object.assign`, spread and `for...in`), which gives a
+ * known value guarded and refuses an unknown one, as a read of it would;
+ * `has` and `ownKeys`, which give names only. Every trap that would change
+ * the target refuses: `set`, `defineProperty`, `deleteProperty`,
+ * `setPrototypeOf` and `preventExtensions` (so `Object.freeze` too).
+ * `getPrototypeOf` and `isExtensible` give what the target has; `apply` and
+ * `construct` do not apply to plan values, which are data.
  */
 function guarded(value: unknown, unknown: unknown, address: string, base: string, path: PathStep[]): unknown {
   if (value === null || typeof value !== "object") return value;
@@ -113,17 +123,28 @@ function guarded(value: unknown, unknown: unknown, address: string, base: string
   const refuse = (): never => {
     throw new Error(`${address}: ${base} is read-only in a plan policy`);
   };
+  const stepsTo = (t: Json, key: PropertyKey): PathStep[] => [
+    ...path,
+    typeof key === "string" && Array.isArray(t) && /^\d+$/.test(key) ? Number(key) : (key as string),
+  ];
+  /** The guarded value at an own key, or a throw when the plan knows it only after apply. */
+  const read = (t: Json, key: string): unknown => {
+    const mark = childMark(unknown, key);
+    if (mark === true) {
+      const steps = stepsTo(t, key);
+      throw new UnknownPlanValueError(address, `${base}.${showPath(steps)}`, UNKNOWN_HINT(steps));
+    }
+    if (cache.has(key)) return cache.get(key);
+    const out = guarded(t[key as keyof typeof t], mark, address, base, stepsTo(t, key));
+    cache.set(key, out);
+    return out;
+  };
   return new Proxy(target, {
     get(t, key, receiver) {
       if (typeof key === "symbol") return Reflect.get(t, key, receiver);
-      const mark = childMark(unknown, key);
-      const steps = [...path, typeof key === "string" && Array.isArray(t) && /^\d+$/.test(key) ? Number(key) : key];
-      if (mark === true) throw new UnknownPlanValueError(address, `${base}.${showPath(steps)}`, UNKNOWN_HINT(steps));
+      if (childMark(unknown, key) === true) return read(t, key);
       if (!Object.prototype.hasOwnProperty.call(t, key)) return Reflect.get(t, key, receiver);
-      if (cache.has(key)) return cache.get(key);
-      const out = guarded(t[key as keyof typeof t], mark, address, base, steps);
-      cache.set(key, out);
-      return out;
+      return read(t, key);
     },
     has(t, key) {
       return Reflect.has(t, key) || (typeof key === "string" && unknownKeys().includes(key));
@@ -134,16 +155,20 @@ function guarded(value: unknown, unknown: unknown, address: string, base: string
       return keys;
     },
     getOwnPropertyDescriptor(t, key) {
+      if (typeof key === "symbol") return Reflect.getOwnPropertyDescriptor(t, key);
       const own = Reflect.getOwnPropertyDescriptor(t, key);
-      if (own) return own;
-      if (typeof key === "string" && unknownKeys().includes(key)) {
-        return { configurable: true, enumerable: true, writable: false, value: undefined };
-      }
-      return undefined;
+      if (childMark(unknown, key) === true) return read(t, key) as never;
+      if (!own) return undefined;
+      // A non-configurable property (an array's length) must be reported as it is; it holds no plan value.
+      if (!("value" in own) || !own.configurable) return own;
+      // Reported configurable, so the proxy may give a value other than the target's.
+      return { value: read(t, key), writable: false, enumerable: own.enumerable, configurable: true };
     },
     set: refuse,
     defineProperty: refuse,
     deleteProperty: refuse,
+    setPrototypeOf: refuse,
+    preventExtensions: refuse,
   });
 }
 
@@ -168,7 +193,11 @@ export class ResourceChange {
   readonly before: PlanAttributes;
   /** Attributes after the change. Empty for a delete. Reading a value known only after apply throws. */
   readonly after: PlanAttributes;
-  /** The entry as the plan has it. */
+  /**
+   * The entry as the plan has it, unguarded: a value known only after apply
+   * is absent from `raw.change.after`, not refused. Read `after` instead
+   * when an unknown value must not pass.
+   */
   readonly raw: Readonly<Json>;
   readonly #change: Json;
 
@@ -217,13 +246,29 @@ export class NotAPlanError extends Error {
   }
 }
 
+/**
+ * Thrown when the plan errored (`"errored": true`): the engine stopped
+ * planning part way, so the plan does not say what an apply would do. A
+ * plan that errored is not evaluated.
+ */
+export class ErroredPlanError extends Error {
+  constructor() {
+    super("the plan errored (\"errored\": true), so it does not say what an apply would do; a plan that errored is not evaluated. Fix the error the plan reported and plan again");
+    this.name = "ErroredPlanError";
+  }
+}
+
 /** A Terraform plan, from `show -json`. */
 export class TerraformPlan {
   readonly formatVersion: string;
   readonly terraformVersion?: string;
   /** Every `resource_changes` entry, in plan order. */
   readonly resourceChanges: readonly ResourceChange[];
-  /** The document as it came in. */
+  /**
+   * The document as `show -json` printed it, unguarded: a value known only
+   * after apply is absent here, not refused, so read attributes through
+   * `resourceChanges` (`r.after`) when an unknown value must not pass.
+   */
   readonly raw: Readonly<Json>;
 
   constructor(document: unknown) {
@@ -235,6 +280,7 @@ export class TerraformPlan {
     if ("resource_changes" in document && !Array.isArray(document.resource_changes)) {
       throw new NotAPlanError("resource_changes is not a list");
     }
+    if (document.errored === true) throw new ErroredPlanError();
     this.raw = document;
     this.formatVersion = document.format_version;
     if (typeof document.terraform_version === "string") this.terraformVersion = document.terraform_version;
