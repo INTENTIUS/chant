@@ -160,6 +160,24 @@ Rules are counted by name, as conftest counts them (`packages/core/src/gate-poli
 
 A denial wins over a hold (`packages/core/src/gate-policy.ts:169`). conftest runs only deny and warn rules, so a hold rule needs `engine: "opa"`; under conftest a hold rule is an error ([below](#the-policy-comes-from-the-base)).
 
+### The values a rule gives
+
+A rule is read by its value when it matches. Under opa:
+
+| Value | Read as |
+|---|---|
+| A set or an array of messages | Each item denies, holds or warns |
+| `true` | A denial or hold, with the rule's name as the message |
+| A string that is not empty | That message |
+| `false`, `""`, or an empty set, array or object | No match |
+| An object, a number or `null`, from a `deny`, `violation` or `hold` rule | An error that names the rule and its value |
+
+A message is a string, or an object with a string `msg`. opa gives any other item of a set as its JSON text. A `warn` rule's value that is none of these shapes is left out of the warnings, since a warning fails nothing.
+
+conftest reads a rule only when its value is a set or an array, and an item only when it is a string or an object with a string `msg`. Under conftest every other `deny`, `violation` or `hold` rule is an error ([below](#the-policy-comes-from-the-base)).
+
+An object rule gives an object: `deny[k] := msg`, `deny[msg] if { ... }`, `deny.x := msg`, `deny.x contains msg` and `deny := {"msg": "..."}` all do. Under either engine a `deny`, `violation` or `hold` object rule is an error that names it, whether or not it matches. Write it as a set rule, `deny contains msg if { ... }`.
+
 `pr-apply` always asks for an approval, so a hold changes one path there. A green commit's plan no longer applies under the approvals of the merges it carries; it needs an approval of its own digest (`packages/core/src/cli/handlers/pr.ts:1063`). In an [Op waves](/chant/guide/op-waves/#policy-holds) job a hold makes a wave wait even under `gate: "never"`.
 
 No rule lets a plan apply with nobody approving it. A non-empty change set always waits for a person (ws-104, ws-080). `ci.policy` refuses an `outcomes` or `allow_unattended` setting with `declaration-invalid` (`packages/core/src/gate-policy.ts:293`), and a rule named `allow_unattended` counts for nothing.
@@ -176,10 +194,12 @@ A builtin that fails inside a rule is an error, and so is a policy directory wit
 | A complete rule whose value is written as an array or a set, `deny := ["too big"] if { ... }` | Counts | Counts |
 | Any other complete rule, such as `deny_c := "too big" if { ... }`, `deny if { ... }` or `default deny := false` | Counts | An error |
 | A `hold` rule | Counts | An error |
-| A `warn` rule that is neither of the first two kinds | Counts | Does not count |
+| A complete `warn` rule whose value is not written as an array or a set | Counts | Does not count |
+| A `deny`, `violation` or `hold` object rule, such as `deny[k] := msg` or `deny.x := msg` | An error | An error |
+| A `warn` object rule | Does not count | Does not count |
 | A function, `deny(x) := msg if { ... }` | Does not count | Does not count |
 
-conftest reports a complete `deny` rule as a success even when it matches, and it never runs a `hold` rule. So under conftest each such rule is an error whenever the run would otherwise pass, even beside a set rule, and the error names the rule with its file and line. Write it as a set rule, or set `engine: "opa"`. A directory with a `deny` only in `package other`, a package with no rule that counts, or no Rego at all is an error that names the packages it found and the rule names that count. A rule that counts and does not match passes. A policy with a `command` of its own is not checked for rules, since the command reads the policy as it likes.
+conftest reports a complete `deny` rule as a success even when it matches, and it never runs a `hold` rule. So under conftest each such rule is an error whenever the run would otherwise pass, even beside a set rule, and the error names the rule with its file and line. Write it as a set rule, or set `engine: "opa"`. A rule whose only head is `default` does not count, since it never matches. A directory with a `deny` only in `package other`, a package with no rule that counts, or no Rego at all is an error that names the packages it found and the rule names that count. A rule that counts and does not match passes. A policy with a `command` of its own is not checked for rules, since the command reads the policy as it likes.
 
 A policy that does not run, or prints no result chant can read, is an error (`packages/core/src/gate-policy.ts:231`). `pr-plan` fails its status. `pr-apply` refuses with `policy-error` and exits 1 before anything applies (`packages/core/src/cli/handlers/pr.ts:524`).
 

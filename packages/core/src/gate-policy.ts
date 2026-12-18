@@ -150,6 +150,34 @@ export interface GatePolicyFindings {
   denials: GatePolicyFinding[];
   holds: GatePolicyFinding[];
   warnings: string[];
+  /**
+   * The deny and hold rules whose value is a shape the check does not read,
+   * such as an object (#5662), each `<rule> is <what it is>`. Present only
+   * when there is one; the check is then an error.
+   */
+  problems?: string[];
+}
+
+/** The shapes a deny, violation or hold rule's value is read in (#5662). */
+const READ_SHAPES = "a deny, violation or hold rule is read when its value is a set or an array of messages, true, or a message";
+
+/** The messages in a rule's value, or undefined when the value is not a shape the check reads. */
+function ruleMessages(name: string, value: unknown): string[] | undefined {
+  if (Array.isArray(value)) return value.map(messageOf);
+  if (value === true) return [name];
+  if (typeof value === "string") return value === "" ? [] : [value];
+  // A rule that did not match: false (`default deny := false`), or the empty object a partial object rule gives.
+  if (value === false) return [];
+  if (value !== null && typeof value === "object" && Object.keys(value).length === 0) return [];
+  return undefined;
+}
+
+/** What a value is, in a problem. */
+function shapeOf(value: unknown): string {
+  if (value === null) return "null";
+  if (typeof value === "number") return `the number ${value}`;
+  const json = JSON.stringify(value);
+  return `an object ${json.length > 80 ? `${json.slice(0, 77)}...` : json}`;
 }
 
 /**
@@ -207,13 +235,18 @@ export function conftestFindings(stdout: string): GatePolicyFindings | undefined
 function packageFindings(doc: Record<string, unknown>, out: GatePolicyFindings, pkg: string, nested: boolean): void {
   for (const [name, value] of Object.entries(doc).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     // A rule matches when its value is true, a message, or a non-empty set of messages.
-    const said = Array.isArray(value) ? value.map(messageOf) : value === true ? [name] : typeof value === "string" && value !== "" ? [value] : [];
-    if (DENY_RULE.test(name)) {
-      for (const message of said) out.denials.push({ rule: `${pkg}.${name}`, message });
+    const said = ruleMessages(name, value);
+    const deny = DENY_RULE.test(name);
+    if ((deny || HOLD_RULE.test(name)) && said === undefined) {
+      // Any other value, such as the object `deny[k] := msg` gives, is a problem and not a pass (#5662).
+      (out.problems ??= []).push(`${pkg}.${name} is ${shapeOf(value)}`);
+    } else if (deny) {
+      for (const message of said!) out.denials.push({ rule: `${pkg}.${name}`, message });
     } else if (HOLD_RULE.test(name)) {
-      for (const message of said) out.holds.push({ rule: `${pkg}.${name}`, message });
+      for (const message of said!) out.holds.push({ rule: `${pkg}.${name}`, message });
     } else if (WARN_RULE.test(name)) {
-      out.warnings.push(...said);
+      // A warning fails nothing, so a shape that is not read is left out.
+      out.warnings.push(...(said ?? []));
     } else if (nested && value !== null && typeof value === "object" && !Array.isArray(value)) {
       packageFindings(value as Record<string, unknown>, out, `${pkg}.${name}`, false);
     }
@@ -442,17 +475,20 @@ const ruleName = (rule: string): string => rule.slice(rule.lastIndexOf(".") + 1)
 /**
  * Whether `engine` reads a rule head as a deny, hold or warn rule (#5661).
  * conftest reads `deny`, `violation` and `warn` rules whose value is a set
- * or an array, and never `hold`. opa reads every rule but a function.
+ * or an array, and never `hold`. opa reads every rule but a function and an
+ * object rule (#5662).
  */
 function headCounts(engine: GatePolicyEngine, head: RegoHead): boolean {
   const name = ruleName(head.rule);
   if (engine === "conftest") return (DENY_RULE.test(name) || WARN_RULE.test(name)) && (head.kind === "set" || head.kind === "collection");
-  return (DENY_RULE.test(name) || HOLD_RULE.test(name) || WARN_RULE.test(name)) && head.kind !== "function";
+  return (DENY_RULE.test(name) || HOLD_RULE.test(name) || WARN_RULE.test(name)) && head.kind !== "function" && head.kind !== "object";
 }
 
 /**
  * Why a deny or hold rule in a package the engine reads would pass even
- * when it matches (#5661), or undefined when there is none. Under conftest
+ * when it matches (#5661), or is an object rule the check does not read
+ * (#5662), or undefined when there is none. Under opa that is an object
+ * rule such as `deny[k] := msg` or `deny.x := msg`. Under conftest
  * that is a `deny` or `violation` rule whose value is not a set or an array
  * (conftest counts such a rule as a success), and any `hold` rule (conftest
  * never runs one). A `warn` rule conftest cannot read is no problem: it
@@ -469,7 +505,9 @@ export function gatePolicyUnreadRulesProblem(policyDir: string, options: { engin
       if (!inScope(head.rule) || head.kind === "function") continue;
       const name = ruleName(head.rule);
       const at = `${head.rule} (${file}:${head.line})`;
-      if (engine === "conftest" && HOLD_RULE.test(name)) {
+      if (engine === "opa" && head.kind === "object" && (DENY_RULE.test(name) || HOLD_RULE.test(name))) {
+        problems.push(`${at} is an object rule, and ${READ_SHAPES}, so it is an error when it matches; write it as ${name} contains msg if { ... }`);
+      } else if (engine === "conftest" && HOLD_RULE.test(name)) {
         problems.push(`${at} is a hold rule, and conftest never runs hold rules; a hold needs engine opa`);
       } else if (engine === "conftest" && DENY_RULE.test(name) && (head.kind === "complete" || head.kind === "object")) {
         problems.push(
@@ -492,7 +530,8 @@ export function gatePolicyUnreadRulesProblem(policyDir: string, options: { engin
  * one of those with a `_<name>` suffix, in a package the engine reads:
  * `namespace` for opa (default `main`, and its child packages one level
  * down), every package for conftest unless `namespace` is set. Under opa a
- * set or a complete rule counts, and a function does not. Under conftest a
+ * set or a complete rule counts, and a function or an object rule does not.
+ * Under conftest a
  * set rule counts, and so does a complete rule whose value is written as an
  * array or a set; `hold` never counts. A `default` head alone does not
  * count, since it never matches. The rules are read from the `.rego`
@@ -600,6 +639,9 @@ export function checkGatePolicy(options: CheckGatePolicyOptions): GatePolicyVerd
     if (r.status === null) return errorVerdict(engine, `${argv[0]} did not run: ${tail(r.stderr) || "no such command"}`);
     const found = engine === "opa" ? opaFindings(r.stdout, settings.namespace ?? "main") : conftestFindings(r.stdout);
     if (found === undefined) return errorVerdict(engine, `${argv[0]} gave no ${engine} result (exit ${r.status}): ${(engine === "opa" ? opaErrorMessages(r.stdout) : "") || tail(r.stderr || r.stdout)}`);
+    if (found.problems?.length) {
+      return errorVerdict(engine, `${engine} gave ${found.problems.length === 1 ? "a rule value" : "rule values"} ci.policy does not read: ${found.problems.join("; ")}. ${READ_SHAPES}; write it as deny contains msg if { ... }`);
+    }
     // conftest exits 1 on a denial and 2 or more when it could not run; opa exits 0 on a query it ran.
     if (found.denials.length === 0 && r.status !== 0) return errorVerdict(engine, `${argv[0]} exited ${r.status}: ${tail(r.stderr)}`);
     // A policy that passes only because no rule it reads exists is not a pass (#5653).

@@ -82,6 +82,47 @@ describe("reading the engine's answer (#4294)", () => {
     expect(opaFindings(opa(7))).toBeUndefined();
     expect(opaFindings("{")).toBeUndefined();
   });
+
+  test("opa: a deny or hold value that is not a set, true or a message is a problem naming the rule (#5662)", () => {
+    const found = opaFindings(
+      opa({
+        deny: { size: "too big" },
+        violation: { msg: "too big" },
+        deny_n: 3,
+        deny_null: null,
+        hold_o: { a: true },
+        aws: { deny_x: { x: "m" } },
+        // what does not match: an empty object, false, an empty message, an empty set
+        deny_empty: {},
+        deny_f: false,
+        deny_s: "",
+        deny_set: [],
+        // warn rules fail nothing: other shapes are not read
+        warn_o: { a: "w" },
+        warn_n: 3,
+      }),
+    );
+    expect(found?.denials).toEqual([]);
+    expect(found?.holds).toEqual([]);
+    expect(found?.warnings).toEqual([]);
+    expect(found?.problems).toEqual([
+      expect.stringMatching(/^main\.aws\.deny_x is an object/),
+      expect.stringMatching(/^main\.deny is an object \{"size":"too big"\}/),
+      expect.stringMatching(/^main\.deny_n is the number 3/),
+      expect.stringMatching(/^main\.deny_null is null/),
+      expect.stringMatching(/^main\.hold_o is an object/),
+      expect.stringMatching(/^main\.violation is an object/),
+    ]);
+    expect(opaFindings(opa({ deny: ["a"], deny_empty: {} }))).toEqual({ denials: [{ rule: "main.deny", message: "a" }], holds: [], warnings: [] });
+  });
+
+  test("opa: a problem is an error that names the rule and the shapes that are read, even beside a denial (#5662)", () => {
+    const exec: GatePolicyExec = () => ({ status: 0, stdout: opa({ deny: ["a"], deny_k: { size: "too big" } }), stderr: "" });
+    const v = checkGatePolicy({ settings: { engine: "opa" }, input: {}, policyDir: "/p", exec });
+    expect(v.result).toBe("error");
+    expect(v.error).toContain("main.deny_k is an object");
+    expect(v.error).toContain("a set or an array of messages, true, or a message");
+  });
 });
 
 describe("running the engine (#4294)", () => {
@@ -390,6 +431,51 @@ describe("what each engine reads (#5661)", () => {
     const beside = policy({ "p.rego": 'package main\ndeny contains "x" if { input.size > 10 }\nhold_iam contains "iam" if { input.size }\n' });
     expect(run("conftest", beside, { size: 1 })).toMatchObject({ result: "error", error: expect.stringContaining("main.hold_iam") });
     expect(run("conftest", beside, { size: 20 }).result).toBe("denied");
+  });
+
+  // #5662: a deny rule whose value is an object, a number or null.
+  const OBJECT_FORMS: Record<string, string> = {
+    "deny[k] := msg": 'deny[k] := "too big" if { k := "size"; input.size > 10 }',
+    "deny[msg] if": 'deny[msg] if { input.size > 10; msg := "too big" }',
+    "deny.x := msg": 'deny.size := "too big" if { input.size > 10 }',
+    "deny.x contains msg": 'deny.size contains "too big" if { input.size > 10 }',
+    'deny := {"msg": ...}': 'deny := {"msg": "too big"} if { input.size > 10 }',
+    "violation[k] := msg": 'violation[k] := "too big" if { k := "size"; input.size > 10 }',
+    "hold[k] := msg": 'hold[k] := "too big" if { k := "size"; input.size > 10 }',
+  };
+  test.each(Object.entries(OBJECT_FORMS).flatMap(([form, rule]) => (["opa", "conftest"] as const).map((engine) => [engine, form, rule] as const)))(
+    "%s: %s is an error naming the rule, whether or not it matches",
+    (engine, form, rule) => {
+      const dir = policy({ "p.rego": `package main\ndeny_set contains "set" if { input.size > 100 }\n${rule}\n` });
+      // conftest refuses to load `deny[msg] if` itself, and never runs a hold rule (#5661).
+      const loadError = engine === "conftest" && form === "deny[msg] if";
+      const said = loadError ? /'if' keyword without 'contains'/ : engine === "conftest" && form.startsWith("hold") ? /main\.hold\b.*engine opa/ : /main\.(deny|violation|hold)\b.*contains msg if/;
+      for (const size of [1, 20]) {
+        const v = run(engine, dir, { size });
+        expect(v.result, `size ${size}`).toBe("error");
+        expect(v.error, `size ${size}`).toMatch(said);
+      }
+      // beside a denial: opa reads the object and errors; conftest denies on the set rule it reads.
+      expect(run(engine, dir, { size: 200 }).result).toBe(engine === "opa" || loadError ? "error" : "denied");
+    },
+  );
+
+  test("opa: a namespace that names an object rule is an error, matched or not (#5662)", () => {
+    const dir = policy({ "p.rego": 'package main\ndeny[k] := "too big" if { k := "size"; input.size > 10 }\n' });
+    for (const size of [1, 20]) {
+      const v = checkGatePolicy({ settings: { engine: "opa", namespace: "main.deny" }, input: { size }, policyDir: dir, binary: bins.opa });
+      expect(v.result).toBe("error");
+      expect(v.error).toContain("main.deny");
+    }
+  });
+
+  test.each(["opa", "conftest"] as const)("%s: a deny rule whose value is a number or null is an error when it matches, and passes when it does not", (engine) => {
+    for (const value of ["3", "null"]) {
+      const dir = policy({ "p.rego": `package main\ndeny_set contains "set" if { input.size > 100 }\ndeny_v := ${value} if { input.size > 10 }\n` });
+      expect(run(engine, dir, { size: 20 })).toMatchObject({ result: "error", error: expect.stringContaining("main.deny_v") });
+      // conftest never reads a complete deny rule (#5661); opa reads it, and it did not match.
+      expect(run(engine, dir, { size: 1 }).result).toBe(engine === "opa" ? "passed" : "error");
+    }
   });
 
   test.each(["opa", "conftest"] as const)("%s: a function named deny is no rule", (engine) => {
