@@ -6,7 +6,7 @@ prompt: |
   Read https://intentius.io/chant/guide/soak/.
   In the member's directory, run `npx chant pipeline spec` and show me each stage's and wave's `soak`.
   Then show me the plan note's Soak section for my open pull request, if it has one.
-  Never deploy to a real cloud account or shared environment, approve (`chant approve`), merge, or cut a release (`chant release cut --yes`).
+  Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
 ---
 
 A soak holds the next stage until the stage before it has stayed healthy for a while. A stage in [`.chant/pipeline.ts`](/chant/guide/pipeline/) declares a duration and the checks that must keep passing after its last apply. A promotion into the next stage passes its gate only once the soak is over.

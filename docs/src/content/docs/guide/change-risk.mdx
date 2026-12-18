@@ -6,7 +6,7 @@ prompt: |
   Read https://intentius.io/chant/guide/change-risk/.
   Add a `ci.risk` block to this repository's `chant.workspace.json` with the threshold and questions I give, and a `holds.risk` to the stage gates I name in `.chant/pipeline.ts`.
   Open a pull request. Explain in its description that the settings take effect once the pull request is merged, because they are read at base.
-  Never deploy to a real cloud account or shared environment, approve (`chant approve`), merge, or cut a release (`chant release cut --yes`).
+  Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
 ---
 
 chant rates each change set from 0 to 1 and keeps the reasons behind the number. Over a threshold the rating asks for more approvals. A plan then needs an approval of its own digest, and a stage's wave waits for a second approver or a named role when its gate asks for one. Under the threshold every gate works as before, and a low rating passes no gate.
