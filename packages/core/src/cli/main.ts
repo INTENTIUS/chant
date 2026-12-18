@@ -545,6 +545,10 @@ Change sets:
                         [--member <name>] [--json]  environment after the
                                           plan was recorded, and which applies.
                                           Exit 2 when stale. Read-only.
+  plan policy <path...> Run TypeScript plan policies (files, or the files
+                        in a directory) over the plan JSON on stdin, in the
+                        sandbox, and print {"denials":[],"warnings":[]}. Exit 0
+                        when they ran, denying or not; 1 when they could not.
 
 Ops:
   run <name>            Run an Op on the resolved runtime (--on; local by default)
@@ -2111,6 +2115,8 @@ export const commandRegistry: CommandDef[] = [
   { name: "change-set show", runsNoConfig: true, handler: async (ctx) => (await import("./handlers/change-set")).runChangeSetShow(ctx) },
   // #4648: whether anything applied to a plan's targets after it was recorded. Read-only, imported on first use.
   { name: "plan stale", runsNoConfig: true, handler: async (ctx) => (await import("./handlers/plan")).runPlanStale(ctx) },
+  // #5654 — TypeScript plan policies over a plan on stdin, sandboxed.
+  { name: "plan policy", runsNoConfig: true, handler: async (ctx) => (await import("./handlers/plan-policy")).runPlanPolicy(ctx) },
   { name: "init", handler: runInit, runsNoConfig: true },
   { name: "init lexicon", handler: runInitLexicon },
 { name: "update", handler: runUpdate },

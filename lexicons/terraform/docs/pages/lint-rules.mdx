@@ -1481,6 +1481,12 @@ rule by itself: `cidr_blocks = var.allowed` on port 443 is silent, because no
 CIDR makes 443 one of the four ports, and so is a private CIDR literal on
 `from_port = var.port`.
 
+**Over a plan.** `TF030` from `@intentius/chant-lexicon-terraform/plan-rules` is the
+same rule as a [plan policy](/chant/guide/plan-policies/): it reads the plan,
+where variables, locals and modules have resolved, and denies an open rule.
+A value the plan knows only after apply counts as open when it decides the
+answer, and the denial says so.
+
 **Prior art.** Every credit overlaps; none checks quite the same condition.
 Checkov's [`CKV_AWS_24`](https://www.checkov.io/5.Policy%20Index/terraform.html)
 and [`CKV_AWS_25`](https://www.checkov.io/5.Policy%20Index/terraform.html) check
@@ -2060,6 +2066,11 @@ configuration, and since `encrypted` forces replacement Terraform plans to
 replace the volume on every apply. TerraGoat's source records this in a
 comment: `#encrypted = false # Setting this causes the volume to be recreated
 on apply`.
+
+**Over a plan.** `TF036` from `@intentius/chant-lexicon-terraform/plan-rules` is the
+same rule as a [plan policy](/chant/guide/plan-policies/). It warns on a volume
+the plan creates or keeps with `encrypted = false`, and on one whose
+`encrypted` the plan knows only after apply.
 
 **Prior art.** trivy-checks'
 [`aws-ec2-enable-volume-encryption`](https://github.com/aquasecurity/trivy-checks/blob/main/checks/cloud/aws/ec2/enable_volume_encryption.rego),

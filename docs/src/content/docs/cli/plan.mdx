@@ -1,6 +1,6 @@
 ---
 title: "chant plan"
-description: Ask whether a plan is stale before anyone approves it
+description: Ask whether a plan is stale before anyone approves it, and run TypeScript policies over a plan
 diataxis: reference
 ---
 
@@ -43,3 +43,30 @@ Stale: 1 apply since.
 ### Output
 
 With `--json` it prints a document that follows `plan-stale.schema.json`, a [read contract](/chant/reference/workspace-read-contract/#stale-plans) at version 1, written by chant 0.124.63 and newer. The fields are in the read contract.
+
+## plan policy
+
+```
+chant plan policy <file-or-dir...> < plan.json
+```
+
+This command reads a plan as JSON on stdin, runs the plan policies in the files it is given, and prints one JSON document on stdout. For Terraform, OpenTofu and choudoufu the plan is what `show -json <planfile>` prints. [Plan Policies in TypeScript](/chant/guide/plan-policies/) shows how to write the policies.
+
+A path is a policy file or a directory. A directory runs the `.ts`, `.mts`, `.js` and `.mjs` files directly inside it, in name order. It skips `*.test.*`, `*.spec.*` and `.d.ts` files, and its subdirectories, which is where shared helpers go. Every file that runs must export at least one policy.
+
+The command runs no `chant.config.ts` and needs no chant project. The policies always run in the [sandbox](/chant/architecture/sandbox/): they can read the bundle and the directory that holds the policy files, they cannot write files or start processes, and their environment holds only `PATH`, though network access is not blocked. The plan reaches them over the sandbox's IPC channel and is never written to disk.
+
+### The verdict
+
+```json
+{"denials":[{"rule":"t3-micro","resource":"aws_instance.big","message":"aws_instance.big must be t3.micro"}],"warnings":[]}
+```
+
+Both arrays are always there, empty when nothing was found. The `rule` of an entry is the policy's name. A policy without one takes its export's name, or the file's name for a default export. The `resource` is the address the policy named, or empty. Anything a policy prints goes to stderr, so stdout holds only this document.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The policies ran, whether or not they denied. A denial is in the output, not in the exit code. |
+| 1 | The policies could not run, and stderr says why. stdout is left empty. |
+
+The policies could not run when a path does not exist or holds no policy files, a file does not load or exports no policy, stdin is empty or not a JSON object, the input is not a plan the policy reads, a policy throws, a policy tries something the sandbox forbids, or a policy reads a value the plan knows only after apply.
