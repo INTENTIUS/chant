@@ -43,6 +43,18 @@ describe('TF027: undeclared_untagged = "delete" on a live root', () => {
     expect(tf027.check(await ctxFor("live-untagged-delete-scope-empty"))).toHaveLength(1);
   });
 
+  test("fires when the only scope block is commented out", async () => {
+    expect(tf027.check(await ctxFor("live-untagged-delete-scope-commented"))).toHaveLength(1);
+  });
+
+  test("fires when the policy holds two scope blocks, which choudoufu refuses to parse", async () => {
+    expect(tf027.check(await ctxFor("live-untagged-delete-two-scopes"))).toHaveLength(1);
+  });
+
+  test("fires when the scope lists hold only empty strings", async () => {
+    expect(tf027.check(await ctxFor("live-untagged-delete-scope-empty-string"))).toHaveLength(1);
+  });
+
   test('passes when the quadrant is set to something else ("report")', async () => {
     expect(tf027.check(await ctxFor("live-untagged-report"))).toEqual([]);
   });

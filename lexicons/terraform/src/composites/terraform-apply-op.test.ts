@@ -351,6 +351,40 @@ describe("TerraformApplyOp on a live root (#2106 follow-up)", () => {
     expect(() => TerraformApplyOp({ name: "estate-apply", root: "estate", cwd: dir })).not.toThrow();
   });
 
+  const withLiveBody = (liveBody: string): string => {
+    const dir = project();
+    writeFileSync(
+      join(dir, "root", "main.tf"),
+      ["terraform {", "  live {", '    estate = "fixture-estate"', liveBody, "  }", "}", "", 'resource "null_resource" "x" {}', ""].join("\n"),
+    );
+    return dir;
+  };
+  const refuses = (dir: string): void =>
+    expect(() => TerraformApplyOp({ name: "estate-apply", root: "estate", cwd: dir })).toThrow(/undeclared_untagged = "delete"/);
+
+  test("refuses an empty scope block and empty lists, as TF027 does", () => {
+    refuses(project('undeclared_untagged = "delete"\n      scope {}'));
+    refuses(project('undeclared_untagged = "delete"\n      scope {\n        services = []\n        regions = []\n      }'));
+  });
+
+  test("refuses a scope block beside the policy block, as TF027 does", () => {
+    refuses(withLiveBody('    policy {\n      undeclared_untagged = "delete"\n    }\n    scope {\n      services = ["ec2"]\n    }'));
+  });
+
+  test("refuses a commented-out scope block, as TF027 does", () => {
+    refuses(project('undeclared_untagged = "delete"\n      # scope {\n      #   services = ["ec2"]\n      # }'));
+    refuses(project('undeclared_untagged = "delete"\n      /* scope {\n        services = ["ec2"]\n      } */'));
+  });
+
+  test("refuses two scope blocks in the policy, as TF027 does", () => {
+    refuses(project('undeclared_untagged = "delete"\n      scope {}\n      scope {\n        services = ["ec2"]\n      }'));
+    refuses(project('undeclared_untagged = "delete"\n      scope {\n        services = ["ec2"]\n      }\n      scope {}'));
+  });
+
+  test("refuses a scope whose lists hold only empty strings, as TF027 does", () => {
+    refuses(project('undeclared_untagged = "delete"\n      scope {\n        services = [""]\n      }'));
+  });
+
   test("builds fine when the root's policy sets undeclared_untagged to something else", () => {
     const dir = project('undeclared_untagged = "report"');
     expect(() => TerraformApplyOp({ name: "estate-apply", root: "estate", cwd: dir })).not.toThrow();

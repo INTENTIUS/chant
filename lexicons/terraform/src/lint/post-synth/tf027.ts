@@ -12,8 +12,9 @@
  * the `policy` block that names at least one `services`, `types` or `regions`
  * entry bounds the sweep, and choudoufu's `live-check` accepts it, so this
  * check does too (INTENTIUS/choudoufu#2478). A `scope` block beside the
- * `policy` block, or one whose lists are empty, narrows nothing and does not
- * count. Narrowing the estate's own ownership answer (`undeclared_tagged`,
+ * `policy` block, one whose lists are empty or hold only empty strings, or a
+ * second `scope` block in the policy (which choudoufu refuses to parse),
+ * narrows nothing and does not count. Narrowing the estate's own ownership answer (`undeclared_tagged`,
  * which TF026 checks against `delete: "never"`) is the other setting to
  * reach for.
  *
@@ -41,14 +42,22 @@ import { isResourceDeclarable } from "@intentius/chant/declarable";
 import { LIVE_TYPE, type BlockBody } from "../../hcl/parse";
 import { policyBlockOf } from "./tf026";
 
-/** Whether the policy block's own `scope` block names a service, type or region. */
+/**
+ * Whether the policy block's own `scope` block names a service, type or
+ * region. Fails closed where choudoufu would not accept the root at all or
+ * would read it differently: two or more `scope` blocks are not scoped
+ * (choudoufu refuses to parse a second one), and a list holding only empty
+ * strings names nothing.
+ */
 function policyScopeIsSet(policy: BlockBody): boolean {
   const scopes = Array.isArray(policy["scope"]) ? (policy["scope"] as unknown[]) : [];
-  return scopes.some((scope) => {
-    if (typeof scope !== "object" || scope === null) return false;
-    const s = scope as Record<string, unknown>;
-    return ["services", "types", "regions"].some((k) => Array.isArray(s[k]) && (s[k] as unknown[]).length > 0);
-  });
+  if (scopes.length !== 1) return false;
+  const s = scopes[0];
+  if (typeof s !== "object" || s === null) return false;
+  const lists = s as Record<string, unknown>;
+  return ["services", "types", "regions"].some(
+    (k) => Array.isArray(lists[k]) && (lists[k] as unknown[]).some((v) => typeof v === "string" && v !== ""),
+  );
 }
 
 export const tf027: PostSynthCheck = {
