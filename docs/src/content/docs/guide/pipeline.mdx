@@ -6,7 +6,7 @@ prompt: |
   Read https://intentius.io/chant/guide/pipeline/.
   In the member's directory, run `npx chant pipeline spec` and show me the folded spec, then `npx chant pipeline spec --stage <stage>` for the stage I name.
   If the file does not fold, show me the finding and the line it names.
-  Never deploy to a real cloud account or shared environment, approve (`chant approve`), merge, or cut a release (`chant release cut --yes`).
+  Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
 ---
 
 A stage is an environment in promotion order: `dev`, then `staging`, then `prod`. A member's pipeline declares every stage in one file, `.chant/pipeline.ts`, with the waves each stage applies, the gate each stage passes, its hooks, and its holds. The file is written inside the [TypeScript-as-data](/chant/concepts/typescript-as-data/) subset, so chant folds it to a JSON spec without running it, and a reviewer and the gates read the same spec before anything executes. The fields are in the [pipeline reference](/chant/reference/pipeline/).

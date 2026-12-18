@@ -196,6 +196,7 @@ export default defineConfig({
 								{ label: 'Linting & Type-Checking', slug: 'guide/linting' },
 								{ label: 'Check Every Pull Request', slug: 'guide/pull-request-check' },
 								{ label: 'Organizational Policy', slug: 'guide/organizational-policy' },
+								{ label: 'Plan Policies in TypeScript', slug: 'guide/plan-policies' },
 								{ label: 'Custom Rules', slug: 'lint-rules/custom-rules' },
 								{ label: 'Auto-Fix', slug: 'lint-rules/auto-fix' },
 							],

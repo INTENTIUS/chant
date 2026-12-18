@@ -47,7 +47,7 @@ function repoWithPolicy(): { repo: string; base: string } {
   mkdirSync(join(repo, "policy"));
   mkdirSync(join(repo, ".chant"));
   writeFileSync(join(repo, "chant.workspace.json"), JSON.stringify(declaration({ engine: "opa", path: "policy" })));
-  writeFileSync(join(repo, "policy", "main.rego"), "package main\n# base\n");
+  writeFileSync(join(repo, "policy", "main.rego"), "package main\n# base\ndeny contains msg if { false; msg := \"never\" }\n");
   writeFileSync(join(repo, ".chant", "overriders"), "github:carol\n");
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "base");
@@ -82,7 +82,7 @@ describe("prLoopPolicyAt and runPrPolicy (#4294)", () => {
       return { status: 0, stdout: opaOut({ deny: ["public bucket"] }), stderr: "" };
     };
     const verdict = runPrPolicy(read, input(base), exec)!;
-    expect(seen).toBe("package main\n# base\n");
+    expect(seen).toBe("package main\n# base\ndeny contains msg if { false; msg := \"never\" }\n");
     expect(fed).toMatchObject({ op: "pr-7", stage: "apply", changeSet: { digest: doc.digest } });
     expect(prPolicyReport(verdict, base)).toEqual({ result: "denied", engine: "opa", base, denials: [{ rule: "main.deny", message: "public bucket" }], rules: ["main.deny"], holds: [], warnings: [] });
   });

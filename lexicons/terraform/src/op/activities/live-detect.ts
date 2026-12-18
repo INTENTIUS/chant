@@ -21,6 +21,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isJsonConfigFile, jsonLiveBlocks, listConfigFiles } from "../../hcl/files";
+import { closingBrace, scanHcl, topLevelBlocks, topLevelQuotedAttr } from "./hcl-text";
 
 /**
  * The configuration files of `dir` a live check reads, in filename order.
@@ -40,10 +41,8 @@ function liveFiles(dir: string, binary: string): string[] {
  */
 function liveBlocksOf(name: string, source: string): Array<string | Record<string, unknown>> {
   if (isJsonConfigFile(name)) return jsonLiveBlocks(source);
-  const terraformBlock = extractBalancedBlock(source, "terraform");
-  if (terraformBlock === undefined) return [];
-  const liveBlock = extractBalancedBlock(terraformBlock, "live");
-  return liveBlock === undefined ? [] : [liveBlock];
+  // A file may hold several `terraform` blocks; the `live` block can be in any of them.
+  return topLevelBlocks(source, "terraform").flatMap((t) => topLevelBlocks(t, "live").slice(0, 1));
 }
 
 /** A non-empty string, or undefined. */
@@ -54,41 +53,14 @@ function nonEmpty(v: unknown): string | undefined {
 /** Kept in sync with `LIVE_SIDECAR_FILENAME` in `../../hcl/parse.ts`. */
 const LIVE_SIDECAR_FILENAME = "estate.chdf.hcl";
 
-/**
- * Find `keyword {` and return the matching `{ ... }` body's inner text, via
- * brace counting rather than a regex (HCL bodies nest, and a lone regex
- * cannot match balanced braces).
- */
-function extractBalancedBlock(source: string, keyword: string): string | undefined {
-  const re = new RegExp(`\\b${keyword}\\s*\\{`);
-  const opening = re.exec(source);
-  if (!opening) return undefined;
-
-  let depth = 0;
-  let start = -1;
-  for (let i = opening.index; i < source.length; i++) {
-    const ch = source[i];
-    if (ch === "{") {
-      if (depth === 0) start = i + 1;
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-      if (depth === 0) return source.slice(start, i);
-    }
-  }
-  return undefined; // unbalanced, malformed HCL, not this function's problem to diagnose
-}
-
 /** Pull a quoted `estate = "..."` attribute's value out of a block's inner text. */
 function extractEstateAttr(body: string): string | undefined {
-  const match = /estate\s*=\s*"([^"]*)"/.exec(body);
-  return match && match[1] !== "" ? match[1] : undefined;
+  return topLevelQuotedAttr(body, "estate");
 }
 
 /** Pull a quoted `<key> = "..."` attribute's value out of a block's inner text. */
 function extractQuotedAttr(body: string, key: string): string | undefined {
-  const match = new RegExp(`\\b${key}\\s*=\\s*"([^"]*)"`).exec(body);
-  return match && match[1] !== "" ? match[1] : undefined;
+  return topLevelQuotedAttr(body, key);
 }
 
 /**
@@ -143,7 +115,7 @@ export function detectLiveEstate(dir: string, binary = "choudoufu"): string | un
  * known, narrower gap than the estate check above, which does read the
  * sidecar). `TerraformApplyOp` (`../../composites/terraform-apply-op.ts`)
  * uses this to refuse a root whose `policy` sets
- * `undeclared_untagged = "delete"` outright, at build time, before any
+ * `undeclared_untagged = "delete"` with no scope, at build time, before any
  * activity runs; TF026 (`../../lint/post-synth/tf026.ts`) checks the same
  * block's `undeclared_tagged` verb against a root's declared `delete: "never"`
  * from the parsed HCL entities instead, since a post-synth check already has
@@ -154,6 +126,43 @@ export interface LivePolicyVerbs {
   undeclaredTagged?: string;
   /** The `undeclared_untagged` quadrant's verb, verbatim, or `undefined` when the attribute is absent. */
   undeclaredUntagged?: string;
+  /**
+   * `true` when the policy block carries a `scope` block that names at least
+   * one service, type or region, the narrowing choudoufu's `policy-scope`
+   * refusal asks of `undeclared_untagged = "delete"`. An empty `scope` block
+   * or empty lists narrow nothing and read as `undefined`.
+   */
+  scoped?: true;
+}
+
+const SCOPE_KEYS = ["services", "types", "regions"];
+
+/**
+ * Whether a policy block's `scope` narrows anything. Fails closed: two or more
+ * `scope` blocks are not scoped (choudoufu refuses to parse a second one, so
+ * the root cannot apply), and a list holding only empty strings names nothing.
+ */
+function scopedText(policyBlock: string): true | undefined {
+  const scopes = topLevelBlocks(policyBlock, "scope");
+  if (scopes.length !== 1) return undefined;
+  const { masked } = scanHcl(scopes[0]!);
+  const re = new RegExp(`(?<![\\w-])(?:${SCOPE_KEYS.join("|")})\\s*=\\s*\\[`, "g");
+  for (let m = re.exec(masked); m; m = re.exec(masked)) {
+    const end = masked.indexOf("]", m.index + m[0].length);
+    const list = masked.slice(m.index + m[0].length, end < 0 ? undefined : end);
+    const quotes = [...list.matchAll(/"/g)].map((q) => q.index!);
+    for (let k = 0; k + 1 < quotes.length; k += 2) if (quotes[k + 1]! > quotes[k]! + 1) return true;
+  }
+  return undefined;
+}
+
+function scopedJson(policy: Record<string, unknown>): true | undefined {
+  const scopes = [policy.scope].flat().filter((x) => x !== undefined);
+  if (scopes.length !== 1) return undefined;
+  const scope = scopes[0];
+  if (typeof scope !== "object" || scope === null || Array.isArray(scope)) return undefined;
+  const s = scope as Record<string, unknown>;
+  return SCOPE_KEYS.some((k) => Array.isArray(s[k]) && (s[k] as unknown[]).some((v) => typeof v === "string" && v !== "")) ? true : undefined;
 }
 
 export function detectLivePolicyVerbs(dir: string, binary = "choudoufu"): LivePolicyVerbs | undefined {
@@ -173,17 +182,18 @@ export function detectLivePolicyVerbs(dir: string, binary = "choudoufu"): LivePo
     }
     for (const liveBlock of liveBlocksOf(name, source)) {
       if (typeof liveBlock === "string") {
-        const policyBlock = extractBalancedBlock(liveBlock, "policy");
+        const policyBlock = topLevelBlocks(liveBlock, "policy")[0];
         if (policyBlock === undefined) continue;
         return {
           undeclaredTagged: extractQuotedAttr(policyBlock, "undeclared_tagged"),
           undeclaredUntagged: extractQuotedAttr(policyBlock, "undeclared_untagged"),
+          scoped: scopedText(policyBlock),
         };
       }
       // JSON syntax writes the nested `policy` block as one object or an array of them.
       const policy = [liveBlock.policy].flat().find((p): p is Record<string, unknown> => typeof p === "object" && p !== null && !Array.isArray(p));
       if (!policy) continue;
-      return { undeclaredTagged: nonEmpty(policy.undeclared_tagged), undeclaredUntagged: nonEmpty(policy.undeclared_untagged) };
+      return { undeclaredTagged: nonEmpty(policy.undeclared_tagged), undeclaredUntagged: nonEmpty(policy.undeclared_untagged), scoped: scopedJson(policy) };
     }
   }
 
@@ -205,7 +215,7 @@ export function declaresLive(dir: string, binary = "choudoufu"): boolean {
   }
   return names.some((name) => {
     try {
-      return liveBlocksOf(name, stripLineComments(name, readFileSync(join(dir, name), "utf-8"))).length > 0;
+      return liveBlocksOf(name, readFileSync(join(dir, name), "utf-8")).length > 0;
     } catch {
       return false;
     }
@@ -252,27 +262,14 @@ export function estateOutputReads(dir: string, binary = "choudoufu"): Array<{ na
       }
       continue;
     }
-    const text = stripLineComments(name, source);
-    for (const m of text.matchAll(/\bdata\s+"terraform_estate_outputs"\s+"([^"]+)"\s*\{/g)) {
-      const body = bodyAt(text, m.index! + m[0].length - 1);
-      const estate = body === undefined ? undefined : extractEstateAttr(body);
+    const { clean, masked } = scanHcl(source);
+    for (const m of clean.matchAll(/\bdata\s+"terraform_estate_outputs"\s+"([^"]+)"\s*\{/g)) {
+      if (masked.slice(m.index!, m.index! + 4) !== "data") continue; // inside a string or heredoc
+      const open = m.index! + m[0].length - 1;
+      const close = closingBrace(masked, open);
+      const estate = close < 0 ? undefined : extractEstateAttr(clean.slice(open + 1, close));
       if (estate) out.push({ name: m[1]!, estate });
     }
   }
   return out;
-}
-
-/** An HCL file's text with its `#` and `//` line comments blanked; a JSON file's as it is. */
-function stripLineComments(name: string, source: string): string {
-  return isJsonConfigFile(name) ? source : source.replace(/^\s*(#|\/\/).*$/gm, "");
-}
-
-/** The inner text of the `{ ... }` block whose opening brace is at `open`, or undefined when it never closes. */
-function bodyAt(source: string, open: number): string | undefined {
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === "{") depth++;
-    else if (source[i] === "}" && --depth === 0) return source.slice(open + 1, i);
-  }
-  return undefined;
 }

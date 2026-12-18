@@ -3107,13 +3107,13 @@ Add undeclared_tagged = "keep" (or "untag" or "report") to the live root's polic
 
 ### TF027
 
-**Live root's policy block sets undeclared_untagged = "delete"** (merge-worthy · guidance)
+**Live root's policy block sets undeclared_untagged = "delete" with no scope** (merge-worthy · guidance)
 
-Remove undeclared_untagged = "delete" from the live root's policy block. chant never proposes deleting a resource it does not own; narrow the estate's own ownership answer (undeclared_tagged) instead of the account's.
+Add a scope block naming a service, type or region inside the live root's policy block, or remove undeclared_untagged = "delete" from it. chant never proposes an account-wide purge of resources it does not own; narrow the estate's own ownership answer (undeclared_tagged) instead of the account's.
 
 | | |
 |---|---|
-| Prior art | [choudoufu `RulePolicyScope`](https://github.com/INTENTIUS/choudoufu/blob/main/internal/live/lint/policy.go) (extends) |
+| Prior art | [choudoufu `RulePolicyScope`](https://github.com/INTENTIUS/choudoufu/blob/main/internal/live/lint/policy.go) (equivalent) |
 
 ### TF028
 

@@ -1,0 +1,158 @@
+---
+title: Plan Policies in TypeScript
+description: Write policies in TypeScript that judge a Terraform plan, test them, and run them over the plan on stdin with chant plan policy.
+diataxis: how-to
+prompt: |
+  Read https://intentius.io/chant/guide/plan-policies/.
+  Write the plan policies I describe as TypeScript files in `policy/`, with a test for each that uses `checkPlan` or `runPolicyCommand`, and run the tests.
+  Make a plan with `terraform plan -out=p` against a root I name, pipe `terraform show -json p` into `npx chant plan policy policy`, and show me the denials and warnings. Open a pull request with the policies and the tests.
+  Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
+---
+
+A plan policy is a TypeScript function over a plan. To refuse the plan it returns `deny(...)`; to report without refusing, `warn(...)`. `chant plan policy` reads the plan on stdin, runs the policies in the sandbox and prints the verdict as JSON. Any tool that can pipe a plan into a command can use it.
+
+[Organizational policy](/chant/guide/organizational-policy/) checks the resources chant builds from source. A plan policy reads the plan instead, where variables, modules and data sources have resolved, so it also judges Terraform roots that chant does not build.
+
+## Install
+
+```bash
+npm install -D @intentius/chant @intentius/chant-lexicon-terraform esbuild
+```
+
+chant bundles the policies with esbuild before it runs them in the sandbox.
+
+## Write a policy
+
+Put each policy file in one directory, `policy/` here. A file exports one or more policies, made with `policy` from the Terraform lexicon:
+
+```ts
+// policy/instance-type.ts
+import { deny, policy } from "@intentius/chant-lexicon-terraform/plan-policy";
+
+export default policy((plan) =>
+  plan.creates("aws_instance")
+    .filter((r) => r.after.instance_type !== "t3.micro")
+    .map((r) => deny(`${r.address} must be t3.micro`, r)),
+);
+```
+
+The second argument to `deny` and `warn` names the resource: a resource change, an address, or `{ resource, rule }`. A finding's rule is the policy's name, given as `policy("name", fn)`, else the export's name, else the file's name for a default export.
+
+The function returns a finding or an array of findings, and nested arrays are flattened. To pass, it returns nothing (`null`, `undefined` and `false` count as nothing). It may be `async`.
+
+## Read the plan
+
+The plan is typed. Attribute values are not: `r.after.instance_type` reads as `any`.
+
+| On the plan | Returns |
+|---|---|
+| `creates(type?)` | Managed resources the plan creates. A replacement counts. |
+| `updates(type?)` | Managed resources updated in place. |
+| `deletes(type?)` | Managed resources the plan deletes. A replacement counts. |
+| `replaces(type?)` | Managed resources the plan replaces. |
+| `changes(type?)` | Managed resources the plan creates, updates, deletes or replaces. |
+| `resources(type?)` | Managed resources that exist after the apply: created, updated, replaced or unchanged. |
+| `reads(type?)` | Data sources the plan reads during the apply. |
+| `resourceChanges` | Every `resource_changes` entry, in plan order. |
+| `raw` | The document as `show -json` printed it. |
+
+Each resource change has `address`, `moduleAddress`, `type`, `name`, `index`, `mode`, `providerName`, `actions` (the plan's own list) and `action` (`create`, `update`, `delete`, `replace`, `read` or `no-op`). `before` and `after` hold the attributes, and both are read-only. A resource change's `raw` is its entry as printed.
+
+`raw`, on the plan and on a resource change, is the document as printed, with no guard: a value known only after apply is absent there, not refused. Read attributes through `after` when an unknown value must not pass.
+
+A plan that errored (`"errored": true`) is not evaluated. The run stops with exit 1 and says the plan errored.
+
+### Values known only after apply
+
+A plan does not know some values until the apply: an ID, an address another resource is given, a computed default. Reading one from `after` stops the run. `chant plan policy` exits 1 and names the resource and the attribute, so a policy that cannot see a value never passes the plan by accident.
+
+A policy that can decide what an unknown value means asks first:
+
+```ts
+export const approvedAmi = policy("approved-ami", (plan) =>
+  plan.creates("aws_instance").map((r) => {
+    if (!r.isKnown("ami")) return warn(`${r.address}: the AMI is chosen at apply`, r);
+    return r.after.ami.startsWith("ami-0abc") ? null : deny(`${r.address} uses an unapproved AMI`, r);
+  }),
+);
+```
+
+`isKnown` takes a path, `"ingress[0].cidr_blocks"` or `["ingress", 0, "cidr_blocks"]`. It is false when the value, or anything under it, is unknown.
+
+Every way of reading a value stops the run when the value is unknown: a property, destructuring, spreading, `Object.entries`, `Object.getOwnPropertyDescriptor`, `JSON.stringify`. So does `Object.keys` on an object that holds an unknown value, since it reads each key's descriptor. To list the names without the values, use `"ami" in r.after` or `Reflect.ownKeys(r.after)`.
+
+### Sensitive values
+
+The plan holds sensitive values, and a policy reads them like any other value. `r.isSensitive("path")` says whether one is marked, so a policy can keep it out of a message. A message is printed as written.
+
+## Use the ready-made rules
+
+The Terraform lexicon ships two plan rules. They read the plan rather than the `.tf` source, so they also judge values that come from variables and modules.
+
+| Rule | Reports |
+|---|---|
+| `TF030` | Denies a security group rule that opens SSH, RDP, MySQL or PostgreSQL to `0.0.0.0/0` or `::/0`, on `aws_security_group`, `aws_security_group_rule` and `aws_vpc_security_group_ingress_rule`. |
+| `TF036` | Warns on an `aws_ebs_volume` whose `encrypted` is false. |
+
+Both judge the resources that exist after the apply. When a value the rule needs is known only after apply, the rule reports at its own level and says so: TF030 denies, TF036 warns.
+
+```ts
+// policy/aws.ts
+export { TF030, TF036 } from "@intentius/chant-lexicon-terraform/plan-rules";
+```
+
+## Test a policy
+
+`@intentius/chant/plan-policy/testing` has two helpers. `checkPlan` runs policies in the test's process. `runPolicyCommand` runs policy files as `chant plan policy` does, in the sandbox, and returns the exit code, stdout, stderr and verdict.
+
+```ts
+// policy/instance-type.test.ts
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { checkPlan, runPolicyCommand } from "@intentius/chant/plan-policy/testing";
+import instanceType from "./instance-type";
+
+const plan = JSON.parse(readFileSync("fixtures/plan.json", "utf-8"));
+
+it("denies an m5.large", async () => {
+  expect((await checkPlan(instanceType, plan)).denials).toHaveLength(1);
+});
+
+it("denies through the command", async () => {
+  const result = await runPolicyCommand({ policies: "policy", plan });
+  expect(result.exitCode).toBe(0);
+  expect(result.verdict?.denials[0].message).toContain("must be t3.micro");
+});
+```
+
+`chant plan policy` skips `*.test.ts` files, so the tests can sit beside the policies.
+
+A policy with no name of its own reports under the file's name in the command. Pass the file to `checkPlan` to get the same rule name in a test: `checkPlan(instanceType, plan, { file: "policy/instance-type.ts" })`. Without it, such a policy reports as `policy`.
+
+## Run it over a plan
+
+```bash
+terraform plan -out=p
+terraform show -json p | npx chant plan policy policy
+```
+
+The same works with `tofu`. The output is one JSON document, and the exit code says whether the policies ran, not whether they denied. [`chant plan policy`](/chant/cli/plan/#plan-policy) has the output shape, the exit codes and what the sandbox allows.
+
+Each policy file runs in a sandboxed process of its own, on its own copy of the plan. A policy reads the path it was named by and nothing else on disk, and imports code and JSON from its own directory, chant and installed packages; [what a policy can import](/chant/cli/plan/#what-a-policy-can-import) lists the limits. The network is open to a policy, so what it reads, sensitive values included, can leave the machine. Run policies you trust.
+
+To fail a script on a denial:
+
+```bash
+terraform show -json p | npx chant plan policy policy > verdict.json
+jq -e '.denials | length == 0' verdict.json
+```
+
+## The same check in other tools
+
+choudoufu runs the command inside `plan` and `apply`, and refuses the operation on a denial:
+
+```bash
+choudoufu plan -policy-command='npx chant plan policy policy' -out=p
+```
+
+[One policy check, three languages](https://github.com/INTENTIUS/choudoufu/blob/main/live/POLICY-THREE-WAYS.md) writes one check in Rego, in a `.policy.hcl` file and in TypeScript, and runs each through choudoufu. terragucci checks every root's plan in a pipeline, and [One policy check, three languages](https://intentius.io/terragucci/guides/policy-three-ways/) runs the same check there in Rego, in a `.policy.hcl` file and in TypeScript.

@@ -158,7 +158,35 @@ Rules are counted by name, as conftest counts them (`packages/core/src/gate-poli
 | `hold`, `hold_<name>` | The plan waits for a person's approval of its own digest |
 | `warn`, `warn_<name>` | Advice in the note and the log. It fails nothing |
 
-A denial wins over a hold (`packages/core/src/gate-policy.ts:169`). conftest runs only deny and warn rules, so a hold rule needs `engine: "opa"`.
+A denial wins over a hold (`packages/core/src/gate-policy.ts:169`). conftest runs only deny and warn rules, so a hold rule needs `engine: "opa"`; under conftest a hold rule is an error ([below](#the-policy-comes-from-the-base)).
+
+### The values a rule gives
+
+A rule is read by its value when it matches. Under opa:
+
+| Value | Read as |
+|---|---|
+| A set or an array of messages | Each item denies, holds or warns |
+| `true` | A denial or hold, with the rule's name as the message |
+| A string that is not empty | That message |
+| `false`, `""`, or an empty set, array or object | No match |
+| An object, a number or `null`, from a `deny`, `violation` or `hold` rule | An error that names the rule and its value |
+
+A message is a string, or an object with a string `msg`. opa gives any other item of a set as its JSON text. A `warn` rule's value that is none of these shapes is left out of the warnings, since a warning fails nothing.
+
+conftest reads a rule only when its value is a set or an array. Under conftest every other `deny`, `violation` or `hold` rule is an error ([below](#the-policy-comes-from-the-base)). The items of a set or an array that matched are read as follows:
+
+| Item | opa | conftest |
+|---|---|---|
+| A string that is not empty, or an object with a string `msg` that is not empty | Denies | Denies |
+| A number, `true`, `false`, `null`, an array, `""`, or an object whose `msg` is `""` | Denies, with the item's JSON text as the message | An error that names the rule and the item |
+| An object with no `msg`, or a `msg` that is not a string | Denies, with the item's JSON text as the message | An error, from conftest |
+
+conftest prints the same result for such an item as for a rule that did not match. So under conftest chant runs one more rule beside the policy, `deny_chant_unread_item` in each package that has a `deny` or `violation` set or collection rule. It reads each of those rules' items again and gives one message for each item conftest would skip. Each such message turns the run into an error, even beside a denial. The rules it reads are named from the `.rego` source, as the check below names them. A policy with a `command` of its own does not get the extra rule. An `exception` rule that names `chant_unread_item` would turn it off, as it would any deny rule.
+
+A `namespace` can name one rule, such as `main.deny`, where it usually names a package. When the `.rego` source declares a rule by that name, opa's answer is read as that rule's value, as a deny rule whatever the rule's name: a set or an array of messages, `true` or a message denies, and an object, a number or `null` is an error that names the rule. An object is never read as a package there, even one whose keys look like rule names.
+
+An object rule gives an object: `deny[k] := msg`, `deny[msg] if { ... }`, `deny.x := msg`, `deny.x contains msg` and `deny := {"msg": "..."}` all do. Under either engine a `deny`, `violation` or `hold` object rule is an error that names it, whether or not it matches. Write it as a set rule, `deny contains msg if { ... }`.
 
 `pr-apply` always asks for an approval, so a hold changes one path there. A green commit's plan no longer applies under the approvals of the merges it carries; it needs an approval of its own digest (`packages/core/src/cli/handlers/pr.ts:1063`). In an [Op waves](/chant/guide/op-waves/#policy-holds) job a hold makes a wave wait even under `gate: "never"`.
 
@@ -167,6 +195,21 @@ No rule lets a plan apply with nobody approving it. A non-empty change set alway
 ## The policy comes from the base
 
 Both jobs read `ci.policy` and the policy directory from the commit the change is measured from (`packages/core/src/components/pr-policy.ts:66`). A pull request that edits the Rego or deletes the block is still judged by the policy on its base. Its own policy runs from the next pull request after it merges. If the base has no declaration and the change adds a policy, the job runs none and says so. When the declaration at base cannot be read and the change names a policy, the job refuses to run.
+
+A builtin that fails inside a rule is an error, and so is a policy directory with no rule the check reads. chant runs `opa eval` with `--strict-builtin-errors` and `conftest test` with `--show-builtin-errors`. A `deny` rule that calls `to_number(input.size)` on `"big"` therefore stops the gate, naming `to_number`, where it once left the rule undefined and the plan passed. Guard the call so the rule is undefined on purpose: put `regex.match("^[0-9]+$", input.size)` on the line before `to_number(input.size)`. The check also reads the `.rego` source for a rule named `deny`, `violation`, `hold` or `warn`, or one of those with a `_<name>` suffix, in a package the engine reads: `namespace` for opa (default `main`, and its child packages one level down), and every package for conftest unless `namespace` is set. It reads every `.rego` file under the path, as both engines do, `_test.rego` files and dot files and directories included. A path that names one file is checked like a directory holding that file. Which rules count depends on the engine:
+
+| Rule | opa | conftest |
+|---|---|---|
+| A set rule, `deny contains msg if { ... }` | Counts | Counts |
+| A complete rule whose value is written as an array or a set, `deny := ["too big"] if { ... }` | Counts | Counts |
+| Any other complete rule, such as `deny_c := "too big" if { ... }`, `deny if { ... }` or `default deny := false` | Counts | An error |
+| A `hold` rule | Counts | An error |
+| A complete `warn` rule whose value is not written as an array or a set | Counts | Does not count |
+| A `deny`, `violation` or `hold` object rule, such as `deny[k] := msg` or `deny.x := msg` | An error | An error |
+| A `warn` object rule | Does not count | Does not count |
+| A function, `deny(x) := msg if { ... }` | Does not count | Does not count |
+
+conftest reports a complete `deny` rule as a success even when it matches, and it never runs a `hold` rule. So under conftest each such rule is an error whenever the run would otherwise pass, even beside a set rule, and the error names the rule with its file and line. Write it as a set rule, or set `engine: "opa"`. A rule whose only head is `default` does not count, since it never matches. A directory with a `deny` only in `package other`, a package with no rule that counts, or no Rego at all is an error that names the packages it found and the rule names that count. A rule that counts and does not match passes. A policy with a `command` of its own is not checked for rules, since the command reads the policy as it likes.
 
 A policy that does not run, or prints no result chant can read, is an error (`packages/core/src/gate-policy.ts:231`). `pr-plan` fails its status. `pr-apply` refuses with `policy-error` and exits 1 before anything applies (`packages/core/src/cli/handlers/pr.ts:524`).
 
@@ -217,4 +260,4 @@ Add `--sign` when the gate is sealed. The next `pr-apply` finds the override and
 
 ## For a product with its own input
 
-A product that builds its own input, such as Terraform's `show -json` wrapped for HCP, runs the same engine through `@intentius/chant/gate-policy`. `checkGatePolicy` runs the command and reads its answer. `exportGatePolicy` copies the policy out of a tree at base. The module imports only node built-ins, so it bundles into one file. In an Op waves plan file the product then writes `denied` or `held` for each run.
+A product that builds its own input, such as Terraform's `show -json` wrapped for HCP, runs the same engine through `@intentius/chant/gate-policy`. `checkGatePolicy` runs the command and reads its answer. `exportGatePolicy` copies the policy out of a tree at base. A product that builds its own arguments from `gatePolicyArgv` gets the builtin-error flags, and `gatePolicyRulesProblem(policyDir, { engine, namespace })` gives the message for a directory with no rule the check reads, or `undefined`. The module imports only node built-ins, so it bundles into one file. In an Op waves plan file the product then writes `denied` or `held` for each run.

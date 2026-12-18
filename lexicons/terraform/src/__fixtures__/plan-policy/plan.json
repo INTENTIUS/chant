@@ -1,0 +1,54 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": { "root_module": {} },
+  "resource_changes": [
+    {
+      "address": "aws_instance.small",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "small",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": { "instance_type": "t3.micro", "tags": { "team": "core" } },
+        "after_unknown": { "ami": true, "id": true, "tags": {} },
+        "before_sensitive": false,
+        "after_sensitive": { "tags": {} }
+      }
+    },
+    {
+      "address": "module.app.aws_instance.big[0]",
+      "module_address": "module.app",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "big",
+      "index": 0,
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": { "instance_type": "m5.large", "user_data": "s3cr3t" },
+        "after_unknown": { "ami": true, "id": true },
+        "before_sensitive": false,
+        "after_sensitive": { "user_data": true }
+      }
+    },
+    {
+      "address": "aws_instance.legacy",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "legacy",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["no-op"],
+        "before": { "instance_type": "m4.xlarge" },
+        "after": { "instance_type": "m4.xlarge" },
+        "after_unknown": {},
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

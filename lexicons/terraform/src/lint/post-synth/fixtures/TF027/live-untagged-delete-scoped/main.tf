@@ -4,12 +4,12 @@ terraform {
   live {
     estate = "fixture-estate"
 
-    scope {
-      region = "us-east-1"
-    }
-
     policy {
       undeclared_untagged = "delete"
+
+      scope {
+        services = ["ec2"]
+      }
     }
   }
 }

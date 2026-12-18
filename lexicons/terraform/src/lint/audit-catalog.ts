@@ -123,11 +123,11 @@ export const terraformAuditCatalog: Record<string, RuleMeta> = {
     tier: "merge-worthy",
     fixKind: "guidance",
     category: "correctness",
-    title: 'Live root\'s policy block sets undeclared_untagged = "delete"',
+    title: 'Live root\'s policy block sets undeclared_untagged = "delete" with no scope',
     remediation:
-      'Remove undeclared_untagged = "delete" from the live root\'s policy block. chant never proposes ' +
-      "deleting a resource it does not own; narrow the estate's own ownership answer " +
-      "(undeclared_tagged) instead of the account's.",
+      'Add a scope block naming a service, type or region inside the live root\'s policy block, or remove ' +
+      'undeclared_untagged = "delete" from it. chant never proposes an account-wide purge of resources it does ' +
+      "not own; narrow the estate's own ownership answer (undeclared_tagged) instead of the account's.",
     yamlBased: false,
   },
   TF028: {

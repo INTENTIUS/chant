@@ -15,7 +15,9 @@
  * The budget is for an unloaded machine. When the one-minute load average is
  * above the core count, the budget a test gets grows by that ratio
  * ({@link loadFactor}, #5221), so a test fails for being slow itself and not
- * for sharing the machine with a full suite or other jobs.
+ * for sharing the machine with a full suite or other jobs. The average lags a
+ * load that has just begun, so a test about to fail is also measured for CPU
+ * starvation ({@link probeStarvation}, #5658) and gets the larger factor.
  */
 export const DEFAULT_UNIT_TEST_BUDGET_MS = 5_000;
 
@@ -44,10 +46,82 @@ export function loadFactor(loadavg: number, cpus: number): number {
   return Math.max(1, loadavg / cpus);
 }
 
-/** The load a budget was scaled for: the one-minute load average and the core count. */
+/**
+ * The most the CPU-starvation reading ({@link starvationFactor}) can scale a
+ * budget by (#5658). A process that gets a quarter of a core or less is
+ * judged as if it got a quarter; a test that is still over 4x its budget on
+ * a machine that busy is slow itself.
+ */
+export const MAX_STARVATION_FACTOR = 4;
+
+/**
+ * How much a budget grows because the process is starved of CPU right now
+ * (#5658): wall time over CPU time for a stretch of pure computation. The
+ * one-minute load average lags a load that has just started, so a test
+ * starved by another suite that began seconds ago is judged against the
+ * unscaled budget; this reading moves as fast as the contention does.
+ *
+ * It must only be given a busy-loop's times ({@link probeStarvation}), never
+ * a test's own: a test that sleeps, waits on a child process or does IO uses
+ * little CPU on an idle machine, and that must not raise its budget. A busy
+ * loop gets a whole core when the machine is idle, so low CPU over wall time
+ * means the scheduler took the core away. Never below 1 and never above
+ * {@link MAX_STARVATION_FACTOR}; a reading that is not a pair of times gives
+ * 1, and no CPU time at all over a measurable wall time gives the cap.
+ */
+export function starvationFactor(cpuMs: number, wallMs: number): number {
+  if (!Number.isFinite(cpuMs) || !Number.isFinite(wallMs) || cpuMs < 0 || wallMs <= 0) return 1;
+  if (cpuMs === 0) return MAX_STARVATION_FACTOR;
+  return Math.min(MAX_STARVATION_FACTOR, Math.max(1, wallMs / cpuMs));
+}
+
+/**
+ * Time a short busy loop and return its {@link starvationFactor}: `rounds`
+ * spins of `spinMs` each, with the process's CPU time (`process.cpuUsage`,
+ * user plus system) and the wall clock read around each. The vitest unit
+ * project runs each test file in its own forked process, one test at a time,
+ * so the process's CPU time during the spin is the spin's; with worker
+ * threads other tests in the process would add to it and this reading would
+ * be low. Other threads of the process (GC) can only push the CPU time up,
+ * which reads as no starvation.
+ *
+ * It costs spinMs times rounds (60ms by default), so the setup file runs it
+ * only for a test that is over its budget and about to fail, never for a
+ * test that passes. It reads the contention at the end of the test, which is
+ * what the machine is doing when another suite has just started; contention
+ * that ended before the test did is not seen.
+ */
+export function probeStarvation(spinMs = 20, rounds = 3): number {
+  let cpu = 0;
+  let wall = 0;
+  for (let i = 0; i < rounds; i++) {
+    const cpu0 = process.cpuUsage();
+    const wall0 = performance.now();
+    let sink = 0;
+    while (performance.now() - wall0 < spinMs) sink += 1;
+    wall += performance.now() - wall0;
+    const used = process.cpuUsage(cpu0);
+    cpu += (used.user + used.system) / 1000;
+    if (sink < 0) throw new Error("unreachable");
+  }
+  return starvationFactor(cpu, wall);
+}
+
+/**
+ * The load a budget was scaled for: the one-minute load average and the core
+ * count, and, when the process was measured starved of CPU (#5658), that
+ * reading from {@link starvationFactor}.
+ */
 export interface BudgetLoad {
   loadavg: number;
   cpus: number;
+  starvation?: number;
+}
+
+/** The factor a budget scales by: the larger of {@link loadFactor} and the starvation reading, never below 1. */
+export function budgetFactor(load: BudgetLoad): number {
+  const starved = load.starvation !== undefined && Number.isFinite(load.starvation) ? load.starvation : 1;
+  return Math.max(loadFactor(load.loadavg, load.cpus), starved, 1);
 }
 
 /**
@@ -125,6 +199,9 @@ export const SLOW_UNIT_TEST_FILES: readonly string[] = [
     // The ruling for ci-products (2026-10-28): two and three clones of a bare remote take, queue for and release
     // rows, each read a git fetch; 2.7 to 5.6s per test alone on a loaded Mac.
     "resource-lock-wait",
+    // #5658: the same clones, with a queued job that waits out a beat before it takes the row; 5.6 to 6.0s per
+    // test in a full suite on an 18-core Mac in three runs, where waiting on timers and git is not CPU starvation.
+    "resource-lock-liveness",
   ].map((name) => `packages/core/src/lifecycle/${name}.test.ts`),
   // The same, through a whole wave job on a bare remote (op-waves-ledger-lock), 1.1 to 6.2s per test alone on a loaded Mac.
   ...["operator", "work-lease-run", "op-waves-ledger-lock"].map((name) => `packages/core/src/op/${name}.test.ts`),
@@ -134,6 +211,18 @@ export const SLOW_UNIT_TEST_FILES: readonly string[] = [
   // #5521: each test runs a promote through a stage's op waves in a temp repo, 5.0 to 5.4s on a CI shard and on a
   // loaded Mac.
   "packages/core/src/cli/handlers/promote-stage-waves.test.ts",
+  // #5657: each test builds bare remotes and clones and pushes through the commit job in temp repos; the
+  // allowedFiles test took 5.4s on a loaded Mac (1.1s alone).
+  "packages/core/src/ci-commit.test.ts",
+  // #5668: each works in temp git repositories and waits on git and child processes; 5.0 to 9.3s per test in two
+  // full suites on an idle 18-core Mac that the suite itself held at load 19, and each file passes alone.
+  "lexicons/terraform/src/components/pr-loop.tofu.test.ts",
+  "packages/core/src/lifecycle/release-cut-override.test.ts",
+  "packages/core/src/lifecycle/release-supply-gate.test.ts",
+  "packages/core/src/lifecycle/git.test.ts",
+  "packages/core/src/workspace/train-cut.test.ts",
+  "packages/core/src/workspace/release-train-repos.test.ts",
+  "packages/core/src/cli/handlers/approve-external-signature.test.ts",
 ];
 
 const slowFiles = new Set(SLOW_UNIT_TEST_FILES);
@@ -160,11 +249,14 @@ export function unitTestBudgetForFile(file: string | undefined, runBudgetMs: num
 export function overBudgetMessage(name: string, elapsedMs: number, budgetMs: number, file?: string, load?: BudgetLoad): string {
   const took = `"${name}" took ${(elapsedMs / 1000).toFixed(1)}s`;
   const slow = file !== undefined && slowFiles.has(file.replaceAll("\\", "/"));
-  const factor = load === undefined ? 1 : loadFactor(load.loadavg, load.cpus);
+  const factor = load === undefined ? 1 : budgetFactor(load);
+  const byStarvation = load !== undefined && factor > loadFactor(load.loadavg, load.cpus);
   const scaled =
-    load !== undefined && factor > 1
-      ? `, scaled to ${+(budgetMs * factor / 1000).toFixed(1)}s for load ${+load.loadavg.toFixed(1)} on ${load.cpus} cores`
-      : "";
+    load === undefined || Math.round(budgetMs * factor / 100) <= Math.round(budgetMs / 100)
+      ? ""
+      : byStarvation
+        ? `, scaled to ${+(budgetMs * factor / 1000).toFixed(1)}s for CPU contention (a busy loop got ${Math.round(100 / factor)}% of a core; load ${+load.loadavg.toFixed(1)} on ${load.cpus} cores)`
+        : `, scaled to ${+(budgetMs * factor / 1000).toFixed(1)}s for load ${+load.loadavg.toFixed(1)} on ${load.cpus} cores`;
   return [
     slow
       ? `${took}, over the ${budgetMs / 1000}s unit-test budget of its file, ${file}${scaled} (chant #2817, #4472).`
@@ -172,4 +264,32 @@ export function overBudgetMessage(name: string, elapsedMs: number, budgetMs: num
     "Make it faster, or move it to a *.e2e.test.ts file: those are the e2e project (`just test-e2e`, and release-suites.yml on main before a release), which has no per-test budget and never runs on a pull request.",
     "CHANT_UNIT_TEST_BUDGET_MS changes the budget for a local run (0 turns it off).",
   ].join(" ");
+}
+
+/** What the hook knows about a finished test. */
+export interface BudgetVerdictInput {
+  name: string;
+  file: string | undefined;
+  /** The test's budget before scaling ({@link unitTestBudgetForFile}); 0 turns the check off. */
+  baseMs: number;
+  elapsedMs: number;
+  loadavg: number;
+  cpus: number;
+  /** The CPU-starvation reading; only called for a test that is over its load-scaled budget. */
+  probe?: () => number;
+}
+
+/**
+ * The hook's decision (`unit-test-budget.setup.ts`): the failure message for a
+ * test that is over its budget after scaling for load and, when still over,
+ * for CPU starvation (#5658), or `undefined` when it is within budget. The
+ * probe costs about 60ms and runs only for a test about to fail.
+ */
+export function budgetVerdict(input: BudgetVerdictInput): string | undefined {
+  const { name, file, baseMs, elapsedMs, loadavg, cpus, probe = probeStarvation } = input;
+  if (baseMs === 0) return undefined;
+  if (elapsedMs <= baseMs * loadFactor(loadavg, cpus)) return undefined;
+  const scaled = { loadavg, cpus, starvation: probe() };
+  if (elapsedMs > baseMs * budgetFactor(scaled)) return overBudgetMessage(name, elapsedMs, baseMs, file, scaled);
+  return undefined;
 }

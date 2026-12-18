@@ -279,8 +279,9 @@ describe("the comment trigger", () => {
     const ok = world();
     const { out } = await cycle(ok, byName(), { command: formatter({ "envs/prod/vpc/main.tf": "a=1\n", "live/terragrunt.hcl": "x=1\n" }) });
     expect(out.result).toBe("pushed");
+    // A refusal pushes nothing, so the three refusals share one repo: the branch stays where it was after each.
+    const w = world();
     for (const extra of [{ "notes.md": "x\n" }, { ".github/workflows/x.tf": "x\n" }, { "main.tfstate": "{}\n" }] as Record<string, string>[]) {
-      const w = world();
       const { out: refused } = await cycle(w, byName(), { command: formatter(extra) });
       expect(refused.result).toBe("refused");
       expect(refused.reason).toContain(Object.keys(extra)[0]!);

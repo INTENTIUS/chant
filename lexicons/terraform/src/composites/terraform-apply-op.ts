@@ -204,8 +204,9 @@ export function TerraformApplyOp(config: TerraformApplyOpConfig): TerraformApply
   const live = resolved?.mode === "live";
 
   if (live) {
-    // Regardless of `delete`: an account-scoped purge is never something
-    // chant proposes on an Op's own initiative. TF026 handles the narrower,
+    // Regardless of `delete`: an unscoped account-wide purge is never something
+    // chant proposes on an Op's own initiative. A `scope` block inside the
+    // policy bounds it, which is what choudoufu's `live-check` asks for. TF026 handles the narrower,
     // config-driven `delete: "never"` requirement; this is unconditional.
     //
     // TF027 (`../lint/post-synth/tf027.ts`) makes the same refusal off the
@@ -214,13 +215,13 @@ export function TerraformApplyOp(config: TerraformApplyOpConfig): TerraformApply
     // resolve here, where failing at the moment the Op is built names the Op
     // as well as the root.
     const verbs = detectLivePolicyVerbs(resolved!.dir);
-    if (verbs?.undeclaredUntagged === "delete") {
+    if (verbs?.undeclaredUntagged === "delete" && !verbs.scoped) {
       throw new Error(
         `TerraformApplyOp "${config.name}": root "${config.root}"'s policy block sets ` +
-          `undeclared_untagged = "delete" (account-scoped reconciliation, scoped by a \`scope\` block). ` +
-          "chant never proposes deleting a resource it does not own, and neither does an Op it " +
-          "generates. Remove that setting from the policy block, or narrow the estate's ownership " +
-          "answer instead of the account's.",
+          `undeclared_untagged = "delete" with no \`scope\` block inside the policy that names a service, ` +
+          "type or region (an unscoped account-wide purge). chant never proposes deleting a resource it " +
+          "does not own, and neither does an Op it generates. Add a scope block to the policy block, " +
+          "or remove that setting, or narrow the estate's ownership answer instead of the account's.",
       );
     }
   }

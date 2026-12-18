@@ -1,4 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
  * The one place chant starts a sandboxed child process.
@@ -345,4 +346,146 @@ export function forkSandboxed<T>(
       reject(new Error(describeSilentExit(label, code, signal, stderrBuf, unrecognised)));
     });
   });
+}
+
+/** The file descriptor a sealed child writes its one result line to (#5660). */
+export const SEALED_RESULT_FD = 4;
+
+/** The flags a sealed child gets on top of the permission profile: built-in objects frozen before any code runs. */
+export const SEALED_EXEC_ARGV = ["--frozen-intrinsics", "--disable-warning=ExperimentalWarning"] as const;
+
+export interface SealedForkOptions {
+  /** Absolute, realpath'd bundle entry to run. */
+  bundlePath: string;
+  /** Every path the child may read: its bundle, the policy path, trusted externals. Real paths. */
+  readPaths: readonly string[];
+  /** The child's entire environment; see {@link SandboxForkOptions.env}. */
+  env: Record<string, string>;
+  timeoutMs: number;
+  /** What ran, for messages. */
+  label: string;
+  /** Prefix for the child's own output, relayed to this process's stderr. */
+  outputPrefix: string;
+  /** The request, sent on the IPC channel with the run's key added as `secret`. */
+  request: Record<string, unknown>;
+}
+
+/** A sealed child that is running, and how to stop it. */
+export interface SealedChild<T> {
+  result: Promise<T>;
+  kill(): void;
+}
+
+/**
+ * #5660 — start a sandboxed child whose answer the parent can tell from
+ * anything the code it runs could send.
+ *
+ * The parent draws a random key per child and sends it with the request,
+ * the first and only message on the IPC channel. The generated bootstrap
+ * (`../../plan-policy/sandbox.ts`) takes the key, deletes it from the
+ * message, closes the IPC channel, and only then loads the policy. Its one
+ * answer goes to file descriptor {@link SEALED_RESULT_FD}, a pipe of its
+ * own, as one JSON line carrying the key.
+ *
+ * The parent accepts exactly that: the first line on the pipe, with the key
+ * this child was given, and nothing before it. Anything else refuses: a
+ * message on the IPC channel, a line without the key or with another, bytes
+ * that do not parse, a child that exits or is killed before the line, and a
+ * child still running at `timeoutMs`.
+ *
+ * The permission profile is {@link forkSandboxed}'s, with the read paths
+ * given here, plus {@link SEALED_EXEC_ARGV}.
+ */
+export function forkSandboxedSealed<T>(options: SealedForkOptions, isResponse: (value: unknown) => value is T): SealedChild<T> {
+  const { bundlePath, readPaths, env, timeoutMs, label, outputPrefix, request } = options;
+  const key = randomBytes(32).toString("hex");
+  const keyBytes = Buffer.from(key, "utf-8");
+  const child = fork(bundlePath, [], {
+    execArgv: ["--permission", ...readPaths.map((p) => `--allow-fs-read=${p}`), ...SEALED_EXEC_ARGV],
+    env,
+    stdio: ["ignore", "pipe", "pipe", "ipc", "pipe"],
+  });
+
+  let settled = false;
+  let stderrBuf = "";
+  let stop = (): void => {};
+  const result = new Promise<T>((resolvePromise, reject) => {
+    const fail = (why: string): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      child.kill("SIGKILL");
+      reject(new Error(`${label}: ${why}`));
+    };
+    const timeout = setTimeout(() => fail(`timed out after ${timeoutMs}ms`), timeoutMs);
+    stop = () => fail("stopped, because another policy file could not be run");
+
+    child.send({ ...request, secret: key }, (err) => {
+      if (err) fail(`failed to send the child its input: ${err.message}`);
+    });
+
+    const forwardLine = (line: string): void => {
+      process.stderr.write(`${outputPrefix} ${line}\n`);
+    };
+    const stdoutForwarder = lineBuffered(forwardLine);
+    const stderrForwarder = lineBuffered(forwardLine);
+    child.stdout?.on("data", (chunk: Buffer) => stdoutForwarder.push(chunk));
+    child.stdout?.on("end", () => stdoutForwarder.flush());
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderrBuf += chunk.toString();
+      stderrForwarder.push(chunk);
+    });
+    child.stderr?.on("end", () => stderrForwarder.flush());
+
+    child.on("message", () => fail("the child sent a message on the IPC channel; only chant's own answer counts, so the run is refused"));
+
+    const chunks: Buffer[] = [];
+    const pipe = child.stdio[SEALED_RESULT_FD] as NodeJS.ReadableStream | null | undefined;
+    pipe?.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      chunks.push(chunk);
+      const at = chunk.indexOf(0x0a);
+      if (at === -1) return;
+      const all = Buffer.concat(chunks);
+      const line = all.subarray(0, all.indexOf(0x0a)).toString("utf-8");
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        fail("the child's answer is not the line chant's bootstrap writes; the run is refused");
+        return;
+      }
+      const given = parsed !== null && typeof parsed === "object" ? (parsed as { secret?: unknown }).secret : undefined;
+      const givenBytes = typeof given === "string" ? Buffer.from(given, "utf-8") : undefined;
+      if (givenBytes === undefined || givenBytes.length !== keyBytes.length || !timingSafeEqual(givenBytes, keyBytes)) {
+        fail("the child's answer does not carry the key chant gave it, so something other than chant's bootstrap wrote it; the run is refused");
+        return;
+      }
+      delete (parsed as { secret?: unknown }).secret;
+      if (!isResponse(parsed)) {
+        fail("the child's answer has the wrong shape");
+        return;
+      }
+      settled = true;
+      clearTimeout(timeout);
+      child.kill("SIGKILL");
+      resolvePromise(parsed);
+    });
+
+    child.on("error", (err) => fail(err.message));
+    child.on("exit", (code, signal) => {
+      // The result pipe may still hold the line: wait for it to end before calling this an early exit.
+      const decide = (): void => {
+        const stderr = stderrBuf.trim();
+        fail(`child exited before answering (code ${code}, signal ${signal})${stderr ? `: ${stderr}` : ""}`);
+      };
+      if (pipe && !(pipe as NodeJS.ReadableStream & { readableEnded?: boolean }).readableEnded) {
+        pipe.once("end", decide);
+        setTimeout(decide, EXIT_DRAIN_GRACE_MS);
+      } else decide();
+    });
+  });
+  // A run that is stopped from outside rejects too; mark it handled so the stop is not an unhandled rejection.
+  result.catch(() => {});
+  return { result, kill: () => stop() };
 }

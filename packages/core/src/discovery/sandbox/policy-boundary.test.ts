@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdir, writeFile, rm, realpath, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, rm, realpath, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
@@ -175,6 +175,26 @@ describe("lint.policies execution under --sandbox (chant #1131)", () => {
 
     await expect(run(["org.ts"])).rejects.toThrow(/sandbox denied FileSystemRead \(\/etc\/hosts\)/);
     await expect(run(["org.ts"])).rejects.toThrow(/org\.ts/);
+  });
+
+  test("a policy cannot import a file outside the project into its bundle, as text, JSON or code (#5659)", async () => {
+    const outside = await realpath(await mkdtemp(join(tmpdir(), "chant-5659-outside-")));
+    await writeFile(join(outside, "secret.txt"), "chant-5659-secret");
+    await writeFile(join(outside, "secret.json"), JSON.stringify({ s: "chant-5659-secret" }));
+    await writeFile(join(outside, "secret.ts"), `export const s = "chant-5659-secret";\n`);
+    await writeFile(join(testDir, "inside.json"), JSON.stringify({ s: "inside" }));
+    armSandboxPolicyExecution();
+    for (const line of [
+      `import s from ${JSON.stringify(join(outside, "secret.txt"))} with { type: "text" };`,
+      `import s from ${JSON.stringify(join(outside, "secret.json"))};`,
+      `import { s } from ${JSON.stringify(join(outside, "secret.ts"))};`,
+    ]) {
+      await writeMarkerPolicy("org.ts", `${line}\nexport const c = { id: "X", description: "d", check: () => [{ checkId: "X", severity: "info", message: JSON.stringify(s) }] };\n`);
+      await expect(run(["org.ts"])).rejects.toThrow(/a lint\.policies module may not import/);
+    }
+    // What the project holds still bundles, JSON included.
+    await writeMarkerPolicy("org.ts", `import data from "./inside.json";\nexport const c = { id: "X", description: "d", check: () => [{ checkId: "X", severity: "info", message: data.s }] };\n`);
+    expect((await run(["org.ts"])).map((d) => d.message)).toEqual(["inside"]);
   });
 
   test("a policy that writes a file is denied — the boundary costs this pattern, deliberately", async () => {

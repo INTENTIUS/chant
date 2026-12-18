@@ -6,6 +6,7 @@ import { dirname, join, resolve as resolvePath } from "node:path";
 import { SOURCE_EXPORT_CONDITIONS } from "../../module-source";
 import { importOptionalPeer } from "../../optional-peer";
 import { chantPackageSourceTarget } from "../../ts-loader";
+import { bundleGuardPlugin } from "./bundle-guard";
 
 /**
  * chant #1045 Phase 2 — bundles the generated sandbox driver (`./driver.ts`)
@@ -223,15 +224,50 @@ export interface BundleResult {
   bytes: number;
 }
 
+/** Several drivers bundled in one esbuild run: one self-contained file per driver, in the order given. */
+export interface MultiBundleResult extends Omit<BundleResult, "bundlePath" | "bytes"> {
+  bundlePaths: string[];
+  /** Total size of the bundles in bytes. */
+  bytes: number;
+}
+
+export interface BundleOptions {
+  /**
+   * #5659 — the places the bundle may read (`./bundle-guard.ts`): the
+   * directories whose files may be bundled, real paths, and what the
+   * refusal names. Unset, the bundle reads what esbuild resolves, as the
+   * run-fallback and config bundles do.
+   */
+  guard?: { roots: readonly string[]; what: string };
+  /**
+   * Replace every `tsconfig.json` esbuild would find with this one, so no
+   * `paths`, `extends` or compiler setting is read from a file next to or
+   * above the sources. Unset, esbuild reads them as usual.
+   */
+  tsconfigRaw?: Record<string, unknown>;
+}
+
 /**
  * Bundle `driverSource` (see {@link import("./driver").generateDriverSource})
  * into a single self-contained ESM file.
  */
-export async function bundleDriver(driverSource: string): Promise<BundleResult> {
+export async function bundleDriver(driverSource: string, options: BundleOptions = {}): Promise<BundleResult> {
+  const { bundlePaths, bundleDir, externalReadPaths, durationMs, bytes } = await bundleDrivers([driverSource], options);
+  return { bundlePath: bundlePaths[0]!, bundleDir, externalReadPaths, durationMs, bytes };
+}
+
+/**
+ * Bundle several driver sources in one esbuild run, each into its own
+ * self-contained ESM file (no shared chunks), in one temp directory.
+ */
+export async function bundleDrivers(driverSources: readonly string[], options: BundleOptions = {}): Promise<MultiBundleResult> {
   const bundleDir = realpathSync(mkdtempSync(join(tmpdir(), "chant-sandbox-")));
-  const entryPath = join(bundleDir, "driver.mts");
-  writeFileSync(entryPath, driverSource, "utf-8");
-  const outfile = join(bundleDir, "child.mjs");
+  const entryPoints = driverSources.map((source, i) => {
+    const name = driverSources.length === 1 ? "driver" : `driver-${i}`;
+    const entry = join(bundleDir, `${name}.mts`);
+    writeFileSync(entry, source, "utf-8");
+    return { in: entry, out: driverSources.length === 1 ? "child" : `child-${i}` };
+  });
 
   const { plugin, readPaths } = externalTrustedPackagesPlugin();
   let esbuildModule: typeof esbuild;
@@ -242,11 +278,17 @@ export async function bundleDriver(driverSource: string): Promise<BundleResult> 
     throw err;
   }
 
+  const plugins: esbuild.Plugin[] = [chantCoreSourcePlugin(), plugin];
+  if (options.guard) {
+    plugins.unshift(bundleGuardPlugin({ roots: options.guard.roots, what: options.guard.what, bundleDir }));
+  }
+
   const start = performance.now();
   try {
     await esbuildModule.build({
-      entryPoints: [entryPath],
-      outfile,
+      entryPoints,
+      outdir: bundleDir,
+      outExtension: { ".js": ".mjs" },
       bundle: true,
       platform: "node",
       format: "esm",
@@ -257,14 +299,16 @@ export async function bundleDriver(driverSource: string): Promise<BundleResult> 
       // Setting `conditions` replaces esbuild's default ["module"], so it is
       // kept, and compiled the option is left out as before.
       ...(SOURCE_EXPORT_CONDITIONS.length > 0 ? { conditions: ["module", ...SOURCE_EXPORT_CONDITIONS] } : {}),
-      plugins: [chantCoreSourcePlugin(), plugin],
+      ...(options.tsconfigRaw ? { tsconfigRaw: options.tsconfigRaw as esbuild.TsconfigRaw } : {}),
+      plugins,
     });
   } catch (err) {
     rmSync(bundleDir, { recursive: true, force: true });
     throw err;
   }
   const durationMs = performance.now() - start;
-  const bytes = statSync(outfile).size;
+  const bundlePaths = entryPoints.map((e) => join(bundleDir, `${e.out}.mjs`));
+  const bytes = bundlePaths.reduce((n, p) => n + statSync(p).size, 0);
 
-  return { bundlePath: outfile, bundleDir, externalReadPaths: readPaths, durationMs, bytes };
+  return { bundlePaths, bundleDir, externalReadPaths: readPaths, durationMs, bytes };
 }
