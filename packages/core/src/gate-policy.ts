@@ -13,6 +13,10 @@
  * - `hold` and `hold_<name>` hold the plan: it waits for a person's approval
  *   of its digest, even where the gate would let it through without one.
  *   conftest runs only deny and warn rules, so a hold needs the opa shape.
+ *
+ * conftest reads only rules whose value is a set or an array; a complete
+ * deny rule or a hold rule under conftest is an error, since it would pass
+ * even when it matches (#5661, `gatePolicyUnreadRulesProblem`).
  * - `warn` and `warn_<name>` are advice. They fail nothing.
  *
  * There is no outcome that lets a plan apply with nobody approving it: a
@@ -29,9 +33,9 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 // `ci.policy.source` (#4613): its shape and check, here so this module
 // bundles alone (#4294). `./policy-source.ts` fetches it.
@@ -257,12 +261,39 @@ export function gatePolicyVerdict(engine: GatePolicyEngine, found: GatePolicyFin
 
 const errorVerdict = (engine: GatePolicyEngine, error: string): GatePolicyVerdict => ({ result: "error", engine, denials: [], rules: [], holds: [], warnings: [], error });
 
+/** How a rule head defines its rule, read from the source (#5661). */
+export type RegoHeadKind = "set" | "collection" | "complete" | "object" | "function";
+
+/** One rule head, and how it defines its rule. */
+export interface RegoHead {
+  /** `<package>.<rule>`. */
+  rule: string;
+  /**
+   * - `set`: `name contains value`.
+   * - `collection`: a complete rule whose value is written as an array or a
+   *   set, such as `name := [m | ...]`, `name := {"a"}` or `name := set()`.
+   * - `complete`: any other complete rule, `default` and `name if { ... }`
+   *   included. Its value is one value, unknown until it runs.
+   * - `object`: a rule whose value is an object: `name[key] := value`,
+   *   `name[key] if { ... }`, `name.key := value`, `name.key contains value`,
+   *   or a complete rule whose value is written as an object.
+   * - `function`: `name(args)`, which no engine reads as a rule.
+   */
+  kind: RegoHeadKind;
+  /** The line the head is on, from 1. */
+  line: number;
+  /** Set on a `default` head, which gives the rule its value when no other head matches. */
+  default?: true;
+}
+
 /** What the Rego source of a policy directory declares. */
 export interface RegoRules {
   /** Every package, such as `main` or `infra.aws`, sorted, each once. */
   packages: string[];
-  /** `<package>.<rule>` for each rule head, sorted, each once. */
+  /** `<package>.<rule>` for each rule head, functions included, each once. */
   rules: string[];
+  /** Each rule head in source order, with its kind (#5661). */
+  heads: RegoHead[];
 }
 
 /** The Rego with comments and the insides of strings blanked, newlines kept. */
@@ -299,76 +330,193 @@ export function regoRules(source: string): RegoRules {
   const text = blankRego(source);
   let pkg = "";
   const rules = new Set<string>();
+  const heads: RegoHead[] = [];
   let depth = 0;
-  for (const line of text.split("\n")) {
+  let start = 0;
+  text.split("\n").forEach((line, n) => {
     if (depth === 0) {
       const p = /^\s*package\s+([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*)/.exec(line);
       if (p) pkg = p[1]!;
       else {
-        const h = /^\s*(?:default\s+)?([A-Za-z_]\w*)\s*(?:[[.={(:]|contains\b|if\b)/.exec(line);
-        if (h && h[1] !== "import" && h[1] !== "package" && pkg) rules.add(`${pkg}.${h[1]}`);
+        const h = /^\s*(default\s+)?([A-Za-z_]\w*)/.exec(line);
+        if (h && /^\s*(?:[[.={(:]|contains\b|if\b)/.test(line.slice(h[0].length)) && h[2] !== "import" && h[2] !== "package" && pkg) {
+          const rule = `${pkg}.${h[2]}`;
+          rules.add(rule);
+          heads.push({ rule, kind: headKind(text, start + h[0].length), line: n + 1, ...(h[1] ? { default: true as const } : {}) });
+        }
       }
     }
     for (const ch of line) {
       if (ch === "{" || ch === "[" || ch === "(") depth++;
       else if (ch === "}" || ch === "]" || ch === ")") depth = Math.max(0, depth - 1);
     }
-  }
-  return { packages: pkg ? [pkg] : [], rules: [...rules] };
+    start += line.length + 1;
+  });
+  return { packages: pkg ? [pkg] : [], rules: [...rules], heads };
 }
 
-function regoFiles(dir: string): string[] {
+const skipSpace = (text: string, i: number): number => {
+  while (i < text.length && /\s/.test(text[i]!)) i++;
+  return i;
+};
+
+/** The kind of the rule whose name ends at `at` in blanked Rego. */
+function headKind(text: string, at: number): RegoHeadKind {
+  const i = skipSpace(text, at);
+  const c = text[i];
+  if (c === "(") return "function";
+  if (c === "[" || c === ".") return "object";
+  if (/^contains\b/.test(text.slice(i, i + 9))) return "set";
+  const v = text.startsWith(":=", i) ? i + 2 : c === "=" && text[i + 1] !== "=" ? i + 1 : undefined;
+  if (v === undefined) return "complete";
+  const at2 = skipSpace(text, v);
+  if (text[at2] === "[" || /^set\s*\(/.test(text.slice(at2, at2 + 8))) return "collection";
+  if (text[at2] !== "{") return "complete";
+  // `{` opens a set or an object: an object has a `key:` before any `|`, and `{}` is the empty object.
+  let depth = 0;
+  let filled = false;
+  for (let j = at2; j < text.length; j++) {
+    const ch = text[j]!;
+    if (depth === 1 && !/\s/.test(ch) && ch !== "}") filled = true;
+    if (depth === 1 && ch === "|") return "collection";
+    if (depth === 1 && ch === ":" && text[j + 1] !== "=") return "object";
+    if (ch === "{" || ch === "[" || ch === "(") depth++;
+    else if (ch === "}" || ch === "]" || ch === ")") {
+      depth--;
+      if (depth === 0) return filled ? "collection" : "object";
+    }
+  }
+  return "complete";
+}
+
+/**
+ * The Rego files the engines read under `path`: every `.rego` file in it and
+ * its subdirectories, dot entries and `_test.rego` files included, through
+ * links (#5661). A path that is a file is that file. Throws when the path
+ * cannot be read.
+ */
+function regoFiles(path: string, seen = new Set<string>()): string[] {
+  if (!statSync(path).isDirectory()) return [path];
+  const real = realpathSync(path);
+  if (seen.has(real)) return [];
+  seen.add(real);
   const out: string[] = [];
-  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    if (e.name.startsWith(".")) continue;
-    const full = join(dir, e.name);
-    if (e.isDirectory()) out.push(...regoFiles(full));
-    else if (e.name.endsWith(".rego")) out.push(full);
+  for (const name of readdirSync(path).sort()) {
+    const full = join(path, name);
+    let dir: boolean;
+    try {
+      dir = statSync(full).isDirectory();
+    } catch {
+      continue;
+    }
+    if (dir) out.push(...regoFiles(full, seen));
+    else if (name.endsWith(".rego")) out.push(full);
   }
   return out;
 }
 
-const COUNTING_RULE = (name: string): boolean => DENY_RULE.test(name) || HOLD_RULE.test(name) || WARN_RULE.test(name);
-
-/**
- * Why a policy directory holds no rule the check reads (#5653), or undefined
- * when it holds one, or when the directory cannot be listed (the engine then
- * says why). A rule counts when its name is `deny`, `violation`, `hold` or
- * `warn`, or one of those with a `_<name>` suffix, in a package the engine
- * reads: `namespace` for opa (default `main`, and its child packages one
- * level down), every package for conftest unless `namespace` is set. The
- * rules are read from the `.rego` source, so a rule that exists and does not
- * match, whatever its style, is not a problem.
- */
-export function gatePolicyRulesProblem(policyDir: string, options: { engine?: GatePolicyEngine; namespace?: string } = {}): string | undefined {
-  const engine = options.engine ?? "conftest";
-  let declared: RegoRules[];
+/** Each Rego file under `policyDir` with what it declares, or undefined when the path cannot be read. */
+function declaredRules(policyDir: string): Array<{ file: string; declared: RegoRules }> | undefined {
   try {
-    declared = regoFiles(policyDir).map((f) => regoRules(readFileSync(f, "utf-8")));
+    const top = statSync(policyDir).isDirectory() ? policyDir : dirname(policyDir);
+    return regoFiles(policyDir).map((f) => ({ file: relative(top, f), declared: regoRules(readFileSync(f, "utf-8")) }));
   } catch {
     return undefined;
   }
-  const packages = [...new Set(declared.flatMap((d) => d.packages))].sort();
-  const rules = [...new Set(declared.flatMap((d) => d.rules))];
-  const ns = options.namespace ?? (engine === "opa" ? "main" : undefined);
-  const reads = (pkg: string): boolean => {
+}
+
+/** Whether `engine` reads `rule` (`<package>.<name>`) for the check, by its package. */
+function ruleScope(engine: GatePolicyEngine, namespace: string | undefined): (rule: string) => boolean {
+  const ns = namespace ?? (engine === "opa" ? "main" : undefined);
+  return (rule) => {
     if (ns === undefined) return true;
+    const pkg = rule.slice(0, rule.lastIndexOf("."));
     // opa reads the package and its children one level down; a namespace that names a rule is read through its package.
-    return pkg === ns || (engine === "opa" && pkg.startsWith(`${ns}.`) && !pkg.slice(ns.length + 1).includes("."));
+    if (pkg === ns || (engine === "opa" && pkg.startsWith(`${ns}.`) && !pkg.slice(ns.length + 1).includes("."))) return true;
+    return engine === "opa" && rule === ns;
   };
-  const counts = (rule: string): boolean => {
-    const at = rule.lastIndexOf(".");
-    const pkg = rule.slice(0, at);
-    const name = rule.slice(at + 1);
-    if (!COUNTING_RULE(name)) return false;
-    if (reads(pkg)) return true;
-    return engine === "opa" && ns !== undefined && rule === ns;
-  };
-  if (rules.some(counts)) return undefined;
+}
+
+const ruleName = (rule: string): string => rule.slice(rule.lastIndexOf(".") + 1);
+
+/**
+ * Whether `engine` reads a rule head as a deny, hold or warn rule (#5661).
+ * conftest reads `deny`, `violation` and `warn` rules whose value is a set
+ * or an array, and never `hold`. opa reads every rule but a function.
+ */
+function headCounts(engine: GatePolicyEngine, head: RegoHead): boolean {
+  const name = ruleName(head.rule);
+  if (engine === "conftest") return (DENY_RULE.test(name) || WARN_RULE.test(name)) && (head.kind === "set" || head.kind === "collection");
+  return (DENY_RULE.test(name) || HOLD_RULE.test(name) || WARN_RULE.test(name)) && head.kind !== "function";
+}
+
+/**
+ * Why a deny or hold rule in a package the engine reads would pass even
+ * when it matches (#5661), or undefined when there is none. Under conftest
+ * that is a `deny` or `violation` rule whose value is not a set or an array
+ * (conftest counts such a rule as a success), and any `hold` rule (conftest
+ * never runs one). A `warn` rule conftest cannot read is no problem: it
+ * fails nothing either way. Undefined when the path cannot be read.
+ */
+export function gatePolicyUnreadRulesProblem(policyDir: string, options: { engine?: GatePolicyEngine; namespace?: string } = {}): string | undefined {
+  const engine = options.engine ?? "conftest";
+  const files = declaredRules(policyDir);
+  if (files === undefined) return undefined;
+  const inScope = ruleScope(engine, options.namespace);
+  const problems: string[] = [];
+  for (const { file, declared } of files) {
+    for (const head of declared.heads) {
+      if (!inScope(head.rule) || head.kind === "function") continue;
+      const name = ruleName(head.rule);
+      const at = `${head.rule} (${file}:${head.line})`;
+      if (engine === "conftest" && HOLD_RULE.test(name)) {
+        problems.push(`${at} is a hold rule, and conftest never runs hold rules; a hold needs engine opa`);
+      } else if (engine === "conftest" && DENY_RULE.test(name) && (head.kind === "complete" || head.kind === "object")) {
+        problems.push(
+          `${at} is ${head.kind === "complete" ? "a complete rule" : "an object rule"}, and conftest reads only set rules, so it passes even when it matches; write it as ${name} contains msg if { ... }${head.kind === "complete" ? ", or set engine opa" : ""}`,
+        );
+      }
+    }
+  }
+  return problems.length === 0 ? undefined : `ci.policy cannot read ${problems.length === 1 ? "a rule" : `${problems.length} rules`}: ${problems.join("; ")}`;
+}
+
+/**
+ * Why a policy directory holds no rule the check reads (#5653), or a deny or
+ * hold rule the engine would pass even when it matches
+ * (`gatePolicyUnreadRulesProblem`, #5661), or undefined. Undefined too when
+ * the path cannot be read (the engine then says why). A path that is a file
+ * is checked like a directory holding that file.
+ *
+ * A rule counts when its name is `deny`, `violation`, `hold` or `warn`, or
+ * one of those with a `_<name>` suffix, in a package the engine reads:
+ * `namespace` for opa (default `main`, and its child packages one level
+ * down), every package for conftest unless `namespace` is set. Under opa a
+ * set or a complete rule counts, and a function does not. Under conftest a
+ * set rule counts, and so does a complete rule whose value is written as an
+ * array or a set; `hold` never counts. A `default` head alone does not
+ * count, since it never matches. The rules are read from the `.rego`
+ * source, so a rule that exists and does not match is not a problem.
+ */
+export function gatePolicyRulesProblem(policyDir: string, options: { engine?: GatePolicyEngine; namespace?: string } = {}): string | undefined {
+  const engine = options.engine ?? "conftest";
+  const files = declaredRules(policyDir);
+  if (files === undefined) return undefined;
+  const unread = gatePolicyUnreadRulesProblem(policyDir, options);
+  if (unread) return unread;
+  const packages = [...new Set(files.flatMap((f) => f.declared.packages))].sort();
+  const inScope = ruleScope(engine, options.namespace);
+  // A rule whose only head is `default` never matches (#5661).
+  if (files.some((f) => f.declared.heads.some((h) => !h.default && inScope(h.rule) && headCounts(engine, h)))) return undefined;
+  const ns = options.namespace ?? (engine === "opa" ? "main" : undefined);
   const where = ns === undefined ? "every package" : `package ${ns}`;
   const names = "deny, violation, hold or warn, or one of them with a _<name> suffix such as deny_public_bucket";
+  const kinds =
+    engine === "conftest"
+      ? "; conftest reads only set rules (deny contains msg if { ... }) and rules whose value is an array or a set, and no hold rule"
+      : "; opa reads set and complete rules, and no function";
   const has = packages.length === 0 ? "the policy directory holds no Rego package" : `the policy directory defines package${packages.length === 1 ? "" : "s"} ${packages.join(", ")}`;
-  return `${has}, and none has a rule ci.policy reads: ${engine} reads ${where}, and counts rules named ${names}`;
+  return `${has}, and none has a rule ci.policy reads: ${engine} reads ${where}, and counts rules named ${names}${kinds}`;
 }
 
 /**
@@ -405,13 +553,22 @@ export interface CheckGatePolicyOptions {
   settings: GatePolicySettings;
   /** The input document, or its JSON text. */
   input: unknown;
-  /** The policy directory, already exported from base. */
+  /** The policy directory, already exported from base, or one policy file. */
   policyDir: string;
   /** Where the engine runs. Default the policy directory. */
   cwd?: string;
   exec?: GatePolicyExec;
   /** The engine's executable, when it is not the one on PATH. Not used with `command`. */
   binary?: string;
+}
+
+/** The directory the engine runs in: the policy directory, or the one holding a policy file. */
+function policyCwd(policyDir: string): string {
+  try {
+    return statSync(policyDir).isDirectory() ? policyDir : dirname(policyDir);
+  } catch {
+    return policyDir;
+  }
 }
 
 const tail = (text: string): string => text.trim().split("\n").slice(-3).join(" ");
@@ -439,7 +596,7 @@ export function checkGatePolicy(options: CheckGatePolicyOptions): GatePolicyVerd
     const file = join(work, "input.json");
     writeFileSync(file, typeof options.input === "string" ? options.input : JSON.stringify(options.input));
     const argv = gatePolicyArgv(settings, { policy: options.policyDir, input: file, ...(options.binary ? { binary: options.binary } : {}) });
-    const r = (options.exec ?? defaultGatePolicyExec)(argv, options.cwd ?? options.policyDir);
+    const r = (options.exec ?? defaultGatePolicyExec)(argv, options.cwd ?? policyCwd(options.policyDir));
     if (r.status === null) return errorVerdict(engine, `${argv[0]} did not run: ${tail(r.stderr) || "no such command"}`);
     const found = engine === "opa" ? opaFindings(r.stdout, settings.namespace ?? "main") : conftestFindings(r.stdout);
     if (found === undefined) return errorVerdict(engine, `${argv[0]} gave no ${engine} result (exit ${r.status}): ${(engine === "opa" ? opaErrorMessages(r.stdout) : "") || tail(r.stderr || r.stdout)}`);

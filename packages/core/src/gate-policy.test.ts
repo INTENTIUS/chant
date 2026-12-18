@@ -190,6 +190,39 @@ helper(x) := x
     expect(found.rules.sort()).toEqual(["infra.aws.deny", "infra.aws.deny_complete", "infra.aws.helper", "infra.aws.hold", "infra.aws.violation_size", "infra.aws.warn"]);
   });
 
+  test("each rule head's kind (#5661)", () => {
+    const kinds = (src: string) => regoRules(`package main\n${src}`).heads.map((h) => `${h.rule}:${h.kind}`);
+    expect(kinds('deny contains msg if { msg := "x" }')).toEqual(["main.deny:set"]);
+    expect(kinds('deny_c := "x" if { true }\ndeny_b if { true }\ndefault hold := false\nwarn = m { m := 1 }')).toEqual(["main.deny_c:complete", "main.deny_b:complete", "main.hold:complete", "main.warn:complete"]);
+    expect(kinds('deny := [m | m := "x"]\nviolation := {m | m := "x"}\nwarn := {"a", "b"}\nhold := set()')).toEqual(["main.deny:collection", "main.violation:collection", "main.warn:collection", "main.hold:collection"]);
+    expect(kinds('deny := {"msg": "x"} if { true }\nviolation := {}\nwarn := {k: v | some k, v in input}')).toEqual(["main.deny:object", "main.violation:object", "main.warn:object"]);
+    expect(kinds('deny[k] := "x" if { k := 1 }\ndeny_r.x := "x" if { true }\nviolation[msg] if { msg := "x" }\nhold.a contains "x" if { true }')).toEqual(["main.deny:object", "main.deny_r:object", "main.violation:object", "main.hold:object"]);
+    expect(kinds("deny(x) := x\ndeny_big(x) if { x > 10 }")).toEqual(["main.deny:function", "main.deny_big:function"]);
+    expect(kinds("deny :=\n  [1]")).toEqual(["main.deny:collection"]);
+  });
+
+  test("conftest counts set rules only, opa counts complete rules too, neither counts a function or hold under conftest (#5661)", () => {
+    const set = dir({ "a.rego": 'package main\ndeny contains "x" if { false }\n' });
+    const complete = dir({ "a.rego": 'package main\ndeny_c := "x" if { false }\n' });
+    const hold = dir({ "a.rego": 'package main\nhold contains "x" if { false }\n' });
+    const fn = dir({ "a.rego": 'package main\ndeny(x) := "x"\n' });
+    expect(gatePolicyRulesProblem(set, { engine: "conftest" })).toBeUndefined();
+    expect(gatePolicyRulesProblem(set, { engine: "opa" })).toBeUndefined();
+    expect(gatePolicyRulesProblem(complete, { engine: "opa" })).toBeUndefined();
+    expect(gatePolicyRulesProblem(complete, { engine: "conftest" })).toMatch(/main\.deny_c.*conftest reads only set rules/);
+    expect(gatePolicyRulesProblem(hold, { engine: "opa" })).toBeUndefined();
+    expect(gatePolicyRulesProblem(hold, { engine: "conftest" })).toMatch(/main\.hold.*engine opa/);
+    expect(gatePolicyRulesProblem(fn, { engine: "opa" })).toMatch(/none has a rule ci\.policy reads.*deny, violation, hold or warn,/);
+    expect(gatePolicyRulesProblem(fn, { engine: "conftest" })).toMatch(/none has a rule ci\.policy reads/);
+    // a default alone never matches; with another head the rule counts.
+    expect(gatePolicyRulesProblem(dir({ "a.rego": 'package main\ndefault deny_x := false\ndenny contains "x" if { true }\n' }), { engine: "opa" })).toMatch(/none has a rule ci\.policy reads/);
+    expect(gatePolicyRulesProblem(dir({ "a.rego": "package main\ndefault deny_x := false\ndeny_x if { input.x }\n" }), { engine: "opa" })).toBeUndefined();
+    expect(regoRules("package main\ndefault deny_x := false\n").heads).toEqual([{ rule: "main.deny_x", kind: "complete", line: 2, default: true }]);
+    // a warn rule conftest cannot read does not count, and is no error of its own.
+    expect(gatePolicyRulesProblem(dir({ "a.rego": 'package main\nwarn := "x"\n' }), { engine: "conftest" })).toMatch(/none has a rule ci\.policy reads/);
+    expect(gatePolicyRulesProblem(dir({ "a.rego": 'package main\ndeny contains "x" if { false }\nwarn := "x"\n' }), { engine: "conftest" })).toBeUndefined();
+  });
+
   const dir = (files: Record<string, string>): string => {
     const d = mkdtempSync(join(tmpdir(), "chant-rules-test-"));
     for (const [name, text] of Object.entries(files)) {
@@ -280,16 +313,107 @@ deny contains msg if {
     expect(run(engine, policy({})).result).toBe("error");
   });
 
-  test.each(["opa", "conftest"] as const)("%s: rules that exist and do not match pass, complete rules included", (engine) => {
-    const dir = policy({
-      "a.rego": `package main
-deny contains msg if { input.x == 1; msg := "a set" }
+  test.each(["opa", "conftest"] as const)("%s: set rules that exist and do not match pass", (engine) => {
+    const dir = policy({ "a.rego": 'package main\ndeny contains msg if { input.x == 1; msg := "a set" }\nwarn_x contains "w" if input.x == 1\n' });
+    expect(run(engine, dir, { x: 2 })).toMatchObject({ result: "passed" });
+    expect(run(engine, dir, { x: 1 }).result).toBe("denied");
+  });
+
+  // #5661: with no set rule beside them, complete rules count for opa only.
+  const COMPLETE = {
+    "a.rego": `package main
 violation_complete := msg if { input.x == 1; msg := "a complete rule" }
 deny_flag := true if input.x == 1
 `,
-      "b.rego": "package main\nhold_flag := true if input.x == 1\n",
-    });
-    expect(run(engine, dir, { x: 2 })).toMatchObject({ result: "passed" });
-    expect(run(engine, dir, { x: 1 }).result).toBe("denied");
+    "b.rego": "package main\nhold_flag := true if input.x == 2\n",
+  };
+
+  test("opa: complete rules alone count; they pass when they do not match, and deny or hold when they do", () => {
+    const dir = policy(COMPLETE);
+    expect(run("opa", dir, { x: 3 })).toMatchObject({ result: "passed" });
+    expect(run("opa", dir, { x: 1 })).toMatchObject({ result: "denied", rules: ["main.deny_flag", "main.violation_complete"] });
+    expect(run("opa", dir, { x: 2 })).toMatchObject({ result: "held", holds: [{ rule: "main.hold_flag" }] });
+  });
+});
+
+describe("what each engine reads (#5661)", () => {
+  const bins = {} as Record<"opa" | "conftest", string>;
+  beforeAll(async () => {
+    bins.opa = await installPolicyEngine("opa");
+    bins.conftest = await installPolicyEngine("conftest");
+  }, 120_000);
+
+  const policy = (files: Record<string, string>): string => {
+    const d = mkdtempSync(join(tmpdir(), "chant-gate-policy-reads-"));
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(join(d, name, ".."), { recursive: true });
+      writeFileSync(join(d, name), text);
+    }
+    return d;
+  };
+  const run = (engine: "opa" | "conftest", policyDir: string, input: unknown = {}) => checkGatePolicy({ settings: { engine }, input, policyDir, binary: bins[engine] });
+
+  test("conftest: complete rules alone are an error naming them, whether or not they match", () => {
+    const dir = policy({ "p.rego": 'package main\ndeny_c := "too big" if { input.size > 10 }\n' });
+    for (const size of [1, 20]) {
+      const v = run("conftest", dir, { size });
+      expect(v.result).toBe("error");
+      expect(v.error).toContain("main.deny_c");
+      expect(v.error).toContain("conftest reads only set rules");
+    }
+    expect(gatePolicyRulesProblem(dir, { engine: "conftest" })).toContain("main.deny_c");
+    // opa reads it.
+    expect(run("opa", dir, { size: 1 }).result).toBe("passed");
+    expect(run("opa", dir, { size: 20 })).toMatchObject({ result: "denied", rules: ["main.deny_c"] });
+  });
+
+  test("conftest: a complete deny rule beside a set rule is an error when the run would pass", () => {
+    const dir = policy({ "p.rego": 'package main\ndeny contains "set" if { input.size > 100 }\ndeny_b if { input.size > 10 }\n' });
+    expect(run("conftest", dir, { size: 20 })).toMatchObject({ result: "error", error: expect.stringContaining("main.deny_b") });
+    expect(run("conftest", dir, { size: 1 })).toMatchObject({ result: "error", error: expect.stringContaining("main.deny_b") });
+    expect(run("conftest", dir, { size: 200 })).toMatchObject({ result: "denied", rules: ["main.deny"] });
+  });
+
+  test("conftest: a complete rule whose value is written as an array or set is read", () => {
+    const dir = policy({ "p.rego": 'package main\ndeny := [m | input.size > 10; m := "too big"]\nviolation := {m | input.size > 15; m := "far too big"}\n' });
+    for (const engine of ["opa", "conftest"] as const) {
+      expect(run(engine, dir, { size: 1 }).result).toBe("passed");
+      expect(run(engine, dir, { size: 20 })).toMatchObject({ result: "denied", rules: ["main.deny", "main.violation"] });
+    }
+  });
+
+  test("conftest: hold rules do not count, and beside a deny rule they are an error that names engine opa", () => {
+    const only = policy({ "p.rego": 'package main\nhold contains "needs a person" if { input.size }\n' });
+    expect(run("conftest", only, { size: 1 })).toMatchObject({ result: "error", error: expect.stringContaining("main.hold") });
+    expect(run("conftest", only, { size: 1 }).error).toContain("engine opa");
+    expect(run("opa", only, { size: 1 }).result).toBe("held");
+    const beside = policy({ "p.rego": 'package main\ndeny contains "x" if { input.size > 10 }\nhold_iam contains "iam" if { input.size }\n' });
+    expect(run("conftest", beside, { size: 1 })).toMatchObject({ result: "error", error: expect.stringContaining("main.hold_iam") });
+    expect(run("conftest", beside, { size: 20 }).result).toBe("denied");
+  });
+
+  test.each(["opa", "conftest"] as const)("%s: a function named deny is no rule", (engine) => {
+    const dir = policy({ "p.rego": 'package main\ndeny(x) := msg if { msg := sprintf("bad %v", [x]) }\ndeny_big(x) if { x > 10 }\n' });
+    expect(gatePolicyRulesProblem(dir, { engine })).toContain("none has a rule ci.policy reads");
+    expect(run(engine, dir, { size: 20 }).result).toBe("error");
+  });
+
+  test.each(["opa", "conftest"] as const)("%s: a single .rego file given as the path is checked like a directory holding it", (engine) => {
+    const none = policy({ "p.rego": "package main\nallow := true\n" });
+    expect(gatePolicyRulesProblem(join(none, "p.rego"), { engine })).toContain("none has a rule ci.policy reads");
+    expect(run(engine, join(none, "p.rego"))).toMatchObject({ result: "error", error: expect.stringContaining("none has a rule ci.policy reads") });
+    const some = policy({ "p.rego": 'package main\ndeny contains "too big" if { input.size > 10 }\n' });
+    expect(gatePolicyRulesProblem(join(some, "p.rego"), { engine })).toBeUndefined();
+    expect(run(engine, join(some, "p.rego"), { size: 1 }).result).toBe("passed");
+    expect(run(engine, join(some, "p.rego"), { size: 20 }).result).toBe("denied");
+  });
+
+  test.each(["opa", "conftest"] as const)("%s: rules in dot files and dot directories, and in _test.rego files, are read as the engine reads them", (engine) => {
+    for (const name of [".p.rego", ".sub/p.rego", ".git/p.rego", "a/.b/p.rego", "p_test.rego"]) {
+      const dir = policy({ [name]: 'package main\ndeny contains "too big" if { input.size > 10 }\n' });
+      expect(gatePolicyRulesProblem(dir, { engine }), name).toBeUndefined();
+      expect(run(engine, dir, { size: 1 }).result, name).toBe("passed");
+      expect(run(engine, dir, { size: 20 }).result, name).toBe("denied");
+    }
   });
 });
