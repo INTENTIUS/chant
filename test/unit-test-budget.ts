@@ -15,7 +15,9 @@
  * The budget is for an unloaded machine. When the one-minute load average is
  * above the core count, the budget a test gets grows by that ratio
  * ({@link loadFactor}, #5221), so a test fails for being slow itself and not
- * for sharing the machine with a full suite or other jobs.
+ * for sharing the machine with a full suite or other jobs. The average lags a
+ * load that has just begun, so a test about to fail is also measured for CPU
+ * starvation ({@link probeStarvation}, #5658) and gets the larger factor.
  */
 export const DEFAULT_UNIT_TEST_BUDGET_MS = 5_000;
 
@@ -44,10 +46,82 @@ export function loadFactor(loadavg: number, cpus: number): number {
   return Math.max(1, loadavg / cpus);
 }
 
-/** The load a budget was scaled for: the one-minute load average and the core count. */
+/**
+ * The most the CPU-starvation reading ({@link starvationFactor}) can scale a
+ * budget by (#5658). A process that gets a quarter of a core or less is
+ * judged as if it got a quarter; a test that is still over 4x its budget on
+ * a machine that busy is slow itself.
+ */
+export const MAX_STARVATION_FACTOR = 4;
+
+/**
+ * How much a budget grows because the process is starved of CPU right now
+ * (#5658): wall time over CPU time for a stretch of pure computation. The
+ * one-minute load average lags a load that has just started, so a test
+ * starved by another suite that began seconds ago is judged against the
+ * unscaled budget; this reading moves as fast as the contention does.
+ *
+ * It must only be given a busy-loop's times ({@link probeStarvation}), never
+ * a test's own: a test that sleeps, waits on a child process or does IO uses
+ * little CPU on an idle machine, and that must not raise its budget. A busy
+ * loop gets a whole core when the machine is idle, so low CPU over wall time
+ * means the scheduler took the core away. Never below 1 and never above
+ * {@link MAX_STARVATION_FACTOR}; a reading that is not a pair of times gives
+ * 1, and no CPU time at all over a measurable wall time gives the cap.
+ */
+export function starvationFactor(cpuMs: number, wallMs: number): number {
+  if (!Number.isFinite(cpuMs) || !Number.isFinite(wallMs) || cpuMs < 0 || wallMs <= 0) return 1;
+  if (cpuMs === 0) return MAX_STARVATION_FACTOR;
+  return Math.min(MAX_STARVATION_FACTOR, Math.max(1, wallMs / cpuMs));
+}
+
+/**
+ * Time a short busy loop and return its {@link starvationFactor}: `rounds`
+ * spins of `spinMs` each, with the process's CPU time (`process.cpuUsage`,
+ * user plus system) and the wall clock read around each. The vitest unit
+ * project runs each test file in its own forked process, one test at a time,
+ * so the process's CPU time during the spin is the spin's; with worker
+ * threads other tests in the process would add to it and this reading would
+ * be low. Other threads of the process (GC) can only push the CPU time up,
+ * which reads as no starvation.
+ *
+ * It costs spinMs times rounds (60ms by default), so the setup file runs it
+ * only for a test that is over its budget and about to fail, never for a
+ * test that passes. It reads the contention at the end of the test, which is
+ * what the machine is doing when another suite has just started; contention
+ * that ended before the test did is not seen.
+ */
+export function probeStarvation(spinMs = 20, rounds = 3): number {
+  let cpu = 0;
+  let wall = 0;
+  for (let i = 0; i < rounds; i++) {
+    const cpu0 = process.cpuUsage();
+    const wall0 = performance.now();
+    let sink = 0;
+    while (performance.now() - wall0 < spinMs) sink += 1;
+    wall += performance.now() - wall0;
+    const used = process.cpuUsage(cpu0);
+    cpu += (used.user + used.system) / 1000;
+    if (sink < 0) throw new Error("unreachable");
+  }
+  return starvationFactor(cpu, wall);
+}
+
+/**
+ * The load a budget was scaled for: the one-minute load average and the core
+ * count, and, when the process was measured starved of CPU (#5658), that
+ * reading from {@link starvationFactor}.
+ */
 export interface BudgetLoad {
   loadavg: number;
   cpus: number;
+  starvation?: number;
+}
+
+/** The factor a budget scales by: the larger of {@link loadFactor} and the starvation reading, never below 1. */
+export function budgetFactor(load: BudgetLoad): number {
+  const starved = load.starvation !== undefined && Number.isFinite(load.starvation) ? load.starvation : 1;
+  return Math.max(loadFactor(load.loadavg, load.cpus), starved, 1);
 }
 
 /**
@@ -163,11 +237,14 @@ export function unitTestBudgetForFile(file: string | undefined, runBudgetMs: num
 export function overBudgetMessage(name: string, elapsedMs: number, budgetMs: number, file?: string, load?: BudgetLoad): string {
   const took = `"${name}" took ${(elapsedMs / 1000).toFixed(1)}s`;
   const slow = file !== undefined && slowFiles.has(file.replaceAll("\\", "/"));
-  const factor = load === undefined ? 1 : loadFactor(load.loadavg, load.cpus);
+  const factor = load === undefined ? 1 : budgetFactor(load);
+  const byStarvation = load !== undefined && factor > loadFactor(load.loadavg, load.cpus);
   const scaled =
-    load !== undefined && factor > 1
-      ? `, scaled to ${+(budgetMs * factor / 1000).toFixed(1)}s for load ${+load.loadavg.toFixed(1)} on ${load.cpus} cores`
-      : "";
+    load === undefined || factor <= 1
+      ? ""
+      : byStarvation
+        ? `, scaled to ${+(budgetMs * factor / 1000).toFixed(1)}s for CPU contention (a busy loop got ${Math.round(100 / factor)}% of a core; load ${+load.loadavg.toFixed(1)} on ${load.cpus} cores)`
+        : `, scaled to ${+(budgetMs * factor / 1000).toFixed(1)}s for load ${+load.loadavg.toFixed(1)} on ${load.cpus} cores`;
   return [
     slow
       ? `${took}, over the ${budgetMs / 1000}s unit-test budget of its file, ${file}${scaled} (chant #2817, #4472).`

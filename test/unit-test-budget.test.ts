@@ -4,7 +4,11 @@ import { describe, expect, test } from "vitest";
 import {
   DEFAULT_UNIT_TEST_BUDGET_MS,
   SLOW_FILE_BUDGET_MS,
+  MAX_STARVATION_FACTOR,
   SLOW_UNIT_TEST_FILES,
+  budgetFactor,
+  probeStarvation,
+  starvationFactor,
   loadFactor,
   overBudgetMessage,
   unitTestBudgetForFile,
@@ -96,5 +100,53 @@ describe("the budget scales with machine load (#5221)", () => {
   test("a named slow file's message gives the scaling too", () => {
     const file = "packages/core/src/workspace/ci-green.test.ts";
     expect(overBudgetMessage("t", 40_000, 15_000, file, { loadavg: 36, cpus: 18 })).toContain(`of its file, ${file}, scaled to 30s for load 36 on 18 cores`);
+  });
+});
+
+describe("the budget scales with CPU starvation that has just begun (#5658)", () => {
+  test("the factor is wall time over CPU time of a busy loop, never below 1", () => {
+    expect(starvationFactor(20, 20)).toBe(1);
+    expect(starvationFactor(10, 20)).toBe(2);
+    expect(starvationFactor(25, 20)).toBe(1);
+    expect(starvationFactor(8, 20)).toBe(2.5);
+  });
+
+  test("it is capped, and a reading that is not a pair of times gives 1", () => {
+    expect(MAX_STARVATION_FACTOR).toBe(4);
+    expect(starvationFactor(1, 20)).toBe(4);
+    expect(starvationFactor(0, 20)).toBe(4);
+    expect(starvationFactor(Number.NaN, 20)).toBe(1);
+    expect(starvationFactor(5, 0)).toBe(1);
+    expect(starvationFactor(-1, 20)).toBe(1);
+    expect(starvationFactor(5, Number.POSITIVE_INFINITY)).toBe(1);
+  });
+
+  test("the budget scales by the larger of the load factor and the starvation factor", () => {
+    expect(budgetFactor({ loadavg: 4, cpus: 18 })).toBe(1);
+    expect(budgetFactor({ loadavg: 4, cpus: 18, starvation: 1 })).toBe(1);
+    expect(budgetFactor({ loadavg: 4, cpus: 18, starvation: 2.4 })).toBe(2.4);
+    expect(budgetFactor({ loadavg: 45, cpus: 18, starvation: 1.2 })).toBe(2.5);
+    expect(budgetFactor({ loadavg: 45, cpus: 18, starvation: 2.4 })).toBe(2.5);
+    expect(budgetFactor({ loadavg: 4, cpus: 18, starvation: Number.NaN })).toBe(1);
+  });
+
+  test("the probe reads between 1 and the cap, in about its own spin time", () => {
+    const t0 = performance.now();
+    const factor = probeStarvation(5, 2);
+    expect(performance.now() - t0).toBeLessThan(2_000);
+    expect(factor).toBeGreaterThanOrEqual(1);
+    expect(factor).toBeLessThanOrEqual(MAX_STARVATION_FACTOR);
+  });
+
+  test("the failure says it scaled for CPU contention when that raised the budget", () => {
+    const message = overBudgetMessage("builds the world", 21_340, 5_000, undefined, { loadavg: 4, cpus: 18, starvation: 2.5 });
+    expect(message).toContain("over the 5s unit-test budget, scaled to 12.5s for CPU contention (a busy loop got 40% of a core; load 4 on 18 cores) (chant #2817).");
+  });
+
+  test("the failure keeps the load wording when the load factor is the larger", () => {
+    const message = overBudgetMessage("t", 21_340, 5_000, undefined, { loadavg: 45, cpus: 18, starvation: 1.5 });
+    expect(message).toContain("scaled to 12.5s for load 45 on 18 cores (chant #2817).");
+    expect(message).not.toContain("CPU contention");
+    expect(overBudgetMessage("t", 21_340, 5_000, undefined, { loadavg: 4, cpus: 18, starvation: 1 })).not.toContain("scaled");
   });
 });
