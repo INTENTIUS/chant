@@ -199,6 +199,9 @@ export const SLOW_UNIT_TEST_FILES: readonly string[] = [
     // The ruling for ci-products (2026-10-28): two and three clones of a bare remote take, queue for and release
     // rows, each read a git fetch; 2.7 to 5.6s per test alone on a loaded Mac.
     "resource-lock-wait",
+    // #5658: the same clones, with a queued job that waits out a beat before it takes the row; 5.6 to 6.0s per
+    // test in a full suite on an 18-core Mac in three runs, where waiting on timers and git is not CPU starvation.
+    "resource-lock-liveness",
   ].map((name) => `packages/core/src/lifecycle/${name}.test.ts`),
   // The same, through a whole wave job on a bare remote (op-waves-ledger-lock), 1.1 to 6.2s per test alone on a loaded Mac.
   ...["operator", "work-lease-run", "op-waves-ledger-lock"].map((name) => `packages/core/src/op/${name}.test.ts`),
@@ -240,7 +243,7 @@ export function overBudgetMessage(name: string, elapsedMs: number, budgetMs: num
   const factor = load === undefined ? 1 : budgetFactor(load);
   const byStarvation = load !== undefined && factor > loadFactor(load.loadavg, load.cpus);
   const scaled =
-    load === undefined || factor <= 1
+    load === undefined || Math.round(budgetMs * factor / 100) <= Math.round(budgetMs / 100)
       ? ""
       : byStarvation
         ? `, scaled to ${+(budgetMs * factor / 1000).toFixed(1)}s for CPU contention (a busy loop got ${Math.round(100 / factor)}% of a core; load ${+load.loadavg.toFixed(1)} on ${load.cpus} cores)`
