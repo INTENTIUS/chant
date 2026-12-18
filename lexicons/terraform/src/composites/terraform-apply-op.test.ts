@@ -346,6 +346,11 @@ describe("TerraformApplyOp on a live root (#2106 follow-up)", () => {
     );
   });
 
+  test("builds when undeclared_untagged = \"delete\" carries a scope block inside the policy", () => {
+    const dir = project('undeclared_untagged = "delete"\n      scope {\n        services = ["ec2"]\n      }');
+    expect(() => TerraformApplyOp({ name: "estate-apply", root: "estate", cwd: dir })).not.toThrow();
+  });
+
   test("builds fine when the root's policy sets undeclared_untagged to something else", () => {
     const dir = project('undeclared_untagged = "report"');
     expect(() => TerraformApplyOp({ name: "estate-apply", root: "estate", cwd: dir })).not.toThrow();

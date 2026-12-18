@@ -1,15 +1,21 @@
 /**
- * TF027: a live root's `policy` block sets `undeclared_untagged = "delete"`.
+ * TF027: a live root's `policy` block sets `undeclared_untagged = "delete"`
+ * with no `scope` block inside it that names a service, type or region.
  *
  * The `undeclared_untagged` quadrant covers a live resource this estate never
  * marked and the configuration does not declare, a resource chant does not
- * own. `"delete"` there is account-scoped reconciliation: choudoufu compares
- * the configuration against everything a `scope` block reaches and removes
- * what is not in it. chant never proposes deleting a resource it does not
- * own, and neither does an Op it generates, so the setting is refused on any
- * live root the project builds, scoped or not. Narrowing the estate's own
- * ownership answer (`undeclared_tagged`, which TF026 checks against
- * `delete: "never"`) is the setting to reach for instead.
+ * own. `"delete"` there is account reconciliation: choudoufu compares the
+ * configuration against everything the policy's `scope` block reaches and
+ * removes what is not in it. Unscoped, that is an account-wide purge, which
+ * chant never proposes and an Op it generates never does, so the unscoped
+ * form is refused on any live root the project builds. A `scope` block inside
+ * the `policy` block that names at least one `services`, `types` or `regions`
+ * entry bounds the sweep, and choudoufu's `live-check` accepts it, so this
+ * check does too (INTENTIUS/choudoufu#2478). A `scope` block beside the
+ * `policy` block, or one whose lists are empty, narrows nothing and does not
+ * count. Narrowing the estate's own ownership answer (`undeclared_tagged`,
+ * which TF026 checks against `delete: "never"`) is the other setting to
+ * reach for.
  *
  * `TerraformApplyOp` (`../../composites/terraform-apply-op.ts`) makes the
  * same refusal when it builds, but only for a project on a `chant.config.json`
@@ -35,9 +41,19 @@ import { isResourceDeclarable } from "@intentius/chant/declarable";
 import { LIVE_TYPE, type BlockBody } from "../../hcl/parse";
 import { policyBlockOf } from "./tf026";
 
+/** Whether the policy block's own `scope` block names a service, type or region. */
+function policyScopeIsSet(policy: BlockBody): boolean {
+  const scopes = Array.isArray(policy["scope"]) ? (policy["scope"] as unknown[]) : [];
+  return scopes.some((scope) => {
+    if (typeof scope !== "object" || scope === null) return false;
+    const s = scope as Record<string, unknown>;
+    return ["services", "types", "regions"].some((k) => Array.isArray(s[k]) && (s[k] as unknown[]).length > 0);
+  });
+}
+
 export const tf027: PostSynthCheck = {
   id: "TF027",
-  description: "Live root's policy block sets undeclared_untagged = \"delete\", which deletes resources chant does not own",
+  description: "Live root's policy block sets undeclared_untagged = \"delete\" with no scope block naming a service, type or region, an unscoped purge of resources chant does not own",
 
   check(ctx: PostSynthContext): PostSynthDiagnostic[] {
     const diagnostics: PostSynthDiagnostic[] = [];
@@ -54,16 +70,18 @@ export const tf027: PostSynthCheck = {
       const body = (typeof props.body === "object" && props.body !== null ? props.body : {}) as BlockBody;
       const policy = policyBlockOf(body);
       if (!policy || policy["undeclared_untagged"] !== "delete") continue;
+      if (policyScopeIsSet(policy)) continue;
 
       flagged.add(root);
       diagnostics.push({
         checkId: "TF027",
         severity: "error",
         message:
-          `Root module "${root}"'s policy block sets undeclared_untagged = "delete" (account-scoped ` +
-          "reconciliation, scoped by a `scope` block). chant never proposes deleting a resource it does " +
-          "not own, and neither does an Op it generates. Remove that setting from the policy block, or " +
-          "narrow the estate's ownership answer (undeclared_tagged) instead of the account's.",
+          `Root module "${root}"'s policy block sets undeclared_untagged = "delete" with no \`scope\` ` +
+          "block inside the policy block that names a service, type or region, which is an unscoped " +
+          "account-wide purge. chant never proposes deleting a resource it does not own, and neither " +
+          "does an Op it generates. Add a scope block to the policy block (scope { services = [\"ec2\"] }), " +
+          "or remove that setting, or narrow the estate's ownership answer (undeclared_tagged) instead of the account's.",
         entity: name,
         lexicon: "terraform",
       });

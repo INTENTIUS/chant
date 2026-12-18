@@ -29,10 +29,18 @@ describe('TF027: undeclared_untagged = "delete" on a live root', () => {
     expect(diags[0].message).toContain('undeclared_untagged = "delete"');
   });
 
-  test("fires even when a scope block narrows the account reconciliation", async () => {
-    const diags = tf027.check(await ctxFor("live-untagged-delete-scoped"));
+  test("passes when a scope block inside the policy block names a service, type or region", async () => {
+    expect(tf027.check(await ctxFor("live-untagged-delete-scoped"))).toEqual([]);
+  });
+
+  test("fires when the scope block sits beside the policy block, where choudoufu does not read it", async () => {
+    const diags = tf027.check(await ctxFor("live-untagged-delete-scope-beside-policy"));
     expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("TF027");
+    expect(diags[0].message).toContain("scope");
+  });
+
+  test("fires when the scope block in the policy names nothing", async () => {
+    expect(tf027.check(await ctxFor("live-untagged-delete-scope-empty"))).toHaveLength(1);
   });
 
   test('passes when the quadrant is set to something else ("report")', async () => {

@@ -99,11 +99,8 @@
  * "delete"`) does have one: choudoufu's `RulePolicyScope`
  * (`internal/live/lint/policy.go`) refuses the same assignment, and issue #67
  * there makes it a lint refusal rather than a default. The relation is
- * `extends`, because choudoufu refuses it only when no `scope` block narrows
- * the purge, while chant refuses it either way: a `scope` block bounds an
- * account-wide sweep to a service, type or region, and every resource inside
- * that boundary is still one this estate never marked. "Bounded" is not
- * "owned", and owning it is the condition chant applies.
+ * `equivalent`: choudoufu refuses it when the policy block's `scope` block names
+ * no service, type or region, and TF027 asks the same (INTENTIUS/choudoufu#2478).
  *
  * TF028 (#2216, a live root watched by a `TerraformWatchOp` built without
  * `live: true`) has no entry. It reads a chant Op's own configuration against
@@ -137,7 +134,7 @@ export const terraformAuditLineage: Record<string, Lineage[]> = {
       tool: "choudoufu",
       rule: "RulePolicyScope",
       url: "https://github.com/INTENTIUS/choudoufu/blob/main/internal/live/lint/policy.go",
-      relation: "extends",
+      relation: "equivalent",
     },
   ],
   TF024: [

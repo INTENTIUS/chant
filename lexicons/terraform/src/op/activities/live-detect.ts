@@ -143,7 +143,7 @@ export function detectLiveEstate(dir: string, binary = "choudoufu"): string | un
  * known, narrower gap than the estate check above, which does read the
  * sidecar). `TerraformApplyOp` (`../../composites/terraform-apply-op.ts`)
  * uses this to refuse a root whose `policy` sets
- * `undeclared_untagged = "delete"` outright, at build time, before any
+ * `undeclared_untagged = "delete"` with no scope, at build time, before any
  * activity runs; TF026 (`../../lint/post-synth/tf026.ts`) checks the same
  * block's `undeclared_tagged` verb against a root's declared `delete: "never"`
  * from the parsed HCL entities instead, since a post-synth check already has
@@ -154,6 +154,30 @@ export interface LivePolicyVerbs {
   undeclaredTagged?: string;
   /** The `undeclared_untagged` quadrant's verb, verbatim, or `undefined` when the attribute is absent. */
   undeclaredUntagged?: string;
+  /**
+   * `true` when the policy block carries a `scope` block that names at least
+   * one service, type or region, the narrowing choudoufu's `policy-scope`
+   * refusal asks of `undeclared_untagged = "delete"`. An empty `scope` block
+   * or empty lists narrow nothing and read as `undefined`.
+   */
+  scoped?: true;
+}
+
+const SCOPE_KEYS = ["services", "types", "regions"];
+
+function scopedText(policyBlock: string): true | undefined {
+  const scope = extractBalancedBlock(policyBlock, "scope");
+  if (scope === undefined) return undefined;
+  return new RegExp(`\\b(?:${SCOPE_KEYS.join("|")})\\s*=\\s*\\[\\s*"`).test(scope) ? true : undefined;
+}
+
+function scopedJson(policy: Record<string, unknown>): true | undefined {
+  for (const scope of [policy.scope].flat()) {
+    if (typeof scope !== "object" || scope === null || Array.isArray(scope)) continue;
+    const s = scope as Record<string, unknown>;
+    if (SCOPE_KEYS.some((k) => Array.isArray(s[k]) && (s[k] as unknown[]).length > 0)) return true;
+  }
+  return undefined;
 }
 
 export function detectLivePolicyVerbs(dir: string, binary = "choudoufu"): LivePolicyVerbs | undefined {
@@ -178,12 +202,13 @@ export function detectLivePolicyVerbs(dir: string, binary = "choudoufu"): LivePo
         return {
           undeclaredTagged: extractQuotedAttr(policyBlock, "undeclared_tagged"),
           undeclaredUntagged: extractQuotedAttr(policyBlock, "undeclared_untagged"),
+          scoped: scopedText(policyBlock),
         };
       }
       // JSON syntax writes the nested `policy` block as one object or an array of them.
       const policy = [liveBlock.policy].flat().find((p): p is Record<string, unknown> => typeof p === "object" && p !== null && !Array.isArray(p));
       if (!policy) continue;
-      return { undeclaredTagged: nonEmpty(policy.undeclared_tagged), undeclaredUntagged: nonEmpty(policy.undeclared_untagged) };
+      return { undeclaredTagged: nonEmpty(policy.undeclared_tagged), undeclaredUntagged: nonEmpty(policy.undeclared_untagged), scoped: scopedJson(policy) };
     }
   }
 

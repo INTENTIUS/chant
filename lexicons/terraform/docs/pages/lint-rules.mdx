@@ -1106,33 +1106,36 @@ terraform {
 resource "null_resource" "first" {}
 ```
 
-## TF027: live root's policy block deletes what chant does not own
+## TF027: live root's policy block deletes unscoped what chant does not own
 
-A live root whose `policy` block sets `undeclared_untagged = "delete"`, with
-or without a `scope` block beside it.
+A live root whose `policy` block sets `undeclared_untagged = "delete"` with no
+`scope` block inside the `policy` block that names a service, type or region.
 
 **Why it matters.** The `undeclared_untagged` quadrant covers a live resource
 this estate never marked and the configuration does not declare: a resource
-chant does not own. `"delete"` there is account-scoped reconciliation, and it
+chant does not own. `"delete"` there is account reconciliation, and unscoped it
 can reach a resource nothing in the project has ever named. chant never
-proposes deleting a resource it does not own, and neither does an Op it
-generates, so the setting is refused on any live root the project builds.
+proposes an account-wide purge, and neither does an Op it generates, so the
+unscoped form is refused on any live root the project builds. A `scope` block
+inside the `policy` block bounds the sweep to the services, types or regions it
+lists, and choudoufu's `live-check` accepts that form, so this check does too.
+A `scope` block beside the `policy` block is not read, and one whose lists are
+empty narrows nothing; neither counts.
 `TerraformApplyOp` refuses the same thing when it is built, but only for a
 project whose root it can resolve from a `chant.config.json`; this check reads
 the parsed HCL, so it fires whatever the config file is written in, and on a
 live root with no apply Op at all.
 
-**The fix.** Remove `undeclared_untagged = "delete"` from the `policy` block.
-Where the estate really should reclaim orphans, narrow its own ownership
-answer instead: `undeclared_tagged` governs the resources this estate marked,
-and its default is already `"delete"`.
+**The fix.** Add a `scope` block inside the `policy` block, naming at least one
+of `services`, `types` or `regions`. Or remove `undeclared_untagged = "delete"`
+from the `policy` block. Where the estate really should reclaim orphans, narrow
+its own ownership answer instead: `undeclared_tagged` governs the resources this
+estate marked, and its default is already `"delete"`.
 
 **Prior art.** choudoufu `RulePolicyScope`
 ([`internal/live/lint/policy.go`](https://github.com/INTENTIUS/choudoufu/blob/main/internal/live/lint/policy.go)),
-extends. choudoufu refuses the same assignment when no `scope` block narrows
-the purge, on the reasoning of its own issue #67. chant refuses it either way:
-a `scope` block bounds the sweep to a service, type or region, and every
-resource inside that boundary is still one this estate never marked.
+equivalent. choudoufu refuses the same assignment when the `policy` block's
+`scope` block names no service, type or region, and TF027 asks the same.
 
 ```hcl
 terraform {
@@ -1148,6 +1151,18 @@ terraform {
 }
 
 resource "null_resource" "first" {}
+```
+
+The fixed form adds the scope inside the policy block:
+
+```hcl
+policy {
+  undeclared_untagged = "delete"
+
+  scope {
+    services = ["ec2"]
+  }
+}
 ```
 
 ## TF028: live root watched by a stock-mode watch Op

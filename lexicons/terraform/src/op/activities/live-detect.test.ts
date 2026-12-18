@@ -108,7 +108,25 @@ describe("detectLivePolicyVerbs (#2106)", () => {
         "",
       ].join("\n"),
     );
-    expect(detectLivePolicyVerbs(dir)).toEqual({ undeclaredTagged: "keep", undeclaredUntagged: "delete" });
+    expect(detectLivePolicyVerbs(dir)).toEqual({ undeclaredTagged: "keep", undeclaredUntagged: "delete", scoped: true });
+  });
+
+  test("an empty scope block does not count as scoped", () => {
+    const dir = tempDir();
+    writeFileSync(
+      join(dir, "main.tf"),
+      ["terraform {", "  live {", '    estate = "e"', "    policy {", '      undeclared_untagged = "delete"', "      scope {", "        services = []", "      }", "    }", "  }", "}", ""].join("\n"),
+    );
+    expect(detectLivePolicyVerbs(dir)?.scoped).toBeUndefined();
+  });
+
+  test("reads a scope inside the policy block of a .tf.json file", () => {
+    const dir = tempDir();
+    writeFileSync(
+      join(dir, "main.tf.json"),
+      JSON.stringify({ terraform: { live: { estate: "e", policy: [{ undeclared_untagged: "delete", scope: [{ regions: ["us-east-1"] }] }] } } }),
+    );
+    expect(detectLivePolicyVerbs(dir)?.scoped).toBe(true);
   });
 
   test("undefined fields when the policy block sets only one of the two", () => {
