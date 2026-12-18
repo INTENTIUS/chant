@@ -134,6 +134,9 @@ export const SLOW_UNIT_TEST_FILES: readonly string[] = [
   // #5521: each test runs a promote through a stage's op waves in a temp repo, 5.0 to 5.4s on a CI shard and on a
   // loaded Mac.
   "packages/core/src/cli/handlers/promote-stage-waves.test.ts",
+  // #5657: each test builds bare remotes and clones and pushes through the commit job in temp repos; the
+  // allowedFiles test took 5.4s on a loaded Mac (1.1s alone).
+  "packages/core/src/ci-commit.test.ts",
 ];
 
 const slowFiles = new Set(SLOW_UNIT_TEST_FILES);
