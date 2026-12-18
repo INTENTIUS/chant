@@ -1,7 +1,7 @@
 import { availableParallelism, loadavg } from "node:os";
 import { relative, resolve } from "node:path";
 import { afterEach, beforeEach } from "vitest";
-import { budgetFactor, loadFactor, overBudgetMessage, probeStarvation, unitTestBudgetForFile, unitTestBudgetMs } from "./unit-test-budget";
+import { budgetVerdict, unitTestBudgetForFile, unitTestBudgetMs } from "./unit-test-budget";
 
 /**
  * The per-test time budget for the `unit` vitest project (chant #2817).
@@ -45,10 +45,13 @@ afterEach((ctx) => {
   const elapsed = performance.now() - begin.at;
   const filepath = ctx.task.file?.filepath;
   const file = filepath === undefined ? undefined : relative(repoRoot, filepath).replaceAll("\\", "/");
-  const base = unitTestBudgetForFile(file, budget);
-  const cpus = availableParallelism();
-  const load = { loadavg: Math.max(begin.load, loadavg()[0] ?? 0), cpus };
-  if (elapsed <= base * loadFactor(load.loadavg, cpus)) return;
-  const scaled = { ...load, starvation: probeStarvation() };
-  if (elapsed > base * budgetFactor(scaled)) throw new Error(overBudgetMessage(ctx.task.name, elapsed, base, file, scaled));
+  const message = budgetVerdict({
+    name: ctx.task.name,
+    file,
+    baseMs: unitTestBudgetForFile(file, budget),
+    elapsedMs: elapsed,
+    loadavg: Math.max(begin.load, loadavg()[0] ?? 0),
+    cpus: availableParallelism(),
+  });
+  if (message !== undefined) throw new Error(message);
 });

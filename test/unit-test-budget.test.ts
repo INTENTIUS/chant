@@ -7,6 +7,7 @@ import {
   MAX_STARVATION_FACTOR,
   SLOW_UNIT_TEST_FILES,
   budgetFactor,
+  budgetVerdict,
   probeStarvation,
   starvationFactor,
   loadFactor,
@@ -148,5 +149,44 @@ describe("the budget scales with CPU starvation that has just begun (#5658)", ()
     expect(message).toContain("scaled to 12.5s for load 45 on 18 cores (chant #2817).");
     expect(message).not.toContain("CPU contention");
     expect(overBudgetMessage("t", 21_340, 5_000, undefined, { loadavg: 4, cpus: 18, starvation: 1 })).not.toContain("scaled");
+  });
+});
+
+describe("the hook's verdict on one finished test (#5658)", () => {
+  const base = { name: "builds the world", file: "test/example.test.ts", baseMs: 5_000, loadavg: 4, cpus: 18 };
+  const neverProbed = (): number => {
+    throw new Error("a test within its budget must not pay for the probe");
+  };
+
+  test("a test over the scaled budget is reported with its name, time and budget, and a listed file's name", () => {
+    const message = budgetVerdict({ ...base, elapsedMs: 21_340, probe: () => 1 });
+    expect(message).toContain('"builds the world" took 21.3s, over the 5s unit-test budget');
+    const slow = "packages/core/src/workspace/ci-green.test.ts";
+    expect(budgetVerdict({ ...base, file: slow, baseMs: 15_000, elapsedMs: 21_340, probe: () => 1 })).toContain(slow);
+  });
+
+  test("a test under the budget is not reported and does not run the probe", () => {
+    expect(budgetVerdict({ ...base, elapsedMs: 4_900, probe: neverProbed })).toBeUndefined();
+    expect(budgetVerdict({ ...base, elapsedMs: 5_000, probe: neverProbed })).toBeUndefined();
+  });
+
+  test("a test over the plain budget but under the load-scaled one is not reported and does not run the probe", () => {
+    expect(budgetVerdict({ ...base, loadavg: 45, elapsedMs: 12_000, probe: neverProbed })).toBeUndefined();
+  });
+
+  test("a test over the plain budget is forgiven when the probe finds the process starved, and reported when it does not", () => {
+    expect(budgetVerdict({ ...base, elapsedMs: 15_000, probe: () => 4 })).toBeUndefined();
+    const message = budgetVerdict({ ...base, elapsedMs: 15_000, probe: () => 2.4 });
+    expect(message).toContain("took 15.0s, over the 5s unit-test budget, scaled to 12s for CPU contention");
+  });
+
+  test("a budget of 0 turns the hook off", () => {
+    expect(budgetVerdict({ ...base, baseMs: 0, elapsedMs: 999_000, probe: neverProbed })).toBeUndefined();
+  });
+
+  test("the verdict runs no real probe when it is given one, so the test stays fast", () => {
+    const t0 = performance.now();
+    budgetVerdict({ ...base, elapsedMs: 21_340, probe: () => 1 });
+    expect(performance.now() - t0).toBeLessThan(50);
   });
 });

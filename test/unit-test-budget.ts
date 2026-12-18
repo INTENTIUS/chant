@@ -256,3 +256,31 @@ export function overBudgetMessage(name: string, elapsedMs: number, budgetMs: num
     "CHANT_UNIT_TEST_BUDGET_MS changes the budget for a local run (0 turns it off).",
   ].join(" ");
 }
+
+/** What the hook knows about a finished test. */
+export interface BudgetVerdictInput {
+  name: string;
+  file: string | undefined;
+  /** The test's budget before scaling ({@link unitTestBudgetForFile}); 0 turns the check off. */
+  baseMs: number;
+  elapsedMs: number;
+  loadavg: number;
+  cpus: number;
+  /** The CPU-starvation reading; only called for a test that is over its load-scaled budget. */
+  probe?: () => number;
+}
+
+/**
+ * The hook's decision (`unit-test-budget.setup.ts`): the failure message for a
+ * test that is over its budget after scaling for load and, when still over,
+ * for CPU starvation (#5658), or `undefined` when it is within budget. The
+ * probe costs about 60ms and runs only for a test about to fail.
+ */
+export function budgetVerdict(input: BudgetVerdictInput): string | undefined {
+  const { name, file, baseMs, elapsedMs, loadavg, cpus, probe = probeStarvation } = input;
+  if (baseMs === 0) return undefined;
+  if (elapsedMs <= baseMs * loadFactor(loadavg, cpus)) return undefined;
+  const scaled = { loadavg, cpus, starvation: probe() };
+  if (elapsedMs > baseMs * budgetFactor(scaled)) return overBudgetMessage(name, elapsedMs, baseMs, file, scaled);
+  return undefined;
+}
