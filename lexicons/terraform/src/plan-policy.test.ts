@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { format, inspect } from "node:util";
+import { describe, expect, it, vi } from "vitest";
 import { checkPlan, runPolicyCommand } from "@intentius/chant/plan-policy/testing";
 import { isPlanVerdict } from "@intentius/chant/plan-policy";
 import { deny, policy, terraformPlan, ErroredPlanError, NotAPlanError, UnknownPlanValueError } from "./plan-policy";
@@ -70,6 +71,35 @@ describe("chant plan policy, through the command", () => {
     const none = await runPolicyCommand({ policies: join(FIXTURES, "deny"), plan: "" });
     expect(none.exitCode).toBe(1);
     expect(none.stderr).toContain("no plan on stdin");
+  }, 60_000);
+
+  it("util.inspect and console.log of a guarded value in the sandbox show known values and mark unknown ones (#5665)", async () => {
+    const plan = planOf({
+      address: "aws_instance.a",
+      type: "aws_instance",
+      actions: ["create"],
+      after: { instance_type: "t3.micro", ebs: [{ size: 8 }, null] },
+      after_unknown: { ami: true, ebs: [{}, true] },
+    });
+    // The sandbox forwards a policy's own output to this process's stderr, each line prefixed.
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+      lines.push(String(chunk).replace(/^\[plan-policy:show\.ts\] /, ""));
+      return true;
+    });
+    let result: Awaited<ReturnType<typeof runPolicyCommand>>;
+    try {
+      result = await runPolicyCommand({ policies: join(FIXTURES, "inspect"), plan });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(result.exitCode).toBe(0);
+    const printed = lines.join("");
+    const shown = "{ instance_type: 't3.micro', ebs: [ { size: 8 }, (known after apply) ], ami: (known after apply) }";
+    expect(printed).toContain(`inspect aws_instance.a ${shown}`);
+    // console.log breaks the line its own way; read it flat.
+    expect(printed.replace(/\s+/g, " ")).toContain(`log aws_instance.a ${shown}`);
+    expect(printed).not.toContain("null");
   }, 60_000);
 });
 
@@ -160,6 +190,28 @@ describe("the typed Terraform plan", () => {
     expect(result.stderr).toContain("the plan errored");
     expect(terraformPlan({ ...PLAN, errored: false }).resourceChanges.length).toBeGreaterThan(0);
   }, 60_000);
+
+  it("inspecting a guarded value never formats the plan's own object, whatever the options (#5665)", () => {
+    const [r] = terraformPlan(
+      planOf({ address: "aws_instance.a", type: "aws_instance", actions: ["create"], after: { name: "x", list: [1, null] }, after_unknown: { id: true, list: [false, true] } }),
+    ).creates();
+    const shown = "{ name: 'x', list: [ 1, (known after apply) ], id: (known after apply) }";
+    expect(inspect(r.after, { breakLength: Infinity })).toBe(shown);
+    expect(inspect(r, { breakLength: Infinity, depth: 4 })).toContain(`after: ${shown}`);
+    // showProxy and %o format the proxy's target: a shadow that renders the same guarded value.
+    expect(inspect(r.after, { showProxy: true, breakLength: Infinity })).toContain("id: (known after apply)");
+    expect(format("%o", r.after)).toContain("id: (known after apply)");
+    for (const text of [inspect(r.after, { showProxy: true }), format("%o", r.after)]) expect(text).not.toMatch(/list: \[ 1, null/);
+    // without the hook, the shadow holds no plan value.
+    expect(inspect(r.after, { customInspect: false })).toBe("{}");
+    expect(inspect(r.after.list, { customInspect: false })).toBe("[ <2 empty items> ]");
+    // the shadow changes nothing a policy reads.
+    expect(Array.isArray(r.after.list)).toBe(true);
+    expect(r.after.list.length).toBe(2);
+    expect(r.after.list[0]).toBe(1);
+    expect(Object.getPrototypeOf(r.after)).toBe(Object.prototype);
+    expect(Reflect.ownKeys(r.after.list)).toEqual(["0", "1", "length"]);
+  });
 
   it("marks sensitive values and lets a policy read them", () => {
     const r = terraformPlan(PLAN).creates().find((c) => c.name === "big")!;

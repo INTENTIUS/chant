@@ -95,6 +95,12 @@ function childMark(tree: unknown, key: PropertyKey): unknown {
 const UNKNOWN_HINT = (path: readonly PathStep[]) =>
   `Ask r.isKnown(${JSON.stringify(showPath(path))}) first to decide what an unknown value means for this rule.`;
 
+/** Node's inspection hook (`util.inspect.custom`), named by its registered symbol so this module needs no `node:util`. */
+const INSPECT = Symbol.for("nodejs.util.inspect.custom");
+
+/** What inspecting a guarded value shows for a value the plan knows only after apply (#5665). */
+const UNKNOWN_SHOWN = Object.freeze({ [INSPECT]: () => "(known after apply)" });
+
 /**
  * A read-only view of `value` that throws {@link UnknownPlanValueError} when
  * a read reaches a value `unknown` marks. Enumerating keys includes the
@@ -110,6 +116,11 @@ const UNKNOWN_HINT = (path: readonly PathStep[]) =>
  * `setPrototypeOf` and `preventExtensions` (so `Object.freeze` too).
  * `getPrototypeOf` and `isExtensible` give what the target has; `apply` and
  * `construct` do not apply to plan values, which are data.
+ *
+ * Inspection (#5665): the proxy's target is a shadow holding only Node's
+ * `util.inspect.custom` hook, which renders the guarded value with
+ * `(known after apply)` for each unknown one. `util.inspect`, `console.log`
+ * and `%o` therefore never see the plan's own object.
  */
 function guarded(value: unknown, unknown: unknown, address: string, base: string, path: PathStep[]): unknown {
   if (value === null || typeof value !== "object") return value;
@@ -139,22 +150,44 @@ function guarded(value: unknown, unknown: unknown, address: string, base: string
     cache.set(key, out);
     return out;
   };
-  return new Proxy(target, {
-    get(t, key, receiver) {
-      if (typeof key === "symbol") return Reflect.get(t, key, receiver);
-      if (childMark(unknown, key) === true) return read(t, key);
-      if (!Object.prototype.hasOwnProperty.call(t, key)) return Reflect.get(t, key, receiver);
-      return read(t, key);
+  /**
+   * What inspecting this value shows (#5665): each known value, guarded, and
+   * `(known after apply)` for each unknown one, so `util.inspect` and
+   * `console.log` show no more than `after` gives and nothing `raw` hides.
+   */
+  const shown = (): unknown => {
+    const out: Json = Array.isArray(target) ? ([] as unknown as Json) : {};
+    const keys = Array.isArray(target)
+      ? Array.from({ length: Math.max(target.length, Array.isArray(unknown) ? unknown.length : 0) }, (_, i) => String(i))
+      : [...new Set([...Object.keys(target), ...unknownKeys()])];
+    for (const key of keys) {
+      const value = childMark(unknown, key) === true ? UNKNOWN_SHOWN : read(target, key);
+      Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
+    }
+    return out;
+  };
+  // Node's util.inspect formats a proxy's target and reads the inspection hook from it, without any trap. So the
+  // target is a shadow that holds no plan value, only the hook: every trap below reads the plan's own object (#5665).
+  const shadow: Json = Array.isArray(target) ? (new Array(target.length) as unknown as Json) : Object.create(Object.getPrototypeOf(target));
+  Object.defineProperty(shadow, INSPECT, { value: shown, configurable: true });
+  return new Proxy(shadow, {
+    get(s, key, receiver) {
+      // A symbol names no plan value: the hook above, or what the prototype gives.
+      if (typeof key === "symbol") return Reflect.get(s, key, receiver);
+      if (childMark(unknown, key) === true) return read(target, key);
+      if (!Object.prototype.hasOwnProperty.call(target, key)) return Reflect.get(target, key, receiver);
+      return read(target, key);
     },
-    has(t, key) {
-      return Reflect.has(t, key) || (typeof key === "string" && unknownKeys().includes(key));
+    has(_s, key) {
+      return Reflect.has(target, key) || (typeof key === "string" && unknownKeys().includes(key));
     },
-    ownKeys(t) {
-      const keys = Reflect.ownKeys(t);
+    ownKeys() {
+      const keys = Reflect.ownKeys(target);
       for (const k of unknownKeys()) if (!keys.includes(k)) keys.push(k);
       return keys;
     },
-    getOwnPropertyDescriptor(t, key) {
+    getOwnPropertyDescriptor(_s, key) {
+      const t = target;
       if (typeof key === "symbol") return Reflect.getOwnPropertyDescriptor(t, key);
       const own = Reflect.getOwnPropertyDescriptor(t, key);
       if (childMark(unknown, key) === true) return read(t, key) as never;
