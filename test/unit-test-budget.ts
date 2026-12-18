@@ -214,6 +214,15 @@ export const SLOW_UNIT_TEST_FILES: readonly string[] = [
   // #5657: each test builds bare remotes and clones and pushes through the commit job in temp repos; the
   // allowedFiles test took 5.4s on a loaded Mac (1.1s alone).
   "packages/core/src/ci-commit.test.ts",
+  // #5668: each works in temp git repositories and waits on git and child processes; 5.0 to 9.3s per test in two
+  // full suites on an idle 18-core Mac that the suite itself held at load 19, and each file passes alone.
+  "lexicons/terraform/src/components/pr-loop.tofu.test.ts",
+  "packages/core/src/lifecycle/release-cut-override.test.ts",
+  "packages/core/src/lifecycle/release-supply-gate.test.ts",
+  "packages/core/src/lifecycle/git.test.ts",
+  "packages/core/src/workspace/train-cut.test.ts",
+  "packages/core/src/workspace/release-train-repos.test.ts",
+  "packages/core/src/cli/handlers/approve-external-signature.test.ts",
 ];
 
 const slowFiles = new Set(SLOW_UNIT_TEST_FILES);
