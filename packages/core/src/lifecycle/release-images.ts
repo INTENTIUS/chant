@@ -36,8 +36,9 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, posix, relative, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import type { PublishDeclaration } from "./publish-declaration";
 import type { Release, ReleaseArtifact } from "./release-store";
 import { NEXT_RELEASE } from "../release-floors";
@@ -328,12 +329,59 @@ export interface BuildImagesInput {
    * the build argument `CHANT_RELEASE_LABEL`, for the image's version label.
    */
   versionArg?: boolean;
-  /** Run one build command; the default runs it through the shell with its output on stderr. */
-  run?: (command: string, o: { cwd: string; env: NodeJS.ProcessEnv }) => number | null;
+  /**
+   * Run one build command; the default runs it through the shell with its
+   * output on stderr, and keeps that output to say why a build failed
+   * (#5671). A run that returns its output gets the same.
+   */
+  run?: (command: string, o: { cwd: string; env: NodeJS.ProcessEnv }) => number | null | { status: number | null; output?: string };
 }
 
-const defaultRun = (command: string, o: { cwd: string; env: NodeJS.ProcessEnv }): number | null =>
-  spawnSync(command, { cwd: o.cwd, env: o.env, shell: true, stdio: ["ignore", 2, 2] }).status;
+/** The marker a Dockerfile's fetch stage prints when a download fails for good (`CI_DOWNLOAD_FAILED` in ../ci-image.ts). */
+const DOWNLOAD_FAILED = /chant: download failed: (.+?)\s*$/;
+/** The step buildx names in its error: `> [linux/arm64 fetch 4/6] RUN ...`. */
+const BUILDX_STEP = /^\s*>\s*\[(linux\/[a-z0-9]+(?:\/v\d+)?) ([^\]]+)\]/;
+
+/**
+ * Why an image build failed, in one line, from its output (#5671): the
+ * download a fetch stage gave up on, with its platform, else the step and
+ * platform buildx names in its error, else null.
+ */
+export function imageBuildFailure(output: string): string | null {
+  const lines = output.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = DOWNLOAD_FAILED.exec(lines[i]!);
+    if (m) return `could not download ${m[1]}`;
+  }
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = BUILDX_STEP.exec(lines[i]!);
+    if (m) return `failed at ${m[2]!.trim()} for ${m[1]}`;
+  }
+  return null;
+}
+
+/**
+ * Run `command` through the shell with its output on stderr as it comes,
+ * and a copy kept in a file, so a failure can be read back (#5671).
+ */
+const defaultRun = (command: string, o: { cwd: string; env: NodeJS.ProcessEnv }): { status: number | null; output?: string } => {
+  const dir = mkdtempSync(join(tmpdir(), "chant-image-build-"));
+  try {
+    const log = join(dir, "log");
+    const st = join(dir, "status");
+    // POSIX sh has no pipefail, so the command's status goes through a file; tee copies the output to stderr and the log.
+    const wrapped = `{ ( ${command}\n) 2>&1; echo $? > "$CHANT_BUILD_STATUS"; } | tee "$CHANT_BUILD_LOG" >&2`;
+    const r = spawnSync(wrapped, { cwd: o.cwd, env: { ...o.env, CHANT_BUILD_LOG: log, CHANT_BUILD_STATUS: st }, shell: true, stdio: ["ignore", 2, 2] });
+    const said = existsSync(st) ? Number.parseInt(readFileSync(st, "utf-8").trim(), 10) : Number.NaN;
+    const status = Number.isNaN(said) ? (r.status === 0 ? 1 : r.status) : said;
+    return { status, ...(status !== 0 && existsSync(log) ? { output: readFileSync(log, "utf-8") } : {}) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+/** The run's answer as a status and, when it kept it, the output. */
+const ranAs = (r: number | null | { status: number | null; output?: string }): { status: number | null; output?: string } => (r !== null && typeof r === "object" ? r : { status: r });
 
 /**
  * Build each image and return it as the release's image artifact. The
@@ -363,13 +411,21 @@ export function buildReleaseImages(i: BuildImagesInput): ReleaseArtifact[] {
     prepared.add(image.prepare);
     const env = envFor();
     delete env[RELEASE_DIGESTS_ENV];
-    const status = run(image.prepare, { cwd: i.cwd, env });
+    const { status } = ranAs(run(image.prepare, { cwd: i.cwd, env }));
     if (status !== 0) throw new ReleaseImageError("release-image-build-failed", `the prepare command of image "${image.name}" exited ${status ?? "with a signal"}: ${image.prepare}`);
   }
   for (const image of resolveReleaseImages(i.images, i.versionArg ? { versionArg: true } : {})) {
     const env = envFor();
-    const status = run(image.build, { cwd: i.cwd, env });
-    if (status !== 0) throw new ReleaseImageError("release-image-build-failed", `the build of image "${image.name}" exited ${status ?? "with a signal"}: ${image.build}`);
+    const { status, output } = ranAs(run(image.build, { cwd: i.cwd, env }));
+    if (status !== 0) {
+      // #5671: one line naming the download or the step and its platform when the output says, the command only when it does not.
+      const why = output === undefined ? null : imageBuildFailure(output);
+      throw new ReleaseImageError(
+        "release-image-build-failed",
+        why ? `the build of image "${image.name}" ${why}` : `the build of image "${image.name}" exited ${status ?? "with a signal"}: ${image.build}`,
+        why?.startsWith("could not download") ? "Each download in an image is tried six times before the build fails. Once the host answers, run the release again." : undefined,
+      );
+    }
     const abs = resolve(i.cwd, image.archive);
     if (!existsSync(abs)) throw new ReleaseImageError("release-image-no-archive", `the build of image "${image.name}" wrote no ${image.archive}`, "Make the command write the OCI archive at archive, such as docker buildx build --output type=oci,dest=<archive>,rewrite-timestamp=true.");
     out.push({ component: image.name, kind: "image", path: relative(i.cwd, abs).split("\\").join("/"), digest: i.archiveDigest(abs) });

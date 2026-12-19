@@ -74,7 +74,8 @@ describe("the host runs the steps the rendered workflow holds (#5462)", () => {
     expect(runLines(host)).toEqual(githubRuns.filter((l) => !isInstall(l) && l !== NPM_TRUSTED_PUBLISHING_SETUP));
     expect(runLines(host)).toEqual([
       "npm ci",
-      'printf \'%s\' "$CGR_TOKEN" | docker login cgr.dev --username "$CGR_USER" --password-stdin',
+      // #5671: a login that fails is tried again.
+      '{ ok=; for try in 1 2 3; do if printf \'%s\' "$CGR_TOKEN" | docker login cgr.dev --username "$CGR_USER" --password-stdin; then ok=1; break; fi; [ "$try" = 3 ] || { echo "docker login cgr.dev failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }',
       'npx chant release stamp "${GITHUB_REF_NAME#release/}"',
       "git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'",
       "git fetch origin chant/lifecycle:chant/lifecycle",

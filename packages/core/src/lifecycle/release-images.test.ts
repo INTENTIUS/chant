@@ -6,7 +6,8 @@
 
 import { afterAll, describe, expect, test } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { cutRelease, ReleaseCutError } from "./release-cut";
 import { createRedactor } from "./publish-credentials";
@@ -17,6 +18,7 @@ import { runPublish, PublishTargetError, type PublishContext } from "./release-p
 import {
   buildReleaseImages,
   checkReleaseImages,
+  imageBuildFailure,
   pullCredentialsMissing,
   releaseImagePulls,
   packagePinProblem,
@@ -81,6 +83,55 @@ describe("release.images (#4657)", () => {
     const base = { cwd: "/nowhere", sourceDateEpoch: 1, label: null, archiveDigest: () => D("a"), images: [{ name: "a", build: "false", archive: "a.tar" }] };
     expect(() => buildReleaseImages({ ...base, run: () => 2 })).toThrow(ReleaseImageError);
     expect(() => buildReleaseImages({ ...base, run: () => 0 })).toThrow(/wrote no a.tar/);
+  });
+
+  describe("a failed image build says why in one line (#5671)", () => {
+    // What `docker buildx build` prints when a fetch stage's RUN fails, trimmed.
+    const buildx = [
+      "#14 [linux/amd64 fetch 3/6] RUN set -e; a=\"$TARGETARCH\" && case ...",
+      "#15 [linux/arm64 fetch 3/6] RUN set -e; a=\"$TARGETARCH\" && case ...",
+      "#15 1.204 tofu_1.13.1_linux_arm64.tar.gz: curl: (28) Connection timed out",
+      "#15 301.9 chant: download failed: tofu 1.13.1 tofu_1.13.1_linux_arm64.tar.gz for linux/arm64",
+      "#15 ERROR: process \"/bin/sh -c set -e; a=...\" did not complete successfully: exit code: 1",
+      "------",
+      " > [linux/arm64 fetch 3/6] RUN set -e; a=\"$TARGETARCH\" && case ...:",
+      "301.9 chant: download failed: tofu 1.13.1 tofu_1.13.1_linux_arm64.tar.gz for linux/arm64",
+      "------",
+      "ERROR: failed to solve: process \"/bin/sh -c set -e; ...\" did not complete successfully: exit code: 1",
+    ].join("\n");
+
+    test("the download a fetch stage gave up on, else the step buildx names, else nothing", () => {
+      expect(imageBuildFailure(buildx)).toBe("could not download tofu 1.13.1 tofu_1.13.1_linux_arm64.tar.gz for linux/arm64");
+      const apk = ["#9 [linux/amd64 2/9] RUN { ok=; for try in 1 2 3; do if apk add ...", "------", " > [linux/arm64 2/9] RUN { ok=; for try in 1 2 3; do if apk add --no-cache git=2.56.1-r1:", "ERROR: failed to solve"].join("\n");
+      expect(imageBuildFailure(apk)).toBe("failed at 2/9 for linux/arm64");
+      expect(imageBuildFailure("ERROR: no builder")).toBeNull();
+    });
+
+    const failing = (build: string) => ({ cwd: mkdtempSync(join(tmpdir(), "release-images-")), sourceDateEpoch: 1, label: null, archiveDigest: () => D("a"), images: [{ name: "tofu", build, archive: "a.tar" }] });
+
+    test("a run that returns its output gets the line in place of the command", () => {
+      const err = (() => {
+        try {
+          buildReleaseImages({ ...failing("docker buildx build --a-long-command"), run: () => ({ status: 1, output: buildx }) });
+        } catch (e) {
+          return e as ReleaseImageError;
+        }
+        throw new Error("the build did not fail");
+      })();
+      expect(err.code).toBe("release-image-build-failed");
+      expect(err.message).toBe('the build of image "tofu" could not download tofu 1.13.1 tofu_1.13.1_linux_arm64.tar.gz for linux/arm64');
+      expect(err.fix).toMatch(/tried six times/);
+    });
+
+    test("the default run streams the output, keeps a copy, and gives the command's own status", () => {
+      const marked = `echo "#15 301.9 chant: download failed: tofu 1.13.1 tofu_1.13.1_linux_amd64.tar.gz for linux/amd64" >&2; exit 1`;
+      expect(() => buildReleaseImages(failing(marked))).toThrow('the build of image "tofu" could not download tofu 1.13.1 tofu_1.13.1_linux_amd64.tar.gz for linux/amd64');
+      // Nothing to read: the status and the command, as before.
+      expect(() => buildReleaseImages(failing("echo something else; exit 3"))).toThrow('the build of image "tofu" exited 3: echo something else; exit 3');
+      // A build that succeeds and writes its archive is recorded.
+      const ok = failing("printf x > a.tar");
+      expect(buildReleaseImages(ok)).toEqual([{ component: "tofu", kind: "image", path: "a.tar", digest: D("a") }]);
+    });
   });
 
   test("pins: every sha256 digest in the file is checked against the release's images", () => {

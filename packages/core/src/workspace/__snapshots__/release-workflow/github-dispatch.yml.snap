@@ -71,7 +71,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -166,7 +166,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -267,7 +267,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -367,7 +367,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -464,7 +464,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -562,7 +562,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -658,7 +658,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -755,7 +755,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -853,7 +853,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -960,7 +960,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: chant-release-images
@@ -1079,7 +1079,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
       - run: npx chant release artifacts "$CHANT_RELEASE_LABEL" --no-build -o "$RUNNER_TEMP/chant-release-artifacts"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -1191,7 +1191,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: goreleaser v2.19.0
-        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/goreleaser\" && curl -fsSL -o \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" https://github.com/goreleaser/goreleaser/releases/download/v2.19.0/goreleaser_Linux_x86_64.tar.gz && echo \"ebc3194ad1d1b1787614405285a0039665cd4c5bd3305215a1b201600f90630b  $RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" -C \"$RUNNER_TEMP/goreleaser\" goreleaser;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/goreleaser\" && curl -fsSL -o \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" https://github.com/goreleaser/goreleaser/releases/download/v2.19.0/goreleaser_Linux_arm64.tar.gz && echo \"ef33741b684c9f62d6a21e7a3c8b051f139ea7b1d301693b67cc819c46226d53  $RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" -C \"$RUNNER_TEMP/goreleaser\" goreleaser;; *) echo \"no pinned goreleaser v2.19.0 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_GORELEASER=$RUNNER_TEMP/goreleaser/goreleaser\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/goreleaser\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" https://github.com/goreleaser/goreleaser/releases/download/v2.19.0/goreleaser_Linux_x86_64.tar.gz && echo \"ebc3194ad1d1b1787614405285a0039665cd4c5bd3305215a1b201600f90630b  $RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" -C \"$RUNNER_TEMP/goreleaser\" goreleaser;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/goreleaser\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" https://github.com/goreleaser/goreleaser/releases/download/v2.19.0/goreleaser_Linux_arm64.tar.gz && echo \"ef33741b684c9f62d6a21e7a3c8b051f139ea7b1d301693b67cc819c46226d53  $RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" -C \"$RUNNER_TEMP/goreleaser\" goreleaser;; *) echo \"no pinned goreleaser v2.19.0 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_GORELEASER=$RUNNER_TEMP/goreleaser/goreleaser\" >> \"$GITHUB_ENV\""
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: rc=0; git ls-remote --exit-code --heads origin chant/lifecycle >/dev/null || rc=$?; if [ "$rc" = 0 ]; then git fetch origin chant/lifecycle:chant/lifecycle; elif [ "$rc" != 2 ]; then exit "$rc"; fi
       - run: |
@@ -1199,7 +1199,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
       - run: npx chant release artifacts "$CHANT_RELEASE_LABEL" --no-build -o "$RUNNER_TEMP/chant-release-artifacts"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -1302,7 +1302,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: npx chant release doctor --from cut
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: rc=0; git ls-remote --exit-code --heads origin chant/lifecycle >/dev/null || rc=$?; if [ "$rc" = 0 ]; then git fetch origin chant/lifecycle:chant/lifecycle; elif [ "$rc" != 2 ]; then exit "$rc"; fi
@@ -1311,7 +1311,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -1331,7 +1331,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: git fetch origin chant/lifecycle:chant/lifecycle
       - run: npm run build
@@ -1403,7 +1403,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: rc=0; git ls-remote --exit-code --heads origin chant/lifecycle >/dev/null || rc=$?; if [ "$rc" = 0 ]; then git fetch origin chant/lifecycle:chant/lifecycle; elif [ "$rc" != 2 ]; then exit "$rc"; fi
       - run: |
@@ -1411,7 +1411,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -1431,7 +1431,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: git fetch origin chant/lifecycle:chant/lifecycle
       - run: npm run build
@@ -1504,7 +1504,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: npx chant release doctor --from cut
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: rc=0; git ls-remote --exit-code --heads origin chant/lifecycle >/dev/null || rc=$?; if [ "$rc" = 0 ]; then git fetch origin chant/lifecycle:chant/lifecycle; elif [ "$rc" != 2 ]; then exit "$rc"; fi
@@ -1513,7 +1513,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -1533,7 +1533,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: git fetch origin chant/lifecycle:chant/lifecycle
       - run: npm run build
@@ -1609,7 +1609,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: npx chant release doctor --from cut
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: rc=0; git ls-remote --exit-code --heads origin chant/lifecycle >/dev/null || rc=$?; if [ "$rc" = 0 ]; then git fetch origin chant/lifecycle:chant/lifecycle; elif [ "$rc" != 2 ]; then exit "$rc"; fi
@@ -1618,7 +1618,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -1638,7 +1638,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: git fetch origin chant/lifecycle:chant/lifecycle
       - run: npm run build
@@ -1711,7 +1711,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: npx chant release doctor --from cut
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: rc=0; git ls-remote --exit-code --heads origin chant/lifecycle >/dev/null || rc=$?; if [ "$rc" = 0 ]; then git fetch origin chant/lifecycle:chant/lifecycle; elif [ "$rc" != 2 ]; then exit "$rc"; fi
@@ -1720,7 +1720,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -1740,7 +1740,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: git fetch origin chant/lifecycle:chant/lifecycle
       - run: npm run build
@@ -1812,9 +1812,9 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install grype v0.121.1"
-        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/grype\" && curl -fsSL -o \"$RUNNER_TEMP/grype/grype.tar.gz\" https://github.com/anchore/grype/releases/download/v0.121.1/grype_0.121.1_linux_amd64.tar.gz && echo \"bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657  $RUNNER_TEMP/grype/grype.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/grype/grype.tar.gz\" -C \"$RUNNER_TEMP/grype\" grype;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/grype\" && curl -fsSL -o \"$RUNNER_TEMP/grype/grype.tar.gz\" https://github.com/anchore/grype/releases/download/v0.121.1/grype_0.121.1_linux_arm64.tar.gz && echo \"33670612aad351c48cf3c37f4a85d8b043d1b64b21e6034e675bb00b956d78c1  $RUNNER_TEMP/grype/grype.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/grype/grype.tar.gz\" -C \"$RUNNER_TEMP/grype\" grype;; *) echo \"no pinned grype v0.121.1 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_GRYPE=$RUNNER_TEMP/grype/grype\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/grype\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/grype/grype.tar.gz\" https://github.com/anchore/grype/releases/download/v0.121.1/grype_0.121.1_linux_amd64.tar.gz && echo \"bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657  $RUNNER_TEMP/grype/grype.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/grype/grype.tar.gz\" -C \"$RUNNER_TEMP/grype\" grype;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/grype\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/grype/grype.tar.gz\" https://github.com/anchore/grype/releases/download/v0.121.1/grype_0.121.1_linux_arm64.tar.gz && echo \"33670612aad351c48cf3c37f4a85d8b043d1b64b21e6034e675bb00b956d78c1  $RUNNER_TEMP/grype/grype.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/grype/grype.tar.gz\" -C \"$RUNNER_TEMP/grype\" grype;; *) echo \"no pinned grype v0.121.1 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_GRYPE=$RUNNER_TEMP/grype/grype\" >> \"$GITHUB_ENV\""
       - name: "Install syft v1.56.0"
-        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/syft\" && curl -fsSL -o \"$RUNNER_TEMP/syft/syft.tar.gz\" https://github.com/anchore/syft/releases/download/v1.56.0/syft_1.56.0_linux_amd64.tar.gz && echo \"1c2493cfcf52d3367d6cb25780d9190c111c2219c34c820574c43e8bae15c528  $RUNNER_TEMP/syft/syft.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/syft/syft.tar.gz\" -C \"$RUNNER_TEMP/syft\" syft;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/syft\" && curl -fsSL -o \"$RUNNER_TEMP/syft/syft.tar.gz\" https://github.com/anchore/syft/releases/download/v1.56.0/syft_1.56.0_linux_arm64.tar.gz && echo \"ace61b9397ae28189c674ae332d67a8074dafd71e87724dfb8b22412d8253bb5  $RUNNER_TEMP/syft/syft.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/syft/syft.tar.gz\" -C \"$RUNNER_TEMP/syft\" syft;; *) echo \"no pinned syft v1.56.0 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_SYFT=$RUNNER_TEMP/syft/syft\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/syft\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/syft/syft.tar.gz\" https://github.com/anchore/syft/releases/download/v1.56.0/syft_1.56.0_linux_amd64.tar.gz && echo \"1c2493cfcf52d3367d6cb25780d9190c111c2219c34c820574c43e8bae15c528  $RUNNER_TEMP/syft/syft.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/syft/syft.tar.gz\" -C \"$RUNNER_TEMP/syft\" syft;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/syft\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/syft/syft.tar.gz\" https://github.com/anchore/syft/releases/download/v1.56.0/syft_1.56.0_linux_arm64.tar.gz && echo \"ace61b9397ae28189c674ae332d67a8074dafd71e87724dfb8b22412d8253bb5  $RUNNER_TEMP/syft/syft.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/syft/syft.tar.gz\" -C \"$RUNNER_TEMP/syft\" syft;; *) echo \"no pinned syft v1.56.0 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_SYFT=$RUNNER_TEMP/syft/syft\" >> \"$GITHUB_ENV\""
       - run: npx chant release doctor --from cut
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: rc=0; git ls-remote --exit-code --heads origin chant/lifecycle >/dev/null || rc=$?; if [ "$rc" = 0 ]; then git fetch origin chant/lifecycle:chant/lifecycle; elif [ "$rc" != 2 ]; then exit "$rc"; fi
@@ -1823,7 +1823,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -1843,9 +1843,9 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Install grype v0.121.1"
-        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/grype\" && curl -fsSL -o \"$RUNNER_TEMP/grype/grype.tar.gz\" https://github.com/anchore/grype/releases/download/v0.121.1/grype_0.121.1_linux_amd64.tar.gz && echo \"bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657  $RUNNER_TEMP/grype/grype.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/grype/grype.tar.gz\" -C \"$RUNNER_TEMP/grype\" grype;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/grype\" && curl -fsSL -o \"$RUNNER_TEMP/grype/grype.tar.gz\" https://github.com/anchore/grype/releases/download/v0.121.1/grype_0.121.1_linux_arm64.tar.gz && echo \"33670612aad351c48cf3c37f4a85d8b043d1b64b21e6034e675bb00b956d78c1  $RUNNER_TEMP/grype/grype.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/grype/grype.tar.gz\" -C \"$RUNNER_TEMP/grype\" grype;; *) echo \"no pinned grype v0.121.1 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_GRYPE=$RUNNER_TEMP/grype/grype\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/grype\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/grype/grype.tar.gz\" https://github.com/anchore/grype/releases/download/v0.121.1/grype_0.121.1_linux_amd64.tar.gz && echo \"bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657  $RUNNER_TEMP/grype/grype.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/grype/grype.tar.gz\" -C \"$RUNNER_TEMP/grype\" grype;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/grype\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/grype/grype.tar.gz\" https://github.com/anchore/grype/releases/download/v0.121.1/grype_0.121.1_linux_arm64.tar.gz && echo \"33670612aad351c48cf3c37f4a85d8b043d1b64b21e6034e675bb00b956d78c1  $RUNNER_TEMP/grype/grype.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/grype/grype.tar.gz\" -C \"$RUNNER_TEMP/grype\" grype;; *) echo \"no pinned grype v0.121.1 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_GRYPE=$RUNNER_TEMP/grype/grype\" >> \"$GITHUB_ENV\""
       - name: "Install syft v1.56.0"
-        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/syft\" && curl -fsSL -o \"$RUNNER_TEMP/syft/syft.tar.gz\" https://github.com/anchore/syft/releases/download/v1.56.0/syft_1.56.0_linux_amd64.tar.gz && echo \"1c2493cfcf52d3367d6cb25780d9190c111c2219c34c820574c43e8bae15c528  $RUNNER_TEMP/syft/syft.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/syft/syft.tar.gz\" -C \"$RUNNER_TEMP/syft\" syft;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/syft\" && curl -fsSL -o \"$RUNNER_TEMP/syft/syft.tar.gz\" https://github.com/anchore/syft/releases/download/v1.56.0/syft_1.56.0_linux_arm64.tar.gz && echo \"ace61b9397ae28189c674ae332d67a8074dafd71e87724dfb8b22412d8253bb5  $RUNNER_TEMP/syft/syft.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/syft/syft.tar.gz\" -C \"$RUNNER_TEMP/syft\" syft;; *) echo \"no pinned syft v1.56.0 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_SYFT=$RUNNER_TEMP/syft/syft\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/syft\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/syft/syft.tar.gz\" https://github.com/anchore/syft/releases/download/v1.56.0/syft_1.56.0_linux_amd64.tar.gz && echo \"1c2493cfcf52d3367d6cb25780d9190c111c2219c34c820574c43e8bae15c528  $RUNNER_TEMP/syft/syft.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/syft/syft.tar.gz\" -C \"$RUNNER_TEMP/syft\" syft;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/syft\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/syft/syft.tar.gz\" https://github.com/anchore/syft/releases/download/v1.56.0/syft_1.56.0_linux_arm64.tar.gz && echo \"ace61b9397ae28189c674ae332d67a8074dafd71e87724dfb8b22412d8253bb5  $RUNNER_TEMP/syft/syft.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/syft/syft.tar.gz\" -C \"$RUNNER_TEMP/syft\" syft;; *) echo \"no pinned syft v1.56.0 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_SYFT=$RUNNER_TEMP/syft/syft\" >> \"$GITHUB_ENV\""
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: git fetch origin chant/lifecycle:chant/lifecycle
       - run: npm run build
@@ -1919,7 +1919,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Log in to cgr.dev"
-        run: "printf '%s' \"$CGR_PASSWORD\" | docker login cgr.dev --username \"$CGR_USERNAME\" --password-stdin"
+        run: "{ ok=; for try in 1 2 3; do if printf '%s' \"$CGR_PASSWORD\" | docker login cgr.dev --username \"$CGR_USERNAME\" --password-stdin; then ok=1; break; fi; [ \"$try\" = 3 ] || { echo \"docker login cgr.dev failed (try $try of 3); trying again in $((try * 10))s\" >&2; sleep $((try * 10)); }; done; [ -n \"$ok\" ]; }"
       - run: npx chant release doctor --from cut
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: rc=0; git ls-remote --exit-code --heads origin chant/lifecycle >/dev/null || rc=$?; if [ "$rc" = 0 ]; then git fetch origin chant/lifecycle:chant/lifecycle; elif [ "$rc" != 2 ]; then exit "$rc"; fi
@@ -1928,7 +1928,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -1950,7 +1950,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: "Log in to cgr.dev"
-        run: "printf '%s' \"$CGR_PASSWORD\" | docker login cgr.dev --username \"$CGR_USERNAME\" --password-stdin"
+        run: "{ ok=; for try in 1 2 3; do if printf '%s' \"$CGR_PASSWORD\" | docker login cgr.dev --username \"$CGR_USERNAME\" --password-stdin; then ok=1; break; fi; [ \"$try\" = 3 ] || { echo \"docker login cgr.dev failed (try $try of 3); trying again in $((try * 10))s\" >&2; sleep $((try * 10)); }; done; [ -n \"$ok\" ]; }"
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: git fetch origin chant/lifecycle:chant/lifecycle
       - run: npx chant release images "$CHANT_RELEASE_LABEL" -o "$RUNNER_TEMP/chant-release-digests.json"
@@ -2031,7 +2031,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --lane fast --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -2124,7 +2124,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -2218,7 +2218,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -2310,7 +2310,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -2407,7 +2407,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -2529,7 +2529,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -2632,7 +2632,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -2725,7 +2725,7 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - run: npm ci
-      - run: "have=\"$(npm --version)\"; if [ \"$(printf '%s\\n' \"11.5.1\" \"$have\" | sort -V | head -n1)\" != \"11.5.1\" ]; then npm install -g npm@11.19.0; fi; npm --version"
+      - run: "have=\"$(npm --version)\"; if [ \"$(printf '%s\\n' \"11.5.1\" \"$have\" | sort -V | head -n1)\" != \"11.5.1\" ]; then { ok=; for try in 1 2 3; do if npm install -g npm@11.19.0; then ok=1; break; fi; [ \"$try\" = 3 ] || { echo \"npm install -g npm failed (try $try of 3); trying again in $((try * 10))s\" >&2; sleep $((try * 10)); }; done; [ -n \"$ok\" ]; }; fi; npm --version"
       - run: npx chant release doctor --from cut
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: rc=0; git ls-remote --exit-code --heads origin chant/lifecycle >/dev/null || rc=$?; if [ "$rc" = 0 ]; then git fetch origin chant/lifecycle:chant/lifecycle; elif [ "$rc" != 2 ]; then exit "$rc"; fi
@@ -2734,7 +2734,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -2757,7 +2757,7 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - run: npm ci
-      - run: "have=\"$(npm --version)\"; if [ \"$(printf '%s\\n' \"11.5.1\" \"$have\" | sort -V | head -n1)\" != \"11.5.1\" ]; then npm install -g npm@11.19.0; fi; npm --version"
+      - run: "have=\"$(npm --version)\"; if [ \"$(printf '%s\\n' \"11.5.1\" \"$have\" | sort -V | head -n1)\" != \"11.5.1\" ]; then { ok=; for try in 1 2 3; do if npm install -g npm@11.19.0; then ok=1; break; fi; [ \"$try\" = 3 ] || { echo \"npm install -g npm failed (try $try of 3); trying again in $((try * 10))s\" >&2; sleep $((try * 10)); }; done; [ -n \"$ok\" ]; }; fi; npm --version"
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: git fetch origin chant/lifecycle:chant/lifecycle
       - run: npm run build
@@ -2840,7 +2840,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -2933,7 +2933,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut]
     runs-on: ubuntu-latest
@@ -3094,7 +3094,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
   publish:
     needs: [gate, cut, build-arm, build-mac]
     runs-on: ubuntu-latest
@@ -3237,16 +3237,16 @@ jobs:
         with:
           platforms: "arm64"
       - run: "echo setup"
-      - run: "have=\"$(npm --version)\"; if [ \"$(printf '%s\\n' \"11.5.1\" \"$have\" | sort -V | head -n1)\" != \"11.5.1\" ]; then npm install -g npm@11.19.0; fi; npm --version"
+      - run: "have=\"$(npm --version)\"; if [ \"$(printf '%s\\n' \"11.5.1\" \"$have\" | sort -V | head -n1)\" != \"11.5.1\" ]; then { ok=; for try in 1 2 3; do if npm install -g npm@11.19.0; then ok=1; break; fi; [ \"$try\" = 3 ] || { echo \"npm install -g npm failed (try $try of 3); trying again in $((try * 10))s\" >&2; sleep $((try * 10)); }; done; [ -n \"$ok\" ]; }; fi; npm --version"
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: npx chant release doctor --from cut
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: packages/app/go.mod
           cache: false
       - name: goreleaser v2.19.0
-        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/goreleaser\" && curl -fsSL -o \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" https://github.com/goreleaser/goreleaser/releases/download/v2.19.0/goreleaser_Linux_x86_64.tar.gz && echo \"ebc3194ad1d1b1787614405285a0039665cd4c5bd3305215a1b201600f90630b  $RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" -C \"$RUNNER_TEMP/goreleaser\" goreleaser;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/goreleaser\" && curl -fsSL -o \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" https://github.com/goreleaser/goreleaser/releases/download/v2.19.0/goreleaser_Linux_arm64.tar.gz && echo \"ef33741b684c9f62d6a21e7a3c8b051f139ea7b1d301693b67cc819c46226d53  $RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" -C \"$RUNNER_TEMP/goreleaser\" goreleaser;; *) echo \"no pinned goreleaser v2.19.0 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_GORELEASER=$RUNNER_TEMP/goreleaser/goreleaser\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) mkdir -p \"$RUNNER_TEMP/goreleaser\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" https://github.com/goreleaser/goreleaser/releases/download/v2.19.0/goreleaser_Linux_x86_64.tar.gz && echo \"ebc3194ad1d1b1787614405285a0039665cd4c5bd3305215a1b201600f90630b  $RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" -C \"$RUNNER_TEMP/goreleaser\" goreleaser;; aarch64|arm64) mkdir -p \"$RUNNER_TEMP/goreleaser\" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" https://github.com/goreleaser/goreleaser/releases/download/v2.19.0/goreleaser_Linux_arm64.tar.gz && echo \"ef33741b684c9f62d6a21e7a3c8b051f139ea7b1d301693b67cc819c46226d53  $RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" | sha256sum -c - && tar -xzf \"$RUNNER_TEMP/goreleaser/goreleaser.tar.gz\" -C \"$RUNNER_TEMP/goreleaser\" goreleaser;; *) echo \"no pinned goreleaser v2.19.0 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_GORELEASER=$RUNNER_TEMP/goreleaser/goreleaser\" >> \"$GITHUB_ENV\""
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: rc=0; git ls-remote --exit-code --heads origin chant/lifecycle >/dev/null || rc=$?; if [ "$rc" = 0 ]; then git fetch origin chant/lifecycle:chant/lifecycle; elif [ "$rc" != 2 ]; then exit "$rc"; fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -3259,7 +3259,7 @@ jobs:
           git config user.email "chant-release@localhost"
           npx chant release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes --build 'npm run build' --lane fast --json > "$RUNNER_TEMP/chant-cut.json"
           tag="$(node -e 'const f=process.argv[1];const t=f?require("fs").readFileSync(f,"utf8"):require("fs").readFileSync(0,"utf8");const d=JSON.parse(t);process.stdout.write(String(d.tag?.name??""))' "$RUNNER_TEMP/chant-cut.json")"
-          if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi
+          if [ -n "$tag" ]; then { ok=; for try in 1 2 3; do if git push origin "refs/tags/$tag"; then ok=1; break; fi; [ "$try" = 3 ] || { echo "git push of the tag failed (try $try of 3); trying again in $((try * 10))s" >&2; sleep $((try * 10)); }; done; [ -n "$ok" ]; }; fi
       - run: npx chant release artifacts "$CHANT_RELEASE_LABEL" --no-build -o "$RUNNER_TEMP/chant-release-artifacts"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -3303,9 +3303,9 @@ jobs:
         with:
           platforms: "arm64"
       - run: "echo setup"
-      - run: "have=\"$(npm --version)\"; if [ \"$(printf '%s\\n' \"11.5.1\" \"$have\" | sort -V | head -n1)\" != \"11.5.1\" ]; then npm install -g npm@11.19.0; fi; npm --version"
+      - run: "have=\"$(npm --version)\"; if [ \"$(printf '%s\\n' \"11.5.1\" \"$have\" | sort -V | head -n1)\" != \"11.5.1\" ]; then { ok=; for try in 1 2 3; do if npm install -g npm@11.19.0; then ok=1; break; fi; [ \"$try\" = 3 ] || { echo \"npm install -g npm failed (try $try of 3); trying again in $((try * 10))s\" >&2; sleep $((try * 10)); }; done; [ -n \"$ok\" ]; }; fi; npm --version"
       - name: "Install cosign v3.1.4"
-        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
+        run: "case \"$(uname -m)\" in x86_64|amd64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 && echo \"424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; aarch64|arm64) curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o \"$RUNNER_TEMP/cosign\" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64 && echo \"ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/cosign\" | sha256sum -c - && chmod +x \"$RUNNER_TEMP/cosign\";; *) echo \"no pinned cosign v3.1.4 build for $(uname -m)\" >&2; exit 1;; esac && echo \"CHANT_COSIGN=$RUNNER_TEMP/cosign\" >> \"$GITHUB_ENV\""
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: git fetch origin chant/lifecycle:chant/lifecycle
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0

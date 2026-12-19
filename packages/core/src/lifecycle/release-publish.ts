@@ -51,6 +51,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { retrySync } from "../network-retry";
 import type { Release } from "./release-store";
 import { stampedChanges, type ReleaseVersionConfig } from "./release-version";
 import { createRedactor, type Redactor } from "./publish-credentials";
@@ -887,7 +888,8 @@ export function moveFloatingTag(cwd: string, floating: FloatingTag, remote = "or
     return `the floating tag ${floating.name} was not moved: ${err instanceof Error ? err.message.trim() : String(err)}. Move it by hand: git tag -f ${floating.name} ${floating.commit} && git push --force ${remote} refs/tags/${floating.name}`;
   }
   try {
-    run(["push", "--force", remote, `refs/tags/${floating.name}`]);
+    // #5671: a forced push of the same tag to the same commit lands once however often it is sent.
+    retrySync(() => run(["push", "--force", remote, `refs/tags/${floating.name}`]), { what: `pushing the floating tag ${floating.name}` });
   } catch (err) {
     return `the floating tag ${floating.name} was moved here and not pushed: ${err instanceof Error ? err.message.trim() : String(err)}. Push it: git push --force ${remote} refs/tags/${floating.name}`;
   }

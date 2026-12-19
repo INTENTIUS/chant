@@ -43,6 +43,7 @@ import type { SecurityGroup } from "../workspace/security";
 import { PublishTargetError, isForgejoJob, type PublishContext } from "./release-publish";
 import type { PinnedBase } from "./dockerfile-pins";
 import { keyEnvOf, kmsEnvOf, signingConfigProblems, type SigningConfig } from "./signing-config";
+import { retryAsync } from "../network-retry";
 
 export { isForgejoJob, keyEnvOf, kmsEnvOf, signingConfigProblems, type SigningConfig };
 
@@ -438,7 +439,8 @@ const run = promisify(execFile);
 /** Run cosign with `args`; a failure is a {@link PublishTargetError} with `code` and the end of its stderr, redacted. */
 async function cosignRun(cosign: string, args: string[], env: NodeJS.ProcessEnv, redactor: Redactor | null, code: string, what: string, fix = "Check that the job's OIDC token reaches cosign and that Fulcio and Rekor are reachable, then run the publish again."): Promise<{ ok: true } | { ok: false; reason: string }> {
   try {
-    await run(cosign, args, { env, maxBuffer: 16 * 1024 * 1024 });
+    // #5671: a signature that failed on the network (Fulcio, Rekor, the token's issuer) is asked for again; another one costs only another log entry.
+    await retryAsync(() => run(cosign, args, { env, maxBuffer: 16 * 1024 * 1024 }), { what: what || `cosign ${args[0]}` });
     return { ok: true };
   } catch (err) {
     const e = err as Error & { stderr?: string };

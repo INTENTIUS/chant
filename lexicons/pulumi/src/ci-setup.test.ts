@@ -169,7 +169,7 @@ describe("ciFetchScript (#4814)", () => {
     // #4908: ci-image's script, which reads the Docker build's architecture as amd64 or arm64.
     expect(s.startsWith(`a=${CI_TOOL_DOCKER_ARCH} && `)).toBe(true);
     expect(CI_DOCKER_ARCH).toBe(`"$(case "$TARGETARCH" in (arm64) echo arm64 ;; (*) echo x64 ;; esac)"`);
-    expect(s).toContain('curl -fsSLo "$t/sums" "$CHECKSUMS_URL"');
+    expect(s).toContain('curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o "$t/sums" "$CHECKSUMS_URL"');
     expect(s).toContain('tar -xzf "$t/$f" -C "/out/opt/plywood/pulumi-3.272.0" --strip-components=1');
     expect(s).toContain(`(amd64) want=${PINNED_SHA256["pulumi-v3.272.0-linux-x64.tar.gz"]} ;;`);
   });
@@ -178,7 +178,7 @@ describe("ciFetchScript (#4814)", () => {
     const s = ciFetchScript("plunge", "0.1.0", { dir: "/opt/chant/plunge-0.1.0" });
     expect(s.startsWith(`a=${CI_TOOL_JOB_ARCH} && `)).toBe(true);
     expect(CI_JOB_ARCH).toBe(`"$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/')"`);
-    expect(s).toContain('curl -fsSLo "$t/sums" "https://github.com/INTENTIUS/plunge/releases/download/plunge-v0.1.0/plunge-v0.1.0-checksums.txt"');
+    expect(s).toContain('curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o "$t/sums" "https://github.com/INTENTIUS/plunge/releases/download/plunge-v0.1.0/plunge-v0.1.0-checksums.txt"');
     expect(() => ciFetchScript("plunge", "0.1.0", { dir: "relative" })).toThrow(/absolute/);
   });
 
@@ -195,10 +195,10 @@ describe("ciFetchScript (#4814)", () => {
       const sum = createHash("sha256").update(readFileSync(join(served, archive))).digest("hex");
       writeFileSync(join(served, "pulumi-3.272.0-checksums.txt"), `${sum}  ${archive}\n`);
       writeFileSync(join(served, "tampered.txt"), `${"0".repeat(64)}  ${archive}\n`);
-      // curl -fsSLo <out> <url>: serve the file the URL names from the served directory.
+      // curl [flags] -o <out> <url> (#5671): serve the file the URL names from the served directory.
       const bin = join(work, "bin");
       mkdirSync(bin);
-      writeFileSync(join(bin, "curl"), `#!/bin/sh\ncp "${served}/$(basename "$3")" "$2"\n`);
+      writeFileSync(join(bin, "curl"), `#!/bin/sh\nout=; url=; while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; *) url="$1" ;; esac; shift; done\ncp "${served}/$(basename "$url")" "$out"\n`);
       chmodSync(join(bin, "curl"), 0o755);
       const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
       const run = (script: string) => spawnSync("sh", ["-c", `set -e; ${script}`], { env, encoding: "utf8" });

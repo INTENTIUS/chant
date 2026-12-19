@@ -3,10 +3,15 @@ import type { OpSetupStep } from "../../lexicon";
 import type { ReleaseImagePull } from "../../lifecycle/release-images";
 import type { ReleasePipelineConfig, ReleaseWorkflowForge } from "../release-workflow";
 import type { ReleaseWorkflowFeature } from "./types";
+import { shellRetry } from "../../network-retry";
 
-/** The shell that logs docker in to `p.registry` with the username and password its variables hold, the password on standard input. */
+/**
+ * The shell that logs docker in to `p.registry` with the username and
+ * password its variables hold, the password on standard input, tried again
+ * when it fails (#5671): a login sets the same credential however often it runs.
+ */
 export function pullLoginLine(p: ReleaseImagePull): string {
-  return `printf '%s' "$${p.passwordEnv}" | docker login ${p.registry} --username "$${p.usernameEnv}" --password-stdin`;
+  return shellRetry(`printf '%s' "$${p.passwordEnv}" | docker login ${p.registry} --username "$${p.usernameEnv}" --password-stdin`, { what: `docker login ${p.registry}`, wait: 10 });
 }
 
 /** A repository secret as a GitHub or Forgejo expression. */

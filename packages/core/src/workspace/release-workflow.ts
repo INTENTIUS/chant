@@ -46,6 +46,7 @@
 import { readFileSync } from "node:fs";
 import { ACTION_PINS, tagComments, usesRef } from "../action-pins";
 import { TOOL_PINS } from "../tool-pins";
+import { shellRetry } from "../network-retry";
 import { placeReleaseImages, releaseImagePlatforms, resolveReleaseImages } from "../lifecycle/release-images";
 import { GENERATED_MARKER } from "../discovery/files";
 import { tagShape, type MemberTags } from "../lifecycle/release-tag";
@@ -996,14 +997,14 @@ function labelScript(o: DispatchInput): string {
   ].join("; ");
 }
 
-/** The cut's shell: cut the label at the gate's commit, then push the tag the cut made. */
+/** The cut's shell: cut the label at the gate's commit, then push the tag the cut made, again when the push fails (#5671): the same tag at the same commit is pushed once however often it is sent. */
 function cutScript(o: DispatchInput, out: string): string[] {
   return [
     'git config user.name "chant release"',
     'git config user.email "chant-release@localhost"',
     `${o.chant} release cut "$CHANT_RELEASE_LABEL" --at "$CHANT_RELEASE_COMMIT" --yes${o.build ? ` --build ${sq(o.build)}` : ""}${o.lane ? ` --lane ${o.lane}` : ""} --json > ${out}`,
     `tag="$(${field("d.tag?.name")} ${out})"`,
-    'if [ -n "$tag" ]; then git push origin "refs/tags/$tag"; fi',
+    `if [ -n "$tag" ]; then ${shellRetry('git push origin "refs/tags/$tag"', { what: "git push of the tag", wait: 10 })}; fi`,
   ];
 }
 

@@ -50,8 +50,13 @@
  * passes `requirePin` to ask the same of a job line or a run-time install.
  *
  * Like `./policy-engine.ts` this module imports only node built-ins,
- * chant's release floors and its image pins, so a product can bundle it or
- * import it from a plain Node script.
+ * chant's release floors, its image pins and `./network-retry.ts`, so a
+ * product can bundle it or import it from a plain Node script.
+ *
+ * Every step that reaches the network tries again on a transient error
+ * (#5671): a download (curl's `--retry`, the node script's loop and
+ * {@link installCiTool}), and an apk, apt or npm install in an image. The
+ * check of a download runs once, after its last try.
  */
 
 import { spawnSync } from "node:child_process";
@@ -61,6 +66,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync, inflateRawSync } from "node:zlib";
 import { IMAGE_PINS, imageRef, WOLFI_PACKAGE_PINS } from "./image-pins";
+import { CURL_RETRY_FLAGS, retryAsync, shellRetry } from "./network-retry";
 import { tarEntry } from "./policy-engine";
 import { CI_IMAGE_BASE_FLOOR, CI_IMAGE_DOCKER_STAGES_FLOOR, CI_IMAGE_FLOOR, CI_IMAGE_NON_ROOT_FLOOR, CI_TOOL_NODE_DOWNLOAD_FLOOR } from "./release-floors";
 
@@ -390,9 +396,32 @@ export interface CiToolCheckOptions {
  */
 export type CiToolDownload = "curl" | "node";
 
-/** The download line's script for `download: "node"`: `node -e <it> <url> <file>`. A failed answer exits 1 naming the URL and the status. */
-const NODE_FETCH_JS =
-  'const [u,o]=process.argv.slice(1);fetch(u).then(async(r)=>{if(!r.ok)throw new Error(u+": HTTP "+r.status);require("fs").writeFileSync(o,Buffer.from(await r.arrayBuffer()))}).catch((e)=>{console.error(e.message);process.exit(1)})';
+/**
+ * The download line's script for `download: "node"`: `node -e <it> <url> <file>`.
+ * A dropped connection, a timeout and a 408, 429 or 5xx answer are tried
+ * again, six tries in all with a growing wait (#5671), each try given 10
+ * minutes; node's own connect timeout is 10s. Any other answer, and the last
+ * failure, exits 1 naming the URL and the status. `CHANT_DOWNLOAD_RETRY_MS`
+ * sets the first wait (default 10s). Written with no single quote or `$`.
+ */
+const NODE_FETCH_JS = [
+  'const [u,o]=process.argv.slice(1);const n=6,w=Number(process.env.CHANT_DOWNLOAD_RETRY_MS||10000);',
+  'const once=async()=>{const r=await fetch(u,{signal:AbortSignal.timeout(600000)});',
+  'if(!r.ok){const e=new Error(u+": HTTP "+r.status);e.again=r.status===408||r.status===429||r.status>=500;throw e}',
+  'require("fs").writeFileSync(o,Buffer.from(await r.arrayBuffer()))};',
+  'const go=async(i)=>{try{await once()}catch(e){const m=e.again===undefined?u+": "+((e.cause&&(e.cause.code||e.cause.message))||e.message):e.message;',
+  'if(e.again===false||i>=n)throw new Error(m);console.error(m+"; trying again in "+(w*i/1000)+"s ("+(i+1)+" of "+n+")");',
+  "await new Promise((s)=>setTimeout(s,w*i));return go(i+1)}};",
+  'go(1).catch((e)=>{console.error(e.message);process.exit(1)})',
+].join("");
+
+/**
+ * The line a fetch script prints on stderr when a download fails for good
+ * (#5671), followed by the tool, the file and the platform, such as
+ * `chant: download failed: tofu 1.13.1 tofu_1.13.1_linux_arm64.tar.gz for linux/arm64`.
+ * A failed image build reports it in one line (`./lifecycle/release-images.ts`).
+ */
+export const CI_DOWNLOAD_FAILED = "chant: download failed:";
 
 /**
  * The unpack line's script for `download: "node"`: `node -e <it> <zip>
@@ -462,11 +491,14 @@ export function ciToolFetchScript(tool: CiTool, version: string, options: CiTool
   const sums = ciToolSha256(tool, version, options.sha256);
   needPins(tool, version, sums, options.requirePin === true);
   const node = checkDownload(options.download) === "node";
+  const name = `${tool} ${version}`;
   // #4952: `get <url word> <file>` and `unzipTo <zip> <dir> [member]`, with curl and unzip or with node.
-  const get = (url: string, out: string): string => (node ? `node -e '${NODE_FETCH_JS}' ${url} "${out}"` : `curl -fsSLo "${out}" ${url}`);
+  // #5671: each download is tried again on a transient error (curl's --retry, the node script's loop), and one that
+  // fails for good says which file and platform; the sha256 check below runs once, on the file the last try wrote.
+  const get = (url: string, out: string, what: string): string =>
+    `{ ${node ? `node -e '${NODE_FETCH_JS}' ${url} "${out}"` : `curl -fsSL ${CURL_RETRY_FLAGS} -o "${out}" ${url}`} || { echo "${CI_DOWNLOAD_FAILED} ${name} ${what} for linux/$a" >&2; exit 1; }; }`;
   const unzipTo = (zipFile: string, into: string, member?: string): string =>
     node ? `node -e '${NODE_UNZIP_JS}' "${zipFile}" "${into}"${member ? ` "${member}"` : ""}` : `unzip -q${member ? " -o" : ""} "${zipFile}"${member ? ` "${member}"` : ""} -d "${into}"`;
-  const name = `${tool} ${version}`;
   const base = s.base(version);
   const file = s.asset(version, "$w");
   const dir = options.dir;
@@ -475,13 +507,13 @@ export function ciToolFetchScript(tool: CiTool, version: string, options: CiTool
     `case "$a" in ${CI_TOOL_ARCHES.map((a) => `(${a}) w=${s.words[a]} ;;`).join(" ")} (*) echo "${name}: chant fetches it for ${CI_TOOL_ARCHES.join(" and ")}, not $a" >&2; exit 1 ;; esac`,
     `f="${file}"`,
     `t="$(mktemp -d)"`,
-    get(`"${base}/$f"`, "$t/$f"),
+    get(`"${base}/$f"`, "$t/$f", "$f"),
     `case "$a" in ${CI_TOOL_ARCHES.filter((a) => sums[a]).map((a) => `(${a}) want=${sums[a]} ;;`).join(" ")} (*) want= ;; esac`,
   ];
   const checksums = s.checksums?.(version, file);
   if (checksums) {
     lines.push(
-      get(options.checksumsUrl ?? `"${base}/${checksums}"`, "$t/sums"),
+      get(options.checksumsUrl ?? `"${base}/${checksums}"`, "$t/sums", checksums),
       // The archive's line, with any ./ or * before the name taken off.
       `line="$(sed -n "s#^\\([0-9a-f]\\{64\\}\\)  *[*.]*/*$f\\$#\\1#p" "$t/sums")"`,
       `{ [ -n "$line" ] || { echo "${name}: $f is not in ${checksums}" >&2; exit 1; }; }`,
@@ -626,6 +658,8 @@ export interface InstallCiToolOptions extends CiToolCheckOptions {
   arch?: CiToolArch;
   /** The platform this runs on. Default this process's; the releases are Linux builds, so any other is refused. */
   platform?: string;
+  /** How a download that failed waits before it is tried again (#5671). Default a timer. Tests pass their own. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** This process's architecture as chant fetches it. Throws on one chant has no builds for. */
@@ -636,7 +670,7 @@ export function ciToolArch(arch: string = process.arch): CiToolArch {
 }
 
 async function fetchBytes(url: string): Promise<Uint8Array> {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(600_000) });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }
@@ -662,7 +696,10 @@ export async function installCiTool(tool: CiTool, version: string, options: Inst
   if (!pinned && (options.requirePin || !r.checksumsUrl)) {
     throw new Error(`no recorded sha256 for ${tool} ${version} on ${arch} (${r.asset}): record it from the release's checksums in the product's config and pass sha256`);
   }
-  const download = options.download ?? fetchBytes;
+  // #5671: a download that fails on the network or a 408, 429 or 5xx is tried again; the check below runs once, on what the last try returned.
+  const fetchOne = options.download ?? fetchBytes;
+  const download = (url: string): Promise<Uint8Array> =>
+    retryAsync(() => fetchOne(url), { what: `downloading ${url}`, ...(options.sleep ? { sleep: options.sleep } : {}), retryable: (err) => !(err instanceof Error && /: HTTP (?!408|429|5\d\d)\d{3}$/.test(err.message)) });
   const [body, sums] = await Promise.all([download(r.url), r.checksumsUrl ? download(r.checksumsUrl) : Promise.resolve(undefined)]);
   let want = pinned;
   if (sums !== undefined) {
@@ -1071,7 +1108,12 @@ function label(field: string, value: string): string {
 
 /** apt's and dpkg's logs and ldconfig's cache carry the time of the build, so they go with the lists (#4657). */
 function aptLine(packages: string[]): string {
-  return `apt-get update && apt-get install -y --no-install-recommends ${packages.join(" ")} && rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log /var/cache/ldconfig/aux-cache`;
+  return `${aptInstall(packages)} && rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log /var/cache/ldconfig/aux-cache`;
+}
+
+/** `apt-get update` and the install, run again as a whole when either fails (#5671), as a mirror that times out does. */
+function aptInstall(packages: string[]): string {
+  return shellRetry(`apt-get update && apt-get install -y --no-install-recommends ${packages.join(" ")}`, { what: "apt-get install" });
 }
 
 /**
@@ -1084,13 +1126,19 @@ const APK_FAILED =
 
 /**
  * apk at pinned versions (`<name>=<version>`), with the index not kept
- * (`--no-cache`) and a message on failure. `then` runs after a successful
- * add, such as making /usr/local/bin, which the Chainguard node image lacks
- * (#5445).
+ * (`--no-cache`), tried again when it fails (#5671), and a message when the
+ * last try fails. `then` runs after a successful add, such as making
+ * /usr/local/bin, which the Chainguard node image lacks (#5445).
  */
 function apkLine(packages: string[], then?: string): string {
-  return `apk add --no-cache ${packages.join(" ")} || { ${APK_FAILED}; }${then ? ` && ${then}` : ""}`;
+  return `${shellRetry(`apk add --no-cache ${packages.join(" ")}`, { what: "apk add" })} || { ${APK_FAILED}; }${then ? ` && ${then}` : ""}`;
 }
+
+/**
+ * npm's own retry of a registry fetch (#5671), longer than its default of two
+ * tries after the first: five, waiting 10s to 2 minutes.
+ */
+const NPM_FETCH_RETRY = "--fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=120000";
 
 /** The fetch stage's steps for `tools`, each into its directory under `root`; `apk` is the fetch stage's packages for Chainguard. */
 function fetchStage(tools: CiImageTool[], root: string, base: CiImageBaseImages, apk: string[]): CiImageStage {
@@ -1106,7 +1154,7 @@ function fetchStage(tools: CiImageTool[], root: string, base: CiImageBaseImages,
     run:
       base.family === "chainguard"
         ? apkLine(apk)
-        :"apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && rm -rf /var/lib/apt/lists/*",
+        : `${aptInstall(["ca-certificates", "curl", "unzip"])} && rm -rf /var/lib/apt/lists/*`,
   });
   for (const t of tools) {
     const script = ciToolFetchScript(t.tool, t.version, {
@@ -1122,6 +1170,9 @@ function fetchStage(tools: CiImageTool[], root: string, base: CiImageBaseImages,
   return { from: base.fetch, as: "fetch", steps };
 }
 
+/** What npm prints for an install worth trying again: a release it lists and does not serve yet, or the network's error (#5671). */
+const NPM_AGAIN = "E404|ETARGET|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|ENOTFOUND|EPIPE|E5[0-9][0-9]|E429|socket hang up|network";
+
 function bundleSteps(b: CiImageBundle): CiImageStep[] {
   if ("file" in b) {
     if (!NAME.test(b.bin)) throw new Error(`bundle.bin ${JSON.stringify(b.bin)} is not a command name`);
@@ -1131,7 +1182,7 @@ function bundleSteps(b: CiImageBundle): CiImageStep[] {
     const base = b.tarball.split("/").pop()!;
     return [
       { copy: `${b.tarball} /tmp/${base}` },
-      { run: [`npm install -g --omit=dev --no-audit --no-fund /tmp/${base}`, `rm -f /tmp/${base}`, "npm cache clean --force", ...(b.check ? [b.check] : [])].join(" && ") },
+      { run: [shellRetry(`npm install -g --omit=dev --no-audit --no-fund ${NPM_FETCH_RETRY} /tmp/${base}`, { what: "npm install" }), `rm -f /tmp/${base}`, "npm cache clean --force", ...(b.check ? [b.check] : [])].join(" && ") },
     ];
   }
   if (!DIR.test(b.prefix)) throw new Error(`bundle.prefix ${JSON.stringify(b.prefix)} is not an absolute path`);
@@ -1141,7 +1192,8 @@ function bundleSteps(b: CiImageBundle): CiImageStep[] {
     `mkdir -p ${b.prefix}`,
     `cd ${b.prefix}`,
     `echo '{"name":"ci-image","private":true}' > package.json`,
-    `{ ok=; for try in 1 2 3; do if npm install --omit=dev --no-audit --no-fund ${b.npm} 2>/tmp/npm.err; then ok=1; break; fi; cat /tmp/npm.err >&2; grep -qE "E404|ETARGET" /tmp/npm.err || break; [ "$try" = 3 ] || sleep 45; done; test -n "$ok"; }`,
+    // #5671: a network error is tried again too, as a release not served yet is.
+    `{ ok=; for try in 1 2 3; do if npm install --omit=dev --no-audit --no-fund ${NPM_FETCH_RETRY} ${b.npm} 2>/tmp/npm.err; then ok=1; break; fi; cat /tmp/npm.err >&2; grep -qE "${NPM_AGAIN}" /tmp/npm.err || break; [ "$try" = 3 ] || sleep 45; done; test -n "$ok"; }`,
     "npm cache clean --force",
     `ln -s ${b.prefix}/node_modules /node_modules`,
     ...(b.check ?? []),
@@ -1196,13 +1248,13 @@ export function productImageStages(spec: ProductImageSpec): CiImageStage[] {
   // ownership"). Debian's git 2.39 matches no path prefix, so it is every directory (#4768); Wolfi's git reads it the same.
   steps.push({ run: "git config --system --add safe.directory '*'" });
   if (spec.npm?.length) {
-    steps.push({ run: `npm install --prefix /usr/local --no-save --omit=dev --no-audit --no-fund ${spec.npm.join(" ")} && npm cache clean --force && rm -rf /tmp/.npm` });
+    steps.push({ run: `${shellRetry(`npm install --prefix /usr/local --no-save --omit=dev --no-audit --no-fund ${NPM_FETCH_RETRY} ${spec.npm.join(" ")}`, { what: "npm install" })} && npm cache clean --force && rm -rf /tmp/.npm` });
   }
   if (spec.chant) {
     // chant's one-file wave runtime from the release (npm checks the tarball's integrity), with a `chant` on PATH that runs it.
     steps.push({
       run: [
-        `cd /tmp && npm pack --silent @intentius/chant@${spec.chant}`,
+        `cd /tmp && ${shellRetry(`npm pack --silent ${NPM_FETCH_RETRY} @intentius/chant@${spec.chant}`, { what: "npm pack" })}`,
         `tar -xzf intentius-chant-${spec.chant}.tgz package/dist/wave-runtime.mjs`,
         "install -D -m 0644 package/dist/wave-runtime.mjs /opt/chant/wave-runtime.mjs",
         `printf '#!/bin/sh\\nexec node /opt/chant/wave-runtime.mjs "$@"\\n' > /usr/local/bin/chant && chmod 0755 /usr/local/bin/chant`,
