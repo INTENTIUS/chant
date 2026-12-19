@@ -16,6 +16,8 @@
  *   gh release download v1.56.0 -R anchore/syft -p syft_1.56.0_checksums.txt -O - | grep -E 'linux_(amd64|arm64)\.tar\.gz$'
  */
 
+import { CURL_RETRY_FLAGS } from "./network-retry";
+
 export interface ToolPin {
   /** The tool's name: the binary the step leaves in its directory. */
   readonly name: string;
@@ -89,17 +91,19 @@ export const TOOL_PINS = {
  * Shell that downloads `pin` for `platform` into `dir`, checks its SHA-256
  * and leaves the executable `<dir>/<name>`: made executable, or unpacked
  * from the archive. It fails, and so fails the step, when the file is not
- * the pinned one. Throws for a platform the row has no file for.
+ * the pinned one. curl tries the download again on a transient error, with a
+ * short connect timeout (#5671); the check runs once, on the file it kept.
+ * Throws for a platform the row has no file for.
  */
 export function toolInstallLine(pin: ToolPin, platform: string, dir: string): string {
   const file = pin.platforms[platform];
   if (!file) throw new Error(`${pin.name} ${pin.version} is pinned for ${Object.keys(pin.platforms).join(", ")}, not ${platform}`);
   if (pin.archive) {
     const tgz = `${dir}/${pin.name}.tar.gz`;
-    return `mkdir -p "${dir}" && curl -fsSL -o "${tgz}" ${file.url} && echo "${file.sha256}  ${tgz}" | sha256sum -c - && tar -xzf "${tgz}" -C "${dir}" ${pin.name}`;
+    return `mkdir -p "${dir}" && curl -fsSL ${CURL_RETRY_FLAGS} -o "${tgz}" ${file.url} && echo "${file.sha256}  ${tgz}" | sha256sum -c - && tar -xzf "${tgz}" -C "${dir}" ${pin.name}`;
   }
   const path = `${dir}/${pin.name}`;
-  return `curl -fsSL -o "${path}" ${file.url} && echo "${file.sha256}  ${path}" | sha256sum -c - && chmod +x "${path}"`;
+  return `curl -fsSL ${CURL_RETRY_FLAGS} -o "${path}" ${file.url} && echo "${file.sha256}  ${path}" | sha256sum -c - && chmod +x "${path}"`;
 }
 
 /** The `uname -m` names of each architecture a pin has a build for. */

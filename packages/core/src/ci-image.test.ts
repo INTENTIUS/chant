@@ -39,6 +39,14 @@ import {
 const tmp = (): string => mkdtempSync(join(tmpdir(), "ci-image-"));
 const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex");
 
+/** A command as an image runs it (#5671): up to three tries, 15s and 30s apart, with a line before each wait. */
+const retried = (command: string, what: string): string =>
+  `{ ok=; for try in 1 2 3; do if ${command}; then ok=1; break; fi; [ "$try" = 3 ] || { echo "${what} failed (try $try of 3); trying again in $((try * 15))s" >&2; sleep $((try * 15)); }; done; [ -n "$ok" ]; }`;
+const APK = (packages: string): string => retried(`apk add --no-cache ${packages}`, "apk add");
+const APT = (packages: string): string => retried(`apt-get update && apt-get install -y --no-install-recommends ${packages}`, "apt-get install");
+const NPM_RETRY = "--fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=120000";
+const CURL = "curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600";
+
 /** A ustar archive of `files`, gzipped, as a release's `.tar.gz` holds them. */
 function tarGz(files: Record<string, string>): Uint8Array {
   const blocks: Buffer[] = [];
@@ -139,7 +147,7 @@ function runShell(script: string, fixtures: Record<string, Uint8Array | string>,
   const log = join(dir, "urls");
   writeFileSync(
     join(bin, "curl"),
-    `#!/bin/sh\n# curl -fsSLo <out> <url>\nprintf '%s\\n' "$3" >> "${log}"\nf="${serve}/$(basename "$3")"\n[ -f "$f" ] || { echo "curl: (22) 404 $3" >&2; exit 22; }\ncp "$f" "$2"\n`,
+    `#!/bin/sh\n# curl [flags] -o <out> <url>: the file after -o, the URL last\nout=; url=; while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; *) url="$1" ;; esac; shift; done\nprintf '%s\\n' "$url" >> "${log}"\nf="${serve}/$(basename "$url")"\n[ -f "$f" ] || { echo "curl: (22) 404 $url" >&2; exit 22; }\ncp "$f" "$out"\n`,
   );
   chmodSync(join(bin, "curl"), 0o755);
   const r = spawnSync("sh", ["-c", `set -e; ${script}`], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env }, encoding: "utf-8" });
@@ -150,7 +158,8 @@ function runShell(script: string, fixtures: Record<string, Uint8Array | string>,
  * Runs a fetch script as a job with no curl and no unzip would (#4952):
  * both are on PATH as commands that fail, and node's `fetch` is replaced,
  * through `NODE_OPTIONS=--import`, by one that serves the fixtures by the
- * URL's last segment.
+ * URL's last segment. `FAKE_FETCH_FAIL` (#5671), such as `drop,503`, answers
+ * the first calls in turn: `drop` as a connection reset, a number as that status.
  */
 function runNodeShell(script: string, fixtures: Record<string, Uint8Array | string>, env: Record<string, string> = {}): { status: number; stderr: string; urls: string[] } {
   const dir = tmp();
@@ -171,6 +180,10 @@ function runNodeShell(script: string, fixtures: Record<string, Uint8Array | stri
       'import { appendFileSync, existsSync, readFileSync } from "node:fs";',
       "globalThis.fetch = async (url) => {",
       `  appendFileSync(${JSON.stringify(log)}, String(url) + "\\n");`,
+      `  const n = readFileSync(${JSON.stringify(log)}, "utf-8").trim().split("\\n").length;`,
+      '  const fail = (process.env.FAKE_FETCH_FAIL || "").split(",").filter(Boolean)[n - 1];',
+      '  if (fail === "drop") throw new TypeError("fetch failed", { cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }) });',
+      "  if (fail) return new Response(\"busy\", { status: Number(fail) });",
       `  const f = ${JSON.stringify(serve)} + "/" + String(url).split("/").pop();`,
       '  return existsSync(f) ? new Response(readFileSync(f)) : new Response("not found", { status: 404 });',
       "};",
@@ -431,8 +444,103 @@ describe("a job with no curl or unzip (#4952)", () => {
   });
 
   test("curl stays the default, and download names curl or node only", () => {
-    expect(ciToolInstallLine("tofu", "1.13.1")).toContain("curl -fsSLo");
+    expect(ciToolInstallLine("tofu", "1.13.1")).toContain(`${CURL} -o "$t/$f"`);
     expect(() => ciToolFetchScript("tofu", "1.13.1", { dir: "/out/t", download: "wget" as never })).toThrow(/download is curl or node/);
+  });
+});
+
+describe("a download that fails on the network (#5671)", () => {
+  const a = tarGz({ tofu: "#!/bin/sh\necho retried\n" });
+  const sums = `${sha(a)}  tofu_1.13.1_linux_amd64.tar.gz\n`;
+  const pin = { amd64: sha(a), arm64: "1".repeat(64) };
+  const fixtures = { "tofu_1.13.1_linux_amd64.tar.gz": a, "tofu_1.13.1_SHA256SUMS": sums };
+
+  test("curl tries again with a short connect timeout, and the check follows both downloads once", () => {
+    const script = ciToolFetchScript("tofu", "1.13.1", { dir: "/out/t", arch: CI_TOOL_DOCKER_ARCH, sha256: pin });
+    expect(script).toContain(`{ ${CURL} -o "$t/$f" "https://github.com/opentofu/opentofu/releases/download/v1.13.1/$f" || { echo "chant: download failed: tofu 1.13.1 $f for linux/$a" >&2; exit 1; }; }`);
+    expect(script).toContain(`{ ${CURL} -o "$t/sums" "https://github.com/opentofu/opentofu/releases/download/v1.13.1/tofu_1.13.1_SHA256SUMS" || { echo "chant: download failed: tofu 1.13.1 tofu_1.13.1_SHA256SUMS for linux/$a" >&2; exit 1; }; }`);
+    expect(script.match(/sha256sum -c/g)).toHaveLength(1);
+    expect(script.indexOf("sha256sum -c")).toBeGreaterThan(script.lastIndexOf("curl "));
+  });
+
+  test("a download that fails for good names the tool, the file and the platform, and installs nothing", () => {
+    const out = tmp();
+    const script = ciToolFetchScript("tofu", "1.13.1", { dir: `${out}/d`, arch: CI_TOOL_DOCKER_ARCH, sha256: pin });
+    const r = runShell(script, { "tofu_1.13.1_SHA256SUMS": sums }, { TARGETARCH: "amd64" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("chant: download failed: tofu 1.13.1 tofu_1.13.1_linux_amd64.tar.gz for linux/amd64");
+    expect(existsSync(`${out}/d/tofu`)).toBe(false);
+  });
+
+  test("a tampered archive is downloaded once and fails its check, never tried again", () => {
+    const out = tmp();
+    const script = ciToolFetchScript("tofu", "1.13.1", { dir: `${out}/d`, arch: CI_TOOL_DOCKER_ARCH, sha256: pin });
+    const r = runShell(script, { "tofu_1.13.1_linux_amd64.tar.gz": tarGz({ tofu: "evil" }), "tofu_1.13.1_SHA256SUMS": sums }, { TARGETARCH: "amd64" });
+    expect(r.status).not.toBe(0);
+    expect(r.urls).toHaveLength(2);
+    expect(r.stderr).not.toContain("download failed");
+    expect(existsSync(`${out}/d/tofu`)).toBe(false);
+  });
+
+  test("download: node tries a reset connection and a 503 again, then installs the checked file", () => {
+    const out = tmp();
+    const script = ciToolFetchScript("tofu", "1.13.1", { dir: `${out}/d`, arch: CI_TOOL_DOCKER_ARCH, download: "node", sha256: pin });
+    const r = runNodeShell(script, fixtures, { TARGETARCH: "amd64", FAKE_FETCH_FAIL: "drop,503", CHANT_DOWNLOAD_RETRY_MS: "1" });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain("tofu_1.13.1_linux_amd64.tar.gz: ECONNRESET; trying again in 0.001s (2 of 6)");
+    expect(r.stderr).toContain("tofu_1.13.1_linux_amd64.tar.gz: HTTP 503; trying again in 0.002s (3 of 6)");
+    expect(r.urls).toHaveLength(4);
+    expect(readFileSync(`${out}/d/tofu`, "utf-8")).toContain("echo retried");
+  });
+
+  test("download: node does not try a 404 again, and gives up after six tries on the network", () => {
+    const script = ciToolFetchScript("tofu", "1.13.1", { dir: `${tmp()}/d`, arch: CI_TOOL_DOCKER_ARCH, download: "node", sha256: pin });
+    const missing = runNodeShell(script, { "tofu_1.13.1_SHA256SUMS": sums }, { TARGETARCH: "amd64", CHANT_DOWNLOAD_RETRY_MS: "1" });
+    expect(missing.status).toBe(1);
+    expect(missing.urls).toHaveLength(1);
+    expect(missing.stderr).toContain("chant: download failed: tofu 1.13.1 tofu_1.13.1_linux_amd64.tar.gz for linux/amd64");
+    const down = runNodeShell(script, fixtures, { TARGETARCH: "amd64", FAKE_FETCH_FAIL: Array(6).fill("drop").join(","), CHANT_DOWNLOAD_RETRY_MS: "1" });
+    expect(down.status).toBe(1);
+    expect(down.urls).toHaveLength(6);
+    expect(down.stderr).toContain("chant: download failed: tofu 1.13.1 tofu_1.13.1_linux_amd64.tar.gz for linux/amd64");
+  });
+
+  test("download: node downloads a tampered archive once and fails its check", () => {
+    const out = tmp();
+    const script = ciToolFetchScript("tofu", "1.13.1", { dir: `${out}/d`, arch: CI_TOOL_DOCKER_ARCH, download: "node", sha256: pin });
+    const r = runNodeShell(script, { "tofu_1.13.1_linux_amd64.tar.gz": tarGz({ tofu: "evil" }), "tofu_1.13.1_SHA256SUMS": sums }, { TARGETARCH: "amd64", CHANT_DOWNLOAD_RETRY_MS: "1" });
+    expect(r.status).not.toBe(0);
+    expect(r.urls).toHaveLength(2);
+    expect(existsSync(`${out}/d/tofu`)).toBe(false);
+  });
+
+  test("installCiTool tries a dropped connection and a 5xx again, never a 404 or a wrong sum", async () => {
+    const base = "https://github.com/opentofu/opentofu/releases/download/v1.13.1";
+    const sleeps: number[] = [];
+    const sleep = async (ms: number) => {
+      sleeps.push(ms);
+    };
+    const urls: string[] = [];
+    const answers: Array<Error | null> = [Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ETIMEDOUT"), { code: "ETIMEDOUT" }) }), new Error(`${base}/tofu_1.13.1_linux_amd64.tar.gz: HTTP 503`)];
+    const flaky = async (url: string): Promise<Uint8Array> => {
+      urls.push(url);
+      const fail = url.endsWith(".tar.gz") ? answers.shift() : null;
+      if (fail) throw fail;
+      return url.endsWith(".tar.gz") ? a : Buffer.from(sums);
+    };
+    const root = tmp();
+    const got = await installCiTool("tofu", "1.13.1", { platform: "linux", arch: "amd64", root, download: flaky, sha256: { amd64: sha(a) }, sleep });
+    expect(readFileSync(got.bin, "utf-8")).toContain("echo retried");
+    expect(urls.filter((u) => u.endsWith(".tar.gz"))).toHaveLength(3);
+    expect(sleeps).toEqual([5_000, 10_000]);
+
+    const none = served({});
+    await expect(installCiTool("tofu", "1.13.1", { platform: "linux", arch: "amd64", root: tmp(), download: none.download, sha256: { amd64: sha(a) }, sleep })).rejects.toThrow(/HTTP 404/);
+    expect(none.urls).toHaveLength(2);
+
+    const evil = served({ [`${base}/tofu_1.13.1_linux_amd64.tar.gz`]: tarGz({ tofu: "evil" }), [`${base}/tofu_1.13.1_SHA256SUMS`]: sums });
+    await expect(installCiTool("tofu", "1.13.1", { platform: "linux", arch: "amd64", root: tmp(), download: evil.download, sha256: {}, sleep })).rejects.toThrow(/not installing it/);
+    expect(evil.urls).toHaveLength(2);
   });
 });
 
@@ -566,8 +674,8 @@ describe("productImageStages", () => {
     const final = lines.slice(lines.indexOf(`FROM ${CI_BASE_IMAGES.node}`));
     expect(final.slice(0, 6)).toEqual(["FROM " + CI_BASE_IMAGES.node, "ARG CHANT_RELEASE_LABEL", "ENV USER=terragucci", "ENV HOME=/tmp", "ENV NODE_DISABLE_COMPILE_CACHE=1", "ENV npm_config_logs_max=0"]);
     expect(final).toContain("RUN git config --system --add safe.directory '*'");
-    expect(final).toContain("RUN npm install --prefix /usr/local --no-save --omit=dev --no-audit --no-fund @cdktn/hcl2json@0.24.0 && npm cache clean --force && rm -rf /tmp/.npm");
-    expect(final.some((l) => l.includes("npm pack --silent @intentius/chant@0.124.81"))).toBe(true);
+    expect(final).toContain(`RUN ${retried(`npm install --prefix /usr/local --no-save --omit=dev --no-audit --no-fund ${NPM_RETRY} @cdktn/hcl2json@0.24.0`, "npm install")} && npm cache clean --force && rm -rf /tmp/.npm`);
+    expect(final.some((l) => l.includes(`cd /tmp && ${retried(`npm pack --silent ${NPM_RETRY} @intentius/chant@0.124.81`, "npm pack")} && tar -xzf`))).toBe(true);
     expect(final).toContain("COPY --from=fetch /opt/terragucci/ /opt/terragucci/");
     expect(final).toContain("RUN ln -sf /opt/terragucci/tofu-1.13.1/tofu /usr/local/bin/tofu && ln -sf /opt/terragucci/terragrunt-1.2.0/terragrunt /usr/local/bin/terragrunt");
     expect(final).toContain("COPY --chmod=0755 packages/terragucci/dist/terragucci.mjs /usr/local/bin/terragucci");
@@ -610,13 +718,13 @@ describe("productImageStages", () => {
     });
     const fetch = dockerfileText([stages[0]!]);
     expect(fetch).toContain("ARG CHECKSUMS_URL=https://github.com/pulumi/pulumi/releases/download/v3.272.0/pulumi-3.272.0-checksums.txt");
-    expect(fetch).toContain('curl -fsSLo "$t/sums" "$CHECKSUMS_URL"');
+    expect(fetch).toContain(`${CURL} -o "$t/sums" "$CHECKSUMS_URL"`);
     expect(fetch).toContain('tar -xzf "$t/$f" -C "/opt/plywood/pulumi-3.272.0" --strip-components=1');
     expect(fetch).toContain('"$t/aws/install" -i "/opt/plywood/aws-cli-2.22.0" -b "/opt/plywood/aws-cli-2.22.0/bin"');
     const final = dockerfileText([stages[1]!]);
     expect(final).toContain("RUN ln -sf /opt/plywood/pulumi-3.272.0/pulumi /usr/local/bin/pulumi && ln -sf /opt/plywood/aws-cli-2.22.0/v2/current/bin/aws /usr/local/bin/aws\nRUN mkdir -p /opt/plywood/pulumi-home");
     expect(final).toContain("COPY images/pack/intentius-plywood-${CHANT_RELEASE_LABEL}.tgz /tmp/intentius-plywood-${CHANT_RELEASE_LABEL}.tgz");
-    expect(final).toContain("RUN npm install -g --omit=dev --no-audit --no-fund /tmp/intentius-plywood-${CHANT_RELEASE_LABEL}.tgz && rm -f /tmp/intentius-plywood-${CHANT_RELEASE_LABEL}.tgz && npm cache clean --force && plywood --version");
+    expect(final).toContain(`RUN ${retried(`npm install -g --omit=dev --no-audit --no-fund ${NPM_RETRY} /tmp/intentius-plywood-\${CHANT_RELEASE_LABEL}.tgz`, "npm install")} && rm -f /tmp/intentius-plywood-\${CHANT_RELEASE_LABEL}.tgz && npm cache clean --force && plywood --version`);
   });
 
   test("a SQL Yodeler image: no engines, so no fetch stage; npm packages into a prefix with their own version argument", () => {
@@ -642,7 +750,9 @@ describe("productImageStages", () => {
     expect(text).toContain("ENV PATH=/opt/yodel/node_modules/.bin:$PATH");
     expect(text).toContain("apt-get install -y --no-install-recommends git ca-certificates openssh-client");
     expect(text).toContain('RUN --mount=type=bind,target=/ctx test -n "$YODEL_VERSION" && mkdir -p /opt/yodel && cd /opt/yodel');
-    expect(text).toContain('grep -qE "E404|ETARGET" /tmp/npm.err');
+    expect(text).toContain(`npm install --omit=dev --no-audit --no-fund ${NPM_RETRY} "\${YODEL_PACKAGE`);
+    // #5671: the network's errors are tried again, as a release npm lists and does not serve yet is.
+    expect(text).toContain('grep -qE "E404|ETARGET|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|ENOTFOUND|EPIPE|E5[0-9][0-9]|E429|socket hang up|network" /tmp/npm.err');
     expect(text).toContain('ln -s /opt/yodel/node_modules /node_modules && test "$(yodel --version)" = "$YODEL_VERSION" && chant --version');
     expect(text).toContain('LABEL org.opencontainers.image.version="${YODEL_VERSION}"');
   });
@@ -734,18 +844,18 @@ describe("productImageStages with base (#5445)", () => {
     expect(debFetch![0]).toBe(`FROM ${CI_BASE_IMAGES.debian} AS fetch`);
     expect(debFetch!.some((l) => l.includes("apt-get install -y --no-install-recommends ca-certificates curl unzip"))).toBe(true);
     expect(deb![0]).toBe(`FROM ${CI_BASE_IMAGES.node}`);
-    expect(deb).toContain("RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates openssh-client xz-utils && rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log /var/cache/ldconfig/aux-cache");
+    expect(deb).toContain(`RUN ${APT("git ca-certificates openssh-client xz-utils")} && rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log /var/cache/ldconfig/aux-cache`);
     expect(deb!.join("\n")).not.toContain("apk ");
     expect(deb!.filter((l) => l.startsWith("USER "))).toEqual([]);
 
     const [cgFetch, cg] = stagesOf("chainguard");
     expect(cgFetch![0]).toBe(`FROM ${imageRef(IMAGE_PINS.chainguardWolfiBase)} AS fetch`);
-    expect(cgFetch).toContain(`RUN apk add --no-cache ca-certificates=${pinned("ca-certificates")} curl=${pinned("curl")} unzip=${pinned("unzip")} || { ${APK_FAILED_TEXT}; }`);
+    expect(cgFetch).toContain(`RUN ${APK(`ca-certificates=${pinned("ca-certificates")} curl=${pinned("curl")} unzip=${pinned("unzip")}`)} || { ${APK_FAILED_TEXT}; }`);
     expect(cgFetch!.join("\n")).not.toContain("apt-get");
     expect(cg![0]).toBe(`FROM ${imageRef(IMAGE_PINS.chainguardNode)}`);
     expect(cg![0]).toMatch(/^FROM cgr\.dev\/chainguard\/node:latest-dev@sha256:[0-9a-f]{64}$/);
     // Packages come from apk, under their Wolfi names; apt is never run.
-    expect(cg).toContain(`RUN apk add --no-cache git=${pinned("git")} ca-certificates=${pinned("ca-certificates")} openssh-client=${pinned("openssh-client")} xz=${pinned("xz")} || { ${APK_FAILED_TEXT}; } && mkdir -p /usr/local/bin`);
+    expect(cg).toContain(`RUN ${APK(`git=${pinned("git")} ca-certificates=${pinned("ca-certificates")} openssh-client=${pinned("openssh-client")} xz=${pinned("xz")}`)} || { ${APK_FAILED_TEXT}; } && mkdir -p /usr/local/bin`);
     expect(cg!.join("\n")).not.toContain("apt-get");
     // Every install step runs as root, and the final user is not root.
     expect(cg![1]).toBe("USER root");
@@ -841,11 +951,12 @@ describe("productImageStages with base (#5445)", () => {
 
   test("the default Chainguard set writes every apk package at its pinned version, in both stages", () => {
     const [fetch, final] = productImageStages({ ...spec, packages: [], base: "chainguard" }).map((st) => dockerfileText([st]));
-    expect(fetch).toContain(`\nRUN apk add --no-cache ca-certificates=${pinned("ca-certificates")} curl=${pinned("curl")} unzip=${pinned("unzip")} || { ${APK_FAILED_TEXT}; }\n`);
-    expect(final).toContain(`\nRUN apk add --no-cache git=${pinned("git")} ca-certificates=${pinned("ca-certificates")} || { ${APK_FAILED_TEXT}; } && mkdir -p /usr/local/bin\n`);
+    expect(fetch).toContain(`\nRUN ${APK(`ca-certificates=${pinned("ca-certificates")} curl=${pinned("curl")} unzip=${pinned("unzip")}`)} || { ${APK_FAILED_TEXT}; }\n`);
+    expect(final).toContain(`\nRUN ${APK(`git=${pinned("git")} ca-certificates=${pinned("ca-certificates")}`)} || { ${APK_FAILED_TEXT}; } && mkdir -p /usr/local/bin\n`);
     // No apk name goes in without a version.
-    for (const line of `${fetch}${final}`.split("\n").filter((l) => l.startsWith("RUN apk add"))) {
-      const words = line.slice("RUN apk add --no-cache ".length, line.indexOf(" ||")).split(" ");
+    for (const line of `${fetch}${final}`.split("\n").filter((l) => l.includes("apk add --no-cache "))) {
+      const at = line.indexOf("apk add --no-cache ") + "apk add --no-cache ".length;
+      const words = line.slice(at, line.indexOf("; then", at)).split(" ");
       for (const w of words) expect(w).toMatch(/^[a-z0-9][a-z0-9.+-]*=[0-9][0-9A-Za-z._+~]*-r[0-9]+$/);
     }
   });
@@ -853,11 +964,11 @@ describe("productImageStages with base (#5445)", () => {
   test("a product's apk: entry: with a version it goes in at that version and replaces chant's pin; without one it is refused unless chant pins the name", () => {
     const final = (packages: string[]) => productImageStages({ ...spec, base: "chainguard", packages }).map((st) => dockerfileText([st]));
     const [fetch, withOwn] = final(["apk:python-3.13=3.13.9-r0", "apk:curl=8.23.0-r2", "apt:python3"]);
-    expect(withOwn).toContain(`RUN apk add --no-cache git=${pinned("git")} ca-certificates=${pinned("ca-certificates")} python-3.13=3.13.9-r0 curl=8.23.0-r2 || {`);
+    expect(withOwn).toContain(`RUN ${APK(`git=${pinned("git")} ca-certificates=${pinned("ca-certificates")} python-3.13=3.13.9-r0 curl=8.23.0-r2`)} || {`);
     // The product's curl replaces chant's in the fetch stage too.
-    expect(fetch).toContain(`RUN apk add --no-cache ca-certificates=${pinned("ca-certificates")} curl=8.23.0-r2 unzip=${pinned("unzip")} || {`);
+    expect(fetch).toContain(`RUN ${APK(`ca-certificates=${pinned("ca-certificates")} curl=8.23.0-r2 unzip=${pinned("unzip")}`)} || {`);
     // A bare apk: entry for a name chant pins takes chant's version.
-    expect(final(["apk:jq"])[1]).toContain(` jq=${pinned("jq")} || {`);
+    expect(final(["apk:jq"])[1]).toContain(` jq=${pinned("jq")}; then`);
     // A bare apk: entry for a name chant does not pin is refused, with how to get the version.
     expect(() => final(["apk:python-3.13"])).toThrow(/apk package python-3\.13 has no version: .*"apk:python-3\.13=<version>".*apk policy python-3\.13.*chant release images --repin/);
     expect(() => ciImagePackages("chainguard", ["apk:python-3.13"])).toThrow(/has no version/);
@@ -869,15 +980,15 @@ describe("productImageStages with base (#5445)", () => {
     expect(ciImagePackages("debian", ["openssh-client", "apk:python-3.13=3.13.9-r0", "apk:python-3.13"])).toEqual(["openssh-client"]);
     const deb = productImageDockerfile({ ...spec, packages: ["apk:python-3.13=3.13.9-r0"] });
     expect(deb).not.toContain("python");
-    expect(deb).toContain("apt-get install -y --no-install-recommends git ca-certificates &&");
+    expect(deb).toContain("apt-get install -y --no-install-recommends git ca-certificates; then");
   });
 
   test("a Chainguard org's registry installs the same pinned versions, and an apk: entry overrides one its repositories lack", () => {
     const [fetch, final] = stagesOf({ registry: "cgr.dev/example.com", node: "22-dev" }).map((l) => l.join("\n"));
-    expect(fetch).toContain(`RUN apk add --no-cache ca-certificates=${pinned("ca-certificates")} curl=${pinned("curl")} unzip=${pinned("unzip")} || {`);
-    expect(final).toContain(`RUN apk add --no-cache git=${pinned("git")} ca-certificates=${pinned("ca-certificates")} openssh-client=${pinned("openssh-client")} xz=${pinned("xz")} || {`);
+    expect(fetch).toContain(`RUN ${APK(`ca-certificates=${pinned("ca-certificates")} curl=${pinned("curl")} unzip=${pinned("unzip")}`)} || {`);
+    expect(final).toContain(`RUN ${APK(`git=${pinned("git")} ca-certificates=${pinned("ca-certificates")} openssh-client=${pinned("openssh-client")} xz=${pinned("xz")}`)} || {`);
     const own = productImageDockerfile({ ...spec, base: { registry: "cgr.dev/example.com" }, packages: ["apk:openssl=3.6.5-r4"] });
-    expect(own).toContain(` openssl=3.6.5-r4 || {`);
+    expect(own).toContain(` openssl=3.6.5-r4; then`);
   });
 
   test("a SQL Yodeler image on Chainguard: no fetch stage, the npm prefix and its link made as root", () => {

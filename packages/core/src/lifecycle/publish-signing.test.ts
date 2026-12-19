@@ -554,7 +554,7 @@ describe("the release workflow", () => {
 
   test("one pin table: goreleaser's archive row unpacks the binary, cosign's row is the binary", () => {
     expect(toolInstallLine(TOOL_PINS.goreleaser, "linux/amd64", "/tmp/goreleaser")).toBe(
-      `mkdir -p "/tmp/goreleaser" && curl -fsSL -o "/tmp/goreleaser/goreleaser.tar.gz" ${TOOL_PINS.goreleaser.platforms["linux/amd64"]!.url} && echo "${TOOL_PINS.goreleaser.platforms["linux/amd64"]!.sha256}  /tmp/goreleaser/goreleaser.tar.gz" | sha256sum -c - && tar -xzf "/tmp/goreleaser/goreleaser.tar.gz" -C "/tmp/goreleaser" goreleaser`,
+      `mkdir -p "/tmp/goreleaser" && curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 20 --max-time 600 -o "/tmp/goreleaser/goreleaser.tar.gz" ${TOOL_PINS.goreleaser.platforms["linux/amd64"]!.url} && echo "${TOOL_PINS.goreleaser.platforms["linux/amd64"]!.sha256}  /tmp/goreleaser/goreleaser.tar.gz" | sha256sum -c - && tar -xzf "/tmp/goreleaser/goreleaser.tar.gz" -C "/tmp/goreleaser" goreleaser`,
     );
     expect(toolInstallLine(TOOL_PINS.cosign, "linux/arm64", "/tmp")).toMatch(/cosign-linux-arm64 && echo "[0-9a-f]{64}  \/tmp\/cosign" \| sha256sum -c - && chmod \+x "\/tmp\/cosign"$/);
     expect(() => toolInstallLine(TOOL_PINS.goreleaser, "darwin/arm64", "/tmp")).toThrow(/pinned for linux\/amd64, linux\/arm64/);

@@ -1,6 +1,7 @@
 /** What the `release.publish` targets need of the jobs on GitHub (#4786). */
 import type { ReleasePipelineConfig, ReleaseWorkflowForge, ReleaseWorkflowTarget } from "../release-workflow";
 import type { ReleaseWorkflowFeature } from "./types";
+import { shellRetry } from "../../network-retry";
 
 /** npm trusted publishing needs this npm or later (#4786). */
 export const NPM_TRUSTED_PUBLISHING_MIN = "11.5.1";
@@ -9,10 +10,10 @@ export const NPM_TRUSTED_PUBLISHING_VERSION = "11.19.0";
 
 /**
  * The shell line that installs {@link NPM_TRUSTED_PUBLISHING_VERSION} when the
- * runner's npm is older than {@link NPM_TRUSTED_PUBLISHING_MIN}, and prints the
- * npm in use.
+ * runner's npm is older than {@link NPM_TRUSTED_PUBLISHING_MIN}, tried again
+ * when the install fails (#5671), and prints the npm in use.
  */
-export const NPM_TRUSTED_PUBLISHING_SETUP = `have="$(npm --version)"; if [ "$(printf '%s\\n' "${NPM_TRUSTED_PUBLISHING_MIN}" "$have" | sort -V | head -n1)" != "${NPM_TRUSTED_PUBLISHING_MIN}" ]; then npm install -g npm@${NPM_TRUSTED_PUBLISHING_VERSION}; fi; npm --version`;
+export const NPM_TRUSTED_PUBLISHING_SETUP = `have="$(npm --version)"; if [ "$(printf '%s\\n' "${NPM_TRUSTED_PUBLISHING_MIN}" "$have" | sort -V | head -n1)" != "${NPM_TRUSTED_PUBLISHING_MIN}" ]; then ${shellRetry(`npm install -g npm@${NPM_TRUSTED_PUBLISHING_VERSION}`, { what: "npm install -g npm", wait: 10 })}; fi; npm --version`;
 
 /**
  * What a GitHub release workflow needs for its targets, worked out from them
