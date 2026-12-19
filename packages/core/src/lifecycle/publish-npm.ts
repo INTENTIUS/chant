@@ -73,6 +73,7 @@ import { readPins, unknownPins } from "./release-images";
 import { NPM_STAGE_TAG, PublishTargetError, statusMessage, type PublishContext, type PublishContextBase, type PublishDeps, type PublishItem, type PublishTarget, type StatusAction, type StatusContext } from "./release-publish";
 import { prereleaseOf } from "./release-prerelease";
 import { signingIdentity } from "./publish-signing";
+import { isTransientNetworkError } from "../network-retry";
 
 /** npm's output when a publish could not authenticate. */
 const NPM_AUTH_FAILED = /ENEEDAUTH|E401|need auth/;
@@ -200,6 +201,14 @@ export const NPM_REGISTRY_PROGRESS_MS = 60_000;
 export const NPM_ATTESTATION_WAIT_MS = 120_000;
 /** How many more times the audit runs after npm could not fetch an answer (`FETCH_ERROR`) it needed. */
 export const NPM_AUDIT_FETCH_RETRIES = 3;
+/**
+ * How many times a registry command runs when it fails on the network
+ * (#5671): a view, a dist-tag move, and a publish the registry does not hold
+ * afterwards.
+ */
+export const NPM_NETWORK_TRIES = 4;
+/** What npm prints when the version is on the registry already: after a publish that failed on the network, the earlier try took. */
+const NPM_PUBLISH_CONFLICT = /\bEPUBLISHCONFLICT\b|cannot publish over (?:the )?previously published version/i;
 /** What `npm audit signatures` prints when a registry answer could not be read, which says nothing about a signature. */
 const NPM_AUDIT_FETCH_ERROR = /\bFETCH_ERROR\b/;
 /** What `npm audit signatures` prints when the registry serves no signing keys, so it finds nothing it can audit (#5522). */
@@ -450,9 +459,23 @@ export function npmTarget(decl: NpmPublishDeclaration, deps: PublishDeps): Publi
       throw new PublishTargetError("publish-npm-failed", ctx.redactor.redact(`npm could not be run: ${err instanceof Error ? err.message : String(err)}`), "Install npm, or put it on PATH.");
     }
   };
+  /**
+   * #5671: a command that changes nothing it has not changed already (a
+   * view, a dist-tag move), run again while it fails on the network, with a
+   * growing wait.
+   */
+  const npmAgain = async (ctx: PublishContextBase, args: string[], cwd?: string, env?: NodeJS.ProcessEnv): Promise<{ code: number; output: string[] }> => {
+    let result = await npm(ctx, args, cwd, env);
+    for (let n = 1; result.code !== 0 && n < NPM_NETWORK_TRIES && result.output.some((l) => isTransientNetworkError(l)); n++) {
+      ctx.log(`npm ${args.slice(0, 2).join(" ")} failed on the network: ${npmCause(result.output)}; trying again (${n + 1} of ${NPM_NETWORK_TRIES})`);
+      await sleep(NPM_REGISTRY_POLL_MS * n);
+      result = await npm(ctx, args, cwd, env);
+    }
+    return result;
+  };
   /** Whether the registry already holds the version. A failed lookup reads as no, and the publish that follows says why. */
   const onRegistry = async (ctx: PublishContext, pkg: NpmPackage): Promise<boolean> => {
-    const r = await npm(ctx, ["view", `${pkg.name}@${pkg.version}`, "version", ...(decl.registry ? ["--registry", decl.registry] : [])]);
+    const r = await npmAgain(ctx, ["view", `${pkg.name}@${pkg.version}`, "version", ...(decl.registry ? ["--registry", decl.registry] : [])]);
     return r.code === 0 && r.output.some((l) => l.trim() === pkg.version || l.trim() === JSON.stringify(pkg.version));
   };
   /**
@@ -507,7 +530,7 @@ export function npmTarget(decl: NpmPublishDeclaration, deps: PublishDeps): Publi
    * failure of `npm view` is the registry's error and ends the wait.
    */
   const probe = async (ctx: PublishContext, pkg: NpmPackage): Promise<boolean> => {
-    const r = await npm(ctx, ["view", `${pkg.name}@${pkg.version}`, "version", ...(decl.registry ? ["--registry", decl.registry] : [])]);
+    const r = await npmAgain(ctx, ["view", `${pkg.name}@${pkg.version}`, "version", ...(decl.registry ? ["--registry", decl.registry] : [])]);
     if (r.code === 0) return r.output.some((l) => l.trim() === pkg.version || l.trim() === JSON.stringify(pkg.version));
     if (r.output.some((l) => NPM_VIEW_NOT_YET.test(l))) return false;
     const said = npmCause(r.output);
@@ -624,7 +647,7 @@ export function npmTarget(decl: NpmPublishDeclaration, deps: PublishDeps): Publi
   };
   /** Whether `dist-tags.<tag>` of `name` is `version` yet; a 404 is not yet, any other failure is the registry's error. */
   const tagged = async (ctx: PublishContext, name: string, version: string, tag: string): Promise<boolean> => {
-    const r = await npm(ctx, ["view", name, `dist-tags.${tag}`, ...(decl.registry ? ["--registry", decl.registry] : [])]);
+    const r = await npmAgain(ctx, ["view", name, `dist-tags.${tag}`, ...(decl.registry ? ["--registry", decl.registry] : [])]);
     if (r.code === 0) return r.output.some((l) => l.trim() === version || l.trim() === JSON.stringify(version));
     if (r.output.some((l) => NPM_VIEW_NOT_YET.test(l))) return false;
     const said = npmCause(r.output);
@@ -797,6 +820,24 @@ export function npmTarget(decl: NpmPublishDeclaration, deps: PublishDeps): Publi
         ctx.log(`npm publish ${pkg.path} ${args.slice(2).join(" ")}`);
         let result = await npm(ctx, args);
         for (const line of result.output) ctx.log(`  ${line}`);
+        // #5671: a publish that failed on the network may have taken. Published once the registry holds the version, or
+        // refuses the next try as a version it has; published again only when it holds none.
+        for (let n = 1; result.code !== 0 && n < NPM_NETWORK_TRIES && result.output.some((l) => isTransientNetworkError(l)); n++) {
+          ctx.log(`npm publish of ${item.name} failed on the network: ${npmCause(result.output)}; checking whether the registry took it`);
+          await sleep(NPM_REGISTRY_POLL_MS * n);
+          if (await onRegistry(ctx, pkg)) {
+            ctx.log(`${item.name} is on the registry, so the publish took`);
+            result = { code: 0, output: [] };
+            break;
+          }
+          ctx.log(`${item.name} is not on the registry; publishing again (${n + 1} of ${NPM_NETWORK_TRIES})`);
+          result = await npm(ctx, args);
+          for (const line of result.output) ctx.log(`  ${line}`);
+          if (result.code !== 0 && result.output.some((l) => NPM_PUBLISH_CONFLICT.test(l))) {
+            ctx.log(`the registry holds ${item.name} already, so the try that failed on the network took`);
+            result = { code: 0, output: [] };
+          }
+        }
         if (result.code !== 0) result = await withToken(ctx, pkg, args, result);
         if (result.code !== 0) {
           const done = items.map((i) => i.name);
@@ -825,7 +866,7 @@ export function npmTarget(decl: NpmPublishDeclaration, deps: PublishDeps): Publi
       for (const pkg of pkgs) {
         const args = npmDistTagArgs(decl, pkg.name, pkg.version, tag);
         ctx.log(`npm ${args.join(" ")}`);
-        const result = await npm(ctx, args);
+        const result = await npmAgain(ctx, args);
         for (const line of result.output) ctx.log(`  ${line}`);
         if (result.code !== 0) {
           const moved = items.map((i) => i.name);

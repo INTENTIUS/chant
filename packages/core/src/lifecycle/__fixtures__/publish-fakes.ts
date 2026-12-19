@@ -232,6 +232,11 @@ export function seedFakeNpmRegistry(log: string, registry: FakeNpmRegistry): voi
  *   that accepted a publish but does not serve it yet.
  * - `$FAKE_NPM_INSTALL_ETARGET` (#4244), `<n>`: the first `n` installs fail
  *   with ETARGET.
+ * - `$FAKE_NPM_PUBLISH_DROP` (#5671), `<n>`: the first `n` publishes fail with
+ *   ECONNRESET. With `$FAKE_NPM_PUBLISH_TOOK` the version is kept all the
+ *   same, as a publish whose answer was lost.
+ * - `$FAKE_NPM_TAG_DROP` (#5671), `<n>`: the first `n` dist-tag moves fail with
+ *   ECONNRESET and move nothing.
  */
 export function writeFakeNpm(binDir: string, log: string): string {
   mkdirSync(binDir, { recursive: true });
@@ -262,6 +267,12 @@ if (args[0] === "publish") {
   const { name, version } = JSON.parse(text);
   const p = reg.packages[name] || (reg.packages[name] = { versions: [], distTags: {} });
   if (p.versions.includes(version)) { console.error("npm error 403 You cannot publish over the previously published versions: " + version); process.exit(1); }
+  if (Number(process.env.FAKE_NPM_PUBLISH_DROP || 0) > (reg.publishDrops || 0)) {
+    reg.publishDrops = (reg.publishDrops || 0) + 1;
+    if (process.env.FAKE_NPM_PUBLISH_TOOK) { p.versions.push(version); p.distTags[flag("--tag") || "latest"] = version; if (!p.distTags.latest) p.distTags.latest = version; }
+    save();
+    console.error("npm error code ECONNRESET"); console.error("npm error network aborted"); process.exit(1);
+  }
   p.versions.push(version);
   for (const pair of (process.env.FAKE_NPM_LAG || "").split(",").filter(Boolean)) {
     const eq = pair.lastIndexOf("=");
@@ -305,6 +316,7 @@ if (args[0] === "publish") {
 } else if (args[0] === "dist-tag" && args[1] === "add") {
   const [name, version] = split(args[2]);
   if (process.env.FAKE_NPM_FAIL_TAG && name.includes(process.env.FAKE_NPM_FAIL_TAG)) { console.error("npm error 403 Forbidden - no permission to change dist-tags"); process.exit(1); }
+  if (Number(process.env.FAKE_NPM_TAG_DROP || 0) > (reg.tagDrops || 0)) { reg.tagDrops = (reg.tagDrops || 0) + 1; save(); console.error("npm error code ECONNRESET"); console.error("npm error network aborted"); process.exit(1); }
   const p = reg.packages[name];
   if (!p || !p.versions.includes(version)) { console.error("npm error 404 " + args[2] + " is not in the npm registry"); process.exit(1); }
   p.distTags[args[3]] = version;

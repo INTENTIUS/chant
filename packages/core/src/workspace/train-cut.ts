@@ -47,6 +47,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { retrySync } from "../network-retry";
 import { runToStderr, tailLines } from "./train-shell";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -631,7 +632,8 @@ export async function cutTrain(q: TrainCutRun): Promise<TrainCutOutcome> {
   }
   const refs = [...Object.values(tags), trainTag].map((t) => `refs/tags/${t}`);
   try {
-    git(top, ["push", "--atomic", q.remote ?? "origin", ...refs]);
+    // #5671: the same tags at the same commits are pushed once however often they are sent, so a push that failed on the network goes again.
+    retrySync(() => git(top, ["push", "--atomic", q.remote ?? "origin", ...refs]), { what: "pushing the train's tags" });
   } catch (err) {
     throw new TrainCutError("train-tags-not-pushed", `the train ${record.id} was recorded, and pushing its tags failed: ${err instanceof Error ? (err as { stderr?: string }).stderr?.toString().trim() || err.message : String(err)}`, `Push them by hand: git push --atomic ${q.remote ?? "origin"} ${refs.join(" ")}`);
   }

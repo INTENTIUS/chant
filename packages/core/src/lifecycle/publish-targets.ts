@@ -50,17 +50,33 @@ import type { PublishDeclaration } from "./publish-declaration";
 import { PublishTargetError, type PublishContextBase, type PublishDeps, type PublishFetch, type PublishTarget } from "./release-publish";
 import type { Release, ReleaseArtifact } from "./release-store";
 import { sortedJsonReplacer } from "../utils";
+import { retryingFetch } from "../network-retry";
+
+/**
+ * The HTTP client a target gets when none is injected (#5671): the global
+ * `fetch`, sending an idempotent request (GET, HEAD, PUT, DELETE) again when
+ * the connection drops or the server answers 408, 429 or 5xx. A POST, such
+ * as a forge's asset upload, is sent once, and a dropped connection on it is
+ * an error that names the request. The `oci` target has its own tries
+ * (#4877) and gets the plain `fetch`.
+ */
+export function defaultPublishFetch(o: { sleep?: (ms: number) => Promise<void>; log?: (line: string) => void } = {}): PublishFetch {
+  const plain: PublishFetch = (url, init) => fetch(url, init as RequestInit);
+  return retryingFetch(plain, o);
+}
 
 /** Make each declaration a target, in the order declared. */
-export async function createPublishTargets(decls: readonly PublishDeclaration[], deps: PublishDeps = {}): Promise<PublishTarget[]> {
+export async function createPublishTargets(decls: readonly PublishDeclaration[], given: PublishDeps = {}): Promise<PublishTarget[]> {
   const out: PublishTarget[] = [];
+  // #5671: an injected fetch (a test's) is used as it is.
+  const deps: PublishDeps = given.fetch ? given : { ...given, fetch: defaultPublishFetch(given.sleep ? { sleep: given.sleep } : {}) };
   for (const d of decls) {
     switch (d.type) {
       case "npm":
         out.push((await import("./publish-npm")).npmTarget(d, deps));
         break;
       case "oci":
-        out.push((await import("./publish-oci")).ociTarget(d, deps));
+        out.push((await import("./publish-oci")).ociTarget(d, given));
         break;
       case "forge":
         out.push((await import("./publish-forge")).forgeTarget(d, deps));

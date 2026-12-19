@@ -666,14 +666,52 @@ describe("SBOMs and provenance (#4049)", () => {
       expect(installs(log)).toBe(1);
     });
 
-    test("a registry error that is not a 404 ends the wait with npm's error, before any install (#4271)", async () => {
+    test("a registry error that is not a 404 ends the wait with npm's error once its tries are spent, before any install (#4271, #5671)", async () => {
       const { log, deps, ctx, d, sleeps } = lagged({ FAKE_NPM_VIEW_ERROR: "@acme/cli" });
       const [target] = await createPublishTargets([d], deps);
       const err = await refused(target!.reveal(ctx, await target!.stage(ctx)));
       expect(err.code).toBe("publish-npm-registry-failed");
       expect(err.message).toBe("npm view @acme/cli@1.0.0 exited 1 while the reveal waited for the registry to serve it, so nothing was audited: code E500: 500 Internal Server Error - GET https://registry.example/@acme/cli");
-      expect(sleeps).toEqual([]);
+      // A 500 is the server's, so the view runs four times in all, with a growing wait.
+      expect(sleeps).toEqual([10_000, 20_000, 30_000]);
       expect(installs(log)).toBe(0);
+    });
+
+    test("a publish that failed on the network and did not take is published again (#5671)", async () => {
+      const { log, deps, ctx, d, sleeps } = lagged({ FAKE_NPM_PUBLISH_DROP: "1" });
+      const [target] = await createPublishTargets([d], deps);
+      await target!.reveal(ctx, await target!.stage(ctx));
+      expect(readFileSync(log, "utf-8").split("\n").filter((l) => l.includes(`"args":["publish"`))).toHaveLength(3);
+      expect(sleeps).toEqual([10_000]);
+      expect(ctx.lines.join("\n")).toContain("npm publish of @acme/core@1.0.0 failed on the network: code ECONNRESET");
+      expect(ctx.lines.join("\n")).toContain("@acme/core@1.0.0 is not on the registry; publishing again (2 of 4)");
+      expect(installs(log)).toBe(1);
+    });
+
+    test("a publish whose answer was lost and that took is not published again (#5671)", async () => {
+      const { log, deps, ctx, d } = lagged({ FAKE_NPM_PUBLISH_DROP: "1", FAKE_NPM_PUBLISH_TOOK: "1" });
+      const [target] = await createPublishTargets([d], deps);
+      await target!.reveal(ctx, await target!.stage(ctx));
+      expect(readFileSync(log, "utf-8").split("\n").filter((l) => l.includes(`"args":["publish"`))).toHaveLength(2);
+      expect(ctx.lines.join("\n")).toContain("@acme/core@1.0.0 is on the registry, so the publish took");
+    });
+
+    test("a dist-tag move that failed on the network moves again (#5671)", async () => {
+      const { log, deps, ctx, sleeps } = lagged({ FAKE_NPM_TAG_DROP: "1" });
+      const [target] = await createPublishTargets([decl({ type: "npm", packages: ["core", "cli"] })], deps);
+      await target!.reveal(ctx, await target!.stage(ctx));
+      expect(readFileSync(log, "utf-8").split("\n").filter((l) => l.includes(`"args":["dist-tag"`))).toHaveLength(3);
+      expect(sleeps[0]).toBe(10_000);
+      expect(readFakeNpmRegistry(log).packages["@acme/core"]!.distTags.latest).toBe("1.0.0");
+    });
+
+    test("a publish that keeps failing on the network names the package after its tries (#5671)", async () => {
+      const { log, deps, ctx, d } = lagged({ FAKE_NPM_PUBLISH_DROP: "9" });
+      const [target] = await createPublishTargets([d], deps);
+      const err = await refused(target!.stage(ctx));
+      expect(err.code).toBe("publish-npm-failed");
+      expect(err.message).toMatch(/^npm publish of @acme\/core@1\.0\.0 exited 1, before any package was published: .*ECONNRESET/);
+      expect(readFileSync(log, "utf-8").split("\n").filter((l) => l.includes(`"args":["publish"`))).toHaveLength(4);
     });
 
     test("with registryWait declared, a version never served: the wait ends with an error naming it, before any install", async () => {

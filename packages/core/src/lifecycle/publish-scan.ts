@@ -58,6 +58,7 @@ import type { Redactor } from "./publish-credentials";
 import { sortedJsonReplacer } from "../utils";
 import { NEXT_RELEASE } from "../release-floors";
 import { PublishTargetError, type PublishContext, type PublishTarget } from "./release-publish";
+import { retryAsync } from "../network-retry";
 
 /**
  * The first chant whose release publish scans before the stage (#5446):
@@ -296,7 +297,8 @@ export function toolReleaseScanner(env: NodeJS.ProcessEnv, opts: { tool?: Scanne
         writeFileSync(file, sbom.bytes);
         let stdout: string;
         try {
-          ({ stdout } = await run(bin, scannerArgs(tool, file, db), { env: scannerEnv(tool, env, db), maxBuffer: 64 * 1024 * 1024 }));
+          // #5671: with no db, the scanner downloads its database first; a scan that failed on the network runs again.
+          ({ stdout } = await retryAsync(() => run(bin, scannerArgs(tool, file, db), { env: scannerEnv(tool, env, db), maxBuffer: 64 * 1024 * 1024 }), { what: `${tool} scan` }));
         } catch (err) {
           throw new PublishTargetError("publish-scan-tool-failed", `${tool} could not scan the SBOM: ${tail(err)}`, db === null ? `${tool} downloads its database on first use: let the job reach it, or set release.scan.db to a directory that holds one.` : `Check that ${db} holds a ${tool} database.`);
         }
