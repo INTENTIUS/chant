@@ -20,6 +20,8 @@ import { auditConfigExemptions } from "./gcp/audit-config-exemptions";
 import { encryptionConfiguration } from "./gcp/encryption-configuration";
 import { nodePoolCloudPlatformScope } from "./gcp/node-pool-cloud-platform-scope";
 import { orgPolicyDefinesRules } from "./gcp/org-policy-defines-rules";
+import { orgPolicyNotEnforced } from "./gcp/org-policy-not-enforced";
+import { auditConfigCaptures } from "./gcp/audit-config-captures";
 
 export {
   kmsCryptoKeyRotation,
@@ -38,6 +40,8 @@ export {
   encryptionConfiguration,
   nodePoolCloudPlatformScope,
   orgPolicyDefinesRules,
+  orgPolicyNotEnforced,
+  auditConfigCaptures,
 };
 
 export const gcpRules: readonly RuleDescription[] = [
@@ -57,4 +61,6 @@ export const gcpRules: readonly RuleDescription[] = [
   encryptionConfiguration,
   nodePoolCloudPlatformScope,
   orgPolicyDefinesRules,
+  orgPolicyNotEnforced,
+  auditConfigCaptures,
 ];

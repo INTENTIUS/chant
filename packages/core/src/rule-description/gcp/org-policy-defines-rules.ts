@@ -11,22 +11,13 @@
  * TF411, the Terraform port, also accepts inheritance and a dry run and is its
  * own description, `org-policy-has-rules.ts`.
  */
-import { describeRule, type Condition } from "../../rule-description";
-
-const NESTED: Condition = { any: [{ attr: "inner", op: "is_object" }, { attr: "inner", op: "is_list" }] };
-const FLAT: Condition = { not: NESTED };
+import { describeRule } from "../../rule-description";
+import { BODY_ATTRS, FLAT, NESTED, RESETS } from "./org-policy-body";
 
 export const orgPolicyDefinesRules = describeRule({
   key: "gcp/org-policy-defines-rules",
   cloud: "gcp",
-  when: {
-    not: {
-      any: [
-        { all: [NESTED, { attr: "innerReset", op: "is_true" }] },
-        { all: [FLAT, { attr: "reset", op: "is_true" }] },
-      ],
-    },
-  },
+  when: { not: RESETS },
   require: {
     any: [
       { all: [NESTED, { attr: "innerRules", op: "is_list" }, { attr: "innerRules", op: "is_not_empty" }] },
@@ -41,7 +32,7 @@ export const orgPolicyDefinesRules = describeRule({
       resources: [
         {
           type: "OrgPolicyPolicy",
-          attrs: { inner: "spec", innerReset: "spec.reset", innerRules: "spec.rules", reset: "reset", rules: "rules" },
+          attrs: { ...BODY_ATTRS },
         },
       ],
       unknown: "pass",

@@ -299,8 +299,8 @@ export interface TerraformFace {
   when?: Condition;
   /**
    * Chant rules this face ports that are not faces of this description,
-   * because they stay hand-written in their own format (WGC501) or are built
-   * from another description with a different condition (WGC101). The lineage
+   * because they stay hand-written in their own format or are built from
+   * another description with a different condition (WGC101). The lineage
    * credits them after the template faces' ids.
    */
   ports?: string[];

@@ -1,7 +1,7 @@
 /**
  * An Organization Policy whose unconditional rule turns its constraint off:
- * TF410 (Terraform, gcp set), a port of WGC501, which stays hand-written in
- * Config Connector.
+ * TF410 (Terraform, gcp set), a port of WGC501, which has its own
+ * description (`org-policy-not-enforced.ts`).
  *
  * WGC501 flags `reset: true` and any rule with `enforce` false. In Terraform
  * the condition is narrower, so a safe policy does not fire:
