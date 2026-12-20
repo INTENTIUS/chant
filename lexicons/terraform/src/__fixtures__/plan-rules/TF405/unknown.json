@@ -17,8 +17,19 @@
         ],
         "before": null,
         "after": {
-          "name": "allow-web",
-          "network": "default"
+          "name": "rule",
+          "network": "default",
+          "allow": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "deny": [],
+          "disabled": null,
+          "direction": "INGRESS"
         },
         "after_unknown": {
           "id": true,
@@ -27,6 +38,211 @@
         "before_sensitive": false,
         "after_sensitive": {}
       }
+    },
+    {
+      "address": "google_compute_firewall.egress",
+      "mode": "managed",
+      "type": "google_compute_firewall",
+      "name": "egress",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "egress",
+          "network": "default",
+          "source_ranges": [
+            "0.0.0.0/0"
+          ],
+          "allow": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "deny": [],
+          "disabled": null,
+          "direction": "EGRESS"
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_compute_firewall.deny",
+      "mode": "managed",
+      "type": "google_compute_firewall",
+      "name": "deny",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "deny",
+          "network": "default",
+          "source_ranges": [
+            "0.0.0.0/0"
+          ],
+          "allow": [],
+          "deny": [
+            {
+              "protocol": "all",
+              "ports": []
+            }
+          ],
+          "disabled": null
+        },
+        "after_unknown": {
+          "id": true,
+          "direction": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_compute_firewall.disabled",
+      "mode": "managed",
+      "type": "google_compute_firewall",
+      "name": "disabled",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "disabled",
+          "network": "default",
+          "source_ranges": [
+            "0.0.0.0/0"
+          ],
+          "allow": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "deny": [],
+          "disabled": true
+        },
+        "after_unknown": {
+          "id": true,
+          "direction": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
     }
-  ]
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_compute_firewall.rule",
+          "mode": "managed",
+          "type": "google_compute_firewall",
+          "name": "rule",
+          "provider_config_key": "google",
+          "expressions": {
+            "name": {
+              "constant_value": "rule"
+            },
+            "network": {
+              "constant_value": "default"
+            },
+            "source_ranges": {
+              "constant_value": [
+                "x"
+              ]
+            },
+            "direction": {
+              "constant_value": "INGRESS"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_compute_firewall.egress",
+          "mode": "managed",
+          "type": "google_compute_firewall",
+          "name": "egress",
+          "provider_config_key": "google",
+          "expressions": {
+            "name": {
+              "constant_value": "egress"
+            },
+            "network": {
+              "constant_value": "default"
+            },
+            "source_ranges": {
+              "constant_value": [
+                "x"
+              ]
+            },
+            "direction": {
+              "constant_value": "EGRESS"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_compute_firewall.deny",
+          "mode": "managed",
+          "type": "google_compute_firewall",
+          "name": "deny",
+          "provider_config_key": "google",
+          "expressions": {
+            "name": {
+              "constant_value": "deny"
+            },
+            "network": {
+              "constant_value": "default"
+            },
+            "source_ranges": {
+              "constant_value": [
+                "x"
+              ]
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_compute_firewall.disabled",
+          "mode": "managed",
+          "type": "google_compute_firewall",
+          "name": "disabled",
+          "provider_config_key": "google",
+          "expressions": {
+            "name": {
+              "constant_value": "disabled"
+            },
+            "network": {
+              "constant_value": "default"
+            },
+            "source_ranges": {
+              "constant_value": [
+                "x"
+              ]
+            },
+            "disabled": {
+              "constant_value": true
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
 }
