@@ -41,7 +41,7 @@ export const webAppHttpsOnly = describeRule({
         tier: "merge-worthy",
         category: "security",
         title: "Web or function app does not require HTTPS",
-        remediation: "Set `https_only = true` on the app. The provider default is `false`.",
+        remediation: "Set `https_only = true` on the app (`false` unless set).",
         authority: [AZ_SEC],
         relation: "equivalent",
       },

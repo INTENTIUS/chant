@@ -46,7 +46,7 @@ export const storageAccountPublicBlobAccess = describeRule({
         tier: "merge-worthy",
         category: "security",
         title: "Storage account allows public blob access",
-        remediation: "Set `allow_nested_items_to_be_public = false` on the `azurerm_storage_account`. The provider default is `false`.",
+        remediation: "Set `allow_nested_items_to_be_public = false` on the `azurerm_storage_account` (`false` unless set).",
         authority: [AZ_SEC],
         relation: "equivalent",
       },

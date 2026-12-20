@@ -61,7 +61,7 @@ export const firewallOpenSource = describeRule({
       catalog: {
         tier: "merge-worthy",
         category: "security",
-        title: "Compute firewall source range is 0.0.0.0/0",
+        title: "Compute firewall source range allows any address",
         remediation: "Restrict `source_ranges` on the `google_compute_firewall` to known sources. Egress rules, deny rules and disabled rules are not judged.",
         authority: [GCP_SEC],
         relation: "equivalent",

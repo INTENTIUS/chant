@@ -45,8 +45,8 @@ export const webAppMinTls = describeRule({
       catalog: {
         tier: "merge-worthy",
         category: "security",
-        title: "Web or function app allows TLS older than 1.2",
-        remediation: "Set `site_config { minimum_tls_version = \"1.2\" }` on the app. The provider default is `1.2`.",
+        title: "Outdated TLS versions allowed on a web or function app",
+        remediation: "Set `site_config { minimum_tls_version = \"1.2\" }` on the app (`1.2` unless set).",
         authority: [AZ_SEC],
         relation: "equivalent",
       },

@@ -632,21 +632,21 @@ evaluator in `packages/core/src/rule-description.ts`.
 | `types` | How a Terraform source value converts, such as `bool` for a `"true"` string. |
 | `faces` | One entry per format with the rule's id, level and message, and the resource types and attribute paths in that format. |
 
-Operators take Checkov's names, such as `equals`, `not_within` or
-`greater_than`, plus `truthy` and `falsy`. Over lists: `contains_item` (an
-element equals the value), `intersects` and `not_intersects` (shares an element
-with the value), `subset` and `not_subset`. Over lengths: `length_greater_than`,
-`length_less_than_or_equal`, `number_of_words_equals` and
-`number_of_words_not_equals`. `all`, `any` and `not` combine them; `some`,
-`every` and `none` range over a nested list. A path is a dotted string,
+The comparisons take Checkov's names, such as `equals`, `not_within` or
+`greater_than`, plus `truthy` and `falsy`. The list operators are `contains_item`
+(an element equals the value), `intersects` and `not_intersects` (the list
+shares an element with the value), `subset` and `not_subset`. The length
+operators are `length_greater_than`, `length_less_than_or_equal`,
+`number_of_words_equals` and `number_of_words_not_equals`. `all`, `any` and
+`not` combine conditions. `some`, `every` and `none` range over a nested list. A path is a dotted string,
 `{ list, attrs }` for a nested list, or `{ self: true, attrs }` when the
 resource itself is the subject.
 
 A message is a string or a function of `MessageArgs`. A string replaces
 `{name}`, `{index}` and, in a template format, `{type}` (the resource type
-judged). A function reads `value(attr)` and `present(attr)`, which is true
-when the attribute is set, to a value or to an expression the format does not
-evaluate.
+judged). A function reads `value(attr)`, and `present(attr)`, which is true
+when the attribute is set even if its value is an expression the format does
+not evaluate.
 
 A value the check cannot read, such as a CloudFormation `Ref`, a
 `var.` reference or a plan value known only after apply, is unknown. The
@@ -746,9 +746,10 @@ its set through a `SetRule` entry in
 `lexicons/terraform/src/lint/set-rules-<cloud>.ts`: `id`, `set`,
 `description`, `level`, the chant rules it `ports`, and its `catalog`.
 `rule-sets.ts` adds it to the set and builds its catalog entry and lineage
-from the entry. Steps 2 to 5 above still apply: a source check with
-`auditOptIn` and `ruleSet`, a plan policy exported from `plan-rules/<cloud>`
-under the same id, the six fixtures, and a docs section.
+from the entry. Steps 2 to 5 above still apply. The source check carries
+`auditOptIn` and `ruleSet`, the plan policy is exported from
+`plan-rules/<cloud>` under the same id, and the rule has six fixtures and a
+docs section.
 `lexicons/terraform/src/described/rule-sets.test.ts` checks that each set is
 exactly its source checks and its plan exports, and that every set rule has
 its six fixtures.

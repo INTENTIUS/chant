@@ -38,7 +38,7 @@ export const aksRbac = describeRule({
         tier: "report-only",
         category: "best-practice",
         title: "AKS cluster has Kubernetes RBAC turned off",
-        remediation: "Set `role_based_access_control_enabled = true` on the `azurerm_kubernetes_cluster`. The provider default is `true`.",
+        remediation: "Set `role_based_access_control_enabled = true` on the `azurerm_kubernetes_cluster` (`true` unless set).",
         relation: "equivalent",
       },
     },

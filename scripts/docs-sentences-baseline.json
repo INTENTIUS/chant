@@ -584,7 +584,7 @@
   "repetition/near-duplicate": 33,
   "claude/contrast-tail": 3,
   "claude-technical-vocabulary": 1,
-  "anaphora/repeated-opening": 11,
+  "anaphora/repeated-opening": 12,
   "discourse/punchy-fragments": 17,
   "claude/colon-reveal": 3,
   "claude/figurative-suffixes": 3

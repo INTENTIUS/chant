@@ -38,7 +38,7 @@ export const containerRegistryAdmin = describeRule({
         tier: "merge-worthy",
         category: "security",
         title: "Container registry has the admin user enabled",
-        remediation: "Set `admin_enabled = false` on the `azurerm_container_registry` and use Microsoft Entra ID or a service principal. The provider default is `false`.",
+        remediation: "Set `admin_enabled = false` on the `azurerm_container_registry` and use Microsoft Entra ID or a service principal (`false` unless set).",
         authority: [AZ_SEC],
         relation: "equivalent",
       },

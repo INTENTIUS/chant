@@ -41,7 +41,7 @@ export const sqlAuthorizedNetworkOpen = describeRule({
       catalog: {
         tier: "merge-worthy",
         category: "security",
-        title: "Cloud SQL authorized network is 0.0.0.0/0",
+        title: "Cloud SQL authorized network allows any address",
         remediation: "Restrict `settings.ip_configuration.authorized_networks` to known sources, or reach the instance through private IP or the Cloud SQL Auth Proxy.",
         authority: [GCP_SEC],
         relation: "equivalent",

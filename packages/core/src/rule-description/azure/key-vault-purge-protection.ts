@@ -38,7 +38,7 @@ export const keyVaultPurgeProtection = describeRule({
         tier: "report-only",
         category: "best-practice",
         title: "Key Vault purge protection not enabled",
-        remediation: "Set `purge_protection_enabled = true` on the `azurerm_key_vault`. The provider default is `false`.",
+        remediation: "Set `purge_protection_enabled = true` on the `azurerm_key_vault` (`false` unless set).",
         relation: "equivalent",
       },
     },

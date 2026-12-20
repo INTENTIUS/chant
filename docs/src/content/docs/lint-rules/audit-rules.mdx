@@ -3565,7 +3565,7 @@ Move the function to a runtime AWS still supports.
 
 **Key Vault purge protection not enabled** (report-only · guidance)
 
-Set `purge_protection_enabled = true` on the `azurerm_key_vault`. The provider default is `false`.
+Set `purge_protection_enabled = true` on the `azurerm_key_vault` (`false` unless set).
 
 | | |
 |---|---|
@@ -3575,7 +3575,7 @@ Set `purge_protection_enabled = true` on the `azurerm_key_vault`. The provider d
 
 **Storage account allows public blob access** (merge-worthy · guidance)
 
-Set `allow_nested_items_to_be_public = false` on the `azurerm_storage_account`. The provider default is `false`.
+Set `allow_nested_items_to_be_public = false` on the `azurerm_storage_account` (`false` unless set).
 
 | | |
 |---|---|
@@ -3596,7 +3596,7 @@ Add `identity \{ type = "SystemAssigned" }` to the app, so it reaches other Azur
 
 **Web or function app does not require HTTPS** (merge-worthy · guidance)
 
-Set `https_only = true` on the app. The provider default is `false`.
+Set `https_only = true` on the app (`false` unless set).
 
 | | |
 |---|---|
@@ -3605,9 +3605,9 @@ Set `https_only = true` on the app. The provider default is `false`.
 
 ### TF304
 
-**Web or function app allows TLS older than 1.2** (merge-worthy · guidance)
+**Outdated TLS versions allowed on a web or function app** (merge-worthy · guidance)
 
-Set `site_config \{ minimum_tls_version = "1.2" }` on the app. The provider default is `1.2`.
+Set `site_config \{ minimum_tls_version = "1.2" }` on the app (`1.2` unless set).
 
 | | |
 |---|---|
@@ -3618,7 +3618,7 @@ Set `site_config \{ minimum_tls_version = "1.2" }` on the app. The provider defa
 
 **AKS cluster has Kubernetes RBAC turned off** (report-only · guidance)
 
-Set `role_based_access_control_enabled = true` on the `azurerm_kubernetes_cluster`. The provider default is `true`.
+Set `role_based_access_control_enabled = true` on the `azurerm_kubernetes_cluster` (`true` unless set).
 
 | | |
 |---|---|
@@ -3638,7 +3638,7 @@ Set `network_profile \{ network_policy = "calico" }` (or `azure` or `cilium`) on
 
 **Container registry has the admin user enabled** (merge-worthy · guidance)
 
-Set `admin_enabled = false` on the `azurerm_container_registry` and use Microsoft Entra ID or a service principal. The provider default is `false`.
+Set `admin_enabled = false` on the `azurerm_container_registry` and use Microsoft Entra ID or a service principal (`false` unless set).
 
 | | |
 |---|---|
@@ -3720,7 +3720,7 @@ Set `rotation_period` on the `google_kms_crypto_key`, such as `"7776000s"` (90 d
 
 ### TF401
 
-**Cloud SQL authorized network is 0.0.0.0/0** (merge-worthy · guidance)
+**Cloud SQL authorized network allows any address** (merge-worthy · guidance)
 
 Restrict `settings.ip_configuration.authorized_networks` to known sources, or reach the instance through private IP or the Cloud SQL Auth Proxy.
 
@@ -3762,7 +3762,7 @@ Set `settings.backup_configuration.enabled = true` on the `google_sql_database_i
 
 ### TF405
 
-**Compute firewall source range is 0.0.0.0/0** (merge-worthy · guidance)
+**Compute firewall source range allows any address** (merge-worthy · guidance)
 
 Restrict `source_ranges` on the `google_compute_firewall` to known sources. Egress rules, deny rules and disabled rules are not judged.
 
