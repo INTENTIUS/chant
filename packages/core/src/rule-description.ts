@@ -181,6 +181,14 @@ export interface TerraformShape extends Shape {
    * and with `tail` in place of the face's own when given.
    */
   absent?: Record<string, { why: string; tail?: string }>;
+  /**
+   * Attributes of the description that are nested blocks, not attributes. A
+   * plan writes a block the configuration does not have as `[]`, and a list
+   * attribute set to `[]` the same way, so the plan cannot say which this is:
+   * the description does. The plan face reads an empty list at a path ending
+   * in a listed attribute as absent. Default off: an empty list is a value.
+   */
+  blocks?: string[];
 }
 
 /** The catalog half of a Terraform rule in a rule set: what `chant audit` shows for it. */
@@ -685,6 +693,11 @@ export function validate(d: RuleDescription): void {
         const p = where[l];
         if (p === undefined || typeof p === "string") throw new Error(`rule description ${d.key}: ${format} ${shape.type} has no list path for "${l}"`);
       }
+    }
+  }
+  for (const s of d.faces.terraform?.resources ?? []) {
+    for (const b of s.blocks ?? []) {
+      if (typeof s.attrs[b] !== "string") throw new Error(`rule description ${d.key}: terraform ${s.type} lists "${b}" in blocks, which has no path in attrs`);
     }
   }
   const tf = d.faces.terraform;

@@ -14,6 +14,12 @@
  * otherwise) with a message that starts `Not determined at plan time:`. A
  * rule that cannot see the value does not pass.
  *
+ * An absent nested block is `[]` in a plan, as is a list attribute set to
+ * `[]`, and nothing in a plan tells them apart. A shape lists the attributes
+ * that are blocks in `blocks`; an empty list there reads as absent. An
+ * attribute not listed keeps `[]` as its value. A path that passes through an
+ * empty list is absent either way.
+ *
  * Nested blocks are lists in a plan (`settings[0].ip_configuration[0]`): a
  * single nested block is stepped into at index 0, and a list attribute is
  * walked by index with its length taken from the raw plan, so a partly
@@ -85,7 +91,8 @@ function planScope(r: ResourceChange, base: At, attrs: AttrMap, shape: Terraform
       const w = walk(base, where);
       if (w.kind !== "at") return w;
       if (!r.isKnown(w.at.steps)) return { kind: "unknown", why: `\`${show(w.at.steps)}\` is known only after apply` };
-      if (w.at.after === null || w.at.after === undefined) return element ? { kind: "absent" } : withDefault({ kind: "absent" }, shape.defaults, name);
+      const emptyBlock = shape.blocks?.includes(name) === true && Array.isArray(w.at.after) && w.at.after.length === 0;
+      if (w.at.after === null || w.at.after === undefined || emptyBlock) return element ? { kind: "absent" } : withDefault({ kind: "absent" }, shape.defaults, name);
       return { kind: "value", value: w.at.after };
     },
     list(name): ListRead {
