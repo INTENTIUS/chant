@@ -1,6 +1,7 @@
 /**
  * The gcp rule set over a plan (#5679): every Terraform rule in the `gcp` set
- * as a plan policy, built from its rule description.
+ * as a plan policy, built from its rule description or written by hand
+ * (`../hand-written/`).
  *
  * ```ts
  * // policy/gcp.ts
@@ -9,6 +10,7 @@
  */
 import { kmsCryptoKeyRotation, sqlAuthorizedNetworkOpen, uniformBucketLevelAccess, bucketVersioning, sqlBackupEnabled, firewallOpenSource, gkeWorkloadIdentity } from "@intentius/chant/rule-description/gcp";
 import { terraformPlanRule } from "../described/plan";
+export { TF407 } from "../hand-written/public-iam";
 
 export const TF400 = terraformPlanRule(kmsCryptoKeyRotation, "TF400");
 export const TF401 = terraformPlanRule(sqlAuthorizedNetworkOpen, "TF401");

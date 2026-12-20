@@ -71,6 +71,7 @@ import { tf403 } from "./tf403";
 import { tf404 } from "./tf404";
 import { tf405 } from "./tf405";
 import { tf406 } from "./tf406";
+import { tf407 } from "./tf407";
 
 export const postSynthChecks: PostSynthCheck[] = [
   tf001,
@@ -144,4 +145,5 @@ export const postSynthChecks: PostSynthCheck[] = [
   tf404,
   tf405,
   tf406,
+  tf407,
 ];
