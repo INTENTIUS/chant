@@ -180,8 +180,8 @@ export interface LintConfig {
    * suppressed (it never runs the severity-override gauntlet in the first
    * place), but an explicit `rules` entry for it always wins and re-enables
    * it regardless of the active preset, see `resolvePresetIds`/
-   * `applyConfiguredPreset` below. Unset, or naming a preset the lexicon
-   * does not export, falls back to `"recommended"`. A lexicon that ships no
+   * `applyConfiguredPreset` below. Unset, it is `"recommended"`; naming a
+   * preset the lexicon does not export is an error. A lexicon that ships no
    * presets at all is unaffected by this field, same as today. Names joined
    * with `+` (`"recommended+aws"`, chant #5679) select the union of those
    * presets; `chant audit` also reads them to turn on rule-set checks.
@@ -591,32 +591,40 @@ export interface PostSynthPresetResult {
  * `applyConfiguredPreset` below becomes a no-op (every rule reports, exactly
  * today's behavior for a lexicon this feature doesn't touch).
  *
- * An unrecognized preset name (a typo, or a name the lexicon doesn't define)
- * also returns `undefined` rather than an empty set. Falling back to
- * unfiltered is the safe failure direction; silently reporting nothing would
- * not be.
+ * An unrecognized preset name, alone or as one part of a `+` union, throws an
+ * error naming the bad name, the lexicon and the names it has. It never
+ * widens what runs. A lexicon with no presets ignores the name (`undefined`).
  */
 export function resolvePresetIds(
   presets: Record<string, string[]> | undefined,
   presetName: string,
+  lexicon = "the lexicon",
 ): Set<string> | undefined {
-  // `"recommended+aws"` (chant #5679): the union of the named presets. Any
-  // unknown part makes the whole name unknown, the same safe direction.
-  const names = presetName.split("+").map((n) => n.trim());
+  if (!presets) return undefined;
+  const bad = unknownPresetNames(presets, presetName);
+  if (bad.length > 0) throw new Error(unknownPresetMessage(presets, bad, lexicon));
   const out = new Set<string>();
-  for (const name of names) {
-    const ids = presets?.[name];
-    if (!ids) return undefined;
-    for (const id of ids) out.add(id);
+  for (const name of presetName.split("+").map((n) => n.trim())) {
+    for (const id of presets[name]!) out.add(id);
   }
   return out;
+}
+
+/** The parts of a (possibly `+`-joined) preset name that `presets` does not define. */
+export function unknownPresetNames(presets: Record<string, string[]>, presetName: string): string[] {
+  return presetName.split("+").map((n) => n.trim()).filter((n) => !Object.prototype.hasOwnProperty.call(presets, n));
+}
+
+/** The error for an unknown preset name: the bad name(s), the lexicon, and the names it has. */
+export function unknownPresetMessage(presets: Record<string, string[]>, bad: string[], lexicon: string): string {
+  const names = bad.map((n) => `"${n}"`).join(", ");
+  return `lint.presets.${lexicon}: unknown preset ${names} for lexicon "${lexicon}". Its presets are: ${Object.keys(presets).join(", ")}. Join names with "+" to combine them.`;
 }
 
 /**
  * Filter post-synth diagnostics down to an active preset's ids (chant
  * #2113). `presetIds` is `resolvePresetIds`'s output. `undefined` disables
- * filtering entirely (a lexicon with no presets, or an unresolved preset
- * name), matching tflint's own precedence chain (`--only` / rule config,
+ * filtering entirely (a lexicon with no presets), matching tflint's own precedence chain (`--only` / rule config,
  * then preset, then `disabled_by_default`, `tflint-ruleset-terraform`'s
  * config docs): an explicit `lint.rules` entry for a check id always keeps
  * that id's findings, whether or not the active preset includes it, so a

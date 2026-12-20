@@ -9,6 +9,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
 import { auditFiles, describeSkip, type AuditSkip, type AuditInput, type AuditFinding, type ChecksProvider, type SuppressionStats } from "../../audit/core";
 import { AUDIT_LEXICONS, classifyFiles, loadAuditPlugins, unclaimedFiles, walkCandidates, type CandidateWalk, type DetectPlugin, type RepoFile, type UnclaimedFile } from "../../audit/discover";
+import { unknownPresetMessage, unknownPresetNames } from "../../lint/config";
 import { RULE_CATALOG, resolveAuditCatalog, type RuleMeta } from "../../audit/catalog";
 import { findingIdentities, IDENTITY_FINGERPRINT_KEY } from "../../audit/identity";
 import { applyRulePreset, presetSummary, type RulePreset } from "../../audit/pull-request-preset";
@@ -207,6 +208,35 @@ export function readEnabledSets(path: string): Map<string, Set<string>> {
     // an unreadable config turns nothing on
   }
   return enabled;
+}
+
+/**
+ * The error for a `lint.presets` name that an installed lexicon does not
+ * define, alone or as one part of a `+` union. A lexicon that ships no presets
+ * accepts any name, as `chant lint` does; a lexicon that is not installed is
+ * not checked.
+ */
+export function unknownConfiguredPresets(path: string, plugins: readonly DetectPlugin[]): string | undefined {
+  for (const [lexicon, names] of readConfiguredPresetNames(path)) {
+    const presets = plugins.find((p) => p.name === lexicon)?.lintPresets?.();
+    if (!presets) continue;
+    const bad = unknownPresetNames(presets, names);
+    if (bad.length > 0) return unknownPresetMessage(presets, bad, lexicon);
+  }
+  return undefined;
+}
+
+function readConfiguredPresetNames(path: string): Map<string, string> {
+  const out = new Map<string, string>();
+  try {
+    const read = readConfigFieldsStatically(findProjectConfigPastFragments(path).dir, ["lint"]);
+    const presets = read.status === "read" ? (read.fields.lint as { presets?: unknown } | undefined)?.presets : undefined;
+    if (typeof presets !== "object" || presets === null) return out;
+    for (const [lexicon, value] of Object.entries(presets)) if (typeof value === "string") out.set(lexicon, value);
+  } catch {
+    // an unreadable config names nothing
+  }
+  return out;
 }
 
 /**
@@ -653,6 +683,11 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
   // `auditFiles`'s `AuditFinding[]` return type; see `SuppressionStats`'s doc.
   const suppressionStats: SuppressionStats = { count: 0 };
   const skips: AuditSkip[] = [];
+  if (!isUrl) {
+    // An unknown preset name stops the audit rather than leaving a set off unseen.
+    const bad = unknownConfiguredPresets(options.path, plugins);
+    if (bad) return { success: false, output: "", findings: [], scanned, exitCode: 1, error: bad };
+  }
   if (inputs.length > 0) {
     try {
       findings = await auditFiles(inputs, {

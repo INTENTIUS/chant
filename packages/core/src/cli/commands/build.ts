@@ -635,7 +635,7 @@ export async function buildCommand(options: BuildOptions): Promise<BuildResult> 
       // for one. This is the only `resolvePostSynth` call site with a
       // lexicon a preset could apply to; every other call below passes no
       // `presetIds` at all.
-      const presetIds = resolvePresetIds(plugin.lintPresets?.(), config.lint?.presets?.[plugin.name] ?? "recommended");
+      const presetIds = resolvePresetIds(plugin.lintPresets?.(), config.lint?.presets?.[plugin.name] ?? "recommended", plugin.name);
       for (const diag of resolvePostSynth(postDiags, result.entities, presetIds)) {
         const prefix = diag.entity ? `[${diag.entity}] ` : "";
         const lexiconSuffix = diag.lexicon ? ` (${diag.lexicon})` : "";

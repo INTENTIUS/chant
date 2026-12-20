@@ -803,7 +803,13 @@ async function runLexiconPostSynthDiagnostics(
   });
 
   for (const { plugin, diagnostics: raw } of runLexiconPostSynthChecks(withChecks, result, env, { activityContracts, telemetry, projectDir: configDir, ...(loadedConfig ? { projectConfig: loadedConfig } : {}) })) {
-    const presetIds = resolvePresetIds(plugin.lintPresets?.(), lintConfig.presets?.[plugin.name] ?? "recommended");
+    let presetIds: Set<string> | undefined;
+    try {
+      presetIds = resolvePresetIds(plugin.lintPresets?.(), lintConfig.presets?.[plugin.name] ?? "recommended", plugin.name);
+    } catch (err) {
+      // An unknown preset name stops the lint rather than widening what runs.
+      return { diagnostics: [buildFailure(err instanceof Error ? err.message : String(err))], suppressed: [] };
+    }
     const afterPreset = applyConfiguredPreset(raw, presetIds, lintConfig.rules).diagnostics;
     const afterConfig = applyConfiguredSeverity(afterPreset, lintConfig.rules).diagnostics;
     const inline = applyInlineSuppressions(afterConfig, result.entities, lintConfig.rules);

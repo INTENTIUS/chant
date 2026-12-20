@@ -68,9 +68,13 @@ export default {
 
 The key is the lexicon's name (`plugin.name`, e.g. `"terraform"`, not a
 serializer name), and the value is a preset name that lexicon's
-`lintPresets()` defines. An unknown preset name, or no entry for a lexicon
-that ships presets, falls back to `"recommended"`, a curated subset, as
-tflint does.
+`lintPresets()` defines. A lexicon that ships presets and has no entry
+here uses `"recommended"`, a curated subset, as tflint does.
+
+An unknown preset name is an error, and nothing runs. The message names the
+bad name, the lexicon and the presets that lexicon has, and `chant lint`,
+`chant build` and `chant audit` all stop on it. This holds for one unknown
+part of a `+` union too (`"aws+typo"`).
 
 Names joined with `+` select the union of those presets. The terraform
 lexicon ships rule sets this way: `aws`, `azure` and `gcp` are each
@@ -98,8 +102,8 @@ export default {
 } satisfies ChantConfig;
 ```
 
-For a lexicon with no `lintPresets()`, `lint.presets` does nothing and every
-finding reports.
+For a lexicon with no `lintPresets()`, `lint.presets` does nothing, whatever
+name it holds, and every finding reports.
 
 ## File-Specific Overrides
 

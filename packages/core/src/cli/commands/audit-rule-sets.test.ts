@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { auditCommand, readEnabledSets } from "./audit";
+import { auditCommand, readEnabledSets, unknownConfiguredPresets } from "./audit";
 import { auditFiles } from "../../audit/core";
 import { loadAuditPlugins } from "../../audit/discover";
 import type { PostSynthCheck } from "../../lint/post-synth";
@@ -74,5 +74,35 @@ describe("readEnabledSets and the audit filter", () => {
     expect(await run(new Map([["terraform", new Set(["gcp"])]]))).toEqual([]);
     expect(await run(new Map([["github", new Set(["aws"])]]))).toEqual([]);
     expect((await run(new Map([["terraform", new Set(["aws"])]]))).map((f) => f.checkId)).toEqual(["SET001"]);
+  });
+});
+
+describe("an unknown lint.presets name stops chant audit", () => {
+  const run = (dir: string) => auditCommand({ path: dir, format: "json", now: "2026-12-20T00:00:00.000Z", toolVersion: "0.0.0", plugins });
+
+  test("a single unknown name, naming it, the lexicon and the lexicon's presets", async () => {
+    const r = await run(project({ lint: { presets: { terraform: "typo" } } }));
+    expect(r.success).toBe(false);
+    expect(r.exitCode).toBe(1);
+    expect(r.findings).toEqual([]);
+    expect(r.error).toContain('unknown preset "typo" for lexicon "terraform"');
+    expect(r.error).toContain("recommended, all, aws, azure, gcp, checkov");
+  });
+
+  test("an unknown part of a union", async () => {
+    const r = await run(project({ lint: { presets: { terraform: "aws+typo" } } }));
+    expect(r.success).toBe(false);
+    expect(r.error).toContain('unknown preset "typo"');
+  });
+
+  test("a known union still runs and reports", async () => {
+    const r = await run(project({ lint: { presets: { terraform: "recommended+aws" } } }));
+    expect(r.error).toBeUndefined();
+    expect(r.findings.map((f) => f.checkId)).toContain("TF200");
+  });
+
+  test("a lexicon with no presets, or one that is not loaded, is not checked", () => {
+    const dir = project({ lint: { presets: { sql: "typo", nosuch: "typo" } } });
+    expect(unknownConfiguredPresets(dir, plugins)).toBeUndefined();
   });
 });
