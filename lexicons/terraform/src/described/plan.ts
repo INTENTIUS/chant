@@ -172,6 +172,7 @@ function planScope(r: ResourceChange, base: At, attrs: AttrMap, shape: Terraform
       const where = attrs[name];
       if (where === undefined || typeof where === "string") throw new Error(`rule description: "${name}" is not a list on ${shape.type}`);
       if ("self" in where) return { kind: "elements", elements: [planScope(r, base, where.attrs, shape, true)] };
+      if (!("list" in where)) throw new Error(`rule description: "${name}" is a relation, which only a template face reads`);
       const w = walk(base, where.list);
       if (w.kind === "absent") return { kind: "elements", elements: [] };
       if (w.kind === "unknown") return { kind: "unknown", why: w.why };
