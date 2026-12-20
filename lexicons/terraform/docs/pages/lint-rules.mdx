@@ -2551,10 +2551,11 @@ report at `info`; `clear` is quiet.
 
 ## Rule sets
 
-The rules below are ports of the aws, azure and gcp lexicons' rules, each
-built from one rule description that also builds the original
-CloudFormation, ARM or Config Connector check. They are off by default. Turn
-a set on in `chant.config.ts`:
+The rules below are ports of the aws, azure and gcp lexicons' rules. Most
+are built from one rule description that also builds the original
+CloudFormation, ARM or Config Connector check; a rule that joins resources
+or reads JSON held in a string is written by hand. They are off by default.
+Turn a set on in `chant.config.ts`:
 
 ```ts
 export default {
@@ -2793,6 +2794,566 @@ resource "aws_ec2_transit_gateway_route" "drop" {
   blackhole                      = true
 }
 ```
+
+## TF210: an S3 public access block leaves a setting off
+
+An `aws_s3_bucket_public_access_block` or `aws_s3_account_public_access_block` with any of `block_public_acls`, `block_public_policy`, `ignore_public_acls` or `restrict_public_buckets` not `true`. An omitted setting is `false`. A bucket with no public access block is not reported: S3 turns Block Public Access on for every new bucket. Severity `error`, in the `aws` set. The port of WAW018.
+
+**Why it matters.** A setting that is off lets a public ACL or bucket policy expose objects.
+
+**The fix.** Set all four settings to `true`.
+
+**Prior art.** chant's
+[`WAW018`](/chant/lint-rules/audit-rules/#waw018) (overlaps).
+
+```hcl
+resource "aws_s3_bucket" "assets" {
+  bucket = "orders-assets"
+}
+
+resource "aws_s3_bucket_public_access_block" "partial" {
+  bucket              = aws_s3_bucket.assets.id
+  block_public_acls   = true
+  block_public_policy = false
+}
+
+resource "aws_s3_account_public_access_block" "account" {
+  block_public_acls   = true
+  block_public_policy = true
+  ignore_public_acls  = true
+}
+```
+
+## TF211: an S3 bucket has no policy that denies requests without TLS
+
+An `aws_s3_bucket` that no bucket policy in its root protects with a statement denying `s3:*` to `"*"` when `aws:SecureTransport` is `false`. A policy names the bucket by a reference to `aws_s3_bucket.<name>.id` or `.bucket`, or by its literal name. The rule reads `policy` as a literal `jsonencode(...)`, a heredoc, or an `aws_iam_policy_document` in the same module. A policy whose `bucket` it cannot resolve, or a module that is passed the bucket, makes the answer `Not determined`. Severity `error`, in the `aws` set. The port of WAW042.
+
+**Why it matters.** Without the deny, clients can read and write the bucket over plain HTTP.
+
+**The fix.** Add an `aws_s3_bucket_policy` with a `Deny` statement for `s3:*`, `Principal = "*"` and `Condition = { Bool = { "aws:SecureTransport" = "false" } }`.
+
+**Prior art.** chant's
+[`WAW042`](/chant/lint-rules/audit-rules/#waw042) (overlaps).
+
+```hcl
+resource "aws_s3_bucket" "open" {
+  bucket = "orders-open"
+}
+
+resource "aws_s3_bucket" "weak" {
+  bucket = "orders-weak"
+}
+
+resource "aws_s3_bucket_policy" "weak" {
+  bucket = aws_s3_bucket.weak.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::123456789012:root" }
+        Action    = "s3:GetObject"
+        Resource  = "${aws_s3_bucket.weak.arn}/*"
+      }
+    ]
+  })
+}
+```
+
+## TF212: an ECS container runs privileged
+
+A container in `aws_ecs_task_definition.container_definitions` with `privileged = true`. The rule reads a literal `jsonencode([...])` or a heredoc; any other value is `Not determined`. Severity `error`, in the `aws` set. The port of WAW047.
+
+**Why it matters.** A privileged container has root access to the host and every other container on it.
+
+**The fix.** Remove `privileged`, and add only the Linux capabilities the container needs.
+
+**Prior art.** chant's
+[`WAW047`](/chant/lint-rules/audit-rules/#waw047) (equivalent).
+
+```hcl
+resource "aws_ecs_task_definition" "app" {
+  family = "app"
+  container_definitions = jsonencode([
+    {
+      name       = "web"
+      image      = "public.ecr.aws/nginx/nginx:1.27"
+      essential  = true
+      privileged = false
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = "/ecs/app"
+          awslogs-region        = "us-east-1"
+          awslogs-stream-prefix = "app"
+        }
+      }
+    },
+    {
+      name       = "agent"
+      image      = "public.ecr.aws/example/agent:2.1"
+      essential  = false
+      privileged = true
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = "/ecs/app"
+          awslogs-region        = "us-east-1"
+          awslogs-stream-prefix = "app"
+        }
+      }
+    }
+  ])
+}
+```
+
+## TF213: a security group rule opens a port other than 80 or 443 to the internet
+
+An ingress rule from `0.0.0.0/0` or `::/0` on anything but TCP or UDP port 80 or 443, across the three shapes TF030 reads. Protocol `-1` reaches every port; ICMP is not judged. TF030 also reports a rule that reaches SSH, RDP, MySQL or PostgreSQL. Severity `error`, in the `aws` set. The port of WAW049.
+
+**Why it matters.** Any service listening on the port is reachable from the internet.
+
+**The fix.** Restrict the CIDR to the sources that need the port, or put the service behind a load balancer on 80 or 443.
+
+**Prior art.** chant's
+[`WAW049`](/chant/lint-rules/audit-rules/#waw049) (overlaps).
+
+```hcl
+resource "aws_security_group" "web" {
+  name   = "web"
+  vpc_id = "vpc-0a1b2c3d4e5f60718"
+
+  ingress {
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    from_port   = 8080
+    to_port     = 8080
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "aws_security_group_rule" "all" {
+  type              = "ingress"
+  security_group_id = "sg-0a1b2c3d4e5f60718"
+  from_port         = 0
+  to_port           = 0
+  protocol          = "-1"
+  cidr_blocks       = ["0.0.0.0/0"]
+}
+
+resource "aws_vpc_security_group_ingress_rule" "redis" {
+  security_group_id = "sg-0a1b2c3d4e5f60718"
+  ip_protocol       = "tcp"
+  from_port         = 6379
+  to_port           = 6379
+  cidr_ipv6         = "::/0"
+}
+```
+
+## TF214: a Cognito user pool client allows the implicit OAuth grant
+
+An `aws_cognito_user_pool_client` whose `allowed_oauth_flows` lists `implicit`. Severity `error`, in the `aws` set. The port of WAW051.
+
+**Why it matters.** The implicit grant returns tokens in the browser's URL, where history, logs and referrers can leak them.
+
+**The fix.** Remove `implicit` and use the `code` grant.
+
+**Prior art.** chant's
+[`WAW051`](/chant/lint-rules/audit-rules/#waw051) (equivalent).
+
+```hcl
+resource "aws_cognito_user_pool_client" "implicit" {
+  name                                 = "web"
+  user_pool_id                         = "us-east-1_EXAMPLE"
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_flows                  = ["code", "implicit"]
+  allowed_oauth_scopes                 = ["openid"]
+  callback_urls                        = ["https://example.com/callback"]
+}
+```
+
+## TF215: an ECS task definition mounts EFS without transit encryption
+
+A `volume` of an `aws_ecs_task_definition` with an `efs_volume_configuration` whose `transit_encryption` is not `ENABLED`. An omitted value is `DISABLED`. Severity `warning`, in the `aws` set. The port of WAW032.
+
+**Why it matters.** Data between the task and the file system crosses the network unencrypted.
+
+**The fix.** Set `transit_encryption = "ENABLED"`.
+
+**Prior art.** chant's
+[`WAW032`](/chant/lint-rules/audit-rules/#waw032) (extends).
+
+```hcl
+resource "aws_ecs_task_definition" "app" {
+  family                = "app"
+  container_definitions = "[]"
+
+  volume {
+    name = "data"
+    efs_volume_configuration {
+      file_system_id = "fs-0123456789abcdef0"
+    }
+  }
+
+  volume {
+    name = "logs"
+    efs_volume_configuration {
+      file_system_id     = "fs-0123456789abcdef0"
+      transit_encryption = "DISABLED"
+    }
+  }
+
+  volume {
+    name      = "scratch"
+    host_path = "/scratch"
+  }
+}
+```
+
+## TF216: a CloudFront distribution has no WAF web ACL
+
+An `aws_cloudfront_distribution` with no `web_acl_id`. Over a plan, a web ACL created in the same plan is known only after apply, so the rule reports it `Not determined`. Severity `warning`, in the `aws` set. The port of WAW023.
+
+**Why it matters.** No web ACL filters requests before they reach the origin.
+
+**The fix.** Set `web_acl_id` to a WAFv2 web ACL ARN.
+
+**Prior art.** chant's
+[`WAW023`](/chant/lint-rules/audit-rules/#waw023) (equivalent).
+
+```hcl
+resource "aws_cloudfront_distribution" "open" {
+  enabled = true
+
+  origin {
+    domain_name = "orders-assets.s3.us-east-1.amazonaws.com"
+    origin_id   = "assets"
+  }
+
+  default_cache_behavior {
+    target_origin_id       = "assets"
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = "none"
+    }
+  }
+
+  viewer_certificate {
+    cloudfront_default_certificate = true
+  }
+}
+```
+
+## TF217: a Cognito user pool does not require MFA
+
+An `aws_cognito_user_pool` whose `mfa_configuration` is not `ON`. The default is `OFF`; `OPTIONAL` is reported too. Severity `warning`, in the `aws` set. The port of WAW052.
+
+**Why it matters.** Users can sign in with a password alone.
+
+**The fix.** Set `mfa_configuration = "ON"` with an MFA method.
+
+**Prior art.** chant's
+[`WAW052`](/chant/lint-rules/audit-rules/#waw052) (overlaps).
+
+```hcl
+resource "aws_cognito_user_pool" "optional" {
+  name              = "optional"
+  mfa_configuration = "OPTIONAL"
+
+  software_token_mfa_configuration {
+    enabled = true
+  }
+}
+
+resource "aws_cognito_user_pool" "unset" {
+  name = "unset"
+}
+```
+
+## TF218: an HTTP listener does not redirect to HTTPS
+
+An `aws_lb_listener` or `aws_alb_listener` with `protocol = "HTTP"` and no `default_action` of type `redirect` with `protocol = "HTTPS"`. An omitted `redirect.protocol` keeps HTTP. An omitted listener `protocol` is HTTP on an Application Load Balancer, so the source check reports it `Not determined`. Severity `warning`, in the `aws` set. The port of WAW044.
+
+**Why it matters.** Clients can send requests, and the cookies with them, in clear text.
+
+**The fix.** Add a `default_action` of type `redirect` with `protocol = "HTTPS"`, `port = "443"` and `status_code = "HTTP_301"`.
+
+**Prior art.** chant's
+[`WAW044`](/chant/lint-rules/audit-rules/#waw044) (overlaps).
+
+```hcl
+resource "aws_lb_listener" "plain" {
+  load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188"
+  port              = 80
+  protocol          = "HTTP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/73e2d6bc24d8a067"
+  }
+}
+
+resource "aws_alb_listener" "alias" {
+  load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188"
+  port              = 8080
+  protocol          = "HTTP"
+
+  default_action {
+    type = "redirect"
+    redirect {
+      port        = "443"
+      status_code = "HTTP_301"
+    }
+  }
+}
+```
+
+## TF219: an Application Load Balancer does not write access logs
+
+An `aws_lb` or `aws_alb` of type `application` (the default) whose `access_logs.enabled` is not `true`. `enabled` defaults to `false`, even with a `bucket`. Network and Gateway Load Balancers are not judged. Severity `warning`, in the `aws` set. The port of WAW024.
+
+**Why it matters.** Without access logs there is no record of who sent which request.
+
+**The fix.** Add `access_logs { bucket = ..., enabled = true }`.
+
+**Prior art.** chant's
+[`WAW024`](/chant/lint-rules/audit-rules/#waw024) (overlaps).
+
+```hcl
+resource "aws_lb" "plain" {
+  name    = "plain"
+  subnets = ["subnet-0a1b2c3d4e5f60718", "subnet-0b1c2d3e4f5a60718"]
+}
+
+resource "aws_alb" "off" {
+  name    = "off"
+  subnets = ["subnet-0a1b2c3d4e5f60718", "subnet-0b1c2d3e4f5a60718"]
+
+  access_logs {
+    bucket  = "orders-lb-logs"
+    enabled = false
+  }
+}
+
+resource "aws_lb" "bucket_only" {
+  name               = "bucket-only"
+  load_balancer_type = "application"
+  subnets            = ["subnet-0a1b2c3d4e5f60718", "subnet-0b1c2d3e4f5a60718"]
+
+  access_logs {
+    bucket = "orders-lb-logs"
+  }
+}
+```
+
+## TF220: an ECS container has no log configuration
+
+A container in `aws_ecs_task_definition.container_definitions` with no `logConfiguration`, read as for TF212. Severity `warning`, in the `aws` set. The port of WAW048.
+
+**Why it matters.** ECS keeps none of the container's output.
+
+**The fix.** Add a `logConfiguration`, for example the `awslogs` driver with a log group.
+
+**Prior art.** chant's
+[`WAW048`](/chant/lint-rules/audit-rules/#waw048) (equivalent).
+
+```hcl
+resource "aws_ecs_task_definition" "app" {
+  family = "app"
+  container_definitions = jsonencode([
+    {
+      name      = "web"
+      image     = "public.ecr.aws/nginx/nginx:1.27"
+      essential = true
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = "/ecs/app"
+          awslogs-region        = "us-east-1"
+          awslogs-stream-prefix = "app"
+        }
+      }
+    },
+    {
+      name      = "sidecar"
+      image     = "public.ecr.aws/example/sidecar:1.0"
+      essential = false
+    }
+  ])
+}
+```
+
+## TF221: a CloudWatch log group keeps its events forever
+
+An `aws_cloudwatch_log_group` whose `retention_in_days` is 0 or unset (the default is 0, never expire). A `DELIVERY` group is exempt: AWS fixes its retention at 2 days. Severity `warning`, in the `aws` set. The port of WAW055.
+
+**Why it matters.** Logs that never expire grow without limit, and so does their cost.
+
+**The fix.** Set `retention_in_days` to a retention period.
+
+**Prior art.** chant's
+[`WAW055`](/chant/lint-rules/audit-rules/#waw055) (extends).
+
+```hcl
+resource "aws_cloudwatch_log_group" "unset" {
+  name = "/app/unset"
+}
+
+resource "aws_cloudwatch_log_group" "zero" {
+  name              = "/app/zero"
+  retention_in_days = 0
+}
+```
+
+## TF222: a CloudTrail trail is not logging, or an organization trail covers one Region
+
+An `aws_cloudtrail` with `enable_logging = false`, or with `is_organization_trail = true` and `is_multi_region_trail` not `true` (its default is `false`). WAW058's third check, an organization with no trail at all, is not ported: the trail usually lives in another root. Severity `error`, in the `aws` set. The port of WAW058.
+
+**Why it matters.** A paused trail records nothing, and a one-Region organization trail misses activity everywhere else.
+
+**The fix.** Remove `enable_logging = false`, and set `is_multi_region_trail = true` on an organization trail.
+
+**Prior art.** chant's
+[`WAW058`](/chant/lint-rules/audit-rules/#waw058) (overlaps).
+
+```hcl
+resource "aws_cloudtrail" "paused" {
+  name           = "paused"
+  s3_bucket_name = "orders-trail"
+  enable_logging = false
+}
+
+resource "aws_cloudtrail" "org" {
+  name                  = "org"
+  s3_bucket_name        = "orders-trail"
+  is_organization_trail = true
+}
+```
+
+## TF223: an RDS instance or cluster has no deletion protection
+
+An `aws_db_instance` or `aws_rds_cluster` whose `deletion_protection` is not `true`. The default is `false`. WAW040 is an error on a production tier; Terraform has no tier, so this is a warning. Severity `warning`, in the `aws` set. The port of WAW040.
+
+**Why it matters.** A destroy, or a change that forces a replacement, deletes the database.
+
+**The fix.** Set `deletion_protection = true`.
+
+**Prior art.** chant's
+[`WAW040`](/chant/lint-rules/audit-rules/#waw040) (overlaps).
+
+```hcl
+resource "aws_db_instance" "unset" {
+  identifier        = "orders"
+  engine            = "postgres"
+  instance_class    = "db.t3.micro"
+  allocated_storage = 20
+}
+
+resource "aws_rds_cluster" "off" {
+  cluster_identifier  = "orders"
+  engine              = "aurora-postgresql"
+  deletion_protection = false
+}
+```
+
+## TF224: a service control policy is attached to nothing
+
+An `aws_organizations_policy` of type `SERVICE_CONTROL_POLICY` (the default) that no `aws_organizations_policy_attachment` in its root names by `policy_id`. An attachment whose `policy_id` the rule cannot resolve, or a module that is passed the policy, makes the answer `Not determined`. An attachment in another root is not seen. Severity `error`, in the `aws` set. The port of WAW057.
+
+**Why it matters.** An unattached service control policy filters nothing.
+
+**The fix.** Attach it to the organization root, an organizational unit or an account.
+
+**Prior art.** chant's
+[`WAW057`](/chant/lint-rules/audit-rules/#waw057) (equivalent).
+
+```hcl
+resource "aws_organizations_policy" "deny_leave" {
+  name    = "deny-leave"
+  content = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{ Effect = "Deny", Action = "organizations:LeaveOrganization", Resource = "*" }]
+  })
+}
+
+resource "aws_organizations_policy" "tags" {
+  name    = "tags"
+  type    = "TAG_POLICY"
+  content = jsonencode({ tags = {} })
+}
+```
+
+## TF225: an RDS instance has automated backups turned off
+
+An `aws_db_instance` that is not a read replica with `backup_retention_period = 0`. An unset retention is the RDS default of 1 day and passes; over a plan, the plan's configuration says whether it was set. TF204 covers `aws_rds_cluster`. Severity `error`, in the `aws` set. The port of WAW039.
+
+**Why it matters.** With no retention there are no automated backups and no point-in-time restore.
+
+**The fix.** Set a retention of 1 to 35 days, or remove the line.
+
+**Prior art.** chant's
+[`WAW039`](/chant/lint-rules/audit-rules/#waw039) (overlaps).
+
+```hcl
+resource "aws_db_instance" "off" {
+  identifier              = "orders"
+  engine                  = "postgres"
+  instance_class          = "db.t3.micro"
+  allocated_storage       = 20
+  backup_retention_period = 0
+}
+```
+
+## TF226: a Lambda function uses a deprecated runtime
+
+An `aws_lambda_function` whose `runtime` is one AWS lists as deprecated. A runtime only scheduled for deprecation is not reported. Severity `error`, in the `aws` set. The port of WAW011.
+
+**Why it matters.** A deprecated runtime gets no security patches.
+
+**The fix.** Move the function to a supported runtime.
+
+**Prior art.** chant's
+[`WAW011`](/chant/lint-rules/audit-rules/#waw011) (overlaps).
+
+```hcl
+resource "aws_lambda_function" "old" {
+  function_name = "old"
+  role          = "arn:aws:iam::123456789012:role/lambda"
+  handler       = "app.handler"
+  runtime       = "python3.9"
+  filename      = "app.zip"
+}
+```
+
+## aws rules with no Terraform rule
+
+These aws rules have no Terraform rule, because the condition cannot be judged
+from one root without guessing:
+
+- WAW017 (missing tags): which `aws_*` types take tags has no source in chant, and the provider's `default_tags` can tag a resource that sets none.
+- WAW031 (EKS add-on without a service account role): an add-on without `service_account_role_arn` uses the node role or a separate `aws_eks_pod_identity_association`, which its block does not show.
+- WAW056 (service control policy with no Deny): a policy of only Allow statements restricts accounts once `FullAWSAccess` is detached, so a missing Deny is not a fault.
+- WAW058, third check (an organization with no trail): the trail usually lives in another root. TF222 ports the other two checks.
+- WAW059 (a role policy broader than the resources its users reach): the roles, their users and the resources can each live in another root.
+- WAW060 (a policy attached to nothing): another root can attach the policy by its ARN.
+- WAW061 (a subnet outside its VPC's CIDR): a subnet may sit in a secondary CIDR block, and AWS refuses one outside every block when it is created.
+- WAW062 (duplicate export or resource names): export names are a CloudFormation construct, and AWS refuses a duplicate resource name when it is created.
+- WAW063 (a Deny that cancels an Allow on a role): policies attached to the role from another root are not seen.
+- WAW065 (Transit Gateway attachments with no route table): an attachment uses the gateway's default route table association and propagation unless they are turned off.
+- WAW066 (a subnet's route table has no default route): an isolated subnet has none on purpose, and a subnet on the main route table has no association to follow.
+- WAW067 (a NAT gateway serving several Availability Zones): subnets usually take their zone from `data.aws_availability_zones`, and a regional NAT gateway serves every zone.
+- WAW068 (one VPN connection to a gateway): every VPN connection has two tunnels, and a second connection may be managed in another root.
 
 ## TF300: a Key Vault has no purge protection
 
