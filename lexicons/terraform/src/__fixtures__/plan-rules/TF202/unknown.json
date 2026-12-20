@@ -1,0 +1,45 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_lambda_function.var",
+      "mode": "managed",
+      "type": "aws_lambda_function",
+      "name": "var",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "function_name": "var",
+          "role": "arn:aws:iam::123456789012:role/lambda",
+          "handler": "index.handler",
+          "runtime": "nodejs22.x",
+          "vpc_config": [
+            {
+              "security_group_ids": [
+                "sg-0a1b2c3d"
+              ]
+            }
+          ]
+        },
+        "after_unknown": {
+          "arn": true,
+          "vpc_config": [
+            {
+              "subnet_ids": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

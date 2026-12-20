@@ -1,0 +1,33 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_rds_cluster.var",
+      "mode": "managed",
+      "type": "aws_rds_cluster",
+      "name": "var",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "cluster_identifier": "var",
+          "engine": "aurora-postgresql",
+          "master_username": "app"
+        },
+        "after_unknown": {
+          "arn": true,
+          "backup_retention_period": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

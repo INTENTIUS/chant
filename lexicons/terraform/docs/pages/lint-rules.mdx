@@ -2617,6 +2617,181 @@ resource "aws_kms_key" "unset" {
 }
 ```
 
+## TF202: a Lambda function is not attached to a VPC
+
+An `aws_lambda_function` with no `vpc_config` block. Severity `warning`, in
+the `aws` set. The port of WAW022.
+
+**Why it matters.** A function outside a VPC cannot reach private resources and has no network-level isolation.
+
+**The fix.** Add a `vpc_config` block with `subnet_ids` and `security_group_ids`.
+
+**Prior art.** chant's
+[`WAW022`](/chant/lint-rules/audit-rules/#waw022) (equivalent).
+
+```hcl
+resource "aws_lambda_function" "plain" {
+  function_name = "plain"
+  role          = "arn:aws:iam::123456789012:role/lambda"
+  handler       = "index.handler"
+  runtime       = "nodejs22.x"
+}
+```
+
+## TF203: a DynamoDB table has no point-in-time recovery
+
+An `aws_dynamodb_table` whose `point_in_time_recovery.enabled` is not `true`. An unset block counts as off. Severity `warning`, in
+the `aws` set. The port of WAW027.
+
+**Why it matters.** Without point-in-time recovery a table cannot be restored to an earlier moment after a bad write or delete.
+
+**The fix.** Add `point_in_time_recovery { enabled = true }`.
+
+**Prior art.** chant's
+[`WAW027`](/chant/lint-rules/audit-rules/#waw027) (equivalent).
+
+```hcl
+resource "aws_dynamodb_table" "unset" {
+  name         = "unset"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "id"
+
+  attribute {
+    name = "id"
+    type = "S"
+  }
+}
+```
+
+## TF204: an RDS cluster has automated backups turned off
+
+An `aws_rds_cluster` with `backup_retention_period = 0`. An unset retention is the provider default of 1 day and passes. `aws_db_instance` is not covered: its default is 0 for replicas and Aurora members as well as standalone instances. Severity `error`, in
+the `aws` set. The port of WAW039.
+
+**Why it matters.** With no retention there are no automated backups and no point-in-time restore.
+
+**The fix.** Set a retention of 1 to 35 days, or remove the line.
+
+**Prior art.** chant's
+[`WAW039`](/chant/lint-rules/audit-rules/#waw039) (overlaps).
+
+```hcl
+resource "aws_rds_cluster" "off" {
+  cluster_identifier      = "off"
+  engine                  = "aurora-postgresql"
+  backup_retention_period = 0
+}
+```
+
+## TF205: an RDS proxy does not require TLS
+
+An `aws_db_proxy` whose `require_tls` is not `true`. Severity `error`, in
+the `aws` set. The port of WAW041.
+
+**Why it matters.** Clients can connect to the proxy over plaintext.
+
+**The fix.** Set `require_tls = true`.
+
+**Prior art.** chant's
+[`WAW041`](/chant/lint-rules/audit-rules/#waw041) (equivalent).
+
+```hcl
+resource "aws_db_proxy" "unset" {
+  name           = "unset"
+  engine_family  = "POSTGRESQL"
+  role_arn       = "arn:aws:iam::123456789012:role/proxy"
+  vpc_subnet_ids = ["subnet-0a1b2c3d"]
+
+  auth {
+    auth_scheme = "SECRETS"
+    iam_auth    = "REQUIRED"
+    secret_arn  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:db"
+  }
+}
+```
+
+## TF206: an HTTPS or TLS listener does not use a TLS 1.2+ policy
+
+An `aws_lb_listener` or `aws_alb_listener` with protocol `HTTPS` or `TLS` whose `ssl_policy` is not a predefined TLS 1.2+ policy (one with a `-1-2-` or `-1-3-` segment). An unset policy is the provider default, `ELBSecurityPolicy-2016-08`. Severity `error`, in
+the `aws` set. The port of WAW045.
+
+**Why it matters.** The listener accepts clients that negotiate TLS 1.0 or 1.1.
+
+**The fix.** Set `ssl_policy` to a TLS 1.2+ policy, such as `ELBSecurityPolicy-TLS13-1-2-2021-06`.
+
+**Prior art.** chant's
+[`WAW045`](/chant/lint-rules/audit-rules/#waw045) (equivalent).
+
+```hcl
+resource "aws_lb_listener" "old" {
+  load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188"
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-2016-08"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/73e2d6bc24d8a067"
+  }
+}
+```
+
+## TF207: a Cognito user pool does not have advanced security
+
+An `aws_cognito_user_pool` whose `user_pool_add_ons.advanced_security_mode` is not `AUDIT` or `ENFORCED`. Severity `error`, in
+the `aws` set. The port of WAW050.
+
+**Why it matters.** Risk-based authentication and compromised-credential checks are off.
+
+**The fix.** Add `user_pool_add_ons { advanced_security_mode = "AUDIT" }`, or `ENFORCED`.
+
+**Prior art.** chant's
+[`WAW050`](/chant/lint-rules/audit-rules/#waw050) (equivalent).
+
+```hcl
+resource "aws_cognito_user_pool" "plain" {
+  name = "plain"
+}
+```
+
+## TF208: an ECR repository does not scan images on push
+
+An `aws_ecr_repository` whose `image_scanning_configuration.scan_on_push` is not `true`. Registry-level scanning is not read. Severity `error`, in
+the `aws` set. The port of WAW053.
+
+**Why it matters.** Pushed images are not scanned for known vulnerabilities.
+
+**The fix.** Add `image_scanning_configuration { scan_on_push = true }`, or turn on registry-level scanning.
+
+**Prior art.** chant's
+[`WAW053`](/chant/lint-rules/audit-rules/#waw053) (equivalent).
+
+```hcl
+resource "aws_ecr_repository" "plain" {
+  name = "plain"
+}
+```
+
+## TF209: a Transit Gateway route drops traffic
+
+An `aws_ec2_transit_gateway_route` with `blackhole = true`. Severity `warning`, in
+the `aws` set. The port of WAW064.
+
+**Why it matters.** Traffic that matches the route is silently dropped.
+
+**The fix.** Remove `blackhole = true` unless dropping the traffic is intended.
+
+**Prior art.** chant's
+[`WAW064`](/chant/lint-rules/audit-rules/#waw064) (equivalent).
+
+```hcl
+resource "aws_ec2_transit_gateway_route" "drop" {
+  destination_cidr_block         = "10.20.0.0/16"
+  transit_gateway_route_table_id = "tgw-rtb-0a1b2c3d4e5f60718"
+  blackhole                      = true
+}
+```
+
 ## TF300: a Key Vault has no purge protection
 
 An `azurerm_key_vault` whose `purge_protection_enabled` is not `true`.

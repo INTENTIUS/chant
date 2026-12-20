@@ -78,6 +78,9 @@ const RULES: Row[] = [
   },
 ];
 
+/** Set rules whose source and plan cases are in a per-cloud test file beside this one. */
+const IN_OTHER_FILES = ["TF202", "TF203", "TF204", "TF205", "TF206", "TF207", "TF208", "TF209"];
+
 const checkOf = (id: string): PostSynthCheck => {
   const c = postSynthChecks.find((x) => x.id === id);
   if (!c) throw new Error(`no post-synth check ${id} in the barrel`);
@@ -154,7 +157,7 @@ describe("every rule-set rule is registered", () => {
   const setFaces = describedRules.flatMap((d) => (d.faces.terraform?.set ? [{ d, f: d.faces.terraform }] : []));
 
   test("the table above covers every set rule", () => {
-    expect(RULES.map((r) => r.id).sort()).toEqual(setFaces.map(({ f }) => f.id).sort());
+    expect([...RULES.map((r) => r.id), ...IN_OTHER_FILES].sort()).toEqual(setFaces.map(({ f }) => f.id).sort());
   });
 
   test.each(setFaces.map(({ d, f }) => [f.id, d, f] as const))("%s: an opt-in check in its set, with the face's description", (id, _d, f) => {
@@ -205,7 +208,7 @@ describe("presets: recommended does not move, each set is recommended plus the s
     for (const set of ["aws", "azure", "gcp", "checkov"] as const) {
       expect(presets[set]!.slice().sort()).toEqual([...recommended, ...sets[set]].sort());
     }
-    expect(sets.aws).toEqual(["TF200", "TF201"]);
+    expect(sets.aws).toEqual(["TF200", "TF201", "TF202", "TF203", "TF204", "TF205", "TF206", "TF207", "TF208", "TF209"]);
   });
 
   test("names joined with + are unioned, and an unknown part falls back to unfiltered", () => {

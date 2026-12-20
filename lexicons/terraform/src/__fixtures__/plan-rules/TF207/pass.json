@@ -1,0 +1,61 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_cognito_user_pool.audit",
+      "mode": "managed",
+      "type": "aws_cognito_user_pool",
+      "name": "audit",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "audit",
+          "user_pool_add_ons": [
+            {
+              "advanced_security_mode": "AUDIT"
+            }
+          ]
+        },
+        "after_unknown": {
+          "arn": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "aws_cognito_user_pool.enforced",
+      "mode": "managed",
+      "type": "aws_cognito_user_pool",
+      "name": "enforced",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "enforced",
+          "user_pool_add_ons": [
+            {
+              "advanced_security_mode": "ENFORCED"
+            }
+          ]
+        },
+        "after_unknown": {
+          "arn": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}
