@@ -1,0 +1,856 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_container_cluster.fail",
+          "mode": "managed",
+          "type": "google_container_cluster",
+          "name": "fail",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 2,
+          "values": {
+            "allow_net_admin": null,
+            "binary_authorization": [],
+            "deletion_protection": true,
+            "description": null,
+            "disable_l4_lb_firewall_reconciliation": false,
+            "dns_config": [],
+            "effective_labels": {
+              "goog-terraform-provisioned": "true"
+            },
+            "enable_autopilot": null,
+            "enable_cilium_clusterwide_network_policy": false,
+            "enable_fqdn_network_policy": false,
+            "enable_k8s_beta_apis": [],
+            "enable_kubernetes_alpha": true,
+            "enable_l4_ilb_subsetting": false,
+            "enable_legacy_abac": false,
+            "enable_multi_networking": false,
+            "enable_shielded_nodes": true,
+            "enable_tpu": null,
+            "fleet": [],
+            "in_transit_encryption_config": null,
+            "initial_node_count": null,
+            "location": "us-central1-a",
+            "maintenance_policy": [],
+            "min_master_version": null,
+            "name": "pud-example-rg",
+            "network": "default",
+            "network_performance_config": [],
+            "network_policy": [],
+            "node_pool": [
+              {
+                "autoscaling": [],
+                "initial_node_count": 1,
+                "management": [
+                  {
+                    "auto_repair": false,
+                    "auto_upgrade": false
+                  }
+                ],
+                "name": "default-pool",
+                "placement_policy": [],
+                "queued_provisioning": []
+              }
+            ],
+            "private_cluster_config": [],
+            "release_channel": [
+              {
+                "channel": "UNSPECIFIED"
+              }
+            ],
+            "remove_default_node_pool": true,
+            "resource_labels": null,
+            "resource_usage_export_config": [],
+            "secret_manager_config": [],
+            "terraform_labels": {
+              "goog-terraform-provisioned": "true"
+            },
+            "timeouts": null,
+            "user_managed_keys_config": []
+          },
+          "sensitive_values": {
+            "addons_config": [],
+            "anonymous_authentication_config": [],
+            "authenticator_groups_config": [],
+            "binary_authorization": [],
+            "cluster_autoscaling": [],
+            "confidential_nodes": [],
+            "control_plane_endpoints_config": [],
+            "cost_management_config": [],
+            "database_encryption": [],
+            "default_snat_status": [],
+            "dns_config": [],
+            "effective_labels": {},
+            "enable_k8s_beta_apis": [],
+            "enterprise_config": [],
+            "fleet": [],
+            "gateway_api_config": [],
+            "gke_auto_upgrade_config": [],
+            "identity_service_config": [],
+            "ip_allocation_policy": [],
+            "logging_config": [],
+            "maintenance_policy": [],
+            "master_auth": [],
+            "master_authorized_networks_config": [],
+            "mesh_certificates": [],
+            "monitoring_config": [],
+            "network_performance_config": [],
+            "network_policy": [],
+            "node_config": [],
+            "node_locations": [],
+            "node_pool": [
+              {
+                "autoscaling": [],
+                "instance_group_urls": [],
+                "managed_instance_group_urls": [],
+                "management": [
+                  {}
+                ],
+                "network_config": [],
+                "node_config": [],
+                "node_locations": [],
+                "placement_policy": [],
+                "queued_provisioning": [],
+                "upgrade_settings": []
+              }
+            ],
+            "node_pool_auto_config": [],
+            "node_pool_defaults": [],
+            "notification_config": [],
+            "pod_autoscaling": [],
+            "private_cluster_config": [],
+            "rbac_binding_config": [],
+            "release_channel": [
+              {}
+            ],
+            "resource_usage_export_config": [],
+            "secret_manager_config": [],
+            "security_posture_config": [],
+            "service_external_ips_config": [],
+            "terraform_labels": {},
+            "user_managed_keys_config": [],
+            "vertical_pod_autoscaling": [],
+            "workload_identity_config": []
+          }
+        },
+        {
+          "address": "google_container_cluster.pass",
+          "mode": "managed",
+          "type": "google_container_cluster",
+          "name": "pass",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 2,
+          "values": {
+            "allow_net_admin": null,
+            "binary_authorization": [],
+            "deletion_protection": true,
+            "description": null,
+            "disable_l4_lb_firewall_reconciliation": false,
+            "dns_config": [],
+            "effective_labels": {
+              "goog-terraform-provisioned": "true"
+            },
+            "enable_autopilot": null,
+            "enable_cilium_clusterwide_network_policy": false,
+            "enable_fqdn_network_policy": false,
+            "enable_k8s_beta_apis": [],
+            "enable_kubernetes_alpha": false,
+            "enable_l4_ilb_subsetting": false,
+            "enable_legacy_abac": false,
+            "enable_multi_networking": false,
+            "enable_shielded_nodes": true,
+            "enable_tpu": null,
+            "fleet": [],
+            "in_transit_encryption_config": null,
+            "initial_node_count": null,
+            "location": "us-central1-a",
+            "maintenance_policy": [],
+            "min_master_version": null,
+            "name": "pud-example-rg",
+            "network": "default",
+            "network_performance_config": [],
+            "network_policy": [],
+            "node_pool": [
+              {
+                "autoscaling": [],
+                "initial_node_count": 1,
+                "management": [
+                  {
+                    "auto_repair": false,
+                    "auto_upgrade": false
+                  }
+                ],
+                "name": "default-pool",
+                "placement_policy": [],
+                "queued_provisioning": []
+              }
+            ],
+            "private_cluster_config": [],
+            "release_channel": [
+              {
+                "channel": "UNSPECIFIED"
+              }
+            ],
+            "remove_default_node_pool": true,
+            "resource_labels": null,
+            "resource_usage_export_config": [],
+            "secret_manager_config": [],
+            "terraform_labels": {
+              "goog-terraform-provisioned": "true"
+            },
+            "timeouts": null,
+            "user_managed_keys_config": []
+          },
+          "sensitive_values": {
+            "addons_config": [],
+            "anonymous_authentication_config": [],
+            "authenticator_groups_config": [],
+            "binary_authorization": [],
+            "cluster_autoscaling": [],
+            "confidential_nodes": [],
+            "control_plane_endpoints_config": [],
+            "cost_management_config": [],
+            "database_encryption": [],
+            "default_snat_status": [],
+            "dns_config": [],
+            "effective_labels": {},
+            "enable_k8s_beta_apis": [],
+            "enterprise_config": [],
+            "fleet": [],
+            "gateway_api_config": [],
+            "gke_auto_upgrade_config": [],
+            "identity_service_config": [],
+            "ip_allocation_policy": [],
+            "logging_config": [],
+            "maintenance_policy": [],
+            "master_auth": [],
+            "master_authorized_networks_config": [],
+            "mesh_certificates": [],
+            "monitoring_config": [],
+            "network_performance_config": [],
+            "network_policy": [],
+            "node_config": [],
+            "node_locations": [],
+            "node_pool": [
+              {
+                "autoscaling": [],
+                "instance_group_urls": [],
+                "managed_instance_group_urls": [],
+                "management": [
+                  {}
+                ],
+                "network_config": [],
+                "node_config": [],
+                "node_locations": [],
+                "placement_policy": [],
+                "queued_provisioning": [],
+                "upgrade_settings": []
+              }
+            ],
+            "node_pool_auto_config": [],
+            "node_pool_defaults": [],
+            "notification_config": [],
+            "pod_autoscaling": [],
+            "private_cluster_config": [],
+            "rbac_binding_config": [],
+            "release_channel": [
+              {}
+            ],
+            "resource_usage_export_config": [],
+            "secret_manager_config": [],
+            "security_posture_config": [],
+            "service_external_ips_config": [],
+            "terraform_labels": {},
+            "user_managed_keys_config": [],
+            "vertical_pod_autoscaling": [],
+            "workload_identity_config": []
+          }
+        }
+      ]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "google_container_cluster.fail",
+      "mode": "managed",
+      "type": "google_container_cluster",
+      "name": "fail",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "allow_net_admin": null,
+          "binary_authorization": [],
+          "deletion_protection": true,
+          "description": null,
+          "disable_l4_lb_firewall_reconciliation": false,
+          "dns_config": [],
+          "effective_labels": {
+            "goog-terraform-provisioned": "true"
+          },
+          "enable_autopilot": null,
+          "enable_cilium_clusterwide_network_policy": false,
+          "enable_fqdn_network_policy": false,
+          "enable_k8s_beta_apis": [],
+          "enable_kubernetes_alpha": true,
+          "enable_l4_ilb_subsetting": false,
+          "enable_legacy_abac": false,
+          "enable_multi_networking": false,
+          "enable_shielded_nodes": true,
+          "enable_tpu": null,
+          "fleet": [],
+          "in_transit_encryption_config": null,
+          "initial_node_count": null,
+          "location": "us-central1-a",
+          "maintenance_policy": [],
+          "min_master_version": null,
+          "name": "pud-example-rg",
+          "network": "default",
+          "network_performance_config": [],
+          "network_policy": [],
+          "node_pool": [
+            {
+              "autoscaling": [],
+              "initial_node_count": 1,
+              "management": [
+                {
+                  "auto_repair": false,
+                  "auto_upgrade": false
+                }
+              ],
+              "name": "default-pool",
+              "placement_policy": [],
+              "queued_provisioning": []
+            }
+          ],
+          "private_cluster_config": [],
+          "release_channel": [
+            {
+              "channel": "UNSPECIFIED"
+            }
+          ],
+          "remove_default_node_pool": true,
+          "resource_labels": null,
+          "resource_usage_export_config": [],
+          "secret_manager_config": [],
+          "terraform_labels": {
+            "goog-terraform-provisioned": "true"
+          },
+          "timeouts": null,
+          "user_managed_keys_config": []
+        },
+        "after_unknown": {
+          "addons_config": true,
+          "anonymous_authentication_config": true,
+          "authenticator_groups_config": true,
+          "binary_authorization": [],
+          "cluster_autoscaling": true,
+          "cluster_ipv4_cidr": true,
+          "confidential_nodes": true,
+          "control_plane_endpoints_config": true,
+          "cost_management_config": true,
+          "database_encryption": true,
+          "datapath_provider": true,
+          "default_max_pods_per_node": true,
+          "default_snat_status": true,
+          "dns_config": [],
+          "effective_labels": {},
+          "enable_intranode_visibility": true,
+          "enable_k8s_beta_apis": [],
+          "endpoint": true,
+          "enterprise_config": true,
+          "fleet": [],
+          "gateway_api_config": true,
+          "gke_auto_upgrade_config": true,
+          "id": true,
+          "identity_service_config": true,
+          "ip_allocation_policy": true,
+          "label_fingerprint": true,
+          "logging_config": true,
+          "logging_service": true,
+          "maintenance_policy": [],
+          "master_auth": true,
+          "master_authorized_networks_config": true,
+          "master_version": true,
+          "mesh_certificates": true,
+          "monitoring_config": true,
+          "monitoring_service": true,
+          "network_performance_config": [],
+          "network_policy": [],
+          "networking_mode": true,
+          "node_config": true,
+          "node_locations": true,
+          "node_pool": [
+            {
+              "autoscaling": [],
+              "instance_group_urls": true,
+              "managed_instance_group_urls": true,
+              "management": [
+                {}
+              ],
+              "max_pods_per_node": true,
+              "name_prefix": true,
+              "network_config": true,
+              "node_config": true,
+              "node_count": true,
+              "node_locations": true,
+              "placement_policy": [],
+              "queued_provisioning": [],
+              "upgrade_settings": true,
+              "version": true
+            }
+          ],
+          "node_pool_auto_config": true,
+          "node_pool_defaults": true,
+          "node_version": true,
+          "notification_config": true,
+          "operation": true,
+          "pod_autoscaling": true,
+          "private_cluster_config": [],
+          "private_ipv6_google_access": true,
+          "project": true,
+          "rbac_binding_config": true,
+          "release_channel": [
+            {}
+          ],
+          "resource_usage_export_config": [],
+          "secret_manager_config": [],
+          "security_posture_config": true,
+          "self_link": true,
+          "service_external_ips_config": true,
+          "services_ipv4_cidr": true,
+          "subnetwork": true,
+          "terraform_labels": {},
+          "tpu_ipv4_cidr_block": true,
+          "user_managed_keys_config": [],
+          "vertical_pod_autoscaling": true,
+          "workload_identity_config": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "addons_config": [],
+          "anonymous_authentication_config": [],
+          "authenticator_groups_config": [],
+          "binary_authorization": [],
+          "cluster_autoscaling": [],
+          "confidential_nodes": [],
+          "control_plane_endpoints_config": [],
+          "cost_management_config": [],
+          "database_encryption": [],
+          "default_snat_status": [],
+          "dns_config": [],
+          "effective_labels": {},
+          "enable_k8s_beta_apis": [],
+          "enterprise_config": [],
+          "fleet": [],
+          "gateway_api_config": [],
+          "gke_auto_upgrade_config": [],
+          "identity_service_config": [],
+          "ip_allocation_policy": [],
+          "logging_config": [],
+          "maintenance_policy": [],
+          "master_auth": [],
+          "master_authorized_networks_config": [],
+          "mesh_certificates": [],
+          "monitoring_config": [],
+          "network_performance_config": [],
+          "network_policy": [],
+          "node_config": [],
+          "node_locations": [],
+          "node_pool": [
+            {
+              "autoscaling": [],
+              "instance_group_urls": [],
+              "managed_instance_group_urls": [],
+              "management": [
+                {}
+              ],
+              "network_config": [],
+              "node_config": [],
+              "node_locations": [],
+              "placement_policy": [],
+              "queued_provisioning": [],
+              "upgrade_settings": []
+            }
+          ],
+          "node_pool_auto_config": [],
+          "node_pool_defaults": [],
+          "notification_config": [],
+          "pod_autoscaling": [],
+          "private_cluster_config": [],
+          "rbac_binding_config": [],
+          "release_channel": [
+            {}
+          ],
+          "resource_usage_export_config": [],
+          "secret_manager_config": [],
+          "security_posture_config": [],
+          "service_external_ips_config": [],
+          "terraform_labels": {},
+          "user_managed_keys_config": [],
+          "vertical_pod_autoscaling": [],
+          "workload_identity_config": []
+        }
+      }
+    },
+    {
+      "address": "google_container_cluster.pass",
+      "mode": "managed",
+      "type": "google_container_cluster",
+      "name": "pass",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "allow_net_admin": null,
+          "binary_authorization": [],
+          "deletion_protection": true,
+          "description": null,
+          "disable_l4_lb_firewall_reconciliation": false,
+          "dns_config": [],
+          "effective_labels": {
+            "goog-terraform-provisioned": "true"
+          },
+          "enable_autopilot": null,
+          "enable_cilium_clusterwide_network_policy": false,
+          "enable_fqdn_network_policy": false,
+          "enable_k8s_beta_apis": [],
+          "enable_kubernetes_alpha": false,
+          "enable_l4_ilb_subsetting": false,
+          "enable_legacy_abac": false,
+          "enable_multi_networking": false,
+          "enable_shielded_nodes": true,
+          "enable_tpu": null,
+          "fleet": [],
+          "in_transit_encryption_config": null,
+          "initial_node_count": null,
+          "location": "us-central1-a",
+          "maintenance_policy": [],
+          "min_master_version": null,
+          "name": "pud-example-rg",
+          "network": "default",
+          "network_performance_config": [],
+          "network_policy": [],
+          "node_pool": [
+            {
+              "autoscaling": [],
+              "initial_node_count": 1,
+              "management": [
+                {
+                  "auto_repair": false,
+                  "auto_upgrade": false
+                }
+              ],
+              "name": "default-pool",
+              "placement_policy": [],
+              "queued_provisioning": []
+            }
+          ],
+          "private_cluster_config": [],
+          "release_channel": [
+            {
+              "channel": "UNSPECIFIED"
+            }
+          ],
+          "remove_default_node_pool": true,
+          "resource_labels": null,
+          "resource_usage_export_config": [],
+          "secret_manager_config": [],
+          "terraform_labels": {
+            "goog-terraform-provisioned": "true"
+          },
+          "timeouts": null,
+          "user_managed_keys_config": []
+        },
+        "after_unknown": {
+          "addons_config": true,
+          "anonymous_authentication_config": true,
+          "authenticator_groups_config": true,
+          "binary_authorization": [],
+          "cluster_autoscaling": true,
+          "cluster_ipv4_cidr": true,
+          "confidential_nodes": true,
+          "control_plane_endpoints_config": true,
+          "cost_management_config": true,
+          "database_encryption": true,
+          "datapath_provider": true,
+          "default_max_pods_per_node": true,
+          "default_snat_status": true,
+          "dns_config": [],
+          "effective_labels": {},
+          "enable_intranode_visibility": true,
+          "enable_k8s_beta_apis": [],
+          "endpoint": true,
+          "enterprise_config": true,
+          "fleet": [],
+          "gateway_api_config": true,
+          "gke_auto_upgrade_config": true,
+          "id": true,
+          "identity_service_config": true,
+          "ip_allocation_policy": true,
+          "label_fingerprint": true,
+          "logging_config": true,
+          "logging_service": true,
+          "maintenance_policy": [],
+          "master_auth": true,
+          "master_authorized_networks_config": true,
+          "master_version": true,
+          "mesh_certificates": true,
+          "monitoring_config": true,
+          "monitoring_service": true,
+          "network_performance_config": [],
+          "network_policy": [],
+          "networking_mode": true,
+          "node_config": true,
+          "node_locations": true,
+          "node_pool": [
+            {
+              "autoscaling": [],
+              "instance_group_urls": true,
+              "managed_instance_group_urls": true,
+              "management": [
+                {}
+              ],
+              "max_pods_per_node": true,
+              "name_prefix": true,
+              "network_config": true,
+              "node_config": true,
+              "node_count": true,
+              "node_locations": true,
+              "placement_policy": [],
+              "queued_provisioning": [],
+              "upgrade_settings": true,
+              "version": true
+            }
+          ],
+          "node_pool_auto_config": true,
+          "node_pool_defaults": true,
+          "node_version": true,
+          "notification_config": true,
+          "operation": true,
+          "pod_autoscaling": true,
+          "private_cluster_config": [],
+          "private_ipv6_google_access": true,
+          "project": true,
+          "rbac_binding_config": true,
+          "release_channel": [
+            {}
+          ],
+          "resource_usage_export_config": [],
+          "secret_manager_config": [],
+          "security_posture_config": true,
+          "self_link": true,
+          "service_external_ips_config": true,
+          "services_ipv4_cidr": true,
+          "subnetwork": true,
+          "terraform_labels": {},
+          "tpu_ipv4_cidr_block": true,
+          "user_managed_keys_config": [],
+          "vertical_pod_autoscaling": true,
+          "workload_identity_config": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "addons_config": [],
+          "anonymous_authentication_config": [],
+          "authenticator_groups_config": [],
+          "binary_authorization": [],
+          "cluster_autoscaling": [],
+          "confidential_nodes": [],
+          "control_plane_endpoints_config": [],
+          "cost_management_config": [],
+          "database_encryption": [],
+          "default_snat_status": [],
+          "dns_config": [],
+          "effective_labels": {},
+          "enable_k8s_beta_apis": [],
+          "enterprise_config": [],
+          "fleet": [],
+          "gateway_api_config": [],
+          "gke_auto_upgrade_config": [],
+          "identity_service_config": [],
+          "ip_allocation_policy": [],
+          "logging_config": [],
+          "maintenance_policy": [],
+          "master_auth": [],
+          "master_authorized_networks_config": [],
+          "mesh_certificates": [],
+          "monitoring_config": [],
+          "network_performance_config": [],
+          "network_policy": [],
+          "node_config": [],
+          "node_locations": [],
+          "node_pool": [
+            {
+              "autoscaling": [],
+              "instance_group_urls": [],
+              "managed_instance_group_urls": [],
+              "management": [
+                {}
+              ],
+              "network_config": [],
+              "node_config": [],
+              "node_locations": [],
+              "placement_policy": [],
+              "queued_provisioning": [],
+              "upgrade_settings": []
+            }
+          ],
+          "node_pool_auto_config": [],
+          "node_pool_defaults": [],
+          "notification_config": [],
+          "pod_autoscaling": [],
+          "private_cluster_config": [],
+          "rbac_binding_config": [],
+          "release_channel": [
+            {}
+          ],
+          "resource_usage_export_config": [],
+          "secret_manager_config": [],
+          "security_posture_config": [],
+          "service_external_ips_config": [],
+          "terraform_labels": {},
+          "user_managed_keys_config": [],
+          "vertical_pod_autoscaling": [],
+          "workload_identity_config": []
+        }
+      }
+    }
+  ],
+  "configuration": {
+    "provider_config": {
+      "google": {
+        "name": "google",
+        "full_name": "registry.terraform.io/hashicorp/google",
+        "version_constraint": "6.50.0",
+        "expressions": {
+          "access_token": {
+            "constant_value": "chant-placeholder"
+          },
+          "project": {
+            "constant_value": "chant-placeholder"
+          },
+          "region": {
+            "constant_value": "us-central1"
+          }
+        }
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_container_cluster.fail",
+          "mode": "managed",
+          "type": "google_container_cluster",
+          "name": "fail",
+          "provider_config_key": "google",
+          "expressions": {
+            "enable_kubernetes_alpha": {
+              "constant_value": true
+            },
+            "location": {
+              "constant_value": "us-central1-a"
+            },
+            "name": {
+              "constant_value": "pud-example-rg"
+            },
+            "node_pool": [
+              {
+                "initial_node_count": {
+                  "constant_value": 1
+                },
+                "management": [
+                  {
+                    "auto_repair": {
+                      "constant_value": false
+                    },
+                    "auto_upgrade": {
+                      "constant_value": false
+                    }
+                  }
+                ],
+                "name": {
+                  "constant_value": "default-pool"
+                }
+              }
+            ],
+            "release_channel": [
+              {
+                "channel": {
+                  "constant_value": "UNSPECIFIED"
+                }
+              }
+            ],
+            "remove_default_node_pool": {
+              "constant_value": true
+            }
+          },
+          "schema_version": 2
+        },
+        {
+          "address": "google_container_cluster.pass",
+          "mode": "managed",
+          "type": "google_container_cluster",
+          "name": "pass",
+          "provider_config_key": "google",
+          "expressions": {
+            "enable_kubernetes_alpha": {
+              "constant_value": false
+            },
+            "location": {
+              "constant_value": "us-central1-a"
+            },
+            "name": {
+              "constant_value": "pud-example-rg"
+            },
+            "node_pool": [
+              {
+                "initial_node_count": {
+                  "constant_value": 1
+                },
+                "management": [
+                  {
+                    "auto_repair": {
+                      "constant_value": false
+                    },
+                    "auto_upgrade": {
+                      "constant_value": false
+                    }
+                  }
+                ],
+                "name": {
+                  "constant_value": "default-pool"
+                }
+              }
+            ],
+            "release_channel": [
+              {
+                "channel": {
+                  "constant_value": "UNSPECIFIED"
+                }
+              }
+            ],
+            "remove_default_node_pool": {
+              "constant_value": true
+            }
+          },
+          "schema_version": 2
+        }
+      ]
+    }
+  },
+  "timestamp": "2026-12-20T18:59:54Z",
+  "applyable": true,
+  "complete": true,
+  "errored": false
+}

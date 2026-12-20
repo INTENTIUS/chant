@@ -1,0 +1,424 @@
+{
+  "CKV2_AWS_34": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_AWS_35": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Unsupported argument: An argument named \"instance_id\" is not expected here.), and the source face disagrees with the fixture (aws_route_table.aws_route_table_not_ok is expected to fail and is not determined; aws_route.aws_route_not_ok is expected to fail and is not determined).",
+    "source": [
+      "aws_route_table.aws_route_table_not_ok is expected to fail and is not determined",
+      "aws_route.aws_route_not_ok is expected to fail and is not determined"
+    ],
+    "plan": [
+      "terraform plan fails: Unsupported argument: An argument named \"instance_id\" is not expected here."
+    ]
+  },
+  "CKV2_AWS_41": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"aws_network_interface\" \"foo\" has not been declared in the).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"aws_network_interface\" \"foo\" has not been declared in the"
+    ]
+  },
+  "CKV2_AWS_42": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"aws_s3_bucket\" \"primary\" has not been declared in the).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"aws_s3_bucket\" \"primary\" has not been declared in the"
+    ]
+  },
+  "CKV2_AWS_43": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A data resource \"aws_canonical_user_id\" \"current\" has not been declared in).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A data resource \"aws_canonical_user_id\" \"current\" has not been declared in"
+    ]
+  },
+  "CKV2_AWS_44": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: \"10.0.1.0/22\" is not a valid IPv4 CIDR block; did you mean \"10.0.0.0/22\"?: with aws_route.aws_route_pass_1,).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: \"10.0.1.0/22\" is not a valid IPv4 CIDR block; did you mean \"10.0.0.0/22\"?: with aws_route.aws_route_pass_1,"
+    ]
+  },
+  "CKV2_AWS_48": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"aws_iam_role\" \"r\" has not been declared in the root).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"aws_iam_role\" \"r\" has not been declared in the root"
+    ]
+  },
+  "CKV2_AWS_49": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: expected endpoint_type to be one of [\"source\" \"target\"], got foo: with aws_dms_endpoint.pass_unknown_endpoint_type,).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: expected endpoint_type to be one of [\"source\" \"target\"], got foo: with aws_dms_endpoint.pass_unknown_endpoint_type,"
+    ]
+  },
+  "CKV2_AWS_50": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_AWS_52": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Unsupported argument: An argument named \"anonymous_auth_enabled\" is not expected here.).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Unsupported argument: An argument named \"anonymous_auth_enabled\" is not expected here."
+    ]
+  },
+  "CKV2_AWS_53": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"aws_api_gateway_rest_api\" \"MyDemoAPI\" has not been).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"aws_api_gateway_rest_api\" \"MyDemoAPI\" has not been"
+    ]
+  },
+  "CKV2_AWS_54": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"aws_s3_bucket\" \"b\" has not been declared in the root).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"aws_s3_bucket\" \"b\" has not been declared in the root"
+    ]
+  },
+  "CKV2_AWS_55": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"aws_subnet\" \"example\" has not been declared in the root).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"aws_subnet\" \"example\" has not been declared in the root"
+    ]
+  },
+  "CKV2_AWS_58": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_AWS_59": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_AWS_60": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_AWS_65": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_AWS_66": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Insufficient network_configuration blocks: At least 1 \"network_configuration\" blocks are required.).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Insufficient network_configuration blocks: At least 1 \"network_configuration\" blocks are required."
+    ]
+  },
+  "CKV2_AWS_73": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_AWS_74": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"aws_lb\" \"example_failing\" has not been declared in the).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"aws_lb\" \"example_failing\" has not been declared in the"
+    ]
+  },
+  "CKV2_AZURE_9": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan needs the network: the provider contacts login.microsoftonline.com when it is configured).",
+    "source": [],
+    "plan": [
+      "terraform plan needs the network: the provider contacts login.microsoftonline.com when it is configured"
+    ]
+  },
+  "CKV2_AZURE_23": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared input variable: An input variable with the name \"sc_service_name\" has not been declared. This).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared input variable: An input variable with the name \"sc_service_name\" has not been declared. This"
+    ]
+  },
+  "CKV2_AZURE_24": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"example\" has not been declared).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"example\" has not been declared"
+    ]
+  },
+  "CKV2_AZURE_25": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_mssql_server\" \"dev-sqlserv\" has not been declared).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_mssql_server\" \"dev-sqlserv\" has not been declared"
+    ]
+  },
+  "CKV2_AZURE_26": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_postgresql_flexible_server\" \"prxpolicyauto\" has).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_postgresql_flexible_server\" \"prxpolicyauto\" has"
+    ]
+  },
+  "CKV2_AZURE_27": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: expected \"azuread_administrator.0.object_id\" to be a valid UUID, got 908-au767-098776: with azurerm_mssql_server.pass,).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: expected \"azuread_administrator.0.object_id\" to be a valid UUID, got 908-au767-098776: with azurerm_mssql_server.pass,"
+    ]
+  },
+  "CKV2_AZURE_28": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pudrg\" has not been declared in).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pudrg\" has not been declared in"
+    ]
+  },
+  "CKV2_AZURE_29": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pudaksclus\" has not been).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pudaksclus\" has not been"
+    ]
+  },
+  "CKV2_AZURE_30": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pudrg\" has not been declared in).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pudrg\" has not been declared in"
+    ]
+  },
+  "CKV2_AZURE_34": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pud_rg\" has not been declared in).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pud_rg\" has not been declared in"
+    ]
+  },
+  "CKV2_AZURE_35": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pud_rg\" has not been declared in).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pud_rg\" has not been declared in"
+    ]
+  },
+  "CKV2_AZURE_36": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pud_rg\" has not been declared in).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pud_rg\" has not been declared in"
+    ]
+  },
+  "CKV2_AZURE_37": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pud_rg\" has not been declared in).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pud_rg\" has not been declared in"
+    ]
+  },
+  "CKV2_AZURE_38": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pud_rg\" has not been declared in).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"azurerm_resource_group\" \"pud_rg\" has not been declared in"
+    ]
+  },
+  "CKV2_AZURE_40": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: name (\"pud-storage2023abc1\") can only consist of lowercase letters and numbers, and must be between 3 and 24 characters long: with azurerm_storage_account.pass,).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: name (\"pud-storage2023abc1\") can only consist of lowercase letters and numbers, and must be between 3 and 24 characters long: with azurerm_storage_account.pass,"
+    ]
+  },
+  "CKV2_AZURE_41": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: name (\"pud-storage2023abc1\") can only consist of lowercase letters and numbers, and must be between 3 and 24 characters long: with azurerm_storage_account.pass_1,).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: name (\"pud-storage2023abc1\") can only consist of lowercase letters and numbers, and must be between 3 and 24 characters long: with azurerm_storage_account.pass_1,"
+    ]
+  },
+  "CKV2_AZURE_47": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: name (\"pud-storage2023abc1\") can only consist of lowercase letters and numbers, and must be between 3 and 24 characters long: with azurerm_storage_account.pass,).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: name (\"pud-storage2023abc1\") can only consist of lowercase letters and numbers, and must be between 3 and 24 characters long: with azurerm_storage_account.pass,"
+    ]
+  },
+  "CKV2_AZURE_49": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: parsing \"id1\": parsing the Component ID: the number of segments didn't match: Expected a Component ID that matched (containing 8 segments):).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: parsing \"id1\": parsing the Component ID: the number of segments didn't match: Expected a Component ID that matched (containing 8 segments):"
+    ]
+  },
+  "CKV2_GCP_3": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_GCP_10": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"google_storage_bucket\" \"bucket\" has not been declared in).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"google_storage_bucket\" \"bucket\" has not been declared in"
+    ]
+  },
+  "CKV2_GCP_11": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Invalid resource type: The provider hashicorp/google does not support resource type).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Invalid resource type: The provider hashicorp/google does not support resource type"
+    ]
+  },
+  "CKV2_GCP_12": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: \"name\" (\"pass_source_ranges\") doesn't match regexp \"^(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)$\": with google_compute_firewall.pass_source_ranges,).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: \"name\" (\"pass_source_ranges\") doesn't match regexp \"^(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)$\": with google_compute_firewall.pass_source_ranges,"
+    ]
+  },
+  "CKV2_GCP_19": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_GCP_20": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"google_sql_database_instance\" \"default\" has not been).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"google_sql_database_instance\" \"default\" has not been"
+    ]
+  },
+  "CKV2_GCP_21": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared input variable: An input variable with the name \"kms_key\" has not been declared. This), and the source face disagrees with the fixture (google_notebooks_instance.instance_good_vm is expected to pass and is not determined).",
+    "source": [
+      "google_notebooks_instance.instance_good_vm is expected to pass and is not determined"
+    ],
+    "plan": [
+      "terraform plan fails: Reference to undeclared input variable: An input variable with the name \"kms_key\" has not been declared. This"
+    ]
+  },
+  "CKV2_GCP_22": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_GCP_23": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A data resource \"google_project\" \"project\" has not been declared in the root).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A data resource \"google_project\" \"project\" has not been declared in the root"
+    ]
+  },
+  "CKV2_GCP_24": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A data resource \"google_project\" \"project\" has not been declared in the root).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A data resource \"google_project\" \"project\" has not been declared in the root"
+    ]
+  },
+  "CKV2_GCP_25": {
+    "ships": false,
+    "reason": "the plan face disagrees with the fixture (google_vertex_ai_featurestore.featurestore_bad is expected to fail and passes).",
+    "source": [],
+    "plan": [
+      "google_vertex_ai_featurestore.featurestore_bad is expected to fail and passes"
+    ]
+  },
+  "CKV2_GCP_26": {
+    "ships": false,
+    "reason": "the plan face disagrees with the fixture (google_vertex_ai_tensorboard.tensorboard_bad is expected to fail and passes).",
+    "source": [],
+    "plan": [
+      "google_vertex_ai_tensorboard.tensorboard_bad is expected to fail and passes"
+    ]
+  },
+  "CKV2_GCP_29": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_GCP_30": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_GCP_31": {
+    "ships": true,
+    "source": [],
+    "plan": []
+  },
+  "CKV2_GCP_33": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A data resource \"google_project\" \"project\" has not been declared in the root).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A data resource \"google_project\" \"project\" has not been declared in the root"
+    ]
+  },
+  "CKV2_GCP_34": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A data resource \"google_project\" \"project\" has not been declared in the root).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A data resource \"google_project\" \"project\" has not been declared in the root"
+    ]
+  },
+  "CKV2_GCP_37": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"google_compute_region_url_map\" \"default\" has not been).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"google_compute_region_url_map\" \"default\" has not been"
+    ]
+  },
+  "CKV2_GCP_38": {
+    "ships": false,
+    "reason": "the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource \"google_compute_url_map\" \"default\" has not been declared).",
+    "source": [],
+    "plan": [
+      "terraform plan fails: Reference to undeclared resource: A managed resource \"google_compute_url_map\" \"default\" has not been declared"
+    ]
+  }
+}

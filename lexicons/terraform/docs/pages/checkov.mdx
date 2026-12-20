@@ -1,0 +1,330 @@
+---
+title: Checkov rule set
+description: Rules converted from Checkov 3.4.15's YAML policies, how to turn them on, and which policies are in the set
+diataxis: reference
+---
+
+{/* Written by scripts/checkov/convert.ts from conversion.json and replay.json. Re-run the converter; do not edit. */}
+
+The `checkov` rule set holds rules converted by a program from the YAML policies of
+[Checkov](https://www.checkov.io/) 3.4.15 (commit `cff67cf3`).
+Each rule has a source face, which `chant audit` and `chant lint` run over `.tf`
+files, and a plan face, which `chant plan policy` runs over a plan. Both are
+built from one rule description.
+
+A rule's id is Checkov's id with `checkov:` in front, such as
+`checkov:CKV2_AWS_34`. Every rule is a `warning` and `report-only`. Its message is
+the policy's name, and its lineage links the policy file at the pinned release.
+
+## Turn it on
+
+For `chant lint`, `chant build` and `chant audit`, in `chant.config.ts`:
+
+```ts
+export default { lint: { presets: { terraform: "checkov" } } };
+```
+
+`checkov` runs the `recommended` rules and the set. `"aws+checkov"` joins two sets.
+
+Over a plan, re-export the set from a policy file:
+
+```ts
+// policy/checkov.ts
+export * from "@intentius/chant-lexicon-terraform/plan-rules/checkov";
+```
+
+The plan export names each policy by its Checkov id (`CKV2_AWS_34`); its findings
+carry the rule id (`checkov:CKV2_AWS_34`). Suppress a finding in a `.tf` file with
+`# chant-ignore checkov:CKV2_AWS_34`.
+
+## What agrees with Checkov means
+
+A policy is in the set only when both faces agree with the policy's own fixture
+at 3.4.15: the `.tf` files under `tests/terraform/graph/checks/resources/<policy>/` and
+their `expected.yaml`. The source face runs over the `.tf` files. The plan face
+runs over a plan made from the same files with placeholder provider settings,
+no credentials and no network. Every address the fixture expects to fail must
+fail, no address it expects to pass may fail, and neither face may report an
+expected address as not determined. Fixtures are not edited. A fixture that does
+not plan as written keeps its policy out of the set.
+
+This is agreement on those fixtures. It is not a claim that a rule and its
+policy agree on every input.
+
+## Unknown values
+
+Checkov reports a value it cannot resolve as neither passing nor failing, and
+substitutes a variable's default. chant does not substitute defaults. A value
+from a variable, a local, a module output or another resource's attribute is
+unknown:
+
+| Face | Unknown verdict |
+|---|---|
+| Source | an `info` finding, `Not determined: "<address>" <why>.` |
+| Plan | a value known only after apply fails at the rule's level, a warning |
+
+A known value that settles the condition still settles it: in an `or`, one
+branch that holds is enough.
+
+## How a policy is converted
+
+`scripts/checkov/convert.ts` reads each YAML file and writes a rule description
+to `lexicons/terraform/src/checkov/rules/<id>.ts`, with a header naming the
+source file and its licence.
+
+| Checkov | Rule description |
+|---|---|
+| `and`, `or`, `not` | `all`, `any`, `not` |
+| an attribute block | a leaf with the same operator |
+| `filter` on `resource_type` | the resource types the rule judges |
+| `resource_types` that differ between blocks | each leaf guarded by the resource's type |
+| `a.*.b` | `some`, `every` or `none` over the list `a` |
+
+A policy that relates two resources (`connection`) is not converted: a rule
+description judges one resource at a time. Nor is a policy with a jsonpath
+expression, or one for a provider other than aws, azurerm and google.
+
+A path with `*` matches the list elements that set the attribute. The operator
+holds when it holds for one match, or for every match for `not_contains`, and
+when nothing matches it is applied to the absent attribute, as Checkov does.
+Checkov compares values as text, so an attribute compared with `true` or
+`"true"` is read as a bool, and one compared with a number as a number.
+
+## Re-run the conversion
+
+The version is pinned in `lexicons/terraform/src/checkov/pin.ts`. Both programs
+refuse a checkout at another version or commit unless given
+`--allow-other-version`. Neither runs code from the checkout.
+
+```sh
+git clone --depth 1 --branch 3.4.15 https://github.com/bridgecrewio/checkov /tmp/checkov-src
+npx tsx --conditions=@intentius/chant-source scripts/checkov/convert.ts --source /tmp/checkov-src
+npx tsx --conditions=@intentius/chant-source scripts/checkov/replay.ts --source /tmp/checkov-src --work /tmp/checkov-replay
+npx tsx --conditions=@intentius/chant-source scripts/checkov/convert.ts --source /tmp/checkov-src
+```
+
+The replay needs `terraform` and downloads the providers pinned in `pin.ts` once
+into `<work>/plugin-cache`. It copies each shipped policy's fixture and the plan
+made from it to `lexicons/terraform/src/checkov/__fixtures__/<id>/`, which the
+set's tests replay without `terraform` or the network.
+
+## Rules in the set (13)
+
+| Rule | Cloud | Policy |
+|---|---|---|
+| `checkov:CKV2_AWS_34` | AWS | [CKV2_AWS_34](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AWSSSMParameterShouldBeEncrypted.yaml): AWS SSM Parameter should be Encrypted |
+| `checkov:CKV2_AWS_50` | AWS | [CKV2_AWS_50](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ElastiCacheRedisConfiguredAutomaticFailOver.yaml): Ensure AWS ElastiCache Redis cluster with Multi-AZ Automatic Failover feature set to enabled |
+| `checkov:CKV2_AWS_58` | AWS | [CKV2_AWS_58](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/NeptuneDeletionProtectionEnabled.yaml): Ensure AWS Neptune cluster deletion protection is enabled |
+| `checkov:CKV2_AWS_59` | AWS | [CKV2_AWS_59](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ElasticSearchDedicatedMasterEnabled.yaml): Ensure ElasticSearch/OpenSearch has dedicated master node enabled |
+| `checkov:CKV2_AWS_60` | AWS | [CKV2_AWS_60](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/RDSEnableCopyTagsToSnapshot.yaml): Ensure RDS instance with copy tags to snapshots is enabled |
+| `checkov:CKV2_AWS_65` | AWS | [CKV2_AWS_65](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AWSdisableS3ACL.yaml): Ensure access control lists for S3 buckets are disabled |
+| `checkov:CKV2_AWS_73` | AWS | [CKV2_AWS_73](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/SQSEncryptionCMK.yaml): Ensure AWS SQS uses CMK not AWS default keys for encryption |
+| `checkov:CKV2_GCP_3` | Google Cloud | [CKV2_GCP_3](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/ServiceAccountHasGCPmanagedKey.yaml): Ensure that there are only GCP-managed service account keys for each service account |
+| `checkov:CKV2_GCP_19` | Google Cloud | [CKV2_GCP_19](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPdisableAlphaClusterFeatureInKubernetesEngineClusters.yaml): Ensure GCP Kubernetes engine clusters have 'alpha cluster' feature disabled |
+| `checkov:CKV2_GCP_22` | Google Cloud | [CKV2_GCP_22](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDocumentAIProcessorEncryptedWithCMK.yaml): Ensure Document AI Processors are encrypted with a Customer Managed Key (CMK) |
+| `checkov:CKV2_GCP_29` | Google Cloud | [CKV2_GCP_29](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowAgentLoggingEnabled.yaml): Ensure logging is enabled for Dialogflow agents |
+| `checkov:CKV2_GCP_30` | Google Cloud | [CKV2_GCP_30](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowCxAgentLoggingEnabled.yaml): Ensure logging is enabled for Dialogflow CX agents |
+| `checkov:CKV2_GCP_31` | Google Cloud | [CKV2_GCP_31](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowCxWebhookLoggingEnabled.yaml): Ensure logging is enabled for Dialogflow CX webhooks |
+
+## Policies not in the set (183)
+
+Of the 196 YAML policies for Terraform at 3.4.15:
+
+| Reason | Policies |
+|---|---|
+| relates two or more resources (`connection`) | 109 |
+| converted; the fixture does not plan as written | 41 |
+| uses a jsonpath expression | 15 |
+| provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions | 6 |
+| provider `oci` is outside the aws, azure and gcp clouds of chant's rule descriptions | 4 |
+| filters on an attribute other than the resource type | 3 |
+| converted; a face disagrees with the fixture | 2 |
+| a `*` at the end of a path (a list of values) | 1 |
+| converted; planning the fixture needs the network | 1 |
+| reads a data source, which the source face does not judge | 1 |
+
+| Policy | Why |
+|---|---|
+| [CKV_ALI_1](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/alicloud/OSSBucketPublic.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AWS_18](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3BucketLogging.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AWS_19](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3BucketEncryption.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AWS_20](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3PublicACLRead.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AWS_21](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3BucketVersioning.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AWS_57](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3PublicACLWrite.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AWS_103](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AppLoadBalancerTLS12.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AWS_144](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3BucketReplicationConfiguration.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AWS_145](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3KMSEncryptedByDefault.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AWS_378](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/LBTargetGroup.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AZURE_23](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/SQLServerAuditingEnabled.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AZURE_24](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/SQLServerAuditingRetention90Days.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AZURE_119](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureNetworkInterfacePublicIPAddressId.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_AZURE_120](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/ApplicationGatewayEnablesWAF.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_NCP_18](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/ncp/AutoScalingEnabledLB.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_NCP_22](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/ncp/RouteTablePublicSubnetConnection.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV_NCP_26](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/ncp/AccessControlGroupRuleDefine.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_ADO_1](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azuredevops/ADORepositoryHasMinTwoReviewers.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_1](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/SubnetHasACL.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_2](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/EncryptedEBSVolumeOnlyConnectedToEC2s.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_3](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/GuardDutyIsEnabled.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_4](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/APIGWLoggingLevelsDefinedProperly.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_5](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/SGAttachedToResource.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_6](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3BucketHasPublicAccessBlock.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_7](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AMRClustersNotOpenToInternet.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_8](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/RDSClusterHasBackupPlan.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_9](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/EBSAddedBackup.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_10](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/CloudtrailHasCloudwatch.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_11](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/VPCHasFlowLog.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_12](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/VPCHasRestrictedSG.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_14](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/IAMGroupHasAtLeastOneUser.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_15](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AutoScallingEnabledELB.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_16](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AutoScalingEnableOnDynamoDBTables.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_18](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/EFSAddedBackup.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_19](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/EIPAllocatedToVPCAttachedEC2.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_20](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ALBRedirectsHTTPToHTTPS.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_21](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/IAMUsersAreMembersAtLeastOneGroup.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_22](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/IAMUserHasNoConsoleAccess.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_23](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/Route53ARecordAttachedResource.yaml) | Not converted: filters on an attribute other than the resource type. |
+| [CKV2_AWS_27](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/PostgresRDSHasQueryLoggingEnabled.yaml) | Not converted: filters on an attribute other than the resource type. |
+| [CKV2_AWS_28](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ALBProtectedByWAF.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_29](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/APIProtectedByWAF.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_30](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/PostgresDBHasQueryLoggingEnabled.yaml) | Not converted: filters on an attribute other than the resource type. |
+| [CKV2_AWS_31](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/WAF2HasLogs.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_32](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/CloudFrontHasResponseHeadersPolicy.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_33](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AppSyncProtectedByWAF.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_35](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AWSNATGatewaysshouldbeutilized.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Unsupported argument: An argument named "instance_id" is not expected here.), and the source face disagrees with the fixture (aws_route_table.aws_route_table_not_ok is expected to fail and is not determined; aws_route.aws_route_not_ok is expected to fail and is not determined). |
+| [CKV2_AWS_36](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/HTTPNotSendingPasswords.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_37](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/CodecommitApprovalRulesAttached.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_38](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/Route53ZoneEnableDNSSECSigning.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_39](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/Route53ZoneHasMatchingQueryLog.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_40](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/IAMPolicyNotAllowFullIAMAccess.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_AWS_41](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/EC2InstanceHasIAMRoleAttached.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "aws_network_interface" "foo" has not been declared in the). |
+| [CKV2_AWS_42](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/CloudFrontHasCustomSSLCertificate.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "aws_s3_bucket" "primary" has not been declared in the). |
+| [CKV2_AWS_43](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3NotAllowAccessToAllAuthenticatedUsers.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A data resource "aws_canonical_user_id" "current" has not been declared in). |
+| [CKV2_AWS_44](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/VPCPeeringRouteTableOverlyPermissive.yaml) | Converted; the fixture does not plan as written (terraform plan fails: "10.0.1.0/22" is not a valid IPv4 CIDR block; did you mean "10.0.0.0/22"?: with aws_route.aws_route_pass_1,). |
+| [CKV2_AWS_45](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AWSConfigRecorderEnabled.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_46](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/CLoudFrontS3OriginConfigWithOAI.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_47](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/CloudFrontWebACLConfiguredWIthLog4jVulnerability.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_48](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ConfigRecorderRecordsAllGlobalResources.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "aws_iam_role" "r" has not been declared in the root). |
+| [CKV2_AWS_49](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/DMSEndpointHaveSSLConfigured.yaml) | Converted; the fixture does not plan as written (terraform plan fails: expected endpoint_type to be one of ["source" "target"], got foo: with aws_dms_endpoint.pass_unknown_endpoint_type,). |
+| [CKV2_AWS_51](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/APIGatewayEndpointsUsesCertificateForAuthentication.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_52](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/OpenSearchDomainHasFineGrainedControl.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Unsupported argument: An argument named "anonymous_auth_enabled" is not expected here.). |
+| [CKV2_AWS_53](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/APIGatewayRequestParameterValidationEnabled.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "aws_api_gateway_rest_api" "MyDemoAPI" has not been). |
+| [CKV2_AWS_54](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/CloudFrontUsesSecureProtocolsForHTTPS.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "aws_s3_bucket" "b" has not been declared in the root). |
+| [CKV2_AWS_55](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/EMRClusterHasSecurityConfiguration.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "aws_subnet" "example" has not been declared in the root). |
+| [CKV2_AWS_56](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/IAMManagedIAMFullAccessPolicy.yaml) | Not converted: reads a data source, which the source face does not judge. |
+| [CKV2_AWS_57](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/SecretsAreRotated.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_61](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3BucketLifecycle.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_62](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/S3BucketEventNotifications.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_63](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/NetworkFirewallHasLogging.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_64](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/KmsKeyPolicyIsDefined.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_66](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AWS_private_MWAA_environment.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Insufficient network_configuration blocks: At least 1 "network_configuration" blocks are required.). |
+| [CKV2_AWS_68](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/SageMakerIAMPolicyOverlyPermissiveToAllTraffic.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_AWS_69](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/RDSEncryptionInTransit.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_AWS_71](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ACMWildcardDomainName.yaml) | Not converted: a `*` at the end of a path (a list of values). |
+| [CKV2_AWS_72](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/CloudfrontOriginNotHTTPSOnly.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_AWS_74](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/LBWeakCiphers.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "aws_lb" "example_failing" has not been declared in the). |
+| [CKV2_AWS_75](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/LambdaOpenCorsPolicy.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_76](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ALBWebACLConfiguredWIthLog4jVulnerability.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_77](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/APIGatewayWebACLConfiguredWIthLog4jVulnerability.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AWS_78](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AppsyncWebACLConfiguredWIthLog4jVulnerability.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_1](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/StorageCriticalDataEncryptedCMK.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_2](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/VAisEnabledInStorageAccount.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_3](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/VAsetPeriodicScansOnSQL.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_4](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/VAconfiguredToSendReports.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_5](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/VAconfiguredToSendReportsToAdmins.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_6](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AccessToPostgreSQLFromAzureServicesIsDisabled.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_7](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureActiveDirectoryAdminIsConfigured.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_8](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/StorageContainerActivityLogsNotPublic.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_9](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/VirtualMachinesUtilizingManagedDisks.yaml) | Converted; the fixture does not plan as written (terraform plan needs the network: the provider contacts login.microsoftonline.com when it is configured). |
+| [CKV2_AZURE_10](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureAntimalwareIsConfiguredWithAutoUpdatesForVMs.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_11](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/DataExplorerEncryptionUsesCustomKey.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_12](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/VMHasBackUpMachine.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_13](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureMSSQLServerHasSecurityAlertPolicy.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_14](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureUnattachedDisksAreEncrypted.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_15](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureDataFactoriesEncryptedWithCustomerManagedKey.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_16](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/MSQLenablesCustomerManagedKey.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_17](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/PGSQLenablesCustomerManagedKey.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_19](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureSynapseWorkspacesHaveNoIPFirewallRulesAttached.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_20](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/StorageLoggingIsEnabledForTableService.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_21](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/StorageLoggingIsEnabledForBlobService.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_22](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/CognitiveServicesCustomerManagedKey.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_23](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureSpringCloudConfigWithVnet.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared input variable: An input variable with the name "sc_service_name" has not been declared. This). |
+| [CKV2_AZURE_24](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureAutomationAccNotOverlyPermissiveNetAccess.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_resource_group" "example" has not been declared). |
+| [CKV2_AZURE_25](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureSqlDbEnableTransparentDataEncryption.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_mssql_server" "dev-sqlserv" has not been declared). |
+| [CKV2_AZURE_26](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzurePostgreSQLFlexServerNotOverlyPermissive.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_postgresql_flexible_server" "prxpolicyauto" has). |
+| [CKV2_AZURE_27](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureConfigMSSQLwithAD.yaml) | Converted; the fixture does not plan as written (terraform plan fails: expected "azuread_administrator.0.object_id" to be a valid UUID, got 908-au767-098776: with azurerm_mssql_server.pass,). |
+| [CKV2_AZURE_28](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureContainerInstanceconfigManagedIdentity.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_resource_group" "pudrg" has not been declared in). |
+| [CKV2_AZURE_29](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureAKSclusterAzureCNIEnabled.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_resource_group" "pudaksclus" has not been). |
+| [CKV2_AZURE_30](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureACR_HTTPSwebhook.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_resource_group" "pudrg" has not been declared in). |
+| [CKV2_AZURE_31](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureSubnetConfigWithNSG.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_32](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureKeyVaultConfigPrivateEndpoint.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_33](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureStorageAccConfigWithPrivateEndpoint.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_34](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureSQLserverNotOverlyPermissive.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_resource_group" "pud_rg" has not been declared in). |
+| [CKV2_AZURE_35](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureRecoveryServicesvaultConfigManagedIdentity.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_resource_group" "pud_rg" has not been declared in). |
+| [CKV2_AZURE_36](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureAutomationAccConfigManagedIdentity.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_resource_group" "pud_rg" has not been declared in). |
+| [CKV2_AZURE_37](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureMariaDBserverUsingTLS_1_2.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_resource_group" "pud_rg" has not been declared in). |
+| [CKV2_AZURE_38](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureStorageAccountEnableSoftDelete.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "azurerm_resource_group" "pud_rg" has not been declared in). |
+| [CKV2_AZURE_39](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureVMconfigPublicIP_SerialConsoleAccess.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_40](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureStorageAccConfigSharedKeyAuth.yaml) | Converted; the fixture does not plan as written (terraform plan fails: name ("pud-storage2023abc1") can only consist of lowercase letters and numbers, and must be between 3 and 24 characters long: with azurerm_storage_account.pass,). |
+| [CKV2_AZURE_41](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureStorageAccConfig_SAS_expirePolicy.yaml) | Converted; the fixture does not plan as written (terraform plan fails: name ("pud-storage2023abc1") can only consist of lowercase letters and numbers, and must be between 3 and 24 characters long: with azurerm_storage_account.pass_1,). |
+| [CKV2_AZURE_42](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzurePostgreSQLserverConfigPrivEndpt.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_43](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureMariaDBserverConfigPrivEndpt.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_44](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureMySQLserverConfigPrivEndpt.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_45](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureMSSQLserverConfigPrivEndpt.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_46](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureSynapseWorkspaceVAisEnabled.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_47](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureStorageAccConfigWithoutBlobAnonymousAccess.yaml) | Converted; the fixture does not plan as written (terraform plan fails: name ("pud-storage2023abc1") can only consist of lowercase letters and numbers, and must be between 3 and 24 characters long: with azurerm_storage_account.pass,). |
+| [CKV2_AZURE_48](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/DatabricksWorkspaceDBFSRootEncryptedWithCustomerManagedKey.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_49](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureMLWorkspacePublicNetwork.yaml) | Converted; the fixture does not plan as written (terraform plan fails: parsing "id1": parsing the Component ID: the number of segments didn't match: Expected a Component ID that matched (containing 8 segments):). |
+| [CKV2_AZURE_50](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureMLWorkspaceHBIPublicNetwork.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_51](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/SynapseSQLPoolHasSecurityAlertPolicy.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_52](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/SynapseSQLPoolHasVulnerabilityAssessment.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_53](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/SynapseWorkspaceHasExtendedAuditLogs.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_54](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/SynapseLogMonitoringEnabledForSQLPool.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_55](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureSpringCloudTLSDisabled.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_56](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureMySQLFlexibleServerConfigPrivEndpt.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_AZURE_57](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzurePostgreSQLFlexibleServerConfigPrivEndpt.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_GCP_1](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GKEClustersAreNotUsingDefaultServiceAccount.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_GCP_2](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPProjectHasNoLegacyNetworks.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_GCP_4](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPLogBucketsConfiguredUsingLock.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_GCP_5](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPAuditLogsConfiguredForAllServicesAndUsers.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_GCP_6](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPKMSCryptoKeysAreNotPubliclyAccessible.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_GCP_7](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/DisableAccessToSqlDBInstanceForRootUsersWithoutPassword.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_GCP_8](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPKMSKeyRingsAreNotPubliclyAccessible.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_GCP_9](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPContainerRegistryReposAreNotPubliclyAccessible.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_GCP_10](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/CloudFunctionSecureHTTPTrigger.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "google_storage_bucket" "bucket" has not been declared in). |
+| [CKV2_GCP_11](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCRContainerVulnerabilityScanningEnabled.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Invalid resource type: The provider hashicorp/google does not support resource type). |
+| [CKV2_GCP_12](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPComputeFirewallOverlyPermissiveToAllTraffic.yaml) | Converted; the fixture does not plan as written (terraform plan fails: "name" ("pass_source_ranges") doesn't match regexp "^(?:[a-z](?:[-a-z0-9]\{0,61\}[a-z0-9])?)$": with google_compute_firewall.pass_source_ranges,). |
+| [CKV2_GCP_13](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPPostgreSQLDatabaseFlaglog_durationIsSetToON.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_GCP_14](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPPostgreSQLDatabaseFlaglog_executor_statsIsSetToOFF.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_GCP_15](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPPostgreSQLDatabaseFlaglog_parser_statsIsSetToOFF.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_GCP_16](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPPostgreSQLDatabaseFlaglog_planner_statsIsSetToOFF.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_GCP_17](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPPostgreSQLDatabaseFlaglog_statement_statsIsSetToOFF.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_GCP_18](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPNetworkDoesNotUseDefaultFirewall.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_GCP_20](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPMySQLdbInstancePoint_In_TimeRecoveryBackupIsEnabled.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "google_sql_database_instance" "default" has not been). |
+| [CKV2_GCP_21](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPVertexInstanceEncryptedWithCMK.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared input variable: An input variable with the name "kms_key" has not been declared. This), and the source face disagrees with the fixture (google_notebooks_instance.instance_good_vm is expected to pass and is not determined). |
+| [CKV2_GCP_23](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDocumentAIWarehouseLocationEncryptedWithCMK.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A data resource "google_project" "project" has not been declared in the root). |
+| [CKV2_GCP_24](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPVertexAIEndpointEncryptedWithCMK.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A data resource "google_project" "project" has not been declared in the root). |
+| [CKV2_GCP_25](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPVertexAIFeaturestoreEncryptedWithCMK.yaml) | Converted; the plan face disagrees with the fixture (google_vertex_ai_featurestore.featurestore_bad is expected to fail and passes). |
+| [CKV2_GCP_26](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPVertexAITensorboardEncryptedWithCMK.yaml) | Converted; the plan face disagrees with the fixture (google_vertex_ai_tensorboard.tensorboard_bad is expected to fail and passes). |
+| [CKV2_GCP_27](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPVertexWorkbenchInstanceEncryptedWithCMK.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_GCP_28](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPVertexWorkbenchInstanceNoPublicIp.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_GCP_32](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPTpuV2VmPrivateEndpoint.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_GCP_33](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPVertexAIPrivateEndpoint.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A data resource "google_project" "project" has not been declared in the root). |
+| [CKV2_GCP_34](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPVertexAIPrivateIndexEndpoint.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A data resource "google_project" "project" has not been declared in the root). |
+| [CKV2_GCP_35](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPVertexRuntimeEncryptedWithCMK.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_GCP_36](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPVertexRuntimePrivate.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_GCP_37](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPComputeRegionalForwardingRuleCheck.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "google_compute_region_url_map" "default" has not been). |
+| [CKV2_GCP_38](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPComputeGlobalForwardingRuleCheck.yaml) | Converted; the fixture does not plan as written (terraform plan fails: Reference to undeclared resource: A managed resource "google_compute_url_map" "default" has not been declared). |
+| [CKV2_GIT_1](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/github/RepositoryHasBranchProtection.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_IBM_1](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/ibm/IBM_LoadBalancerforVPCisPrivate.yaml) | Not converted: provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions. |
+| [CKV2_IBM_2](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/ibm/IBM_VPCclassicAccessIsDisabled.yaml) | Not converted: provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions. |
+| [CKV2_IBM_3](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/ibm/IBM_RestrictAPIkeyCreationInAccountSettings.yaml) | Not converted: provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions. |
+| [CKV2_IBM_4](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/ibm/IBM_EnableMFAatAccountLevel.yaml) | Not converted: provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions. |
+| [CKV2_IBM_5](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/ibm/IBM_RestrictServiceIDCreationInAccountSettings.yaml) | Not converted: provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions. |
+| [CKV2_IBM_7](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/ibm/IBM_K8sClustersAccessibleViaPrivateEndPt.yaml) | Not converted: provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions. |
+| [CKV2_OCI_1](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/oci/AdministratorUserNotAssociatedWithAPIKey.yaml) | Not converted: relates two or more resources (`connection`). |
+| [CKV2_OCI_2](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/oci/OCI_NSGNotAllowRDP.yaml) | Not converted: provider `oci` is outside the aws, azure and gcp clouds of chant's rule descriptions. |
+| [CKV2_OCI_3](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/oci/OCI_KubernetesEngineClusterEndpointConfigWithNSG.yaml) | Not converted: provider `oci` is outside the aws, azure and gcp clouds of chant's rule descriptions. |
+| [CKV2_OCI_4](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/oci/OCI_NFSaccessRestrictedToRootUsers.yaml) | Not converted: uses a jsonpath expression. |
+| [CKV2_OCI_5](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/oci/OCI_K8EngineClusterBootVolConfigInTransitEncryption.yaml) | Not converted: provider `oci` is outside the aws, azure and gcp clouds of chant's rule descriptions. |
+| [CKV2_OCI_6](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/oci/OCI_K8EngineClusterPodSecPolicyEnforced.yaml) | Not converted: provider `oci` is outside the aws, azure and gcp clouds of chant's rule descriptions. |

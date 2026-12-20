@@ -1,0 +1,1712 @@
+{
+  "version": "3.4.15",
+  "commit": "cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50",
+  "policies": [
+    {
+      "id": "CKV_ALI_1",
+      "name": "Alibaba Cloud OSS bucket accessible to public",
+      "file": "checkov/terraform/checks/graph_checks/alicloud/OSSBucketPublic.yaml",
+      "provider": "alicloud",
+      "fixture": "tests/terraform/graph/checks/resources/OSSBucketPublic",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AWS_18",
+      "name": "Ensure the S3 bucket has access logging enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3BucketLogging.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3BucketLogging",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AWS_19",
+      "name": "Ensure all data stored in the S3 bucket is securely encrypted at rest",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3BucketEncryption.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3BucketEncryption",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AWS_20",
+      "name": "S3 Bucket has an ACL defined which allows public READ access.",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3PublicACLRead.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3PublicACLRead",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AWS_21",
+      "name": "Ensure all data stored in the S3 bucket have versioning enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3BucketVersioning.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3BucketVersioning",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AWS_57",
+      "name": "S3 Bucket has an ACL defined which allows public WRITE access.",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3PublicACLWrite.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3PublicACLWrite",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AWS_103",
+      "name": "Ensure that load balancer is using at least TLS 1.2",
+      "file": "checkov/terraform/checks/graph_checks/aws/AppLoadBalancerTLS12.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AppLoadBalancerTLS12",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AWS_144",
+      "name": "Ensure that S3 bucket has cross-region replication enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3BucketReplicationConfiguration.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3BucketReplicationConfiguration",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AWS_145",
+      "name": "Ensure that S3 buckets are encrypted with KMS by default",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3KMSEncryptedByDefault.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3KMSEncryptedByDefault",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AWS_378",
+      "name": "Ensure AWS Load Balancer doesn't use HTTP protocol",
+      "file": "checkov/terraform/checks/graph_checks/aws/LBTargetGroup.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/LBTargetGroup",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AZURE_23",
+      "name": "Ensure that 'Auditing' is set to 'On' for SQL servers",
+      "file": "checkov/terraform/checks/graph_checks/azure/SQLServerAuditingEnabled.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/SQLServerAuditingEnabled",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AZURE_24",
+      "name": "Ensure that 'Auditing' Retention is 'greater than 90 days' for SQL servers",
+      "file": "checkov/terraform/checks/graph_checks/azure/SQLServerAuditingRetention90Days.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/SQLServerAuditingRetention90Days",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AZURE_119",
+      "name": "Ensure that Network Interfaces don't use public IPs",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureNetworkInterfacePublicIPAddressId.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureNetworkInterfacePublicIPAddressId",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_AZURE_120",
+      "name": "Ensure that Application Gateway enables WAF",
+      "file": "checkov/terraform/checks/graph_checks/azure/ApplicationGatewayEnablesWAF.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/ApplicationGatewayEnablesWAF",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_NCP_18",
+      "name": "Ensure that auto Scaling groups that are associated with a load balancer, are using Load Balancing health checks.",
+      "file": "checkov/terraform/checks/graph_checks/ncp/AutoScalingEnabledLB.yaml",
+      "provider": "ncp",
+      "fixture": "tests/terraform/graph/checks/resources/AutoScalingEnabledLB",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_NCP_22",
+      "name": "Ensure a route table for the public subnets is created.",
+      "file": "checkov/terraform/checks/graph_checks/ncp/RouteTablePublicSubnetConnection.yaml",
+      "provider": "ncp",
+      "fixture": "tests/terraform/graph/checks/resources/RouteTablePublicSubnetConnection",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV_NCP_26",
+      "name": "Ensure Access Control Group has Access Control Group Rule attached",
+      "file": "checkov/terraform/checks/graph_checks/ncp/AccessControlGroupRuleDefine.yaml",
+      "provider": "ncp",
+      "fixture": "tests/terraform/graph/checks/resources/AccessControlGroupRuleDefine",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_ADO_1",
+      "name": "Ensure at least two approving reviews for PRs",
+      "file": "checkov/terraform/checks/graph_checks/azuredevops/ADORepositoryHasMinTwoReviewers.yaml",
+      "provider": "azuredevops",
+      "fixture": "tests/terraform/graph/checks/resources/ADORepositoryHasMinTwoReviewers",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_1",
+      "name": "Ensure that all NACL are attached to subnets",
+      "file": "checkov/terraform/checks/graph_checks/aws/SubnetHasACL.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/SubnetHasACL",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_2",
+      "name": "Ensure that only encrypted EBS volumes are attached to EC2 instances",
+      "file": "checkov/terraform/checks/graph_checks/aws/EncryptedEBSVolumeOnlyConnectedToEC2s.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/EncryptedEBSVolumeOnlyConnectedToEC2s",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_3",
+      "name": "Ensure GuardDuty is enabled to specific org/region",
+      "file": "checkov/terraform/checks/graph_checks/aws/GuardDutyIsEnabled.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/GuardDutyIsEnabled",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_4",
+      "name": "Ensure API Gateway stage have logging level defined as appropriate",
+      "file": "checkov/terraform/checks/graph_checks/aws/APIGWLoggingLevelsDefinedProperly.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/APIGWLoggingLevelsDefinedProperly",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_5",
+      "name": "Ensure that Security Groups are attached to another resource",
+      "file": "checkov/terraform/checks/graph_checks/aws/SGAttachedToResource.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/SGAttachedToResource",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_6",
+      "name": "Ensure that S3 bucket has a Public Access block",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3BucketHasPublicAccessBlock.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3BucketHasPublicAccessBlock",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_7",
+      "name": "Ensure that Amazon EMR clusters' security groups are not open to the world",
+      "file": "checkov/terraform/checks/graph_checks/aws/AMRClustersNotOpenToInternet.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AMRClustersNotOpenToInternet",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_8",
+      "name": "Ensure that RDS clusters has backup plan of AWS Backup",
+      "file": "checkov/terraform/checks/graph_checks/aws/RDSClusterHasBackupPlan.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/RDSClusterHasBackupPlan",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_9",
+      "name": "Ensure that EBS are added in the backup plans of AWS Backup",
+      "file": "checkov/terraform/checks/graph_checks/aws/EBSAddedBackup.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/EBSAddedBackup",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_10",
+      "name": "Ensure CloudTrail trails are integrated with CloudWatch Logs",
+      "file": "checkov/terraform/checks/graph_checks/aws/CloudtrailHasCloudwatch.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/CloudtrailHasCloudwatch",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_11",
+      "name": "Ensure VPC flow logging is enabled in all VPCs",
+      "file": "checkov/terraform/checks/graph_checks/aws/VPCHasFlowLog.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/VPCHasFlowLog",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_12",
+      "name": "Ensure the default security group of every VPC restricts all traffic",
+      "file": "checkov/terraform/checks/graph_checks/aws/VPCHasRestrictedSG.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/VPCHasRestrictedSG",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_14",
+      "name": "Ensure that IAM groups includes at least one IAM user",
+      "file": "checkov/terraform/checks/graph_checks/aws/IAMGroupHasAtLeastOneUser.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/IAMGroupHasAtLeastOneUser",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_15",
+      "name": "Ensure that auto Scaling groups that are associated with a load balancer are using Elastic Load Balancing health checks.",
+      "file": "checkov/terraform/checks/graph_checks/aws/AutoScallingEnabledELB.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AutoScallingEnabledELB",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_16",
+      "name": "Ensure that Auto Scaling is enabled on your DynamoDB tables",
+      "file": "checkov/terraform/checks/graph_checks/aws/AutoScalingEnableOnDynamoDBTables.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AutoScalingEnableOnDynamoDBTables",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_18",
+      "name": "Ensure that Elastic File System (Amazon EFS) file systems are added in the backup plans of AWS Backup",
+      "file": "checkov/terraform/checks/graph_checks/aws/EFSAddedBackup.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/EFSAddedBackup",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_19",
+      "name": "Ensure that all EIP addresses allocated to a VPC are attached to EC2 instances",
+      "file": "checkov/terraform/checks/graph_checks/aws/EIPAllocatedToVPCAttachedEC2.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/EIPAllocatedToVPCAttachedEC2",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_20",
+      "name": "Ensure that ALB redirects HTTP requests into HTTPS ones",
+      "file": "checkov/terraform/checks/graph_checks/aws/ALBRedirectsHTTPToHTTPS.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/ALBRedirectsHTTPToHTTPS",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_21",
+      "name": "Ensure that all IAM users are members of at least one IAM group.",
+      "file": "checkov/terraform/checks/graph_checks/aws/IAMUsersAreMembersAtLeastOneGroup.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/IAMUsersAreMembersAtLeastOneGroup",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_22",
+      "name": "Ensure an IAM User does not have access to the console",
+      "file": "checkov/terraform/checks/graph_checks/aws/IAMUserHasNoConsoleAccess.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/IAMUserHasNoConsoleAccess",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_23",
+      "name": "Route53 A Record has Attached Resource",
+      "file": "checkov/terraform/checks/graph_checks/aws/Route53ARecordAttachedResource.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/Route53ARecordAttachedResource",
+      "status": "not-converted",
+      "reason": "filters on an attribute other than the resource type"
+    },
+    {
+      "id": "CKV2_AWS_27",
+      "name": "Ensure Postgres RDS as aws_rds_cluster has Query Logging enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/PostgresRDSHasQueryLoggingEnabled.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/PostgresRDSHasQueryLoggingEnabled",
+      "status": "not-converted",
+      "reason": "filters on an attribute other than the resource type"
+    },
+    {
+      "id": "CKV2_AWS_28",
+      "name": "Ensure public facing ALB are protected by WAF",
+      "file": "checkov/terraform/checks/graph_checks/aws/ALBProtectedByWAF.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/ALBProtectedByWAF",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_29",
+      "name": "Ensure public API gateway are protected by WAF",
+      "file": "checkov/terraform/checks/graph_checks/aws/APIProtectedByWAF.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/APIProtectedByWAF",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_30",
+      "name": "Ensure Postgres RDS as aws_db_instance has Query Logging enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/PostgresDBHasQueryLoggingEnabled.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/PostgresDBHasQueryLoggingEnabled",
+      "status": "not-converted",
+      "reason": "filters on an attribute other than the resource type"
+    },
+    {
+      "id": "CKV2_AWS_31",
+      "name": "Ensure WAF2 has a Logging Configuration",
+      "file": "checkov/terraform/checks/graph_checks/aws/WAF2HasLogs.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/WAF2HasLogs",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_32",
+      "name": "Ensure CloudFront distribution has a response headers policy attached",
+      "file": "checkov/terraform/checks/graph_checks/aws/CloudFrontHasResponseHeadersPolicy.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/CloudFrontHasResponseHeadersPolicy",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_33",
+      "name": "Ensure AppSync is protected by WAF",
+      "file": "checkov/terraform/checks/graph_checks/aws/AppSyncProtectedByWAF.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AppSyncProtectedByWAF",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_34",
+      "name": "AWS SSM Parameter should be Encrypted",
+      "file": "checkov/terraform/checks/graph_checks/aws/AWSSSMParameterShouldBeEncrypted.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AWSSSMParametershouldbeEncrypted",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_35",
+      "name": "AWS NAT Gateways should be utilized for the default route",
+      "file": "checkov/terraform/checks/graph_checks/aws/AWSNATGatewaysshouldbeutilized.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AWSNATGatewaysshouldbeutilized",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_36",
+      "name": "Ensure terraform is not sending SSM secrets to untrusted domains over HTTP",
+      "file": "checkov/terraform/checks/graph_checks/aws/HTTPNotSendingPasswords.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/HTTPNotSendingPasswords",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_37",
+      "name": "Ensure CodeCommit associates an approval rule",
+      "file": "checkov/terraform/checks/graph_checks/aws/CodecommitApprovalRulesAttached.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/CodecommitApprovalRulesAttached",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_38",
+      "name": "Ensure Domain Name System Security Extensions (DNSSEC) signing is enabled for Amazon Route 53 public hosted zones",
+      "file": "checkov/terraform/checks/graph_checks/aws/Route53ZoneEnableDNSSECSigning.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/Route53ZoneEnableDNSSECSigning",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_39",
+      "name": "Ensure Domain Name System (DNS) query logging is enabled for Amazon Route 53 hosted zones",
+      "file": "checkov/terraform/checks/graph_checks/aws/Route53ZoneHasMatchingQueryLog.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/Route53ZoneHasMatchingQueryLog",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_40",
+      "name": "Ensure AWS IAM policy does not allow full IAM privileges",
+      "file": "checkov/terraform/checks/graph_checks/aws/IAMPolicyNotAllowFullIAMAccess.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/IAMPolicyNotAllowFullIAMAccess",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_AWS_41",
+      "name": "Ensure an IAM role is attached to EC2 instance",
+      "file": "checkov/terraform/checks/graph_checks/aws/EC2InstanceHasIAMRoleAttached.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/EC2InstanceHasIAMRoleAttached",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_42",
+      "name": "Ensure AWS CloudFront distribution uses custom SSL certificate",
+      "file": "checkov/terraform/checks/graph_checks/aws/CloudFrontHasCustomSSLCertificate.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/CloudFrontHasCustomSSLCertificate",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_43",
+      "name": "Ensure S3 Bucket does not allow access to all Authenticated users",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3NotAllowAccessToAllAuthenticatedUsers.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3NotAllowAccessToAllAuthenticatedUsers",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_44",
+      "name": "Ensure AWS route table with VPC peering does not contain routes overly permissive to all traffic",
+      "file": "checkov/terraform/checks/graph_checks/aws/VPCPeeringRouteTableOverlyPermissive.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/VPCPeeringRouteTableOverlyPermissive",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_45",
+      "name": "Ensure AWS Config recorder is enabled to record all supported resources",
+      "file": "checkov/terraform/checks/graph_checks/aws/AWSConfigRecorderEnabled.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AWSConfigRecorderEnabled",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_46",
+      "name": "Ensure AWS CloudFront Distribution with S3 have Origin Access set to enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/CLoudFrontS3OriginConfigWithOAI.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/CLoudFrontS3OriginConfigWithOAI",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_47",
+      "name": "Ensure AWS CloudFront attached WAFv2 WebACL is configured with AMR for Log4j Vulnerability",
+      "file": "checkov/terraform/checks/graph_checks/aws/CloudFrontWebACLConfiguredWIthLog4jVulnerability.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/CloudFrontWebACLConfiguredWIthLog4jVulnerability",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_48",
+      "name": "Ensure AWS Config must record all possible resources",
+      "file": "checkov/terraform/checks/graph_checks/aws/ConfigRecorderRecordsAllGlobalResources.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/ConfigRecorderRecordsAllGlobalResources",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_49",
+      "name": "Ensure AWS Database Migration Service endpoints have SSL configured",
+      "file": "checkov/terraform/checks/graph_checks/aws/DMSEndpointHaveSSLConfigured.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/DMSEndpointHaveSSLConfigured",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_50",
+      "name": "Ensure AWS ElastiCache Redis cluster with Multi-AZ Automatic Failover feature set to enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/ElastiCacheRedisConfiguredAutomaticFailOver.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/ElastiCacheRedisConfiguredAutomaticFailOver",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_51",
+      "name": "Ensure AWS API Gateway endpoints uses client certificate authentication",
+      "file": "checkov/terraform/checks/graph_checks/aws/APIGatewayEndpointsUsesCertificateForAuthentication.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/APIGatewayEndpointsUsesCertificateForAuthentication",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_52",
+      "name": "Ensure AWS ElasticSearch/OpenSearch Fine-grained access control is enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/OpenSearchDomainHasFineGrainedControl.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/OpenSearchDomainHasFineGrainedControl",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_53",
+      "name": "Ensure AWS API gateway request is validated",
+      "file": "checkov/terraform/checks/graph_checks/aws/APIGatewayRequestParameterValidationEnabled.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/APIGatewayRequestParameterValidationEnabled",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_54",
+      "name": "Ensure AWS CloudFront distribution is using secure SSL protocols for HTTPS communication",
+      "file": "checkov/terraform/checks/graph_checks/aws/CloudFrontUsesSecureProtocolsForHTTPS.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/CloudFrontUsesSecureProtocolsForHTTPS",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_55",
+      "name": "Ensure AWS EMR cluster is configured with security configuration",
+      "file": "checkov/terraform/checks/graph_checks/aws/EMRClusterHasSecurityConfiguration.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/EMRClusterHasSecurityConfiguration",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_56",
+      "name": "Ensure AWS Managed IAMFullAccess IAM policy is not used.",
+      "file": "checkov/terraform/checks/graph_checks/aws/IAMManagedIAMFullAccessPolicy.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/IAMManagedIAMFullAccessPolicy",
+      "status": "not-converted",
+      "reason": "reads a data source, which the source face does not judge"
+    },
+    {
+      "id": "CKV2_AWS_57",
+      "name": "Ensure Secrets Manager secrets should have automatic rotation enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/SecretsAreRotated.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/SecretsAreRotated",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_58",
+      "name": "Ensure AWS Neptune cluster deletion protection is enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/NeptuneDeletionProtectionEnabled.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/NeptuneDeletionProtectionEnabled",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_59",
+      "name": "Ensure ElasticSearch/OpenSearch has dedicated master node enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/ElasticSearchDedicatedMasterEnabled.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/ElasticSearchDedicatedMasterEnabled",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_60",
+      "name": "Ensure RDS instance with copy tags to snapshots is enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/RDSEnableCopyTagsToSnapshot.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/RDSEnableCopyTagsToSnapshot",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_61",
+      "name": "Ensure that an S3 bucket has a lifecycle configuration",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3BucketLifecycle.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3BucketLifecycle",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_62",
+      "name": "Ensure S3 buckets should have event notifications enabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/S3BucketEventNotifications.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/S3BucketEventNotifications",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_63",
+      "name": "Ensure Network firewall has logging configuration defined",
+      "file": "checkov/terraform/checks/graph_checks/aws/NetworkFirewallHasLogging.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/NetworkFirewallHasLogging",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_64",
+      "name": "Ensure KMS key Policy is defined",
+      "file": "checkov/terraform/checks/graph_checks/aws/KmsKeyPolicyIsDefined.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/KmsKeyPolicyIsDefined",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_65",
+      "name": "Ensure access control lists for S3 buckets are disabled",
+      "file": "checkov/terraform/checks/graph_checks/aws/AWSdisableS3ACL.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AWSdisableS3ACL",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_66",
+      "name": "Ensure MWAA environment is not publicly accessible",
+      "file": "checkov/terraform/checks/graph_checks/aws/AWS_private_MWAA_environment.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AWS_private_MWAA_environment",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_68",
+      "name": "Ensure SageMaker notebook instance IAM policy is not overly permissive",
+      "file": "checkov/terraform/checks/graph_checks/aws/SageMakerIAMPolicyOverlyPermissiveToAllTraffic.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/SageMakerIAMPolicyOverlyPermissiveToAllTraffic",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_AWS_69",
+      "name": "Ensure AWS RDS database instance configured with encryption in transit",
+      "file": "checkov/terraform/checks/graph_checks/aws/RDSEncryptionInTransit.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/RDSEncryptionInTransit",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_AWS_71",
+      "name": "Ensure AWS ACM Certificate domain name does not include wildcards",
+      "file": "checkov/terraform/checks/graph_checks/aws/ACMWildcardDomainName.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/ACMWildcardDomainName",
+      "status": "not-converted",
+      "reason": "a `*` at the end of a path (a list of values)"
+    },
+    {
+      "id": "CKV2_AWS_72",
+      "name": "Ensure AWS CloudFront origin protocol policy enforces HTTPS-only",
+      "file": "checkov/terraform/checks/graph_checks/aws/CloudfrontOriginNotHTTPSOnly.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/CloudfrontOriginNotHTTPSOnly",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_AWS_73",
+      "name": "Ensure AWS SQS uses CMK not AWS default keys for encryption",
+      "file": "checkov/terraform/checks/graph_checks/aws/SQSEncryptionCMK.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/SQSEncryptionCMK",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_74",
+      "name": "Ensure AWS Load Balancers use strong ciphers",
+      "file": "checkov/terraform/checks/graph_checks/aws/LBWeakCiphers.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/LBWeakCiphers",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AWS_75",
+      "name": "Ensure no open CORS policy",
+      "file": "checkov/terraform/checks/graph_checks/aws/LambdaOpenCorsPolicy.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/LambdaOpenCorsPolicy",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_76",
+      "name": "Ensure AWS ALB attached WAFv2 WebACL is configured with AMR for Log4j Vulnerability",
+      "file": "checkov/terraform/checks/graph_checks/aws/ALBWebACLConfiguredWIthLog4jVulnerability.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/ALBWebACLConfiguredWIthLog4jVulnerability",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_77",
+      "name": "Ensure AWS API Gateway Rest API attached WAFv2 WebACL is configured with AMR for Log4j Vulnerability",
+      "file": "checkov/terraform/checks/graph_checks/aws/APIGatewayWebACLConfiguredWIthLog4jVulnerability.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/APIGatewayWebACLConfiguredWIthLog4jVulnerability",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AWS_78",
+      "name": "Ensure AWS AppSync attached WAFv2 WebACL is configured with AMR for Log4j Vulnerability",
+      "file": "checkov/terraform/checks/graph_checks/aws/AppsyncWebACLConfiguredWIthLog4jVulnerability.yaml",
+      "provider": "aws",
+      "fixture": "tests/terraform/graph/checks/resources/AppsyncWebACLConfiguredWIthLog4jVulnerability",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_1",
+      "name": "Ensure storage for critical data are encrypted with Customer Managed Key",
+      "file": "checkov/terraform/checks/graph_checks/azure/StorageCriticalDataEncryptedCMK.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/StorageCriticalDataEncryptedCMK",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_2",
+      "name": "Ensure that Vulnerability Assessment (VA) is enabled on a SQL server by setting a Storage Account",
+      "file": "checkov/terraform/checks/graph_checks/azure/VAisEnabledInStorageAccount.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/VAisEnabledInStorageAccount",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_3",
+      "name": "Ensure that VA setting Periodic Recurring Scans is enabled on a SQL server",
+      "file": "checkov/terraform/checks/graph_checks/azure/VAsetPeriodicScansOnSQL.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/VAsetPeriodicScansOnSQL",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_4",
+      "name": "Ensure Azure SQL server ADS VA Send scan reports to is configured",
+      "file": "checkov/terraform/checks/graph_checks/azure/VAconfiguredToSendReports.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/VAconfiguredToSendReports",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_5",
+      "name": "Ensure that VA setting 'Also send email notifications to admins and subscription owners' is set for a SQL server",
+      "file": "checkov/terraform/checks/graph_checks/azure/VAconfiguredToSendReportsToAdmins.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/VAconfiguredToSendReportsToAdmins",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_6",
+      "name": "Ensure 'Allow access to Azure services' for PostgreSQL Database Server is disabled",
+      "file": "checkov/terraform/checks/graph_checks/azure/AccessToPostgreSQLFromAzureServicesIsDisabled.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AccessToPostgreSQLFromAzureServicesIsDisabled",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_7",
+      "name": "Ensure that Azure Active Directory Admin is configured",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureActiveDirectoryAdminIsConfigured.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureActiveDirectoryAdminIsConfigured",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_8",
+      "name": "Ensure the storage container storing the activity logs is not publicly accessible",
+      "file": "checkov/terraform/checks/graph_checks/azure/StorageContainerActivityLogsNotPublic.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/StorageContainerActivityLogsNotPublic",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_9",
+      "name": "Ensure Virtual Machines are utilizing Managed Disks",
+      "file": "checkov/terraform/checks/graph_checks/azure/VirtualMachinesUtilizingManagedDisks.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/VirtualMachinesUtilizingManagedDisks",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_10",
+      "name": "Ensure that Microsoft Antimalware is configured to automatically updates for Virtual Machines",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureAntimalwareIsConfiguredWithAutoUpdatesForVMs.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureAntimalwareIsConfiguredWithAutoUpdatesForVMs",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_11",
+      "name": "Ensure that Azure Data Explorer encryption at rest uses a customer-managed key",
+      "file": "checkov/terraform/checks/graph_checks/azure/DataExplorerEncryptionUsesCustomKey.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/DataExplorerEncryptionUsesCustomKey",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_12",
+      "name": "Ensure that virtual machines are backed up using Azure Backup",
+      "file": "checkov/terraform/checks/graph_checks/azure/VMHasBackUpMachine.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/VMHasBackUpMachine",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_13",
+      "name": "Ensure that sql servers enables data security policy",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureMSSQLServerHasSecurityAlertPolicy.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureMSSQLServerHasSecurityAlertPolicy",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_14",
+      "name": "Ensure that Unattached disks are encrypted",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureUnattachedDisksAreEncrypted.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureUnattachedDisksAreEncrypted",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_15",
+      "name": "Ensure that Azure data factories are encrypted with a customer-managed key",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureDataFactoriesEncryptedWithCustomerManagedKey.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureDataFactoriesEncryptedWithCustomerManagedKey",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_16",
+      "name": "Ensure that MySQL server enables customer-managed key for encryption",
+      "file": "checkov/terraform/checks/graph_checks/azure/MSQLenablesCustomerManagedKey.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/MSQLenablesCustomerManagedKey",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_17",
+      "name": "Ensure that PostgreSQL server enables customer-managed key for encryption",
+      "file": "checkov/terraform/checks/graph_checks/azure/PGSQLenablesCustomerManagedKey.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/PGSQLenablesCustomerManagedKey",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_19",
+      "name": "Ensure that Azure Synapse workspaces have no IP firewall rules attached",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureSynapseWorkspacesHaveNoIPFirewallRulesAttached.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureSynapseWorkspacesHaveNoIPFirewallRulesAttached",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_20",
+      "name": "Ensure Storage logging is enabled for Table service for read requests",
+      "file": "checkov/terraform/checks/graph_checks/azure/StorageLoggingIsEnabledForTableService.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/StorageLoggingIsEnabledForTableService",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_21",
+      "name": "Ensure Storage logging is enabled for Blob service for read requests",
+      "file": "checkov/terraform/checks/graph_checks/azure/StorageLoggingIsEnabledForBlobService.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/StorageLoggingIsEnabledForBlobService",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_22",
+      "name": "Ensure that Cognitive Services enables customer-managed key for encryption",
+      "file": "checkov/terraform/checks/graph_checks/azure/CognitiveServicesCustomerManagedKey.yaml",
+      "provider": "azure",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_23",
+      "name": "Ensure Azure spring cloud is configured with Virtual network (Vnet)",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureSpringCloudConfigWithVnet.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureSpringCloudConfigWithVnet",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_24",
+      "name": "Ensure Azure automation account does NOT have overly permissive network access",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureAutomationAccNotOverlyPermissiveNetAccess.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureAutomationAccNotOverlyPermissiveNetAccess",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_25",
+      "name": "Ensure Azure SQL database Transparent Data Encryption (TDE) is enabled",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureSqlDbEnableTransparentDataEncryption.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureSqlDbEnableTransparentDataEncryption",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_26",
+      "name": "Ensure Azure PostgreSQL Flexible server is not configured with overly permissive network access",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzurePostgreSQLFlexServerNotOverlyPermissive.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzurePostgreSQLFlexServerNotOverlyPermissive",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_27",
+      "name": "Ensure Azure AD authentication is enabled for Azure SQL (MSSQL)",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureConfigMSSQLwithAD.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureConfigMSSQLwithAD",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_28",
+      "name": "Ensure Container Instance is configured with managed identity",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureContainerInstanceconfigManagedIdentity.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureContainerInstanceconfigManagedIdentity",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_29",
+      "name": "Ensure AKS cluster has Azure CNI networking enabled",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureAKSclusterAzureCNIEnabled.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureAKSclusterAzureCNIEnabled",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_30",
+      "name": "Ensure Azure Container Registry (ACR) has HTTPS enabled for webhook",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureACR_HTTPSwebhook.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureACR_HTTPSwebhook",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_31",
+      "name": "Ensure VNET subnet is configured with a Network Security Group (NSG)",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureSubnetConfigWithNSG.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureSubnetConfigWithNSG",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_32",
+      "name": "Ensure private endpoint is configured to key vault",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureKeyVaultConfigPrivateEndpoint.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureKeyVaultConfigPrivateEndpoint",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_33",
+      "name": "Ensure storage account is configured with private endpoint",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureStorageAccConfigWithPrivateEndpoint.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureStorageAccConfigWithPrivateEndpoint",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_34",
+      "name": "Ensure Azure SQL server firewall is not overly permissive",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureSQLserverNotOverlyPermissive.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureSQLserverNotOverlyPermissive",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_35",
+      "name": "Ensure Azure recovery services vault is configured with managed identity",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureRecoveryServicesvaultConfigManagedIdentity.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureRecoveryServicesvaultConfigManagedIdentity",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_36",
+      "name": "Ensure Azure automation account is configured with managed identity",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureAutomationAccConfigManagedIdentity.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureAutomationAccConfigManagedIdentity",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_37",
+      "name": "Ensure Azure MariaDB server is using latest TLS (1.2)",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureMariaDBserverUsingTLS_1_2.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureMariaDBserverUsingTLS_1_2",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_38",
+      "name": "Ensure soft-delete is enabled on Azure storage account",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureStorageAccountEnableSoftDelete.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureStorageAccountEnableSoftDelete",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_39",
+      "name": "Ensure Azure VM is not configured with public IP and serial console access",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureVMconfigPublicIP_SerialConsoleAccess.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureVMconfigPublicIP_SerialConsoleAccess",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_40",
+      "name": "Ensure storage account is not configured with Shared Key authorization",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureStorageAccConfigSharedKeyAuth.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureStorageAccConfigSharedKeyAuth",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_41",
+      "name": "Ensure storage account is configured with SAS expiration policy",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureStorageAccConfig_SAS_expirePolicy.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureStorageAccConfig_SAS_expirePolicy",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_42",
+      "name": "Ensure Azure PostgreSQL server is configured with private endpoint",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzurePostgreSQLserverConfigPrivEndpt.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzurePostgreSQLserverConfigPrivEndpt",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_43",
+      "name": "Ensure Azure MariaDB server is configured with private endpoint",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureMariaDBserverConfigPrivEndpt.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureMariaDBserverConfigPrivEndpt",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_44",
+      "name": "Ensure Azure MySQL server is configured with private endpoint",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureMySQLserverConfigPrivEndpt.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureMySQLserverConfigPrivEndpt",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_45",
+      "name": "Ensure Microsoft SQL server is configured with private endpoint",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureMSSQLserverConfigPrivEndpt.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureMSSQLserverConfigPrivEndpt",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_46",
+      "name": "Ensure that Azure Synapse Workspace vulnerability assessment is enabled",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureSynapseWorkspaceVAisEnabled.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureSynapseWorkspaceVAisEnabled",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_47",
+      "name": "Ensure storage account is configured without blob anonymous access",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureStorageAccConfigWithoutBlobAnonymousAccess.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureStorageAccConfigWithoutBlobAnonymousAccess",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_48",
+      "name": "Ensure that Databricks Workspaces enables customer-managed key for root DBFS encryption",
+      "file": "checkov/terraform/checks/graph_checks/azure/DatabricksWorkspaceDBFSRootEncryptedWithCustomerManagedKey.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/DatabricksWorkspaceDBFSRootEncryptedWithCustomerManagedKey",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_49",
+      "name": "Ensure that Azure Machine learning workspace is not configured with overly permissive network access",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureMLWorkspacePublicNetwork.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureMLWorkspacePublicNetwork",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_AZURE_50",
+      "name": "Ensure Azure Storage Account storing Machine Learning workspace high business impact data is not publicly accessible",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureMLWorkspaceHBIPublicNetwork.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureMLWorkspaceHBIPublicNetwork",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_51",
+      "name": "Ensure Synapse SQL Pool has a security alert policy",
+      "file": "checkov/terraform/checks/graph_checks/azure/SynapseSQLPoolHasSecurityAlertPolicy.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/SynapseSQLPoolHasSecurityAlertPolicy",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_52",
+      "name": "Ensure Synapse SQL Pool has vulnerability assessment attached",
+      "file": "checkov/terraform/checks/graph_checks/azure/SynapseSQLPoolHasVulnerabilityAssessment.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/SynapseSQLPoolHasVulnerabilityAssessment",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_53",
+      "name": "Ensure Azure Synapse Workspace has extended audit logs",
+      "file": "checkov/terraform/checks/graph_checks/azure/SynapseWorkspaceHasExtendedAuditLogs.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/SynapseWorkspaceHasExtendedAuditLogs",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_54",
+      "name": "Ensure log monitoring is enabled for Synapse SQL Pool",
+      "file": "checkov/terraform/checks/graph_checks/azure/SynapseLogMonitoringEnabledForSQLPool.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/SynapseLogMonitoringEnabledForSQLPool",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_55",
+      "name": "Ensure Azure Spring Cloud app end-to-end TLS is enabled",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureSpringCloudTLSDisabled.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureSpringCloudTLSDisabled",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_56",
+      "name": "Ensure Azure MySQL Flexible Server is configured with private endpoint",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzureMySQLFlexibleServerConfigPrivEndpt.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzureMySQLFlexibleServerConfigPrivEndpt",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_AZURE_57",
+      "name": "Ensure PostgreSQL Flexible Server is configured with private endpoint",
+      "file": "checkov/terraform/checks/graph_checks/azure/AzurePostgreSQLFlexibleServerConfigPrivEndpt.yaml",
+      "provider": "azure",
+      "fixture": "tests/terraform/graph/checks/resources/AzurePostgreSQLFlexibleServerConfigPrivEndpt",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_GCP_1",
+      "name": "Ensure GKE clusters are not running using the Compute Engine default service account",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GKEClustersAreNotUsingDefaultServiceAccount.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GKEClustersAreNotUsingDefaultServiceAccount",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_GCP_2",
+      "name": "Ensure legacy networks do not exist for a project",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPProjectHasNoLegacyNetworks.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPProjectHasNoLegacyNetworks",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_GCP_3",
+      "name": "Ensure that there are only GCP-managed service account keys for each service account",
+      "file": "checkov/terraform/checks/graph_checks/gcp/ServiceAccountHasGCPmanagedKey.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/ServiceAccountHasGCPmanagedKey",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_4",
+      "name": "Ensure that retention policies on log buckets are configured using Bucket Lock",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPLogBucketsConfiguredUsingLock.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPLogBucketsConfiguredUsingLock",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_GCP_5",
+      "name": "Ensure that Cloud Audit Logging is configured properly across all services and all users from a project",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPAuditLogsConfiguredForAllServicesAndUsers.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPAuditLogsConfiguredForAllServicesAndUsers",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_GCP_6",
+      "name": "Ensure that Cloud KMS cryptokeys are not anonymously or publicly accessible",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPKMSCryptoKeysAreNotPubliclyAccessible.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPKMSCryptoKeysAreNotPubliclyAccessible",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_GCP_7",
+      "name": "Ensure that a MySQL database instance does not allow anyone to connect with administrative privileges",
+      "file": "checkov/terraform/checks/graph_checks/gcp/DisableAccessToSqlDBInstanceForRootUsersWithoutPassword.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/DisableAccessToSqlDBInstanceForRootUsersWithoutPassword",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_GCP_8",
+      "name": "Ensure that Cloud KMS Key Rings are not anonymously or publicly accessible",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPKMSKeyRingsAreNotPubliclyAccessible.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPKMSKeyRingsAreNotPubliclyAccessible",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_GCP_9",
+      "name": "Ensure that Container Registry repositories are not anonymously or publicly accessible",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPContainerRegistryReposAreNotPubliclyAccessible.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPContainerRegistryReposAreNotPubliclyAccessible",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_GCP_10",
+      "name": "Ensure GCP Cloud Function HTTP trigger is secured",
+      "file": "checkov/terraform/checks/graph_checks/gcp/CloudFunctionSecureHTTPTrigger.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/CloudFunctionSecureHTTPTrigger",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_11",
+      "name": "Ensure GCP GCR Container Vulnerability Scanning is enabled",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCRContainerVulnerabilityScanningEnabled.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCRContainerVulnerabilityScanningEnabled",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_12",
+      "name": "Ensure GCP compute firewall ingress does not allow unrestricted access to all ports",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPComputeFirewallOverlyPermissiveToAllTraffic.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPComputeFirewallOverlyPermissiveToAllTraffic",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_13",
+      "name": "Ensure PostgreSQL database flag 'log_duration' is set to 'on'",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPPostgreSQLDatabaseFlaglog_durationIsSetToON.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPPostgreSQLDatabaseFlaglog_durationIsSetToON",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_GCP_14",
+      "name": "Ensure PostgreSQL database flag 'log_executor_stats' is set to 'off'",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPPostgreSQLDatabaseFlaglog_executor_statsIsSetToOFF.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPPostgreSQLDatabaseFlaglog_executor_statsIsSetToOFF",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_GCP_15",
+      "name": "Ensure PostgreSQL database flag 'log_parser_stats' is set to 'off'",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPPostgreSQLDatabaseFlaglog_parser_statsIsSetToOFF.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPPostgreSQLDatabaseFlaglog_parser_statsIsSetToOFF",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_GCP_16",
+      "name": "Ensure PostgreSQL database flag 'log_planner_stats' is set to 'off'",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPPostgreSQLDatabaseFlaglog_planner_statsIsSetToOFF.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPPostgreSQLDatabaseFlaglog_planner_statsIsSetToOFF",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_GCP_17",
+      "name": "Ensure PostgreSQL database flag 'log_statement_stats' is set to 'off'",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPPostgreSQLDatabaseFlaglog_statement_statsIsSetToOFF.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPPostgreSQLDatabaseFlaglog_statement_statsIsSetToOFF",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_GCP_18",
+      "name": "Ensure GCP network defines a firewall and does not use the default firewall",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPNetworkDoesNotUseDefaultFirewall.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPNetworkDoesNotUseDefaultFirewall",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_GCP_19",
+      "name": "Ensure GCP Kubernetes engine clusters have 'alpha cluster' feature disabled",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPdisableAlphaClusterFeatureInKubernetesEngineClusters.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPdisableAlphaClusterFeatureInKubernetesEngineClusters",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_20",
+      "name": "Ensure MySQL DB instance has point-in-time recovery backup configured",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPMySQLdbInstancePoint_In_TimeRecoveryBackupIsEnabled.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPMySQLdbInstancePoint_In_TimeRecoveryBackupIsEnabled",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_21",
+      "name": "Ensure Vertex AI instance disks are encrypted with a Customer Managed Key (CMK)",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPVertexInstanceEncryptedWithCMK.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPVertexInstanceEncryptedWithCMK",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_22",
+      "name": "Ensure Document AI Processors are encrypted with a Customer Managed Key (CMK)",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPDocumentAIProcessorEncryptedWithCMK.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPDocumentAIProcessorEncryptedWithCMK",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_23",
+      "name": "Ensure Document AI Warehouse Location is configured to use a Customer Managed Key (CMK)",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPDocumentAIWarehouseLocationEncryptedWithCMK.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPDocumentAIWarehouseLocationEncryptedWithCMK",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_24",
+      "name": "Ensure Vertex AI endpoint uses a Customer Managed Key (CMK)",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPVertexAIEndpointEncryptedWithCMK.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPVertexAIEndpointEncryptedWithCMK",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_25",
+      "name": "Ensure Vertex AI featurestore uses a Customer Managed Key (CMK)",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPVertexAIFeaturestoreEncryptedWithCMK.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPVertexAIFeaturestoreEncryptedWithCMK",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_26",
+      "name": "Ensure Vertex AI tensorboard uses a Customer Managed Key (CMK)",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPVertexAITensorboardEncryptedWithCMK.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPVertexAITensorboardEncryptedWithCMK",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_27",
+      "name": "Ensure Vertex AI workbench instance disks are encrypted with a Customer Managed Key (CMK)",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPVertexWorkbenchInstanceEncryptedWithCMK.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPVertexWorkbenchInstanceEncryptedWithCMK",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_GCP_28",
+      "name": "Ensure Vertex AI workbench instances are private",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPVertexWorkbenchInstanceNoPublicIp.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPVertexWorkbenchInstanceNoPublicIp",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_GCP_29",
+      "name": "Ensure logging is enabled for Dialogflow agents",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowAgentLoggingEnabled.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPDialogFlowAgentLoggingEnabled",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_30",
+      "name": "Ensure logging is enabled for Dialogflow CX agents",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowCxAgentLoggingEnabled.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPDialogFlowCxAgentLoggingEnabled",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_31",
+      "name": "Ensure logging is enabled for Dialogflow CX webhooks",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowCxWebhookLoggingEnabled.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPDialogFlowCxWebhookLoggingEnabled",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_32",
+      "name": "Ensure TPU v2 is private",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPTpuV2VmPrivateEndpoint.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPTpuV2VmPrivateEndpoint",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_GCP_33",
+      "name": "Ensure Vertex AI endpoint is private",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPVertexAIPrivateEndpoint.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPVertexAIPrivateEndpoint",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_34",
+      "name": "Ensure Vertex AI index endpoint is private",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPVertexAIPrivateIndexEndpoint.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPVertexAIPrivateIndexEndpoint",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_35",
+      "name": "Ensure Vertex AI runtime is encrypted with a Customer Managed Key (CMK)",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPVertexRuntimeEncryptedWithCMK.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPVertexRuntimeEncryptedWithCMK",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_GCP_36",
+      "name": "Ensure Vertex AI runtime is private",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPVertexRuntimePrivate.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPVertexRuntimePrivate",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_GCP_37",
+      "name": "Ensure GCP compute regional forwarding rule does not use HTTP proxies with EXTERNAL load balancing scheme",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPComputeRegionalForwardingRuleCheck.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPComputeRegionalForwardingRuleCheck",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GCP_38",
+      "name": "Ensure GCP compute global forwarding rule does not use HTTP proxies with EXTERNAL load balancing scheme",
+      "file": "checkov/terraform/checks/graph_checks/gcp/GCPComputeGlobalForwardingRuleCheck.yaml",
+      "provider": "gcp",
+      "fixture": "tests/terraform/graph/checks/resources/GCPComputeGlobalForwardingRuleCheck",
+      "status": "converted"
+    },
+    {
+      "id": "CKV2_GIT_1",
+      "name": "Ensure each Repository has branch protection associated",
+      "file": "checkov/terraform/checks/graph_checks/github/RepositoryHasBranchProtection.yaml",
+      "provider": "github",
+      "fixture": "tests/terraform/graph/checks/resources/RepositoryHasBranchProtection",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_IBM_1",
+      "name": "Ensure load balancer for VPC is private (disable public access)",
+      "file": "checkov/terraform/checks/graph_checks/ibm/IBM_LoadBalancerforVPCisPrivate.yaml",
+      "provider": "ibm",
+      "fixture": "tests/terraform/graph/checks/resources/IBM_LoadBalancerforVPCisPrivate",
+      "status": "not-converted",
+      "reason": "provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions"
+    },
+    {
+      "id": "CKV2_IBM_2",
+      "name": "Ensure VPC classic access is disabled",
+      "file": "checkov/terraform/checks/graph_checks/ibm/IBM_VPCclassicAccessIsDisabled.yaml",
+      "provider": "ibm",
+      "fixture": "tests/terraform/graph/checks/resources/IBM_VPCclassicAccessIsDisabled",
+      "status": "not-converted",
+      "reason": "provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions"
+    },
+    {
+      "id": "CKV2_IBM_3",
+      "name": "Ensure API key creation is restricted in account settings",
+      "file": "checkov/terraform/checks/graph_checks/ibm/IBM_RestrictAPIkeyCreationInAccountSettings.yaml",
+      "provider": "ibm",
+      "fixture": "tests/terraform/graph/checks/resources/IBM_RestrictAPIkeyCreationInAccountSettings",
+      "status": "not-converted",
+      "reason": "provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions"
+    },
+    {
+      "id": "CKV2_IBM_4",
+      "name": "Ensure Multi-Factor Authentication (MFA) is enabled at the account level",
+      "file": "checkov/terraform/checks/graph_checks/ibm/IBM_EnableMFAatAccountLevel.yaml",
+      "provider": "ibm",
+      "fixture": "tests/terraform/graph/checks/resources/IBM_EnableMFAatAccountLevel",
+      "status": "not-converted",
+      "reason": "provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions"
+    },
+    {
+      "id": "CKV2_IBM_5",
+      "name": "Ensure Service ID creation is restricted in account settings",
+      "file": "checkov/terraform/checks/graph_checks/ibm/IBM_RestrictServiceIDCreationInAccountSettings.yaml",
+      "provider": "ibm",
+      "fixture": "tests/terraform/graph/checks/resources/IBM_RestrictServiceIDCreationInAccountSettings",
+      "status": "not-converted",
+      "reason": "provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions"
+    },
+    {
+      "id": "CKV2_IBM_7",
+      "name": "Ensure Kubernetes clusters are accessible by using private endpoint and NOT public endpoint",
+      "file": "checkov/terraform/checks/graph_checks/ibm/IBM_K8sClustersAccessibleViaPrivateEndPt.yaml",
+      "provider": "ibm",
+      "fixture": "tests/terraform/graph/checks/resources/IBM_K8sClustersAccessibleViaPrivateEndPt",
+      "status": "not-converted",
+      "reason": "provider `ibm` is outside the aws, azure and gcp clouds of chant's rule descriptions"
+    },
+    {
+      "id": "CKV2_OCI_1",
+      "name": "Ensure administrator users are not associated with API keys",
+      "file": "checkov/terraform/checks/graph_checks/oci/AdministratorUserNotAssociatedWithAPIKey.yaml",
+      "provider": "oci",
+      "fixture": "tests/terraform/graph/checks/resources/AdministratorUserNotAssociatedWithAPIKey",
+      "status": "not-converted",
+      "reason": "relates two or more resources (`connection`)"
+    },
+    {
+      "id": "CKV2_OCI_2",
+      "name": "Ensure NSG does not allow all traffic on RDP port (3389)",
+      "file": "checkov/terraform/checks/graph_checks/oci/OCI_NSGNotAllowRDP.yaml",
+      "provider": "oci",
+      "fixture": "tests/terraform/graph/checks/resources/OCI_NSGNotAllowRDP",
+      "status": "not-converted",
+      "reason": "provider `oci` is outside the aws, azure and gcp clouds of chant's rule descriptions"
+    },
+    {
+      "id": "CKV2_OCI_3",
+      "name": "Ensure Kubernetes engine cluster is configured with NSG(s)",
+      "file": "checkov/terraform/checks/graph_checks/oci/OCI_KubernetesEngineClusterEndpointConfigWithNSG.yaml",
+      "provider": "oci",
+      "fixture": "tests/terraform/graph/checks/resources/OCI_KubernetesEngineClusterEndpointConfigWithNSG",
+      "status": "not-converted",
+      "reason": "provider `oci` is outside the aws, azure and gcp clouds of chant's rule descriptions"
+    },
+    {
+      "id": "CKV2_OCI_4",
+      "name": "Ensure File Storage File System access is restricted to root users",
+      "file": "checkov/terraform/checks/graph_checks/oci/OCI_NFSaccessRestrictedToRootUsers.yaml",
+      "provider": "oci",
+      "fixture": "tests/terraform/graph/checks/resources/OCI_NFSaccessRestrictedToRootUsers",
+      "status": "not-converted",
+      "reason": "uses a jsonpath expression"
+    },
+    {
+      "id": "CKV2_OCI_5",
+      "name": "Ensure Kubernetes Engine Cluster boot volume is configured with in-transit data encryption",
+      "file": "checkov/terraform/checks/graph_checks/oci/OCI_K8EngineClusterBootVolConfigInTransitEncryption.yaml",
+      "provider": "oci",
+      "fixture": "tests/terraform/graph/checks/resources/OCI_K8EngineClusterBootVolConfigInTransitEncryption",
+      "status": "not-converted",
+      "reason": "provider `oci` is outside the aws, azure and gcp clouds of chant's rule descriptions"
+    },
+    {
+      "id": "CKV2_OCI_6",
+      "name": "Ensure Kubernetes Engine Cluster pod security policy is enforced",
+      "file": "checkov/terraform/checks/graph_checks/oci/OCI_K8EngineClusterPodSecPolicyEnforced.yaml",
+      "provider": "oci",
+      "fixture": "tests/terraform/graph/checks/resources/OCI_K8EngineClusterPodSecPolicyEnforced",
+      "status": "not-converted",
+      "reason": "provider `oci` is outside the aws, azure and gcp clouds of chant's rule descriptions"
+    }
+  ]
+}

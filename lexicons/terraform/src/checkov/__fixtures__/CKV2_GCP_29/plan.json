@@ -1,0 +1,313 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_dialogflow_agent.agent_bad",
+          "mode": "managed",
+          "type": "google_dialogflow_agent",
+          "name": "agent_bad",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "api_version": "API_VERSION_V2_BETA_1",
+            "avatar_uri": null,
+            "classification_threshold": 0.3,
+            "default_language_code": "en",
+            "description": null,
+            "display_name": "dialogflow-agent-bad",
+            "enable_logging": false,
+            "match_mode": "MATCH_MODE_ML_ONLY",
+            "project": "chant-placeholder",
+            "supported_language_codes": null,
+            "tier": "TIER_STANDARD",
+            "time_zone": "America/New_York",
+            "timeouts": null
+          },
+          "sensitive_values": {}
+        },
+        {
+          "address": "google_dialogflow_agent.agent_bad_unset",
+          "mode": "managed",
+          "type": "google_dialogflow_agent",
+          "name": "agent_bad_unset",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "api_version": "API_VERSION_V2_BETA_1",
+            "avatar_uri": null,
+            "classification_threshold": 0.3,
+            "default_language_code": "en",
+            "description": null,
+            "display_name": "dialogflow-agent-bad-unset",
+            "enable_logging": null,
+            "match_mode": "MATCH_MODE_ML_ONLY",
+            "project": "chant-placeholder",
+            "supported_language_codes": null,
+            "tier": "TIER_STANDARD",
+            "time_zone": "America/New_York",
+            "timeouts": null
+          },
+          "sensitive_values": {}
+        },
+        {
+          "address": "google_dialogflow_agent.agent_good",
+          "mode": "managed",
+          "type": "google_dialogflow_agent",
+          "name": "agent_good",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "api_version": "API_VERSION_V2_BETA_1",
+            "avatar_uri": null,
+            "classification_threshold": 0.3,
+            "default_language_code": "en",
+            "description": null,
+            "display_name": "dialogflow-agent-good",
+            "enable_logging": true,
+            "match_mode": "MATCH_MODE_ML_ONLY",
+            "project": "chant-placeholder",
+            "supported_language_codes": null,
+            "tier": "TIER_STANDARD",
+            "time_zone": "America/New_York",
+            "timeouts": null
+          },
+          "sensitive_values": {}
+        }
+      ]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "google_dialogflow_agent.agent_bad",
+      "mode": "managed",
+      "type": "google_dialogflow_agent",
+      "name": "agent_bad",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "api_version": "API_VERSION_V2_BETA_1",
+          "avatar_uri": null,
+          "classification_threshold": 0.3,
+          "default_language_code": "en",
+          "description": null,
+          "display_name": "dialogflow-agent-bad",
+          "enable_logging": false,
+          "match_mode": "MATCH_MODE_ML_ONLY",
+          "project": "chant-placeholder",
+          "supported_language_codes": null,
+          "tier": "TIER_STANDARD",
+          "time_zone": "America/New_York",
+          "timeouts": null
+        },
+        "after_unknown": {
+          "avatar_uri_backend": true,
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_dialogflow_agent.agent_bad_unset",
+      "mode": "managed",
+      "type": "google_dialogflow_agent",
+      "name": "agent_bad_unset",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "api_version": "API_VERSION_V2_BETA_1",
+          "avatar_uri": null,
+          "classification_threshold": 0.3,
+          "default_language_code": "en",
+          "description": null,
+          "display_name": "dialogflow-agent-bad-unset",
+          "enable_logging": null,
+          "match_mode": "MATCH_MODE_ML_ONLY",
+          "project": "chant-placeholder",
+          "supported_language_codes": null,
+          "tier": "TIER_STANDARD",
+          "time_zone": "America/New_York",
+          "timeouts": null
+        },
+        "after_unknown": {
+          "avatar_uri_backend": true,
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_dialogflow_agent.agent_good",
+      "mode": "managed",
+      "type": "google_dialogflow_agent",
+      "name": "agent_good",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "api_version": "API_VERSION_V2_BETA_1",
+          "avatar_uri": null,
+          "classification_threshold": 0.3,
+          "default_language_code": "en",
+          "description": null,
+          "display_name": "dialogflow-agent-good",
+          "enable_logging": true,
+          "match_mode": "MATCH_MODE_ML_ONLY",
+          "project": "chant-placeholder",
+          "supported_language_codes": null,
+          "tier": "TIER_STANDARD",
+          "time_zone": "America/New_York",
+          "timeouts": null
+        },
+        "after_unknown": {
+          "avatar_uri_backend": true,
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "provider_config": {
+      "google": {
+        "name": "google",
+        "full_name": "registry.terraform.io/hashicorp/google",
+        "version_constraint": "6.50.0",
+        "expressions": {
+          "access_token": {
+            "constant_value": "chant-placeholder"
+          },
+          "project": {
+            "constant_value": "chant-placeholder"
+          },
+          "region": {
+            "constant_value": "us-central1"
+          }
+        }
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_dialogflow_agent.agent_bad",
+          "mode": "managed",
+          "type": "google_dialogflow_agent",
+          "name": "agent_bad",
+          "provider_config_key": "google",
+          "expressions": {
+            "api_version": {
+              "constant_value": "API_VERSION_V2_BETA_1"
+            },
+            "classification_threshold": {
+              "constant_value": 0.3
+            },
+            "default_language_code": {
+              "constant_value": "en"
+            },
+            "display_name": {
+              "constant_value": "dialogflow-agent-bad"
+            },
+            "enable_logging": {
+              "constant_value": false
+            },
+            "match_mode": {
+              "constant_value": "MATCH_MODE_ML_ONLY"
+            },
+            "tier": {
+              "constant_value": "TIER_STANDARD"
+            },
+            "time_zone": {
+              "constant_value": "America/New_York"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_dialogflow_agent.agent_bad_unset",
+          "mode": "managed",
+          "type": "google_dialogflow_agent",
+          "name": "agent_bad_unset",
+          "provider_config_key": "google",
+          "expressions": {
+            "api_version": {
+              "constant_value": "API_VERSION_V2_BETA_1"
+            },
+            "classification_threshold": {
+              "constant_value": 0.3
+            },
+            "default_language_code": {
+              "constant_value": "en"
+            },
+            "display_name": {
+              "constant_value": "dialogflow-agent-bad-unset"
+            },
+            "match_mode": {
+              "constant_value": "MATCH_MODE_ML_ONLY"
+            },
+            "tier": {
+              "constant_value": "TIER_STANDARD"
+            },
+            "time_zone": {
+              "constant_value": "America/New_York"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_dialogflow_agent.agent_good",
+          "mode": "managed",
+          "type": "google_dialogflow_agent",
+          "name": "agent_good",
+          "provider_config_key": "google",
+          "expressions": {
+            "api_version": {
+              "constant_value": "API_VERSION_V2_BETA_1"
+            },
+            "classification_threshold": {
+              "constant_value": 0.3
+            },
+            "default_language_code": {
+              "constant_value": "en"
+            },
+            "display_name": {
+              "constant_value": "dialogflow-agent-good"
+            },
+            "enable_logging": {
+              "constant_value": true
+            },
+            "match_mode": {
+              "constant_value": "MATCH_MODE_ML_ONLY"
+            },
+            "tier": {
+              "constant_value": "TIER_STANDARD"
+            },
+            "time_zone": {
+              "constant_value": "America/New_York"
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  },
+  "timestamp": "2026-12-20T19:00:00Z",
+  "applyable": true,
+  "complete": true,
+  "errored": false
+}

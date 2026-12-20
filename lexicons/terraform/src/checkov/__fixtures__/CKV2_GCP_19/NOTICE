@@ -1,0 +1,5 @@
+These files come from Checkov 3.4.15 (commit cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50),
+tests/terraform/graph/checks/resources/GCPdisableAlphaClusterFeatureInKubernetesEngineClusters/: the .tf files and expected.yaml unchanged,
+and plan.json, which terraform made from those .tf files with chant's placeholder
+provider settings (scripts/checkov/replay.ts). Copyright 2019 Palo Alto Networks.
+Licensed under the Apache License, Version 2.0: lexicons/terraform/third-party/checkov/LICENSE.

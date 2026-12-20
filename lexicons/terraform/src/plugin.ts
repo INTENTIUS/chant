@@ -7,6 +7,7 @@ import { createSkillsLoader } from "@intentius/chant/lexicon-plugin-helpers";
 import { terraformSerializer } from "./serializer";
 import { rules } from "./lint/rules";
 import { postSynthChecks } from "./lint/post-synth";
+import { checkovChecks } from "./checkov/checks";
 import { withCallersChain } from "./lint/post-synth/scope";
 import { terraformAuditCatalog } from "./lint/audit-catalog";
 import { ruleSetIds, terraformRuleSetCatalog } from "./lint/rule-sets";
@@ -275,10 +276,11 @@ export const terraformPlugin: LexiconPlugin = {
   /**
    * The generated barrel of checks, each wrapped so a finding inside a
    * descended child module names the call chain that reached it (#2112). See
-   * `./lint/post-synth/scope.ts`.
+   * `./lint/post-synth/scope.ts`. The `checkov` set's checks, built from
+   * the converted Checkov rules (`./checkov/checks.ts`), join it.
    */
   postSynthChecks() {
-    return withCallersChain(postSynthChecks);
+    return withCallersChain([...postSynthChecks, ...checkovChecks]);
   },
 
   /**

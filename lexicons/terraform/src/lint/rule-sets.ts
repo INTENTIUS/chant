@@ -21,6 +21,7 @@ import { portedIds, type RuleDescription, type RuleSet } from "@intentius/chant/
 import { awsRules } from "@intentius/chant/rule-description/aws";
 import { azureRules } from "@intentius/chant/rule-description/azure";
 import { gcpRules } from "@intentius/chant/rule-description/gcp";
+import { checkovRules } from "../checkov";
 
 /** Every rule description a Terraform face may come from. */
 export const describedRules: readonly RuleDescription[] = [...awsRules, ...azureRules, ...gcpRules];
@@ -28,10 +29,22 @@ export const describedRules: readonly RuleDescription[] = [...awsRules, ...azure
 /** The sets, in the order a preset list shows them. `checkov` is filled by the Checkov conversion. */
 export const RULE_SETS: readonly RuleSet[] = ["aws", "azure", "gcp", "checkov"];
 
+/**
+ * The rules converted from Checkov's YAML policies (`../checkov/`), in the
+ * `checkov` set. They live in this lexicon rather than in core because they
+ * have Terraform faces only. Each credits its Checkov policy in its lineage.
+ */
+const checkovLineage = new Map(
+  checkovRules.map((r) => [r.description.faces.terraform!.id, { tool: "checkov" as const, rule: r.source.id, url: r.source.url }]),
+);
+
+/** Every rule description a Terraform set rule is built from: the core descriptions and the converted Checkov rules. */
+const setDescriptions: readonly RuleDescription[] = [...describedRules, ...checkovRules.map((r) => r.description)];
+
 /** The Terraform rule ids of each set. */
 export function ruleSetIds(): Record<RuleSet, string[]> {
   const out = Object.fromEntries(RULE_SETS.map((s) => [s, [] as string[]])) as Record<RuleSet, string[]>;
-  for (const d of describedRules) {
+  for (const d of setDescriptions) {
     const tf = d.faces.terraform;
     if (tf?.set) out[tf.set].push(tf.id);
   }
@@ -41,7 +54,7 @@ export function ruleSetIds(): Record<RuleSet, string[]> {
 
 /** Catalog entries of the set rules, built from their descriptions. */
 export const terraformRuleSetCatalog: Record<string, RuleMeta> = Object.fromEntries(
-  describedRules.flatMap((d) => {
+  setDescriptions.flatMap((d) => {
     const tf = d.faces.terraform;
     if (!tf?.set || !tf.catalog) return [];
     const c = tf.catalog;
@@ -53,7 +66,10 @@ export const terraformRuleSetCatalog: Record<string, RuleMeta> = Object.fromEntr
       title: c.title,
       remediation: c.remediation,
       ...(c.authority?.length ? { authority: c.authority } : {}),
-      lineage: portedIds(d).map((id) => chantRuleLineage(id, c.relation)),
+      lineage: [
+        ...portedIds(d).map((id) => chantRuleLineage(id, c.relation)),
+        ...(checkovLineage.has(tf.id) ? [{ ...checkovLineage.get(tf.id)!, relation: c.relation }] : []),
+      ],
       yamlBased: false,
     };
     return [[tf.id, meta]];

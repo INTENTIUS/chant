@@ -497,5 +497,7 @@ export const RULES_DOC_PATH = "/chant/lint-rules/audit-rules/";
 
 /** Absolute URL to a rule's entry in the audit rules reference. */
 export function ruleDocUrl(id: string): string {
-  return `https://intentius.io${RULES_DOC_PATH}#${id.toLowerCase()}`;
+  // Starlight's heading slug lower-cases the id and drops a colon, so
+  // `### checkov:CKV2_AWS_34` is `#checkovckv2_aws_34` (#5679).
+  return `https://intentius.io${RULES_DOC_PATH}#${id.toLowerCase().replace(/:/g, "")}`;
 }
