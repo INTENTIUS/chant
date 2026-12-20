@@ -1,0 +1,264 @@
+import { describe, expect, test } from "vitest";
+import {
+  applyOp,
+  describeRule,
+  ipv4CidrContains,
+  OUTPUTS_TYPE,
+  runTemplateOutputs,
+  type RuleDescription,
+  type TemplateFace,
+  type TemplateOutput,
+  type TemplateReader,
+} from "./rule-description";
+
+/** A reader for tests: `{ Ref: name }` anywhere in a value refers to the named resource; a child is named `<parent>/...`. */
+const refs = (v: unknown, out = new Set<string>()): Set<string> => {
+  if (Array.isArray(v)) v.forEach((x) => refs(x, out));
+  else if (v && typeof v === "object") {
+    const r = (v as Record<string, unknown>).Ref;
+    if (typeof r === "string") out.add(r);
+    Object.values(v).forEach((x) => refs(x, out));
+  }
+  return out;
+};
+const reader: TemplateReader = {
+  isExpression: (v) => typeof v === "object" && v !== null && !Array.isArray(v) && "Ref" in v,
+  refersTo: (value, target, unique) => refs(value).has(target.name) && (!unique || refs(value).size === 1),
+  child: (res, parent) => res.name.startsWith(`${parent.name}/`),
+};
+const output = (resources: Array<[string, string, unknown]>, text?: string): TemplateOutput => ({
+  name: "out",
+  resources: resources.map(([type, name, root]) => ({ type, name, root })),
+  ...(text !== undefined ? { text } : {}),
+});
+const face = (f: Partial<TemplateFace>): TemplateFace => ({ id: "ZZZ001", description: "d", level: "warning", unknown: "pass", message: "{name}", resources: [], ...f });
+const run = (d: RuleDescription, outputs: TemplateOutput[]) => runTemplateOutputs(d, d.faces.cloudformation!, outputs, reader);
+
+describe("relations", () => {
+  test("refersFrom: a resource whose attribute refers to the subject; document order; the subject itself is never related", () => {
+    const d = describeRule({
+      key: "test/policy-names-bucket",
+      cloud: "aws",
+      require: { some: "policies", where: { attr: "on", op: "is_true" } },
+      faces: {
+        cloudformation: face({
+          resources: [{ type: "B", attrs: { policies: { related: ["P", "B"], by: { refersFrom: "bucket" }, attrs: { bucket: "Bucket", on: "On" } } } }],
+        }),
+      },
+    });
+    const found = run(d, [
+      output([
+        ["P", "p1", { Bucket: { Ref: "A" }, On: true }],
+        ["B", "A", { Bucket: { Ref: "A" } }],
+        ["B", "C", {}],
+        ["P", "p2", { Bucket: { Ref: "C" }, On: false }],
+      ]),
+    ]);
+    expect(found.map((f) => f.entity)).toEqual(["C"]);
+  });
+
+  test("refersTo with unique, and an attribute compared with one of the related resource (`to`)", () => {
+    const d = describeRule({
+      key: "test/subnet-in-vpc",
+      cloud: "aws",
+      require: { none: "vpc", where: { attr: "vpcCidr", op: "cidr_not_contains", to: "cidr" } },
+      faces: {
+        cloudformation: face({
+          resources: [{ type: "S", attrs: { cidr: "Cidr", vpcId: "VpcId", vpc: { related: ["V"], by: { refersTo: "vpcId", unique: true }, attrs: { vpcCidr: "Cidr" } } } }],
+          message: (m) => `${m.name} outside ${m.related!("vpc").map((v) => `${v.name} ${String(v.value("vpcCidr"))}`).join()}`,
+        }),
+      },
+    });
+    const vpcs: Array<[string, string, unknown]> = [
+      ["V", "V1", { Cidr: "10.0.0.0/16" }],
+      ["V", "V2", { Cidr: "10.1.0.0/16" }],
+    ];
+    const subnet = (root: unknown) => run(d, [output([...vpcs, ["S", "S", root]])]).map((f) => f.message);
+    expect(subnet({ Cidr: "10.0.1.0/24", VpcId: { Ref: "V1" } })).toEqual([]);
+    expect(subnet({ Cidr: "10.2.1.0/24", VpcId: { Ref: "V1" } })).toEqual(["S outside V1 10.0.0.0/16"]);
+    expect(subnet({ Cidr: "10.2.1.0/24", VpcId: [{ Ref: "V1" }, { Ref: "V2" }] })).toEqual([]);
+    expect(subnet({ Cidr: { Ref: "P" }, VpcId: { Ref: "V1" } })).toEqual([]);
+    expect(subnet({ Cidr: "::/64", VpcId: { Ref: "V1" } })).toEqual([]);
+  });
+
+  test("child, sameValue, any of several relations, a related resource read as written", () => {
+    const d = describeRule({
+      key: "test/child-or-same",
+      cloud: "aws",
+      require: { some: "kids" },
+      faces: {
+        cloudformation: face({
+          resources: [
+            {
+              type: "T",
+              attrs: { label: "Label", kids: { related: ["K"], by: [{ child: true }, { sameValue: ["label", "label"] }], literal: true, attrs: { label: "Label" } } },
+            },
+          ],
+        }),
+      },
+    });
+    const found = run(d, [
+      output([
+        ["T", "a", {}],
+        ["K", "a/x", {}],
+        ["T", "b", { Label: { Ref: "L", n: 1 } }],
+        ["K", "k", { Label: { n: 1, Ref: "L" } }],
+        ["T", "c", { Label: "z" }],
+        ["T", "d", {}],
+        ["K", "k2", {}],
+      ]),
+    ]);
+    expect(found.map((f) => f.entity)).toEqual(["c", "d"]);
+  });
+
+  test('"*" relates every resource and the outputs entry, less exceptTypes; refersTo never names the outputs entry', () => {
+    const d = describeRule({
+      key: "test/unreferenced",
+      cloud: "aws",
+      require: { some: "referrers" },
+      faces: {
+        cloudformation: face({ resources: [{ type: "P", attrs: { referrers: { related: "*", exceptTypes: ["P"], by: { refersFrom: "*" }, attrs: {} } } }] }),
+      },
+    });
+    const outputs = (o: unknown): TemplateOutput => ({
+      name: "out",
+      resources: [
+        { type: "P", name: "p", root: {} },
+        { type: "P", name: "q", root: { X: { Ref: "p" } } },
+        { type: OUTPUTS_TYPE, name: "Outputs", root: o, subject: false },
+      ],
+    });
+    expect(run(d, [outputs({ O: { Value: { Ref: "p" } } })]).map((f) => f.entity)).toEqual(["q"]);
+    expect(run(d, [outputs({})]).map((f) => f.entity)).toEqual(["p", "q"]);
+  });
+
+  test("a resource with subject: false is related but never judged", () => {
+    const d = describeRule({
+      key: "test/subject-false",
+      cloud: "aws",
+      require: { not: { some: "others" } },
+      faces: { cloudformation: face({ resources: [{ type: "T", attrs: { others: { related: ["T"], attrs: {} } } }] }) },
+    });
+    const found = runTemplateOutputs(d, d.faces.cloudformation!, [{ name: "o", resources: [{ type: "T", name: "a", root: {} }, { type: "T", name: "b", root: {}, subject: false }] }], reader);
+    expect(found.map((f) => f.entity)).toEqual(["a"]);
+  });
+});
+
+describe("output subjects", () => {
+  const noTrail: RuleDescription = {
+    key: "test/no-trail",
+    cloud: "aws",
+    when: { some: "orgs" },
+    require: { some: "trails" },
+    faces: { cloudformation: face({ output: { orgs: { related: ["O"], attrs: {} }, trails: { related: ["T"], attrs: {} } }, message: "no trail in {name}" }) },
+  };
+
+  test("an output is one subject; its finding names no entity; parts judge outputs after every resource", () => {
+    const d = describeRule({
+      key: "test/trail",
+      cloud: "aws",
+      require: { attr: "on", op: "not_equals", value: false },
+      faces: { cloudformation: face({ resources: [{ type: "T", attrs: { on: "On" } }] }) },
+      parts: [noTrail],
+    });
+    const found = run(d, [
+      output([
+        ["O", "org", {}],
+        ["X", "x", {}],
+      ]),
+      { name: "second", resources: [{ type: "O", name: "org", root: {} }, { type: "T", name: "t1", root: { On: false } }] },
+      output([["X", "x", {}]]),
+    ]);
+    expect(found).toEqual([
+      { checkId: "ZZZ001", severity: "warning", message: "no trail in out" },
+      { checkId: "ZZZ001", severity: "warning", message: "t1", entity: "t1" },
+    ]);
+  });
+
+  test("lines: each line of the output's text, numbered, with an entity template", () => {
+    const d = describeRule({
+      key: "test/lines",
+      cloud: "gcp",
+      each: "lines",
+      require: { not: { attr: "text", op: "contains", value: "bad" } },
+      faces: { kcc: face({ output: { lines: { lines: true, attrs: { text: "" } } }, entity: "line:{index}", message: "line {index}" }) },
+    });
+    const found = runTemplateOutputs(d, d.faces.kcc!, [output([], "ok\nbad one\n\nnot bad")], reader);
+    expect(found).toEqual([
+      { checkId: "ZZZ001", severity: "warning", message: "line 2", entity: "line:2" },
+      { checkId: "ZZZ001", severity: "warning", message: "line 4", entity: "line:4" },
+    ]);
+  });
+});
+
+describe("operators", () => {
+  test("cidr_contains and cidr_not_contains hold only when both are IPv4 CIDR literals", () => {
+    expect(ipv4CidrContains("10.0.0.0/16", "10.0.1.0/24")).toBe(true);
+    expect(ipv4CidrContains("10.0.0.0/16", "10.1.0.0/24")).toBe(false);
+    expect(ipv4CidrContains("10.0.0.0/16", " 10.0.0.0/16 ")).toBe(true);
+    expect(ipv4CidrContains("0.0.0.0/0", "192.168.0.0/16")).toBe(true);
+    expect(ipv4CidrContains("10.0.0.0/33", "10.0.0.0/24")).toBeNull();
+    expect(ipv4CidrContains("::/0", "10.0.0.0/24")).toBeNull();
+    expect(ipv4CidrContains("10.0.0.256/24", "10.0.0.0/24")).toBeNull();
+    expect(applyOp("cidr_contains", "10.0.0.0/16", "10.0.1.0/24")).toBe(true);
+    expect(applyOp("cidr_not_contains", "10.0.0.0/16", "10.0.1.0/24")).toBe(false);
+    expect(applyOp("cidr_not_contains", "10.0.0.0/16", "11.0.0.0/24")).toBe(true);
+    for (const op of ["cidr_contains", "cidr_not_contains"] as const) {
+      expect(applyOp(op, "10.0.0.0/16", "bad")).toBe(false);
+      expect(applyOp(op, 5, "10.0.0.0/24")).toBe(false);
+      expect(applyOp(op, "10.0.0.0/16", undefined)).toBe(false);
+    }
+  });
+});
+
+describe("validation", () => {
+  const tf = {
+    id: "TF999",
+    description: "d",
+    level: "warning" as const,
+    resources: [{ type: "t", attrs: { a: "a", b: "b" } }],
+    message: "m",
+    notDetermined: "n",
+    plan: { message: "m", notDetermined: "n" },
+  };
+
+  test("a description with relations and a Terraform face fails", () => {
+    expect(() =>
+      describeRule({
+        key: "test/tf-relation",
+        cloud: "aws",
+        require: { some: "xs" },
+        faces: { cloudformation: face({ resources: [{ type: "T", attrs: { xs: { related: ["X"], attrs: {} } } }] }), terraform: { ...tf, resources: [{ type: "t", attrs: { xs: { list: "xs", attrs: {} } } }] } },
+      }),
+    ).toThrow(/relations are for template faces/);
+    expect(() =>
+      describeRule({
+        key: "test/tf-to",
+        cloud: "aws",
+        require: { attr: "a", op: "equals", to: "b" },
+        faces: { cloudformation: face({ resources: [{ type: "T", attrs: { a: "A", b: "B" } }] }), terraform: tf },
+      }),
+    ).toThrow(/relations are for template faces/);
+  });
+
+  test("an output face lists no resources; lines belong to an output; an output relates by nothing", () => {
+    expect(() =>
+      describeRule({ key: "test/o1", cloud: "aws", require: { some: "xs" }, faces: { cloudformation: face({ output: { xs: { related: ["X"], attrs: {} } }, resources: [{ type: "T", attrs: {} }] }) } }),
+    ).toThrow(/judges outputs, so it lists no resources/);
+    expect(() =>
+      describeRule({ key: "test/o2", cloud: "aws", require: { some: "xs" }, faces: { cloudformation: face({ resources: [{ type: "T", attrs: { xs: { lines: true, attrs: {} } } }] }) } }),
+    ).toThrow(/only an output subject has/);
+    expect(() =>
+      describeRule({ key: "test/o3", cloud: "aws", require: { some: "xs" }, faces: { cloudformation: face({ output: { xs: { related: ["X"], by: { child: true }, attrs: {} } } }) } }),
+    ).toThrow(/relates resources to an output/);
+  });
+
+  test("a relation names attributes that have paths", () => {
+    expect(() =>
+      describeRule({ key: "test/r1", cloud: "aws", require: { some: "xs" }, faces: { cloudformation: face({ resources: [{ type: "T", attrs: { xs: { related: ["X"], by: { refersTo: "id" }, attrs: {} } } }] }) } }),
+    ).toThrow(/relates by "id", which has no path on the subject/);
+    expect(() =>
+      describeRule({ key: "test/r2", cloud: "aws", require: { some: "xs" }, faces: { cloudformation: face({ resources: [{ type: "T", attrs: { xs: { related: ["X"], by: { refersFrom: "id" }, attrs: {} } } }] }) } }),
+    ).toThrow(/relates by "id", which has no path on the related resource/);
+  });
+});

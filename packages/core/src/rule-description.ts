@@ -90,7 +90,9 @@ export type Op =
   | "number_of_words_not_equals"
   | "truthy"
   | "falsy"
-  | "is_type";
+  | "is_type"
+  | "cidr_contains"
+  | "cidr_not_contains";
 
 /**
  * A value's JSON type, for `is_type`: `map` is an object that is not a list.
@@ -99,18 +101,21 @@ export type Op =
 export type ValueType = "string" | "number" | "boolean" | "null" | "list" | "map";
 
 /**
- * The condition tree. A leaf reads one logical attribute. `some`, `every`
- * and `none` read a logical list attribute and evaluate `where` over each
- * element, whose own attribute names are the list's element names.
+ * The condition tree. A leaf reads one logical attribute and compares it with
+ * `value`, or with the attribute `to` names (read from the same scope, so from
+ * the enclosing subject inside a relation). `some`, `every` and `none` read a
+ * logical list attribute, a nested list or a relation, and evaluate `where`
+ * over each element, whose own attribute names are the list's element names;
+ * without `where` every element counts.
  */
 export type Condition =
-  | { attr: string; op: Op; value?: unknown }
+  | { attr: string; op: Op; value?: unknown; to?: string }
   | { all: Condition[] }
   | { any: Condition[] }
   | { not: Condition }
-  | { some: string; where: Condition }
-  | { every: string; where: Condition }
-  | { none: string; where: Condition };
+  | { some: string; where?: Condition }
+  | { every: string; where?: Condition }
+  | { none: string; where?: Condition };
 
 /**
  * A dotted path inside the format's resource root: `Encrypted`,
@@ -141,7 +146,58 @@ export interface SelfList {
   attrs: AttrMap;
 }
 
-export type AttrMap = Record<string, Path | ListPath | SelfList>;
+/**
+ * How a resource of the output is related to the subject. Each template
+ * builder decides what "refers to" means in its format: a CloudFormation `Ref`
+ * or `Fn::GetAtt` anywhere in the value; an ARM text that names the resource
+ * (`'name'` inside `resourceId(...)`, a trailing `/name`, or the name itself);
+ * a Config Connector `{ name: ... }` reference anywhere in the value.
+ *
+ * - `refersTo`: the subject's attribute refers to the resource. With `unique`,
+ *   only when it refers to that one name and no other.
+ * - `refersFrom`: the resource's attribute refers to the subject; `"*"` is
+ *   anywhere in the resource.
+ * - `child`: the resource is an ARM child of the subject: its name is the
+ *   subject's name, `/`, and more.
+ * - `sameValue`: the subject's attribute and the resource's attribute are both
+ *   set and equal as written (key order aside).
+ */
+export type Relation =
+  | { refersTo: string; unique?: boolean }
+  | { refersFrom: string }
+  | { child: true }
+  | { sameValue: [subjectAttr: string, relatedAttr: string] };
+
+/**
+ * Other resources of the same output, as a list attribute of the subject: the
+ * resources of the `related` types (`"*"`: every resource, and a template's
+ * outputs section as one entry of type `output`), less `exceptTypes`, related
+ * by `by` (any of a list; every such resource when omitted), in document
+ * order. An element reads its own `attrs`, and what it does not name from the
+ * subject. Template faces only.
+ */
+export interface RelatedList {
+  related: string[] | "*";
+  exceptTypes?: string[];
+  by?: Relation | Relation[];
+  attrs: AttrMap;
+  /** Paths read from the whole document (a manifest's `kind`, a resource's `Type`), not the format's usual root. */
+  document?: boolean;
+  /** Nothing in the related resource is an expression: every value is compared as written. */
+  literal?: boolean;
+  /** As {@link Shape.expressionAsAbsent}, for the related resource. */
+  expressionAsAbsent?: string[];
+  /** As {@link Shape.expressionContainersAsAbsent}, for the related resource. */
+  expressionContainersAsAbsent?: boolean;
+}
+
+/** The lines of an output's text, as a list attribute of an output subject ({@link TemplateFace.output}). An element's empty path is the line. */
+export interface LinesList {
+  lines: true;
+  attrs: AttrMap;
+}
+
+export type AttrMap = Record<string, Path | ListPath | SelfList | RelatedList | LinesList>;
 
 /** How one resource type of a format holds the description's attributes. */
 export interface Shape {
@@ -152,6 +208,8 @@ export interface Shape {
   defaults?: Record<string, unknown>;
   /** Attributes whose expression value reads as absent rather than unknown, where the hand-written rule did that. */
   expressionAsAbsent?: string[];
+  /** Attributes read as written: a value that looks like an expression is a value (an ARM resource `name` a rule compares as text). */
+  asWritten?: string[];
   /**
    * An expression met on the way to an attribute (`properties` itself, an
    * intermediate object) reads as absent rather than unknown, as a property
@@ -182,6 +240,8 @@ export interface MessageArgs {
   value(attr: string): unknown;
   /** Whether the attribute is set to something, known or not: a value, or an expression the format does not evaluate. */
   present?(attr: string): boolean;
+  /** The resources of a relation ({@link RelatedList}), in document order: each one's name, type and attribute values. Template faces only. */
+  related?(list: string): Array<{ name: string; type: string; value(attr: string): unknown }>;
 }
 
 interface FaceBase {
@@ -196,6 +256,15 @@ interface FaceBase {
 /** A face for a synthesized template: CloudFormation, ARM or Config Connector. */
 export interface TemplateFace extends FaceBase {
   resources: Shape[];
+  /**
+   * Judge each output as one subject instead of its resources, with these
+   * attributes: relations ({@link RelatedList}) over the output's resources,
+   * and its text's `lines` ({@link LinesList}). `resources` is then empty. A
+   * finding names no entity unless {@link entity} says one.
+   */
+  output?: AttrMap;
+  /** A template for the finding's entity, as a message's (`line:{index}`). Default: the resource's name; an output subject names none. */
+  entity?: string;
   /**
    * What an unknown verdict means. `"pass"`: no finding (an intrinsic is
    * skipped). `"fail"`: the same finding as a proved failure (an expression is
@@ -377,6 +446,8 @@ export interface Scope {
   list(attr: string): ListRead;
   /** Whether this scope names the attribute; a nested `each` reads the rest from the enclosing element. */
   has?(attr: string): boolean;
+  /** A related resource's name and type, for a message ({@link MessageArgs.related}). */
+  meta?: { name: string; type: string };
 }
 
 export type Truth = { state: "true" } | { state: "false" } | { state: "unknown"; why: string[]; tail?: string };
@@ -516,7 +587,47 @@ export function applyOp(op: Op, actual: unknown, expected: unknown): boolean {
       return !actual;
     case "is_type":
       return actual !== undefined && asList(expected).includes(typeOf(actual));
+    case "cidr_contains":
+      return typeof actual === "string" && typeof expected === "string" && ipv4CidrContains(actual, expected) === true;
+    case "cidr_not_contains":
+      return typeof actual === "string" && typeof expected === "string" && ipv4CidrContains(actual, expected) === false;
   }
+}
+
+/**
+ * An IPv4 CIDR literal (`10.0.0.0/16`) as its base address and prefix length;
+ * `null` for anything else (IPv6, a bad octet, a prefix over 32).
+ */
+export function parseIpv4Cidr(cidr: string): { base: number; prefix: number } | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(cidr.trim());
+  if (!m) return null;
+  const octets = m.slice(1, 5).map(Number);
+  if (octets.some((o) => o < 0 || o > 255)) return null;
+  const prefix = Number(m[5]);
+  if (prefix < 0 || prefix > 32) return null;
+  const base = ((octets[0]! << 24) | (octets[1]! << 16) | (octets[2]! << 8) | octets[3]!) >>> 0;
+  return { base, prefix };
+}
+
+function ipv4Range(cidr: { base: number; prefix: number }): [number, number] {
+  const maskBits = cidr.prefix === 0 ? 0 : (0xffffffff << (32 - cidr.prefix)) >>> 0;
+  const network = (cidr.base & maskBits) >>> 0;
+  const broadcast = (network | (~maskBits >>> 0)) >>> 0;
+  return [network, broadcast];
+}
+
+/**
+ * Whether the IPv4 block `inner` lies inside `outer`: the operators
+ * `cidr_contains` and `cidr_not_contains`. `null` when either is not an IPv4
+ * CIDR literal, so neither operator holds.
+ */
+export function ipv4CidrContains(outer: string, inner: string): boolean | null {
+  const o = parseIpv4Cidr(outer);
+  const i = parseIpv4Cidr(inner);
+  if (!o || !i) return null;
+  const [oStart, oEnd] = ipv4Range(o);
+  const [iStart, iEnd] = ipv4Range(i);
+  return iStart >= oStart && iEnd <= oEnd;
 }
 
 function typeOf(v: unknown): ValueType | undefined {
@@ -585,7 +696,8 @@ export function evaluate(cond: Condition, scope: Scope): Truth {
     const name = "some" in cond ? cond.some : "every" in cond ? cond.every : cond.none;
     const listed = scope.list(name);
     if (listed.kind === "unknown") return unknown([listed.why], listed.tail);
-    const each = listed.elements.map((e) => evaluate(cond.where, e));
+    const where = cond.where;
+    const each = listed.elements.map((e) => (where ? evaluate(where, e) : TRUE));
     if ("some" in cond) return either(each);
     if ("every" in cond) return both(each);
     return negate(either(each));
@@ -604,7 +716,13 @@ export function evaluate(cond: Condition, scope: Scope): Truth {
     }
     return unknown([read.why], read.tail);
   }
-  return applyOp(cond.op, read.kind === "value" ? read.value : undefined, cond.value) ? TRUE : FALSE;
+  let expected = cond.value;
+  if (cond.to !== undefined) {
+    const other = scope.read(cond.to);
+    if (other.kind === "unknown") return unknown([other.why], other.tail);
+    expected = other.kind === "value" ? other.value : undefined;
+  }
+  return applyOp(cond.op, read.kind === "value" ? read.value : undefined, expected) ? TRUE : FALSE;
 }
 
 /** What one subject comes to. */
@@ -659,6 +777,7 @@ function enclosed(inner: Scope, outer: Scope): Scope {
     read: (attr) => at(attr).read(attr),
     list: (attr) => at(attr).list(attr),
     has: (attr) => inner.has?.(attr) !== false || outer.has?.(attr) === true,
+    ...(inner.meta ? { meta: inner.meta } : {}),
   };
 }
 
@@ -684,23 +803,49 @@ export function messageArgs(name: string, scope: Scope, index?: number, type?: s
       const r = scope.read(attr);
       return r.kind === "value" || (r.kind === "unknown" && r.present === true);
     },
+    related(list: string) {
+      const l = scope.list(list);
+      if (l.kind === "unknown") return [];
+      return l.elements.map((e) => ({
+        name: e.meta?.name ?? "",
+        type: e.meta?.type ?? "",
+        value(attr: string) {
+          const r = e.read(attr);
+          return r.kind === "value" ? r.value : undefined;
+        },
+      }));
+    },
   };
 }
 
 // ── A reader for typed JSON documents ───────────────────────────────
+
+/** What a template scope reads relations and lines from. */
+export interface RelationContext {
+  output: TemplateOutput;
+  /** The resource the scope is over; unset for an output subject. */
+  subject?: TemplateResource;
+  reader: TemplateReader;
+}
 
 /**
  * A scope over a parsed JSON object (a CloudFormation `Properties`, an ARM
  * resource, a Config Connector `spec`). Paths are dotted keys. `isExpression`
  * says which values the format does not evaluate; such a value reads as
  * unknown, and present. Only `undefined` is absent: a JSON `null` is a value,
- * as it is to the hand-written rules.
+ * as it is to the hand-written rules. `rel` lists the relations and lines of a
+ * template face ({@link RelatedList}, {@link LinesList}).
  */
-export function jsonScope(root: unknown, shape: Pick<Shape, "attrs" | "defaults" | "expressionAsAbsent" | "expressionContainersAsAbsent" | "jsonText">, isExpression: (v: unknown) => boolean): Scope {
+export function jsonScope(
+  root: unknown,
+  shape: Pick<Shape, "attrs" | "defaults" | "expressionAsAbsent" | "expressionContainersAsAbsent" | "jsonText" | "asWritten">,
+  isExpression: (v: unknown) => boolean,
+  rel?: RelationContext,
+): Scope {
   /** Read a path; `text` is true once the read has gone through parsed JSON text, where nothing is an expression. */
-  const walkText = (path: Path): Read & { text?: boolean } => {
+  const walkText = (path: Path, asWritten = false): Read & { text?: boolean } => {
     let at: unknown = root;
-    let text = false;
+    let text = asWritten;
     const expr = (v: unknown) => !text && isExpression(v);
     const why = path === "" ? "the value is an expression" : `\`${path}\` is an expression`;
     const steps = path === "" ? [] : path.split(".");
@@ -722,12 +867,12 @@ export function jsonScope(root: unknown, shape: Pick<Shape, "attrs" | "defaults"
     if (expr(at)) return { kind: "unknown", why, present: true };
     return text ? { kind: "value", value: at, text } : { kind: "value", value: at };
   };
-  const walk = (path: Path): Read => {
-    const r = walkText(path);
+  const walk = (path: Path, asWritten = false): Read => {
+    const r = walkText(path, asWritten);
     if (r.kind !== "value" || !r.text) return r;
     return { kind: "value", value: r.value };
   };
-  return {
+  const self: Scope = {
     has(attr) {
       return attr in shape.attrs;
     },
@@ -735,13 +880,18 @@ export function jsonScope(root: unknown, shape: Pick<Shape, "attrs" | "defaults"
       const where = shape.attrs[attr];
       if (where === undefined) throw new Error(`rule description: no path for attribute "${attr}" on this shape`);
       if (typeof where !== "string") throw new Error(`rule description: "${attr}" is a list; read it with some/every/none or each`);
-      const r = walk(where);
+      const r = walk(where, shape.asWritten?.includes(attr));
       if (r.kind === "unknown" && shape.expressionAsAbsent?.includes(attr)) return withDefault({ kind: "absent" }, shape.defaults, attr);
       return withDefault(r, shape.defaults, attr);
     },
     list(attr) {
       const where = shape.attrs[attr];
       if (where === undefined || typeof where === "string") throw new Error(`rule description: "${attr}" is not a list attribute on this shape`);
+      if ("related" in where) return { kind: "elements", elements: related(where) };
+      if ("lines" in where) {
+        if (rel?.output.text === undefined) throw new Error(`rule description: "${attr}" lists lines, which only an output subject has`);
+        return { kind: "elements", elements: rel.output.text.split("\n").map((line) => jsonScope(line, { attrs: where.attrs }, () => false)) };
+      }
       if ("self" in where) return { kind: "elements", elements: [jsonScope(root, { attrs: where.attrs, defaults: shape.defaults }, isExpression)] };
       const r = walkText(where.list);
       if (r.kind === "unknown") return { kind: "unknown", why: r.why };
@@ -753,6 +903,60 @@ export function jsonScope(root: unknown, shape: Pick<Shape, "attrs" | "defaults"
       return { kind: "elements", elements: items.map((item) => jsonScope(item, { attrs, expressionAsAbsent, expressionContainersAsAbsent }, inner)) };
     },
   };
+  /** The other resources of the output that `where` relates to this subject, each reading what it does not name from this scope. */
+  const related = (where: RelatedList): Scope[] => {
+    if (!rel) throw new Error("rule description: a relation is read only by a template face");
+    const by = where.by === undefined ? [] : Array.isArray(where.by) ? where.by : [where.by];
+    const mine = (attr: string) => rawPath(root, pathOf(shape.attrs, attr));
+    const out: Scope[] = [];
+    for (const res of rel.output.resources) {
+      if (res === rel.subject) continue;
+      if (where.related !== "*" && !where.related.includes(res.type)) continue;
+      if (where.exceptTypes?.includes(res.type)) continue;
+      const doc = res.document ?? res.root;
+      const theirRoot = where.document ? doc : res.root;
+      const theirs = (attr: string) => (attr === "*" ? doc : rawPath(theirRoot, pathOf(where.attrs, attr)));
+      const holds = (r: Relation): boolean => {
+        if (res.type === OUTPUTS_TYPE && !("sameValue" in r) && !("refersFrom" in r)) return false;
+        if ("refersTo" in r) return rel.reader.refersTo(mine(r.refersTo), res, r.unique === true);
+        if ("refersFrom" in r) return rel.subject !== undefined && rel.reader.refersTo(theirs(r.refersFrom), rel.subject, false);
+        if ("child" in r) return rel.subject !== undefined && rel.reader.child(res, rel.subject);
+        const [a, b] = r.sameValue;
+        const x = mine(a);
+        const y = theirs(b);
+        return x !== undefined && y !== undefined && deepEqual(x, y);
+      };
+      if (by.length > 0 && !by.some(holds)) continue;
+      const scope = jsonScope(
+        theirRoot,
+        { attrs: where.attrs, expressionAsAbsent: where.expressionAsAbsent, expressionContainersAsAbsent: where.expressionContainersAsAbsent },
+        where.literal ? () => false : isExpression,
+        { ...rel, subject: res },
+      );
+      out.push({ ...enclosed(scope, self), meta: { name: res.name, type: res.type } });
+    }
+    return out;
+  };
+  return self;
+}
+
+/** The type a template builder gives its outputs section, so a relation over every resource (`related: "*"`) counts an output that names one. */
+export const OUTPUTS_TYPE = "output";
+
+function pathOf(attrs: AttrMap, attr: string): Path {
+  const p = attrs[attr];
+  if (typeof p !== "string") throw new Error(`rule description: a relation names "${attr}", which has no path`);
+  return p;
+}
+
+/** A value at a dotted path as written, expressions included; `undefined` past anything that is not a mapping. */
+function rawPath(root: unknown, path: Path): unknown {
+  let at = root;
+  for (const step of path === "" ? [] : path.split(".")) {
+    if (at === null || typeof at !== "object" || Array.isArray(at)) return undefined;
+    at = (at as Record<string, unknown>)[step];
+  }
+  return at;
 }
 
 /** Apply a shape's default to an absent read. */
@@ -768,6 +972,30 @@ export interface TemplateResource {
   name: string;
   /** The object the shape's paths are relative to. */
   root: unknown;
+  /** The whole document (a CloudFormation resource with its `Type`, a manifest), for `refersFrom: "*"` and a relation's `document` paths. Default: `root`. */
+  document?: unknown;
+  /** `false`: only relations see it, it is never judged (a template's outputs section, a manifest a face skips). Default true. */
+  subject?: boolean;
+}
+
+/** One output of a build, as a template builder reads it. */
+export interface TemplateOutput {
+  /** The output's key; an output subject's `{name}`. */
+  name: string;
+  /** Every document of the output in order, subjects or not: relations range over all of them. */
+  resources: TemplateResource[];
+  /** The output as text, for `lines`. */
+  text?: string;
+}
+
+/** How a template format reads values and references, for its builder to pass to {@link runTemplateOutputs}. */
+export interface TemplateReader {
+  /** A value the format does not evaluate. */
+  isExpression(v: unknown): boolean;
+  /** Whether `value` refers to `target` ({@link Relation}); with `unique`, to that one name and no other. */
+  refersTo(value: unknown, target: TemplateResource, unique: boolean): boolean;
+  /** Whether `resource` is a child of `parent` (ARM). */
+  child(resource: TemplateResource, parent: TemplateResource): boolean;
 }
 
 /** A finding a template face produces, before the lexicon names itself on it. */
@@ -775,12 +1003,18 @@ export interface TemplateFinding {
   checkId: string;
   severity: Level;
   message: string;
-  entity: string;
+  /** Unset for an output subject without {@link TemplateFace.entity}. */
+  entity?: string;
 }
+
+const NO_REFERENCES = (): boolean => {
+  throw new Error("rule description: this format does not resolve references");
+};
 
 /**
  * Run a template face over resources in document order: the loop every
- * hand-written CloudFormation, ARM and Config Connector rule ran.
+ * hand-written CloudFormation, ARM and Config Connector rule ran. The
+ * resources are one output, read with no relations.
  */
 export function runTemplateFace(
   d: RuleDescription,
@@ -788,14 +1022,29 @@ export function runTemplateFace(
   resources: Iterable<TemplateResource>,
   isExpression: (v: unknown) => boolean,
 ): TemplateFinding[] {
+  return runTemplateOutputs(d, face, [{ name: "", resources: [...resources] }], { isExpression, refersTo: NO_REFERENCES, child: NO_REFERENCES });
+}
+
+/**
+ * Run a template face over each output in turn: its resources in document
+ * order, each judged by the description and then by each part, then the
+ * output itself by each rule that judges outputs ({@link TemplateFace.output}).
+ */
+export function runTemplateOutputs(d: RuleDescription, face: TemplateFace, outputs: Iterable<TemplateOutput>, reader: TemplateReader): TemplateFinding[] {
   const out: TemplateFinding[] = [];
   const rules = [{ d, face }, ...(d.parts ?? []).map((p) => ({ d: p, face: partFace(p, face.id) }))];
   const byType = rules.map((r) => new Map(r.face.resources.map((s) => [s.type, s])));
-  for (const res of resources) {
-    rules.forEach((r, i) => {
-      const shape = byType[i]!.get(res.type);
-      if (shape) out.push(...judgeResource(r.d, r.face, shape, res, isExpression));
-    });
+  for (const output of outputs) {
+    for (const res of output.resources) {
+      if (res.subject === false) continue;
+      rules.forEach((r, i) => {
+        const shape = byType[i]!.get(res.type);
+        if (shape) out.push(...judgeResource(r.d, r.face, shape, res, reader, output));
+      });
+    }
+    for (const r of rules) {
+      if (r.face.output) out.push(...judgeOutput(r.d, r.face, r.face.output, reader, output));
+    }
   }
   return out;
 }
@@ -807,26 +1056,37 @@ function partFace(p: RuleDescription, id: string): TemplateFace {
   return face;
 }
 
-function judgeResource(d: RuleDescription, face: TemplateFace, shape: Shape, res: TemplateResource, isExpression: (v: unknown) => boolean): TemplateFinding[] {
+function judgeResource(d: RuleDescription, face: TemplateFace, shape: Shape, res: TemplateResource, reader: TemplateReader, output: TemplateOutput): TemplateFinding[] {
+  const scope = jsonScope(res.root, shape, reader.isExpression, { output, subject: res, reader });
+  return judgeSubjects(d, face, scope, res.name, res.type, false);
+}
+
+function judgeOutput(d: RuleDescription, face: TemplateFace, attrs: AttrMap, reader: TemplateReader, output: TemplateOutput): TemplateFinding[] {
+  const scope = jsonScope({}, { attrs }, reader.isExpression, { output, reader });
+  return judgeSubjects(d, face, scope, output.name, undefined, true);
+}
+
+function judgeSubjects(d: RuleDescription, face: TemplateFace, scope: Scope, name: string, type: string | undefined, isOutput: boolean): TemplateFinding[] {
   const out: TemplateFinding[] = [];
-  const scope = jsonScope(res.root, shape, isExpression);
   const subjects = subjectsOf(d, scope);
   if (subjects.kind === "unknown") {
-    if (face.unknown === "fail") out.push(templateFinding(face, res.name, scope, undefined, res.type));
+    if (face.unknown === "fail") out.push(templateFinding(face, name, scope, undefined, type, isOutput));
     return out;
   }
   for (const s of subjects.subjects) {
     const v = s.unknown ? { state: "unknown" as const } : judge(d, s.scope);
     if (v.state === "fail" || (v.state === "unknown" && face.unknown === "fail")) {
-      out.push(templateFinding(face, res.name, s.scope, s.index, res.type));
+      out.push(templateFinding(face, name, s.scope, s.index, type, isOutput));
     }
   }
   return out;
 }
 
-function templateFinding(face: TemplateFace, name: string, scope: Scope, index?: number, type?: string): TemplateFinding {
+function templateFinding(face: TemplateFace, name: string, scope: Scope, index: number | undefined, type: string | undefined, isOutput: boolean): TemplateFinding {
   const level = face.levels?.find((l) => evaluate(l.when, scope).state === "true")?.level ?? face.level;
-  return { checkId: face.id, severity: level, message: renderMessage(face.message, messageArgs(name, scope, index, type)), entity: name };
+  const args = messageArgs(name, scope, index, type);
+  const entity = face.entity !== undefined ? renderMessage(face.entity, args) : isOutput ? undefined : name;
+  return { checkId: face.id, severity: level, message: renderMessage(face.message, args), ...(entity !== undefined ? { entity } : {}) };
 }
 
 // ── Faces, sets and checks on a description ─────────────────────────
@@ -861,7 +1121,67 @@ function names(c: Condition, out: Set<string>, lists: Set<string>): void {
   else if ("not" in c) names(c.not, out, lists);
   else if ("some" in c || "every" in c || "none" in c) {
     lists.add("some" in c ? c.some : "every" in c ? c.every : c.none);
-  } else out.add(c.attr);
+  } else {
+    out.add(c.attr);
+    if (c.to !== undefined) out.add(c.to);
+  }
+}
+
+/** Whether a condition compares two attributes (`to`), at any depth. */
+function comparesAttrs(c: Condition): boolean {
+  if ("all" in c) return c.all.some(comparesAttrs);
+  if ("any" in c) return c.any.some(comparesAttrs);
+  if ("not" in c) return comparesAttrs(c.not);
+  if ("some" in c || "every" in c || "none" in c) return c.where !== undefined && comparesAttrs(c.where);
+  return c.to !== undefined;
+}
+
+/** Whether an attribute map holds a relation or lines, at any depth. */
+function relates(attrs: AttrMap): boolean {
+  return Object.values(attrs).some((p) => typeof p !== "string" && ("related" in p || "lines" in p || relates(p.attrs)));
+}
+
+/** Whether a description states relations: an output subject, a relation or lines, or an attribute compared with another. */
+function usesRelations(d: RuleDescription): boolean {
+  const conditions = [d.when, d.require, ...(["cloudformation", "arm", "kcc"] as const).flatMap((f) => (d.faces[f]?.levels ?? []).map((l) => l.when))];
+  if (conditions.some((c) => c !== undefined && comparesAttrs(c))) return true;
+  for (const f of ["cloudformation", "arm", "kcc"] as const) {
+    const face = d.faces[f];
+    if (!face) continue;
+    if (face.output || face.resources.some((s) => relates(s.attrs))) return true;
+  }
+  return (d.parts ?? []).some(usesRelations);
+}
+
+/** Check the relations and lines of one template shape: each relation names attributes that have paths, and lines belong to an output. */
+function validateRelations(d: RuleDescription, format: string, type: string, attrs: AttrMap, isOutput: boolean): void {
+  for (const [name, p] of Object.entries(attrs)) {
+    if (typeof p === "string") continue;
+    const where = `rule description ${d.key}: ${format} ${type} "${name}"`;
+    if ("lines" in p) {
+      if (!isOutput) throw new Error(`${where} lists lines, which only an output subject has`);
+      continue;
+    }
+    if (!("related" in p)) continue;
+    const by = p.by === undefined ? [] : Array.isArray(p.by) ? p.by : [p.by];
+    if (isOutput && by.length > 0) throw new Error(`${where} relates resources to an output, which has no attributes to refer by`);
+    const mine = (a: string) => {
+      if (typeof attrs[a] !== "string") throw new Error(`${where} relates by "${a}", which has no path on the subject`);
+    };
+    const theirs = (a: string) => {
+      if (typeof p.attrs[a] !== "string") throw new Error(`${where} relates by "${a}", which has no path on the related resource`);
+    };
+    for (const r of by) {
+      if ("refersTo" in r) mine(r.refersTo);
+      else if ("refersFrom" in r) {
+        if (r.refersFrom !== "*") theirs(r.refersFrom);
+      } else if ("sameValue" in r) {
+        mine(r.sameValue[0]);
+        theirs(r.sameValue[1]);
+      }
+    }
+    validateRelations(d, format, type, p.attrs, false);
+  }
 }
 
 /**
@@ -876,6 +1196,7 @@ export function validate(d: RuleDescription): void {
   names(d.require, scalars, lists);
   if (Array.isArray(d.each) && d.faces.terraform) throw new Error(`rule description ${d.key}: a nested each is for template faces; the terraform face cannot read it`);
   if (d.parts?.length && d.faces.terraform) throw new Error(`rule description ${d.key}: parts are for template faces; the terraform face cannot read them`);
+  if (d.faces.terraform && usesRelations(d)) throw new Error(`rule description ${d.key}: relations are for template faces; the terraform face cannot read them`);
   for (const p of d.parts ?? []) {
     for (const f of ["cloudformation", "arm", "kcc"] as const) {
       if (d.faces[f] && p.faces[f]?.id !== d.faces[f]!.id) throw new Error(`rule description ${d.key}: part ${p.key} has no ${f} face ${d.faces[f]!.id}`);
@@ -893,7 +1214,11 @@ export function validate(d: RuleDescription): void {
     const own = format === "terraform";
     const faceScalars = own ? new Set([...scalars, ...tfScalars]) : scalars;
     const faceLists = own ? new Set([...lists, ...tfLists]) : lists;
-    for (const shape of face.resources) {
+    const output = own ? undefined : (face as TemplateFace).output;
+    if (output && face.resources.length > 0) throw new Error(`rule description ${d.key}: the ${format} face judges outputs, so it lists no resources`);
+    const shapes = output ? [{ type: "output", attrs: output }] : face.resources;
+    for (const shape of shapes) {
+      if (!own) validateRelations(d, format, shape.type, shape.attrs, output !== undefined);
       let where: AttrMap = shape.attrs;
       for (const name of d.each === undefined ? [] : typeof d.each === "string" ? [d.each] : d.each) {
         const top = where[name];
