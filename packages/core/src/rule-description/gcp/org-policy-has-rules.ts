@@ -1,6 +1,7 @@
 /**
  * An Organization Policy whose `spec` does nothing: TF411 (Terraform, gcp
- * set), a port of WGC502, which stays hand-written in Config Connector.
+ * set), a port of WGC502, which has its own description
+ * (`org-policy-defines-rules.ts`).
  *
  * WGC502 flags a policy with no rules unless it resets. In Terraform a
  * policy with no rules is also meaningful when its `spec` sets

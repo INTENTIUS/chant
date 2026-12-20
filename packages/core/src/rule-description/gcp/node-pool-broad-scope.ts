@@ -1,7 +1,7 @@
 /**
  * A GKE node pool with the `cloud-platform` OAuth scope on the default
  * Compute Engine service account: TF409 (Terraform, gcp set), a port of
- * WGC203, which stays hand-written in Config Connector.
+ * WGC203, which has its own description (`node-pool-cloud-platform-scope.ts`).
  *
  * WGC203 flags any scope containing the text `cloud-platform` (so also
  * `cloud-platform.read-only`), whatever the service account. Google's
