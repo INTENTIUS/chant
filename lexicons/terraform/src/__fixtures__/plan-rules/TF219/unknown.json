@@ -1,0 +1,44 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_lb.var",
+      "mode": "managed",
+      "type": "aws_lb",
+      "name": "var",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "var",
+          "load_balancer_type": "application",
+          "internal": false,
+          "access_logs": [
+            {
+              "bucket": "orders-lb-logs",
+              "prefix": null
+            }
+          ]
+        },
+        "after_unknown": {
+          "arn": true,
+          "dns_name": true,
+          "access_logs": [
+            {
+              "enabled": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

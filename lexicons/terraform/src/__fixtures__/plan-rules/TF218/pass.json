@@ -1,0 +1,50 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_lb_listener.http",
+      "mode": "managed",
+      "type": "aws_lb_listener",
+      "name": "http",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "load_balancer_arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188",
+          "port": 80,
+          "default_action": [
+            {
+              "type": "redirect",
+              "target_group_arn": null,
+              "redirect": [
+                {
+                  "host": "#{host}",
+                  "path": "/#{path}",
+                  "port": "443",
+                  "protocol": "HTTPS",
+                  "query": "#{query}",
+                  "status_code": "HTTP_301"
+                }
+              ],
+              "fixed_response": []
+            }
+          ],
+          "protocol": "HTTP"
+        },
+        "after_unknown": {
+          "arn": true,
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

@@ -17,13 +17,37 @@
  * `ruleSet`). The plan side is `@intentius/chant-lexicon-terraform/plan-rules/<set>`.
  */
 import { chantRuleLineage, type RuleMeta } from "@intentius/chant/audit/catalog";
-import { portedIds, type RuleDescription, type RuleSet } from "@intentius/chant/rule-description";
+import { portedIds, type RuleDescription, type RuleSet, type TerraformCatalog } from "@intentius/chant/rule-description";
 import { awsRules } from "@intentius/chant/rule-description/aws";
 import { azureRules } from "@intentius/chant/rule-description/azure";
 import { gcpRules } from "@intentius/chant/rule-description/gcp";
+import { awsSetRules } from "./set-rules-aws";
 
 /** Every rule description a Terraform face may come from. */
 export const describedRules: readonly RuleDescription[] = [...awsRules, ...azureRules, ...gcpRules];
+
+/**
+ * A set rule that is not built from a description carrying the template face
+ * it ports: a hand-written rule (a join between resources, JSON in a string),
+ * or one built from a Terraform-only description because its CloudFormation,
+ * ARM or Config Connector check is still hand-written. Its source check (an
+ * opt-in `PostSynthCheck` with `ruleSet`) and its plan policy (exported from
+ * `plan-rules/<set>`) are written beside it; this entry gives its catalog
+ * entry and the chant rules it ports, for the lineage credit.
+ */
+export interface SetRule {
+  id: string;
+  set: RuleSet;
+  /** The check's one-line description, as on its `PostSynthCheck`. */
+  description: string;
+  level: "error" | "warning";
+  /** The chant rules it ports (`WAW018`). */
+  ports: string[];
+  catalog: TerraformCatalog;
+}
+
+/** Every {@link SetRule}, across sets. */
+export const setRules: readonly SetRule[] = [...awsSetRules];
 
 /** The sets, in the order a preset list shows them. `checkov` is filled by the Checkov conversion. */
 export const RULE_SETS: readonly RuleSet[] = ["aws", "azure", "gcp", "checkov"];
@@ -35,6 +59,7 @@ export function ruleSetIds(): Record<RuleSet, string[]> {
     const tf = d.faces.terraform;
     if (tf?.set) out[tf.set].push(tf.id);
   }
+  for (const r of setRules) out[r.set].push(r.id);
   for (const ids of Object.values(out)) ids.sort();
   return out;
 }
@@ -59,3 +84,18 @@ export const terraformRuleSetCatalog: Record<string, RuleMeta> = Object.fromEntr
     return [[tf.id, meta]];
   }),
 );
+
+for (const r of setRules) {
+  const c = r.catalog;
+  terraformRuleSetCatalog[r.id] = {
+    id: r.id,
+    tier: c.tier,
+    fixKind: "guidance",
+    category: c.category,
+    title: c.title,
+    remediation: c.remediation,
+    ...(c.authority?.length ? { authority: c.authority } : {}),
+    lineage: r.ports.map((id) => chantRuleLineage(id, c.relation)),
+    yamlBased: false,
+  };
+}

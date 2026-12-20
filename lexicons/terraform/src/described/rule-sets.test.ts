@@ -19,7 +19,7 @@ import { resolvePresetIds } from "@intentius/chant/lint/config";
 import { loadFixture } from "../lint/post-synth/fixtures/load";
 import { postSynthChecks } from "../lint/post-synth";
 import { terraformAuditCatalog } from "../lint/audit-catalog";
-import { describedRules, ruleSetIds, terraformRuleSetCatalog } from "../lint/rule-sets";
+import { describedRules, ruleSetIds, setRules, terraformRuleSetCatalog } from "../lint/rule-sets";
 import { terraformPlugin } from "../plugin";
 import * as awsPlan from "../plan-rules/aws";
 import * as azurePlan from "../plan-rules/azure";
@@ -239,7 +239,8 @@ describe("every rule-set rule is registered", () => {
   });
 
   test("no plan-rules/<set> module exports a policy that is not a set rule", () => {
-    const ids = new Set(setFaces.map(({ f }) => f.id));
+    // A set rule listed in set-rules-<cloud>.ts (hand-written, or built from a Terraform-only description) is a set rule too.
+    const ids = new Set([...setFaces.map(({ f }) => f.id), ...setRules.map((r) => r.id)]);
     for (const mod of Object.values(PLAN_SETS)) {
       for (const [name, value] of Object.entries(mod)) if (isPlanPolicy(value)) expect(ids.has(name), name).toBe(true);
     }
@@ -264,7 +265,7 @@ describe("presets: recommended does not move, each set is recommended plus the s
     for (const set of ["aws", "azure", "gcp", "checkov"] as const) {
       expect(presets[set]!.slice().sort()).toEqual([...recommended, ...sets[set]].sort());
     }
-    expect(sets.aws).toEqual(["TF200", "TF201", "TF202", "TF203", "TF204", "TF205", "TF206", "TF207", "TF208", "TF209"]);
+    expect(sets.aws).toEqual(["TF200", "TF201", "TF202", "TF203", "TF204", "TF205", "TF206", "TF207", "TF208", "TF209", ...setRules.filter((r) => r.set === "aws").map((r) => r.id).sort()]);
   });
 
   test("names joined with + are unioned, and an unknown part falls back to unfiltered", () => {
@@ -291,6 +292,6 @@ describe("a policy file re-exports the sets and runs them in the sandbox", () =>
     expect(result.stderr).toBe("");
     expect(result.exitCode).toBe(0);
     expect(result.verdict?.denials.map((d) => `${d.rule} ${d.resource}`)).toEqual(["TF200 aws_db_instance.public"]);
-    expect(result.verdict?.warnings.map((d) => `${d.rule} ${d.resource}`)).toEqual(["TF401 google_sql_database_instance.db", "TF404 google_sql_database_instance.db"]);
+    expect(result.verdict?.warnings.map((d) => `${d.rule} ${d.resource}`)).toEqual(["TF223 aws_db_instance.public", "TF401 google_sql_database_instance.db", "TF404 google_sql_database_instance.db"]);
   }, 60_000);
 });
