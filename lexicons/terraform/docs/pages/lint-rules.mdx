@@ -2700,3 +2700,142 @@ resource "google_sql_database_instance" "db" {
   }
 }
 ```
+
+## TF402: a Cloud Storage bucket has no uniform bucket-level access
+
+A `google_storage_bucket` that does not set `uniform_bucket_level_access = true`. Severity `warning`, in the `gcp` set. The port of WGC104.
+
+**Why it matters.** Object ACLs can grant access outside IAM, so the bucket's access is not decided in one place.
+
+**The fix.** Set `uniform_bucket_level_access = true`.
+
+**Prior art.** chant's
+[`WGC104`](/chant/lint-rules/audit-rules/#wgc104) (equivalent).
+
+```hcl
+resource "google_storage_bucket" "unset" {
+  name     = "orders-unset"
+  location = "EU"
+}
+
+resource "google_storage_bucket" "off" {
+  name                        = "orders-off"
+  location                    = "EU"
+  uniform_bucket_level_access = false
+}
+```
+
+## TF403: a Cloud Storage bucket has no object versioning
+
+A `google_storage_bucket` without `versioning { enabled = true }`. Severity `warning`, in the `gcp` set. The port of WGC107, which is `info` as a Config Connector check.
+
+**Why it matters.** An overwritten or deleted object cannot be recovered.
+
+**The fix.** Add `versioning { enabled = true }`.
+
+**Prior art.** chant's
+[`WGC107`](/chant/lint-rules/audit-rules/#wgc107) (equivalent).
+
+```hcl
+resource "google_storage_bucket" "unset" {
+  name     = "orders-unset"
+  location = "EU"
+}
+
+resource "google_storage_bucket" "off" {
+  name     = "orders-off"
+  location = "EU"
+
+  versioning {
+    enabled = false
+  }
+}
+```
+
+## TF404: a Cloud SQL instance has no automated backups
+
+A `google_sql_database_instance` whose `settings.backup_configuration.enabled` is not `true`. Severity `warning`, in the `gcp` set. The port of WGC108. A read replica takes no backups of its own and is flagged too.
+
+**Why it matters.** Without backups a lost or corrupted database cannot be restored.
+
+**The fix.** Set `settings.backup_configuration.enabled = true`.
+
+**Prior art.** chant's
+[`WGC108`](/chant/lint-rules/audit-rules/#wgc108) (equivalent).
+
+```hcl
+resource "google_sql_database_instance" "unset" {
+  name             = "orders-unset"
+  database_version = "POSTGRES_15"
+
+  settings {
+    tier = "db-f1-micro"
+  }
+}
+
+resource "google_sql_database_instance" "off" {
+  name             = "orders-off"
+  database_version = "POSTGRES_15"
+
+  settings {
+    tier = "db-f1-micro"
+
+    backup_configuration {
+      enabled = false
+    }
+  }
+}
+```
+
+## TF405: a Compute firewall source range is 0.0.0.0/0
+
+A `google_compute_firewall` whose `source_ranges` lists `0.0.0.0/0`. Severity `warning`, in the `gcp` set. The port of WGC109. Direction, allow or deny and ports are not read, and the firewall policy rule resources are not covered.
+
+**Why it matters.** The rule matches traffic from the whole internet.
+
+**The fix.** Restrict `source_ranges` to the ranges that need access.
+
+**Prior art.** chant's
+[`WGC109`](/chant/lint-rules/audit-rules/#wgc109) (equivalent).
+
+```hcl
+resource "google_compute_firewall" "open" {
+  name          = "allow-web"
+  network       = "default"
+  source_ranges = ["10.0.0.0/8", "0.0.0.0/0"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["443"]
+  }
+}
+```
+
+## TF406: a GKE cluster has no Workload Identity
+
+A `google_container_cluster` with no `workload_identity_config.workload_pool`. Severity `warning`, in the `gcp` set. The port of WGC202. An Autopilot cluster enables Workload Identity itself and is flagged unless it sets the pool.
+
+**Why it matters.** Pods reach Google APIs with the node's service account.
+
+**The fix.** Set `workload_identity_config { workload_pool = "<project>.svc.id.goog" }`.
+
+**Prior art.** chant's
+[`WGC202`](/chant/lint-rules/audit-rules/#wgc202) (equivalent).
+
+```hcl
+resource "google_container_cluster" "unset" {
+  name               = "orders-unset"
+  location           = "europe-west1"
+  initial_node_count = 1
+}
+
+resource "google_container_cluster" "empty" {
+  name               = "orders-empty"
+  location           = "europe-west1"
+  initial_node_count = 1
+
+  workload_identity_config {
+    workload_pool = ""
+  }
+}
+```

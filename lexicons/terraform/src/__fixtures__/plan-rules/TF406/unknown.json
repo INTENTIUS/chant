@@ -1,0 +1,40 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "google_container_cluster.cluster",
+      "mode": "managed",
+      "type": "google_container_cluster",
+      "name": "cluster",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "orders",
+          "location": "europe-west1",
+          "initial_node_count": 1,
+          "workload_identity_config": [
+            {}
+          ]
+        },
+        "after_unknown": {
+          "id": true,
+          "workload_identity_config": [
+            {
+              "workload_pool": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

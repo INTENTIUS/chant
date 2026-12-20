@@ -59,6 +59,7 @@ export type Op =
   | "not_within"
   | "contains"
   | "not_contains"
+  | "contains_item"
   | "starting_with"
   | "not_starting_with"
   | "ending_with"
@@ -334,6 +335,8 @@ export function applyOp(op: Op, actual: unknown, expected: unknown): boolean {
       return contains(actual, expected);
     case "not_contains":
       return !contains(actual, expected);
+    case "contains_item":
+      return Array.isArray(actual) && actual.some((a) => deepEqual(a, expected));
     case "starting_with":
       return typeof actual === "string" && typeof expected === "string" && actual.startsWith(expected);
     case "not_starting_with":

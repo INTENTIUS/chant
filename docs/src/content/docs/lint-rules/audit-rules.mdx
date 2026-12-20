@@ -3329,6 +3329,59 @@ Restrict `settings.ip_configuration.authorized_networks` to known sources, or re
 | Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
 | Prior art | [chant `WGC105`](https://intentius.io/chant/lint-rules/audit-rules/#wgc105) (equivalent) |
 
+### TF402
+
+**Cloud Storage bucket without uniform bucket-level access** (merge-worthy · guidance)
+
+Set `uniform_bucket_level_access = true` on the `google_storage_bucket`.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC104`](https://intentius.io/chant/lint-rules/audit-rules/#wgc104) (equivalent) |
+
+### TF403
+
+**Cloud Storage bucket without object versioning** (report-only · guidance)
+
+Add `versioning \{ enabled = true }` to the `google_storage_bucket`.
+
+| | |
+|---|---|
+| Prior art | [chant `WGC107`](https://intentius.io/chant/lint-rules/audit-rules/#wgc107) (equivalent) |
+
+### TF404
+
+**Cloud SQL instance without automated backups** (report-only · guidance)
+
+Set `settings.backup_configuration.enabled = true` on the `google_sql_database_instance`.
+
+| | |
+|---|---|
+| Prior art | [chant `WGC108`](https://intentius.io/chant/lint-rules/audit-rules/#wgc108) (equivalent) |
+
+### TF405
+
+**Compute firewall source range is 0.0.0.0/0** (merge-worthy · guidance)
+
+Restrict `source_ranges` on the `google_compute_firewall` to known sources.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC109`](https://intentius.io/chant/lint-rules/audit-rules/#wgc109) (equivalent) |
+
+### TF406
+
+**GKE cluster without Workload Identity** (merge-worthy · guidance)
+
+Set `workload_identity_config \{ workload_pool = "\<project>.svc.id.goog" }` on the `google_container_cluster`.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC202`](https://intentius.io/chant/lint-rules/audit-rules/#wgc202) (equivalent) |
+
 ## Secrets & credentials (SEC)
 
 Lexicon-independent — scans the raw text of every scanned file for likely credentials, regardless of which audit lexicons are installed. Matched values are always redacted; see [suppressing false positives](/chant/cli/audit/#suppressing-a-secrets-finding).
@@ -3673,6 +3726,7 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 | [poutine](https://boostsecurityio.github.io/poutine/) | scanner | Apache-2.0 | 11 |
 | [OpenSSF Scorecard](https://github.com/ossf/scorecard) | scanner | Apache-2.0 | 11 |
 | [tfsec](https://github.com/aquasecurity/tfsec) | scanner | MIT | 11 |
+| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 10 |
 | [gitleaks](https://github.com/gitleaks/gitleaks) | scanner | MIT | 10 |
 | [octoscan](https://github.com/synacktiv/octoscan) | scanner | GPL-3.0 | 10 |
 | [detect-secrets](https://github.com/Yelp/detect-secrets) | scanner | Apache-2.0 | 9 |
@@ -3681,7 +3735,6 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 | [hadolint](https://github.com/hadolint/hadolint) | scanner | GPL-3.0 | 8 |
 | [trivy-checks](https://github.com/aquasecurity/trivy-checks) | scanner | MIT | 8 |
 | [TruffleHog](https://github.com/trufflesecurity/trufflehog) | scanner | AGPL-3.0 | 8 |
-| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 5 |
 | [gixy-ng (maintained Gixy fork)](https://github.com/dvershinin/gixy) | scanner | MPL-2.0 | 5 |
 | [kubesec](https://kubesec.io/) | scanner | Apache-2.0 | 5 |
 | [HashiCorp reference Sentinel policies](https://github.com/hashicorp/terraform-sentinel-policies) | specification | MPL-2.0 | 5 |

@@ -7,8 +7,13 @@
  * export * from "@intentius/chant-lexicon-terraform/plan-rules/gcp";
  * ```
  */
-import { kmsCryptoKeyRotation, sqlAuthorizedNetworkOpen } from "@intentius/chant/rule-description/gcp";
+import { kmsCryptoKeyRotation, sqlAuthorizedNetworkOpen, uniformBucketLevelAccess, bucketVersioning, sqlBackupEnabled, firewallOpenSource, gkeWorkloadIdentity } from "@intentius/chant/rule-description/gcp";
 import { terraformPlanRule } from "../described/plan";
 
 export const TF400 = terraformPlanRule(kmsCryptoKeyRotation, "TF400");
 export const TF401 = terraformPlanRule(sqlAuthorizedNetworkOpen, "TF401");
+export const TF402 = terraformPlanRule(uniformBucketLevelAccess, "TF402");
+export const TF403 = terraformPlanRule(bucketVersioning, "TF403");
+export const TF404 = terraformPlanRule(sqlBackupEnabled, "TF404");
+export const TF405 = terraformPlanRule(firewallOpenSource, "TF405");
+export const TF406 = terraformPlanRule(gkeWorkloadIdentity, "TF406");
