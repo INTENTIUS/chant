@@ -73,6 +73,14 @@ export type Op =
   | "is_not_empty"
   | "is_true"
   | "is_false"
+  | "intersects"
+  | "not_intersects"
+  | "subset"
+  | "not_subset"
+  | "length_greater_than"
+  | "length_less_than_or_equal"
+  | "number_of_words_equals"
+  | "number_of_words_not_equals"
   | "truthy"
   | "falsy";
 
@@ -362,6 +370,22 @@ export function applyOp(op: Op, actual: unknown, expected: unknown): boolean {
       return actual === true;
     case "is_false":
       return actual === false;
+    case "intersects":
+      return intersects(actual, expected);
+    case "not_intersects":
+      return !intersects(actual, expected);
+    case "subset":
+      return subset(actual, expected);
+    case "not_subset":
+      return !subset(actual, expected);
+    case "length_greater_than":
+      return compareLength(actual, expected, (a, b) => a > b);
+    case "length_less_than_or_equal":
+      return compareLength(actual, expected, (a, b) => a <= b);
+    case "number_of_words_equals":
+      return words(actual) === Number(expected);
+    case "number_of_words_not_equals":
+      return words(actual) !== Number(expected);
     case "truthy":
       return Boolean(actual);
     case "falsy":
@@ -374,6 +398,34 @@ function contains(actual: unknown, expected: unknown): boolean {
   if (typeof actual === "string" && typeof expected === "string") return actual.includes(expected);
   if (actual && typeof actual === "object" && typeof expected === "string") return expected in (actual as object);
   return false;
+}
+
+/** Some member of `actual` is a member of `expected`. A scalar counts as a one-element list; absent intersects nothing. */
+function intersects(actual: unknown, expected: unknown): boolean {
+  if (actual === undefined) return false;
+  const want = asList(expected);
+  return asList(actual).some((a) => want.some((e) => deepEqual(a, e)));
+}
+
+/** Every member of `actual` is a member of `expected`. A scalar counts as a one-element list; absent is no subset. */
+function subset(actual: unknown, expected: unknown): boolean {
+  if (actual === undefined) return false;
+  const allowed = asList(expected);
+  return asList(actual).every((a) => allowed.some((e) => deepEqual(a, e)));
+}
+
+/** The length of a string or a list (an object counts as one); absent or another type is never compared. */
+function compareLength(actual: unknown, expected: unknown, f: (a: number, b: number) => boolean): boolean {
+  const n = Number(expected);
+  if (Number.isNaN(n) || actual === undefined || actual === null) return false;
+  if (typeof actual === "string" || Array.isArray(actual)) return f(actual.length, n);
+  if (typeof actual === "object") return f(1, n);
+  return false;
+}
+
+/** The number of whitespace-separated words in a string; `NaN` for anything else, so it equals no number. */
+function words(actual: unknown): number {
+  return typeof actual === "string" ? actual.split(/\s+/).filter(Boolean).length : NaN;
 }
 
 function compare(actual: unknown, expected: unknown, f: (a: number, b: number) => boolean): boolean {
