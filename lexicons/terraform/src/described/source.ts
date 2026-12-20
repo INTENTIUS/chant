@@ -213,7 +213,7 @@ export function terraformSourceCheck(d: RuleDescription, id: string, hooks?: Sou
         continue;
       }
       for (const s of subjects.subjects) {
-        const v = judge(d, s.scope);
+        const v = judge(d, s.scope, face.when);
         if (v.state === "fail") {
           out.push(finding(face.id, face.level, block, renderMessage(face.message, messageArgs(block.address, s.scope, s.index))));
         } else if (v.state === "unknown") {

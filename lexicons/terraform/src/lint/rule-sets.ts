@@ -15,12 +15,37 @@
  * `chant lint`; `"aws+gcp"` joins two. `chant audit` reads the same value and
  * runs the set's checks, which are otherwise opt-in there (`auditOptIn`,
  * `ruleSet`). The plan side is `@intentius/chant-lexicon-terraform/plan-rules/<set>`.
+ *
+ * A rule a description cannot state (a join over several resources, a policy
+ * held as JSON in a string) is written by hand and joins its set through a
+ * {@link HandWrittenSetRule} listed in `../hand-written/<cloud>.ts`: the same
+ * catalog half, and the chant rules it ports for the lineage.
  */
 import { chantRuleLineage, type RuleMeta } from "@intentius/chant/audit/catalog";
-import { portedIds, type RuleDescription, type RuleSet } from "@intentius/chant/rule-description";
+import { portedIds, type RuleDescription, type RuleSet, type TerraformCatalog } from "@intentius/chant/rule-description";
 import { awsRules } from "@intentius/chant/rule-description/aws";
 import { azureRules } from "@intentius/chant/rule-description/azure";
 import { gcpRules } from "@intentius/chant/rule-description/gcp";
+import { azureHandWritten } from "../hand-written/azure";
+import { gcpHandWritten } from "../hand-written/gcp";
+
+/**
+ * A set rule written by hand: a source check in `post-synth/tfNNN.ts` and a
+ * plan policy exported from `plan-rules/<set>`, both under `id`.
+ */
+export interface HandWrittenSetRule {
+  id: string;
+  set: RuleSet;
+  /** The check's one-line description. */
+  description: string;
+  level: "error" | "warning";
+  /** The chant rules this one ports, credited in the lineage. */
+  ports: string[];
+  catalog: TerraformCatalog;
+}
+
+/** Every hand-written set rule. */
+export const handWrittenSetRules: readonly HandWrittenSetRule[] = [...azureHandWritten, ...gcpHandWritten];
 
 /** Every rule description a Terraform face may come from. */
 export const describedRules: readonly RuleDescription[] = [...awsRules, ...azureRules, ...gcpRules];
@@ -35,27 +60,31 @@ export function ruleSetIds(): Record<RuleSet, string[]> {
     const tf = d.faces.terraform;
     if (tf?.set) out[tf.set].push(tf.id);
   }
+  for (const h of handWrittenSetRules) out[h.set].push(h.id);
   for (const ids of Object.values(out)) ids.sort();
   return out;
 }
 
-/** Catalog entries of the set rules, built from their descriptions. */
-export const terraformRuleSetCatalog: Record<string, RuleMeta> = Object.fromEntries(
-  describedRules.flatMap((d) => {
+function catalogEntry(id: string, c: TerraformCatalog, ported: string[]): RuleMeta {
+  return {
+    id,
+    tier: c.tier,
+    fixKind: "guidance",
+    category: c.category,
+    title: c.title,
+    remediation: c.remediation,
+    ...(c.authority?.length ? { authority: c.authority } : {}),
+    lineage: ported.map((p) => chantRuleLineage(p, c.relation)),
+    yamlBased: false,
+  };
+}
+
+/** Catalog entries of the set rules, built from their descriptions and the hand-written rules' entries. */
+export const terraformRuleSetCatalog: Record<string, RuleMeta> = Object.fromEntries([
+  ...describedRules.flatMap((d) => {
     const tf = d.faces.terraform;
     if (!tf?.set || !tf.catalog) return [];
-    const c = tf.catalog;
-    const meta: RuleMeta = {
-      id: tf.id,
-      tier: c.tier,
-      fixKind: "guidance",
-      category: c.category,
-      title: c.title,
-      remediation: c.remediation,
-      ...(c.authority?.length ? { authority: c.authority } : {}),
-      lineage: portedIds(d).map((id) => chantRuleLineage(id, c.relation)),
-      yamlBased: false,
-    };
-    return [[tf.id, meta]];
+    return [[tf.id, catalogEntry(tf.id, tf.catalog, portedIds(d))] as const];
   }),
-);
+  ...handWrittenSetRules.map((h) => [h.id, catalogEntry(h.id, h.catalog, h.ports)] as const),
+]);

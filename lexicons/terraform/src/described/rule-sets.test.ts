@@ -19,7 +19,7 @@ import { resolvePresetIds } from "@intentius/chant/lint/config";
 import { loadFixture } from "../lint/post-synth/fixtures/load";
 import { postSynthChecks } from "../lint/post-synth";
 import { terraformAuditCatalog } from "../lint/audit-catalog";
-import { describedRules, ruleSetIds, terraformRuleSetCatalog } from "../lint/rule-sets";
+import { describedRules, handWrittenSetRules, ruleSetIds, terraformRuleSetCatalog } from "../lint/rule-sets";
 import { terraformPlugin } from "../plugin";
 import * as awsPlan from "../plan-rules/aws";
 import * as azurePlan from "../plan-rules/azure";
@@ -233,16 +233,57 @@ describe("every rule-set rule is registered", () => {
     const m = terraformRuleSetCatalog[id]!;
     expect(m).toMatchObject({ id, tier: f.catalog!.tier, category: f.catalog!.category, yamlBased: false });
     const credited = (m.lineage ?? []).filter((l) => l.tool === "chant").map((l) => l.rule);
-    const ported = (["cloudformation", "arm", "kcc"] as const).flatMap((k) => (d.faces[k] ? [d.faces[k]!.id] : []));
+    const ported = [...(["cloudformation", "arm", "kcc"] as const).flatMap((k) => (d.faces[k] ? [d.faces[k]!.id] : [])), ...(f.ports ?? [])];
     expect(credited).toEqual(ported);
     expect(terraformPlugin.auditCatalog?.()[id]).toEqual(m);
   });
 
   test("no plan-rules/<set> module exports a policy that is not a set rule", () => {
-    const ids = new Set(setFaces.map(({ f }) => f.id));
+    const ids = new Set([...setFaces.map(({ f }) => f.id), ...handWrittenSetRules.map((h) => h.id)]);
     for (const mod of Object.values(PLAN_SETS)) {
       for (const [name, value] of Object.entries(mod)) if (isPlanPolicy(value)) expect(ids.has(name), name).toBe(true);
     }
+  });
+});
+
+describe("every hand-written set rule is registered like a described one", () => {
+  const rows = handWrittenSetRules.map((h) => [h.id, h] as const);
+
+  test("ids are unique across described and hand-written rules", () => {
+    const ids = [...describedRules.flatMap((d) => (d.faces.terraform ? [d.faces.terraform.id] : [])), ...handWrittenSetRules.map((h) => h.id)];
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test.each(rows)("%s: has its three source fixtures and its three plan fixtures", (id) => {
+    const src = join(import.meta.dirname, "..", "lint", "post-synth", "fixtures", id);
+    const plan = join(import.meta.dirname, "..", "__fixtures__", "plan-rules", id);
+    for (const f of ["positive.tf", "negative.tf", "not-determined.tf"]) expect(existsSync(join(src, f)), `${id}/${f}`).toBe(true);
+    for (const f of ["pass.json", "fail.json", "unknown.json"]) expect(existsSync(join(plan, f)), `${id}/${f}`).toBe(true);
+  });
+
+  test.each(rows)("%s: an opt-in check in its set, with the entry's description", (id, h) => {
+    const c = checkOf(id);
+    expect(c.description).toBe(h.description);
+    expect(c.auditOptIn).toBe(true);
+    expect(c.ruleSet).toBe(h.set);
+  });
+
+  test.each(rows)("%s: a plan policy exported under its id from plan-rules/<set>", (id, h) => {
+    const p = PLAN_SETS[h.set]?.[id];
+    expect(isPlanPolicy(p)).toBe(true);
+    expect((p as PlanPolicy).name).toBe(id);
+  });
+
+  test.each(rows)("%s: a catalog entry crediting the rules it ports, in its set's preset and not in recommended or all", (id, h) => {
+    const m = terraformRuleSetCatalog[id]!;
+    expect(m).toMatchObject({ id, tier: h.catalog.tier, category: h.catalog.category, yamlBased: false });
+    expect((m.lineage ?? []).filter((l) => l.tool === "chant").map((l) => l.rule)).toEqual(h.ports);
+    expect(terraformPlugin.auditCatalog?.()[id]).toEqual(m);
+    expect(ruleSetIds()[h.set]).toContain(id);
+    const presets = terraformPlugin.lintPresets!();
+    expect(presets[h.set]).toContain(id);
+    expect(presets.recommended).not.toContain(id);
+    expect(presets.all).not.toContain(id);
   });
 });
 

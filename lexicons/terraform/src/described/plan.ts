@@ -77,14 +77,53 @@ function walk(from: At, path: string): Walked {
   return { kind: "at", at };
 }
 
-function planScope(r: ResourceChange, base: At, attrs: AttrMap, shape: TerraformShape, element: boolean): Scope {
+/** Whether the configuration sets an expression at a dotted path: `undefined` when the plan carries no configuration for the resource. */
+export type Configured = (path: string) => boolean | undefined;
+
+/** The `expressions` of a managed resource's block in the plan's `configuration`, found by module path and `type.name`. */
+export function configurationOf(plan: TerraformPlan, r: ResourceChange): Record<string, unknown> | undefined {
+  const config = (plan.raw as Record<string, unknown>).configuration as Record<string, unknown> | undefined;
+  let mod = config?.root_module as Record<string, unknown> | undefined;
+  for (const m of r.moduleAddress.matchAll(/module\.([^.[]+)/g)) {
+    const calls = mod?.module_calls as Record<string, { module?: Record<string, unknown> }> | undefined;
+    mod = calls?.[m[1]!]?.module;
+  }
+  const resources = mod?.resources;
+  if (!Array.isArray(resources)) return undefined;
+  const block = resources.find((x) => x && typeof x === "object" && (x as Record<string, unknown>).address === `${r.type}.${r.name}` && (x as Record<string, unknown>).mode !== "data") as Record<string, unknown> | undefined;
+  const e = block?.expressions;
+  return e && typeof e === "object" ? (e as Record<string, unknown>) : block ? {} : undefined;
+}
+
+/** A {@link Configured} over a resource's configuration expressions; a nested block is a list of expression maps. */
+export function configuredIn(expressions: Record<string, unknown> | undefined): Configured {
+  return (path) => {
+    if (!expressions) return undefined;
+    let at: unknown = expressions;
+    for (const step of path.split(".")) {
+      if (Array.isArray(at)) {
+        if (at.length === 0) return false;
+        at = at[0];
+      }
+      if (at === null || typeof at !== "object") return false;
+      at = (at as Record<string, unknown>)[step];
+      if (at === undefined) return false;
+    }
+    return true;
+  };
+}
+
+function planScope(r: ResourceChange, base: At, attrs: AttrMap, shape: TerraformShape, element: boolean, configured: Configured = () => undefined): Scope {
+  const unsetComputed = (name: string, where: string): Read | undefined =>
+    !element && shape.computed?.includes(name) && configured(where) === false ? withDefault({ kind: "absent" }, shape.defaults, name) : undefined;
   return {
     read(name): Read {
       const where = attrs[name];
       if (typeof where !== "string") throw new Error(`rule description: "${name}" has no attribute path on ${shape.type}`);
       const w = walk(base, where);
+      if (w.kind === "unknown") return unsetComputed(name, where) ?? w;
       if (w.kind !== "at") return w;
-      if (!r.isKnown(w.at.steps)) return { kind: "unknown", why: `\`${show(w.at.steps)}\` is known only after apply` };
+      if (!r.isKnown(w.at.steps)) return unsetComputed(name, where) ?? { kind: "unknown", why: `\`${show(w.at.steps)}\` is known only after apply` };
       if (w.at.after === null || w.at.after === undefined) return element ? { kind: "absent" } : withDefault({ kind: "absent" }, shape.defaults, name);
       return { kind: "value", value: w.at.after };
     },
@@ -126,14 +165,14 @@ export function terraformPlanRule(d: RuleDescription, id: string): PlanPolicy<Te
     for (const shape of face.resources) {
       for (const r of plan.resources(shape.type)) {
         const { after, unknown } = rawChange(r);
-        const scope = planScope(r, { steps: [], after, unknown }, shape.attrs, shape, false);
+        const scope = planScope(r, { steps: [], after, unknown }, shape.attrs, shape, false, configuredIn(shape.computed?.length ? configurationOf(plan, r) : undefined));
         const subjects = subjectsOf(d, scope);
         if (subjects.kind === "unknown") {
           out.push(level(`Not determined at plan time: ${r.address}: ${subjects.why}, ${face.plan.notDetermined}`, r));
           continue;
         }
         for (const s of subjects.subjects) {
-          const v = judge(d, s.scope);
+          const v = judge(d, s.scope, face.when);
           if (v.state === "fail") out.push(level(`${r.address} ${renderMessage(face.plan.message, messageArgs(r.address, s.scope, s.index))}`, r));
           else if (v.state === "unknown") out.push(level(`Not determined at plan time: ${r.address}: ${v.why.join("; ")}, ${face.plan.notDetermined}`, r));
         }
