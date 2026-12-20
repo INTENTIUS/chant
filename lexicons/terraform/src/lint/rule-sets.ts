@@ -81,7 +81,13 @@ export function ruleSetIds(): Record<RuleSet, string[]> {
   return out;
 }
 
+/**
+ * A set rule's catalog entry. The audit catalog reads an authority citation as
+ * a merge-worthy security finding, so `authority` is carried only on such an
+ * entry; on any other it stays in the source and is left out here.
+ */
 function catalogEntry(id: string, c: TerraformCatalog, ported: string[]): RuleMeta {
+  const cites = c.category === "security" && c.tier === "merge-worthy" && (c.authority?.length ?? 0) > 0;
   return {
     id,
     tier: c.tier,
@@ -89,7 +95,7 @@ function catalogEntry(id: string, c: TerraformCatalog, ported: string[]): RuleMe
     category: c.category,
     title: c.title,
     remediation: c.remediation,
-    ...(c.authority?.length ? { authority: c.authority } : {}),
+    ...(cites ? { authority: c.authority } : {}),
     lineage: [
       ...ported.map((p) => chantRuleLineage(p, c.relation)),
       ...(checkovLineage.has(id) ? [{ ...checkovLineage.get(id)!, relation: c.relation }] : []),

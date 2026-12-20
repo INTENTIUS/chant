@@ -3305,7 +3305,6 @@ Add a `vpc_config` block with `subnet_ids` and `security_group_ids`, if the func
 
 | | |
 |---|---|
-| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
 | Prior art | [chant `WAW022`](https://intentius.io/chant/lint-rules/audit-rules/#waw022) (equivalent) |
 
 ### TF203
@@ -3316,7 +3315,6 @@ Add `point_in_time_recovery \{ enabled = true }` to the table.
 
 | | |
 |---|---|
-| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
 | Prior art | [chant `WAW027`](https://intentius.io/chant/lint-rules/audit-rules/#waw027) (equivalent) |
 
 ### TF204
@@ -3327,7 +3325,6 @@ Set `backup_retention_period` to 1 to 35 (the default is 1).
 
 | | |
 |---|---|
-| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
 | Prior art | [chant `WAW039`](https://intentius.io/chant/lint-rules/audit-rules/#waw039) (overlaps) |
 
 ### TF205
@@ -3382,7 +3379,6 @@ Remove `blackhole = true` unless dropping the traffic is intended.
 
 | | |
 |---|---|
-| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
 | Prior art | [chant `WAW064`](https://intentius.io/chant/lint-rules/audit-rules/#waw064) (equivalent) |
 
 ### TF210
@@ -3679,7 +3675,6 @@ Replace `storage_os_disk.vhd_uri` with `managed_disk_type` on the `azurerm_virtu
 
 | | |
 |---|---|
-| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
 | Prior art | [chant `AZR023`](https://intentius.io/chant/lint-rules/audit-rules/#azr023) (equivalent) |
 
 ### TF311
@@ -3690,7 +3685,6 @@ Add a `boot_diagnostics` block to the VM (with `enabled = true` on the legacy `a
 
 | | |
 |---|---|
-| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
 | Prior art | [chant `AZR024`](https://intentius.io/chant/lint-rules/audit-rules/#azr024) (equivalent) |
 
 ### TF312
@@ -3701,7 +3695,6 @@ Add an `azurerm_mssql_server_extended_auditing_policy` whose `server_id` is the 
 
 | | |
 |---|---|
-| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
 | Prior art | [chant `AZR018`](https://intentius.io/chant/lint-rules/audit-rules/#azr018) (extends) |
 
 ### TF313
@@ -3712,7 +3705,6 @@ Associate a network security group with the NIC (`azurerm_network_interface_secu
 
 | | |
 |---|---|
-| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
 | Prior art | [chant `AZR028`](https://intentius.io/chant/lint-rules/audit-rules/#azr028) (extends) |
 
 ### TF400
@@ -3809,7 +3801,6 @@ Set `encryption \{ default_kms_key_name = ... }` on the `google_storage_bucket`,
 
 | | |
 |---|---|
-| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
 | Prior art | [chant `WGC101`](https://intentius.io/chant/lint-rules/audit-rules/#wgc101) (overlaps) |
 
 ### TF409
@@ -3820,7 +3811,6 @@ Set `node_config.service_account` on the `google_container_node_pool` to a dedic
 
 | | |
 |---|---|
-| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
 | Prior art | [chant `WGC203`](https://intentius.io/chant/lint-rules/audit-rules/#wgc203) (overlaps) |
 
 ### TF410
@@ -3842,7 +3832,6 @@ Add `rules` to the `google_org_policy_policy` `spec`, or set `inherit_from_paren
 
 | | |
 |---|---|
-| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
 | Prior art | [chant `WGC502`](https://intentius.io/chant/lint-rules/audit-rules/#wgc502) (overlaps) |
 
 ### TF412
