@@ -14,6 +14,9 @@
  *   `pin.ts` into `<work>/plugin-cache`; `terraform plan` runs with every proxy
  *   variable pointed at a closed local port, so a provider that needs the
  *   network fails the plan instead of reaching a cloud. Nothing is applied.
+ *   azurerm asks for a token while it is configured; the replay starts a
+ *   stand-in on 127.0.0.1 (`azure-standin.ts`) that answers that one request
+ *   with an unsigned placeholder token, and stops it after the plan.
  *
  * Both are compared with the fixture's `expected.yaml` (`agreement.ts`). A
  * policy ships when both faces agree. Its fixture, `expected.yaml` and the plan
@@ -21,7 +24,7 @@
  * NOTICE, for the set's tests. The verdicts go to `replay.json`; run
  * `convert.ts` again to register the rules that ship.
  */
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PostSynthContext } from "../../packages/core/src/lint/post-synth";
@@ -31,6 +34,7 @@ import { terraformSourceCheck } from "../../lexicons/terraform/src/described/sou
 import { terraformPlanRule } from "../../lexicons/terraform/src/described/plan";
 import { disagreements, parseExpected, planJudged, sourceJudged } from "../../lexicons/terraform/src/checkov/agreement";
 import { CHECKOV_PIN } from "../../lexicons/terraform/src/checkov/pin";
+import { startAzureStandin } from "./azure-standin";
 import type { CheckovRule } from "../../lexicons/terraform/src/checkov/types";
 import { CHECKOV_DIR, CONVERSION, REPLAY, RULES_DIR, checkVersion, exportName, fileName, type Conversion, type PolicyRecord, type ReplayVerdict } from "./convert";
 
@@ -86,15 +90,17 @@ export function providerFile(sources: string[]): string {
     );
   }
   if (prefixes.has("azurerm")) {
+    // Managed identity, with ARM_MSI_ENDPOINT set to the local stand-in by plan().
     required.push(`    azurerm = { source = "${CHECKOV_PIN.providers.azurerm.source}", version = "${CHECKOV_PIN.providers.azurerm.version}" }`);
     blocks.push(
       [
         'provider "azurerm" {',
         "  features {}",
+        '  environment                = "public"',
         '  subscription_id            = "00000000-0000-0000-0000-000000000000"',
         '  tenant_id                  = "00000000-0000-0000-0000-000000000000"',
-        '  client_id                  = "00000000-0000-0000-0000-000000000000"',
-        '  client_secret              = "chant-placeholder"',
+        "  use_msi                    = true",
+        "  use_cli                    = false",
         "  skip_provider_registration = true",
         "}",
       ].join("\n"),
@@ -121,15 +127,15 @@ export function providerFile(sources: string[]): string {
 }
 
 const DEAD_PROXY = "http://127.0.0.1:9";
+const LOOPBACK = "127.0.0.1,localhost";
 
-function run(cwd: string, args: string[], env: NodeJS.ProcessEnv): { ok: boolean; out: string } {
-  try {
-    const out = execFileSync(TERRAFORM, args, { cwd, env, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
-    return { ok: true, out };
-  } catch (e) {
-    const x = e as { stdout?: string; stderr?: string };
-    return { ok: false, out: `${x.stdout ?? ""}${x.stderr ?? ""}` };
-  }
+/** Run terraform without blocking the event loop, so the in-process Azure stand-in can answer. */
+function run(cwd: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ ok: boolean; out: string }> {
+  return new Promise((resolve) => {
+    execFile(TERRAFORM, args, { cwd, env, encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
+      resolve({ ok: !err, out: `${stdout ?? ""}${err ? (stderr ?? "") : ""}` });
+    });
+  });
 }
 
 function firstError(out: string): string {
@@ -144,13 +150,38 @@ function firstError(out: string): string {
   return detail ? `${head}: ${detail}` : head;
 }
 
-/** Make a plan JSON from a fixture, or say why it cannot be made. */
-function plan(fixtureDir: string, id: string, work: string): { plan?: unknown; error?: string } {
+/**
+ * Make a plan JSON from a fixture, or say why it cannot be made.
+ *
+ * An azurerm fixture is planned with the local stand-in (`azure-standin.ts`)
+ * running: `ARM_MSI_ENDPOINT` points at it, and `ARM_PROVIDER_ENHANCED_VALIDATION`
+ * is `false` so the provider does not list the subscription's resource providers
+ * from Resource Manager. Only 127.0.0.1 is exempt from the dead proxy; a request
+ * for any other host still fails the plan. Every request the stand-in saw is
+ * written to `standin.log`, and a request it does not serve fails the plan.
+ */
+async function plan(fixtureDir: string, id: string, work: string): Promise<{ plan?: unknown; error?: string }> {
   const dir = join(work, "plan", id);
   mkdirSync(dir, { recursive: true });
   const files = tfFiles(fixtureDir);
   for (const f of files) copyFileSync(join(fixtureDir, f), join(dir, f));
-  writeFileSync(join(dir, "zz_chant_providers.tf"), providerFile(files.map((f) => readFileSync(join(fixtureDir, f), "utf-8"))));
+  const provider = providerFile(files.map((f) => readFileSync(join(fixtureDir, f), "utf-8")));
+  writeFileSync(join(dir, "zz_chant_providers.tf"), provider);
+  if (!provider.includes('provider "azurerm"')) return planIn(dir, work);
+  const standin = await startAzureStandin();
+  try {
+    const made = await planIn(dir, work, { ARM_MSI_ENDPOINT: standin.msiEndpoint, ARM_PROVIDER_ENHANCED_VALIDATION: "false", NO_PROXY: LOOPBACK, no_proxy: LOOPBACK });
+    writeFileSync(join(dir, "standin.log"), standin.requests.map((r) => `${r.served ? "served" : "refused"} ${r.method} ${r.url}\n`).join(""));
+    const refused = standin.requests.find((r) => !r.served);
+    if (refused && !made.error) return { error: `terraform plan asks the Azure stand-in for ${refused.method} ${refused.url.split("?")[0]}, which it does not serve` };
+    return made;
+  } finally {
+    await standin.close();
+  }
+}
+
+/** `terraform init`, then `plan` and `show` behind the dead proxy, in `dir`. `extra` adds to or overrides the offline environment. */
+async function planIn(dir: string, work: string, extra: NodeJS.ProcessEnv = {}): Promise<{ plan?: unknown; error?: string }> {
   const cache = join(work, "plugin-cache");
   mkdirSync(cache, { recursive: true });
   const base: NodeJS.ProcessEnv = {
@@ -161,11 +192,11 @@ function plan(fixtureDir: string, id: string, work: string): { plan?: unknown; e
     TF_IN_AUTOMATION: "1",
     CHECKPOINT_DISABLE: "1",
   };
-  const init = run(dir, ["init", "-input=false", "-backend=false", "-no-color"], base);
+  const init = await run(dir, ["init", "-input=false", "-backend=false", "-no-color"], base);
   writeFileSync(join(dir, "init.log"), init.out);
   if (!init.ok) return { error: `terraform init fails: ${firstError(init.out)}` };
-  const offline: NodeJS.ProcessEnv = { ...base, HTTPS_PROXY: DEAD_PROXY, HTTP_PROXY: DEAD_PROXY, https_proxy: DEAD_PROXY, http_proxy: DEAD_PROXY, NO_PROXY: "", no_proxy: "" };
-  const p = run(dir, ["plan", "-input=false", "-refresh=false", "-lock=false", "-no-color", "-out=plan.bin"], offline);
+  const offline: NodeJS.ProcessEnv = { ...base, HTTPS_PROXY: DEAD_PROXY, HTTP_PROXY: DEAD_PROXY, https_proxy: DEAD_PROXY, http_proxy: DEAD_PROXY, NO_PROXY: "", no_proxy: "", ...extra };
+  const p = await run(dir, ["plan", "-input=false", "-refresh=false", "-lock=false", "-no-color", "-out=plan.bin"], offline);
   writeFileSync(join(dir, "plan.log"), p.out);
   if (!p.ok) {
     const line = p.out.split("\n").find((l) => l.includes("proxyconnect")) ?? "";
@@ -173,7 +204,7 @@ function plan(fixtureDir: string, id: string, work: string): { plan?: unknown; e
     if (/proxyconnect/.test(p.out)) return { error: `terraform plan needs the network: the provider contacts ${host ?? "a cloud endpoint"} when it is configured` };
     return { error: `terraform plan fails: ${firstError(p.out)}` };
   }
-  const show = run(dir, ["show", "-json", "plan.bin"], offline);
+  const show = await run(dir, ["show", "-json", "plan.bin"], offline);
   if (!show.ok) return { error: `terraform show fails: ${firstError(show.out)}` };
   writeFileSync(join(dir, "plan.json"), show.out);
   return { plan: JSON.parse(show.out) };
@@ -208,7 +239,7 @@ async function replayOne(p: PolicyRecord, args: Args): Promise<{ verdict: Replay
   const source = disagreements(expected, sourceJudged(addresses, terraformSourceCheck(rule.description, id)(ctx)));
 
   // Plan face.
-  const made = plan(fixtureDir, p.id, args.work);
+  const made = await plan(fixtureDir, p.id, args.work);
   if (made.error) {
     const reason = `the fixture does not plan as written (${made.error})${source.length ? `, and ${summary("source", source)}` : ""}.`;
     return { verdict: { ships: false, reason, source, plan: [made.error] } };

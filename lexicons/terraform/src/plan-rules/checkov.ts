@@ -17,6 +17,7 @@ import { CKV2_AWS_59 as CKV2_AWS_59_RULE } from "../checkov/rules/ckv2-aws-59";
 import { CKV2_AWS_60 as CKV2_AWS_60_RULE } from "../checkov/rules/ckv2-aws-60";
 import { CKV2_AWS_65 as CKV2_AWS_65_RULE } from "../checkov/rules/ckv2-aws-65";
 import { CKV2_AWS_73 as CKV2_AWS_73_RULE } from "../checkov/rules/ckv2-aws-73";
+import { CKV2_AZURE_9 as CKV2_AZURE_9_RULE } from "../checkov/rules/ckv2-azure-9";
 import { CKV2_GCP_3 as CKV2_GCP_3_RULE } from "../checkov/rules/ckv2-gcp-3";
 import { CKV2_GCP_19 as CKV2_GCP_19_RULE } from "../checkov/rules/ckv2-gcp-19";
 import { CKV2_GCP_22 as CKV2_GCP_22_RULE } from "../checkov/rules/ckv2-gcp-22";
@@ -31,6 +32,7 @@ export const CKV2_AWS_59 = terraformPlanRule(CKV2_AWS_59_RULE.description, "chec
 export const CKV2_AWS_60 = terraformPlanRule(CKV2_AWS_60_RULE.description, "checkov:CKV2_AWS_60");
 export const CKV2_AWS_65 = terraformPlanRule(CKV2_AWS_65_RULE.description, "checkov:CKV2_AWS_65");
 export const CKV2_AWS_73 = terraformPlanRule(CKV2_AWS_73_RULE.description, "checkov:CKV2_AWS_73");
+export const CKV2_AZURE_9 = terraformPlanRule(CKV2_AZURE_9_RULE.description, "checkov:CKV2_AZURE_9");
 export const CKV2_GCP_3 = terraformPlanRule(CKV2_GCP_3_RULE.description, "checkov:CKV2_GCP_3");
 export const CKV2_GCP_19 = terraformPlanRule(CKV2_GCP_19_RULE.description, "checkov:CKV2_GCP_19");
 export const CKV2_GCP_22 = terraformPlanRule(CKV2_GCP_22_RULE.description, "checkov:CKV2_GCP_22");
