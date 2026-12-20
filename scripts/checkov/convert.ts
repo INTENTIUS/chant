@@ -637,6 +637,8 @@ export function renderPage(conv: Conversion, replay: Record<string, ReplayVerdic
     "",
     "A known value that settles the condition still settles it: in an `or`, one",
     "branch that holds is enough.",
+    "On a plan, a value the configuration takes from one other resource is",
+    "known to be set, which settles `exists` and `not_exists`.",
     "",
     "## How a policy is converted",
     "",
