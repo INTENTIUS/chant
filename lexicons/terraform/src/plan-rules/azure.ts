@@ -1,6 +1,7 @@
 /**
  * The azure rule set over a plan (#5679): every Terraform rule in the `azure`
- * set as a plan policy, built from its rule description.
+ * set as a plan policy, built from its rule description or written by hand
+ * (`../hand-written/`).
  *
  * ```ts
  * // policy/azure.ts
@@ -22,6 +23,8 @@ import {
   vmBootDiagnosticsTf,
 } from "@intentius/chant/rule-description/azure";
 import { terraformPlanRule } from "../described/plan";
+export { TF312 } from "../hand-written/sql-server-auditing";
+export { TF313 } from "../hand-written/nic-nsg";
 
 export const TF300 = terraformPlanRule(keyVaultPurgeProtection, "TF300");
 export const TF301 = terraformPlanRule(storageAccountPublicBlobAccess, "TF301");

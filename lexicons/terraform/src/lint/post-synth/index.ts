@@ -68,6 +68,8 @@ import { tf308 } from "./tf308";
 import { tf309 } from "./tf309";
 import { tf310 } from "./tf310";
 import { tf311 } from "./tf311";
+import { tf312 } from "./tf312";
+import { tf313 } from "./tf313";
 import { tf400 } from "./tf400";
 import { tf401 } from "./tf401";
 import { tf402 } from "./tf402";
@@ -151,6 +153,8 @@ export const postSynthChecks: PostSynthCheck[] = [
   tf309,
   tf310,
   tf311,
+  tf312,
+  tf313,
   tf400,
   tf401,
   tf402,

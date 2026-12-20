@@ -1,0 +1,66 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "azurerm_network_interface.nic",
+      "mode": "managed",
+      "type": "azurerm_network_interface",
+      "name": "nic",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "nic",
+          "ip_configuration": [
+            {
+              "name": "internal",
+              "private_ip_address_allocation": "Dynamic"
+            }
+          ]
+        },
+        "after_unknown": {
+          "id": true,
+          "ip_configuration": [
+            {
+              "subnet_id": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "azurerm_network_interface.nic",
+          "mode": "managed",
+          "type": "azurerm_network_interface",
+          "name": "nic",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "ip_configuration": [
+              {
+                "subnet_id": {
+                  "references": [
+                    "var.subnet_id"
+                  ]
+                }
+              }
+            ]
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

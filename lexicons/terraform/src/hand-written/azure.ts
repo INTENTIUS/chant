@@ -5,5 +5,7 @@
  * `../plan-rules/azure.ts`.
  */
 import type { HandWrittenSetRule } from "../lint/rule-sets";
+import { NIC_NSG } from "./nic-nsg";
+import { SQL_SERVER_AUDITING } from "./sql-server-auditing";
 
-export const azureHandWritten: readonly HandWrittenSetRule[] = [];
+export const azureHandWritten: readonly HandWrittenSetRule[] = [SQL_SERVER_AUDITING, NIC_NSG];

@@ -1,0 +1,81 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "azurerm_mssql_server.db",
+      "mode": "managed",
+      "type": "azurerm_mssql_server",
+      "name": "db",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "db",
+          "version": "12.0"
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_mssql_server_extended_auditing_policy.db",
+      "mode": "managed",
+      "type": "azurerm_mssql_server_extended_auditing_policy",
+      "name": "db",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "log_monitoring_enabled": true
+        },
+        "after_unknown": {
+          "id": true,
+          "server_id": true,
+          "enabled": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "azurerm_mssql_server_extended_auditing_policy.db",
+          "mode": "managed",
+          "type": "azurerm_mssql_server_extended_auditing_policy",
+          "name": "db",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "server_id": {
+              "references": [
+                "azurerm_mssql_server.db.id",
+                "azurerm_mssql_server.db"
+              ]
+            },
+            "enabled": {
+              "references": [
+                "var.audit"
+              ]
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

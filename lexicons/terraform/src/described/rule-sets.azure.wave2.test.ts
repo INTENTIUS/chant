@@ -58,6 +58,20 @@ const RULES: Row[] = [
     fail: ["azurerm_linux_virtual_machine.vm", "azurerm_virtual_machine.legacy"],
     unknown: ["azurerm_linux_virtual_machine.vm"],
   },
+  {
+    id: "TF312",
+    positive: ["warning TF312/azurerm_mssql_server.bare", "warning TF312/azurerm_mssql_server.off"],
+    notDetermined: ["info TF312/azurerm_mssql_server.db"],
+    fail: ["azurerm_mssql_server.db", "azurerm_mssql_server.off"],
+    unknown: ["azurerm_mssql_server.db"],
+  },
+  {
+    id: "TF313",
+    positive: ["warning TF313/azurerm_network_interface.web"],
+    notDetermined: ["info TF313/azurerm_network_interface.nic"],
+    fail: ["azurerm_network_interface.nic"],
+    unknown: ["azurerm_network_interface.nic"],
+  },
 ];
 
 const checkOf = (id: string): PostSynthCheck => {
@@ -125,5 +139,26 @@ describe("TF308 and TF309: an unset value takes the provider default", () => {
 
   test("TF311: an empty boot_diagnostics block turns boot diagnostics on", async () => {
     expect(checkOf("TF311").check(await loadFixture("TF311", "negative"))).toEqual([]);
+  });
+});
+
+describe("TF312 and TF313 follow references between resources", () => {
+  test("TF312 plan: a policy names a new server by reference in the configuration, an existing one by its known id", async () => {
+    expect(await checkPlan(planOf("TF312"), planFixture("TF312", "pass"))).toEqual({ denials: [], warnings: [] });
+  });
+
+  test("TF312: a policy with enabled = false does not audit its server", async () => {
+    const v = await checkPlan(planOf("TF312"), planFixture("TF312", "fail"));
+    expect(v.warnings[1]!.message).toContain("its auditing policy sets `enabled = false`");
+  });
+
+  test("TF313: a group on the NIC's subnet covers the NIC (AZR028 fires there; TF313 does not)", async () => {
+    expect(checkOf("TF313").check(await loadFixture("TF313", "negative"))).toEqual([]);
+    expect(await checkPlan(planOf("TF313"), planFixture("TF313", "pass"))).toEqual({ denials: [], warnings: [] });
+  });
+
+  test("TF313: the finding names the uncovered subnet", async () => {
+    const [d] = checkOf("TF313").check(await loadFixture("TF313", "positive"));
+    expect(d!.message).toContain("its subnet azurerm_subnet.app");
   });
 });
