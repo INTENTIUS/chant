@@ -51,6 +51,41 @@ const RULES: Row[] = [
     ],
     unknown: ["google_storage_bucket_iam_member.viewer", "google_project_iam_policy.project", "google_bigquery_dataset.data"],
   },
+  {
+    id: "TF408",
+    positive: ["warning TF408/google_sql_database_instance.plain", "warning TF408/google_storage_bucket.plain"],
+    notDetermined: ["info TF408/google_storage_bucket.bucket"],
+    fail: ["google_storage_bucket.bucket", "google_sql_database_instance.db"],
+    unknown: ["google_storage_bucket.bucket"],
+  },
+  {
+    id: "TF409",
+    positive: ["warning TF409/google_container_node_pool.named", "warning TF409/google_container_node_pool.unset"],
+    notDetermined: ["info TF409/google_container_node_pool.pool"],
+    fail: ["google_container_node_pool.pool"],
+    unknown: ["google_container_node_pool.pool"],
+  },
+  {
+    id: "TF410",
+    positive: ["error TF410/google_org_policy_policy.off"],
+    notDetermined: ["info TF410/google_org_policy_policy.policy"],
+    fail: ["google_org_policy_policy.policy"],
+    unknown: ["google_org_policy_policy.policy"],
+  },
+  {
+    id: "TF411",
+    positive: ["warning TF411/google_org_policy_policy.bare", "warning TF411/google_org_policy_policy.empty"],
+    notDetermined: ["info TF411/google_org_policy_policy.policy"],
+    fail: ["google_org_policy_policy.policy"],
+    unknown: ["google_org_policy_policy.policy"],
+  },
+  {
+    id: "TF412",
+    positive: ["error TF412/google_project_iam_audit_config.all"],
+    notDetermined: ["info TF412/google_organization_iam_audit_config.all"],
+    fail: ["google_project_iam_audit_config.all"],
+    unknown: ["google_project_iam_audit_config.all"],
+  },
 ];
 
 const checkOf = (id: string): PostSynthCheck => {
@@ -192,5 +227,29 @@ describe("TF407 reads members where each resource keeps them", () => {
     expect((await checkPlan(planOf("TF407"), planFixture("TF407", "pass"))).warnings).toEqual([]);
     const v = await checkPlan(planOf("TF407"), planFixture("TF407", "unknown"));
     expect(v.warnings.map((f) => f.resource)).toContain("google_bigquery_dataset.data");
+  });
+});
+
+describe("TF408 to TF412: what the corrected conditions leave out", () => {
+  test("TF408 plan: a key created in the same plan, referenced in the configuration, is set though unknown", async () => {
+    expect(await checkPlan(planOf("TF408"), planFixture("TF408", "pass"))).toEqual({ denials: [], warnings: [] });
+  });
+
+  test("TF409: a dedicated service account with cloud-platform passes, and so does cloud-platform.read-only on the default one", async () => {
+    expect(checkOf("TF409").check(await loadFixture("TF409", "negative"))).toEqual([]);
+  });
+
+  test("TF409 plan: a service account created in the same plan, referenced in the configuration, is not the default one", async () => {
+    expect(await checkPlan(planOf("TF409"), planFixture("TF409", "pass"))).toEqual({ denials: [], warnings: [] });
+  });
+
+  test("TF410: an unconditional enforce FALSE fails; under a condition, or in a dry-run spec, it does not", async () => {
+    expect(checkOf("TF410").check(await loadFixture("TF410", "negative"))).toEqual([]);
+    const [d] = checkOf("TF410").check(await loadFixture("TF410", "positive"));
+    expect(d!.message).toContain("rule 1 of `spec`");
+  });
+
+  test("TF411: inheriting, resetting or a dry-run spec is a policy that does something", async () => {
+    expect(checkOf("TF411").check(await loadFixture("TF411", "negative"))).toEqual([]);
   });
 });
