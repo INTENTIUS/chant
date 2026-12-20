@@ -145,7 +145,7 @@ describe.each(RULES)("$id over a plan", (row) => {
 describe("messages name what the rule found", () => {
   test("TF210 names the settings that are off, omitted ones included", async () => {
     const d = checkOf("TF210").check(await load("TF210", "positive"));
-    const partial = d.find((x) => x.entity.endsWith(".partial"))!;
+    const partial = d.find((x) => x.entity?.endsWith(".partial"))!;
     expect(partial.message).toContain("`block_public_policy`, `ignore_public_acls`, `restrict_public_buckets` off");
     expect(partial.message).not.toContain("`block_public_acls`,");
   });
@@ -157,8 +157,8 @@ describe("messages name what the rule found", () => {
 
   test("TF222 tells a paused trail from a one-Region organization trail", async () => {
     const d = checkOf("TF222").check(await load("TF222", "positive"));
-    expect(d.find((x) => x.entity.endsWith(".paused"))!.message).toContain("`enable_logging = false`, so it records nothing");
-    expect(d.find((x) => x.entity.endsWith(".org"))!.message).toContain("misses activity in every other Region");
+    expect(d.find((x) => x.entity?.endsWith(".paused"))!.message).toContain("`enable_logging = false`, so it records nothing");
+    expect(d.find((x) => x.entity?.endsWith(".org"))!.message).toContain("misses activity in every other Region");
   });
 });
 
