@@ -155,6 +155,7 @@ function sourceScope(body: BlockBody, attrs: AttrMap, c: ScopeContext): Scope {
       if (typeof where !== "string") throw new Error(`rule description ${c.d.key}: "${name}" has no attribute path on ${c.shape.type}`);
       const w = walk(body, where);
       if (w.kind === "at") return convert(where, w.value, c.d.types?.[name]);
+      if (w.kind === "unknown" && w.present && !c.element && c.shape.referenceExcludes?.[name]) return { ...w, excludes: c.shape.referenceExcludes[name] };
       if (w.kind !== "absent") return w;
       if (!c.element) {
         const hooked = c.hooks?.absent?.(name, c.block, c.ctx);
@@ -213,7 +214,7 @@ export function terraformSourceCheck(d: RuleDescription, id: string, hooks?: Sou
         continue;
       }
       for (const s of subjects.subjects) {
-        const v = judge(d, s.scope);
+        const v = judge(d, s.scope, face.when);
         if (v.state === "fail") {
           out.push(finding(face.id, face.level, block, renderMessage(face.message, messageArgs(block.address, s.scope, s.index))));
         } else if (v.state === "unknown") {

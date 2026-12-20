@@ -1,0 +1,135 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "azurerm_mssql_server.db",
+      "mode": "managed",
+      "type": "azurerm_mssql_server",
+      "name": "db",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "db",
+          "version": "12.0"
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_mssql_server_extended_auditing_policy.db",
+      "mode": "managed",
+      "type": "azurerm_mssql_server_extended_auditing_policy",
+      "name": "db",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "log_monitoring_enabled": true,
+          "enabled": true
+        },
+        "after_unknown": {
+          "id": true,
+          "server_id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_mssql_server.old",
+      "mode": "managed",
+      "type": "azurerm_mssql_server",
+      "name": "old",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "before": {
+          "name": "old"
+        },
+        "after": {
+          "name": "old",
+          "version": "12.0",
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/data/providers/Microsoft.Sql/servers/old"
+        },
+        "after_unknown": {},
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_mssql_server_extended_auditing_policy.old",
+      "mode": "managed",
+      "type": "azurerm_mssql_server_extended_auditing_policy",
+      "name": "old",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "log_monitoring_enabled": true,
+          "server_id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/data/providers/Microsoft.Sql/servers/old",
+          "enabled": true
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "azurerm_mssql_server_extended_auditing_policy.db",
+          "mode": "managed",
+          "type": "azurerm_mssql_server_extended_auditing_policy",
+          "name": "db",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "server_id": {
+              "references": [
+                "azurerm_mssql_server.db.id",
+                "azurerm_mssql_server.db"
+              ]
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "azurerm_mssql_server_extended_auditing_policy.old",
+          "mode": "managed",
+          "type": "azurerm_mssql_server_extended_auditing_policy",
+          "name": "old",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "server_id": {
+              "constant_value": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/data/providers/Microsoft.Sql/servers/old"
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

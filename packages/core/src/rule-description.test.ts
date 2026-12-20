@@ -6,6 +6,7 @@ import {
   judge,
   jsonScope,
   messageArgs,
+  portedIds,
   runTemplateFace,
   type Condition,
   type RuleDescription,
@@ -177,6 +178,57 @@ describe("judging and running a template face", () => {
         faces: { terraform: { id: "TF999", description: "d", level: "warning", resources: [{ type: "t", attrs: { on: "on" } }], message: "m", notDetermined: "n", plan: { message: "m", notDetermined: "n" }, set: "aws" } },
       }),
     ).toThrow(/no catalog entry/);
+  });
+});
+
+describe("a Terraform face's own gate, credits and non-empty reads (#5679, second wave)", () => {
+  const tf = {
+    id: "TF999",
+    description: "d",
+    level: "warning" as const,
+    message: "m",
+    notDetermined: "n",
+    plan: { message: "m", notDetermined: "n" },
+  };
+  const d: RuleDescription = describeRule({
+    key: "test/gate",
+    cloud: "gcp",
+    require: { attr: "on", op: "equals", value: true },
+    faces: {
+      kcc: { id: "ZZZ002", description: "d", level: "warning", unknown: "pass", message: "m", resources: [{ type: "K", attrs: { on: "on" } }] },
+      terraform: { ...tf, resources: [{ type: "t", attrs: { on: "on", replica: "replica" } }], when: { not: { attr: "replica", op: "is_not_empty" } }, ports: ["ZZZ003"] },
+    },
+  });
+  const s = (root: unknown) => scope(root, { on: "on", replica: "replica" });
+
+  test("the face's `when` joins the description's: the template face does not read it", () => {
+    expect(judge(d, s({ on: false }), d.faces.terraform!.when)).toEqual({ state: "fail" });
+    expect(judge(d, s({ on: false, replica: "primary" }), d.faces.terraform!.when)).toEqual({ state: "pass" });
+    expect(judge(d, s({ on: false, replica: "primary" }))).toEqual({ state: "fail" });
+  });
+
+  test("a present expression is non-empty: is_not_empty and is_empty settle on it", () => {
+    expect(evaluate({ attr: "replica", op: "is_not_empty" }, s({ replica: { Ref: "P" } })).state).toBe("true");
+    expect(evaluate({ attr: "replica", op: "is_empty" }, s({ replica: { Ref: "P" } })).state).toBe("false");
+    expect(judge(d, s({ on: false, replica: { Ref: "P" } }), d.faces.terraform!.when)).toEqual({ state: "pass" });
+  });
+
+  test("a read known not to hold some values settles equality against them", () => {
+    const known: Scope = { read: () => ({ kind: "unknown", why: "w", present: true, excludes: ["default"] }), list: () => ({ kind: "elements", elements: [] }) };
+    expect(evaluate({ attr: "a", op: "equals", value: "default" }, known).state).toBe("false");
+    expect(evaluate({ attr: "a", op: "not_equals", value: "default" }, known).state).toBe("true");
+    expect(evaluate({ attr: "a", op: "within", value: ["default", "other"] }, known).state).toBe("unknown");
+    expect(evaluate({ attr: "a", op: "equals", value: "other" }, known).state).toBe("unknown");
+  });
+
+  test("the lineage credits the template faces, then the face's ports", () => {
+    expect(portedIds(d)).toEqual(["ZZZ002", "ZZZ003"]);
+  });
+
+  test("the face's `when` must have a path on the Terraform face's shapes only", () => {
+    expect(() =>
+      describeRule({ ...d, faces: { ...d.faces, terraform: { ...d.faces.terraform!, resources: [{ type: "t", attrs: { on: "on" } }] } } }),
+    ).toThrow(/terraform t has no path for "replica"/);
   });
 });
 

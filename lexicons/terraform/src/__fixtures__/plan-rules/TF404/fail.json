@@ -17,7 +17,7 @@
         ],
         "before": null,
         "after": {
-          "name": "orders",
+          "name": "db",
           "database_version": "POSTGRES_15",
           "settings": [
             {
@@ -27,11 +27,99 @@
           ]
         },
         "after_unknown": {
+          "id": true,
+          "master_instance_name": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_sql_database_instance.replica",
+      "mode": "managed",
+      "type": "google_sql_database_instance",
+      "name": "replica",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "replica",
+          "database_version": "POSTGRES_15",
+          "settings": [
+            {
+              "tier": "db-f1-micro",
+              "backup_configuration": []
+            }
+          ],
+          "master_instance_name": "orders"
+        },
+        "after_unknown": {
           "id": true
         },
         "before_sensitive": false,
         "after_sensitive": {}
       }
     }
-  ]
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_sql_database_instance.db",
+          "mode": "managed",
+          "type": "google_sql_database_instance",
+          "name": "db",
+          "provider_config_key": "google",
+          "expressions": {
+            "name": {
+              "constant_value": "db"
+            },
+            "database_version": {
+              "constant_value": "POSTGRES_15"
+            },
+            "settings": [
+              {
+                "tier": {
+                  "constant_value": "db-f1-micro"
+                }
+              }
+            ]
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_sql_database_instance.replica",
+          "mode": "managed",
+          "type": "google_sql_database_instance",
+          "name": "replica",
+          "provider_config_key": "google",
+          "expressions": {
+            "name": {
+              "constant_value": "replica"
+            },
+            "database_version": {
+              "constant_value": "POSTGRES_15"
+            },
+            "settings": [
+              {
+                "tier": {
+                  "constant_value": "db-f1-micro"
+                }
+              }
+            ],
+            "master_instance_name": {
+              "references": [
+                "google_sql_database_instance.db.name",
+                "google_sql_database_instance.db"
+              ]
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
 }

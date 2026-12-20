@@ -20,6 +20,10 @@ import { vmManagedDisk } from "./azure/vm-managed-disk";
 import { webAppHttpsOnly } from "./azure/web-app-https-only";
 import { webAppIdentity } from "./azure/web-app-identity";
 import { webAppMinTls } from "./azure/web-app-min-tls";
+import { policyAssignmentEnforce } from "./azure/policy-assignment-enforce";
+import { sqlDatabaseTde } from "./azure/sql-database-tde";
+import { vmUnmanagedOsDisk } from "./azure/vm-unmanaged-os-disk";
+import { vmBootDiagnosticsTf } from "./azure/vm-boot-diagnostics-tf";
 
 export {
   aksNetworkPolicy,
@@ -38,6 +42,10 @@ export {
   webAppHttpsOnly,
   webAppIdentity,
   webAppMinTls,
+  policyAssignmentEnforce,
+  sqlDatabaseTde,
+  vmUnmanagedOsDisk,
+  vmBootDiagnosticsTf,
 };
 
 export const azureRules: readonly RuleDescription[] = [
@@ -57,4 +65,8 @@ export const azureRules: readonly RuleDescription[] = [
   managedDiskEncryption,
   policyAssignmentEnforced,
   subscriptionLeaveTenantBlocked,
+  policyAssignmentEnforce,
+  sqlDatabaseTde,
+  vmUnmanagedOsDisk,
+  vmBootDiagnosticsTf,
 ];

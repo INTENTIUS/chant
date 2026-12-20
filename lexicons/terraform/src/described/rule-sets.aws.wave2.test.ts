@@ -163,26 +163,27 @@ describe("messages name what the rule found", () => {
 });
 
 describe("set rules outside a description's set (set-rules-aws.ts)", () => {
-  const ids = setRules.map((r) => r.id);
+  const aws = setRules.filter((r) => r.set === "aws");
+  const ids = aws.map((r) => r.id);
 
   test("the table above covers every aws set rule listed there", () => {
     for (const id of ids) expect(RULES.map((r) => r.id)).toContain(id);
   });
 
-  test.each(setRules.map((r) => [r.id, r] as const))("%s: an opt-in check in its set, with the entry's description", (id, r) => {
+  test.each(aws.map((r) => [r.id, r] as const))("%s: an opt-in check in its set, with the entry's description", (id, r) => {
     const c = checkOf(id);
     expect(c.description).toBe(r.description);
     expect(c.auditOptIn).toBe(true);
     expect(c.ruleSet).toBe(r.set);
   });
 
-  test.each(setRules.map((r) => [r.id, r] as const))("%s: a plan policy exported under its id from plan-rules/<set>", (id) => {
+  test.each(aws.map((r) => [r.id, r] as const))("%s: a plan policy exported under its id from plan-rules/<set>", (id) => {
     const p = planOf(id);
     expect(isPlanPolicy(p)).toBe(true);
     expect(p.name).toBe(id);
   });
 
-  test.each(setRules.map((r) => [r.id, r] as const))("%s: a catalog entry crediting the rule it ports", (id, r) => {
+  test.each(aws.map((r) => [r.id, r] as const))("%s: a catalog entry crediting the rule it ports", (id, r) => {
     const m = terraformRuleSetCatalog[id]!;
     expect(m).toMatchObject({ id, tier: r.catalog.tier, category: r.catalog.category, title: r.catalog.title, yamlBased: false });
     expect((m.lineage ?? []).filter((l) => l.tool === "chant").map((l) => l.rule)).toEqual(r.ports);
@@ -192,7 +193,7 @@ describe("set rules outside a description's set (set-rules-aws.ts)", () => {
   test("each is in its set, and in neither recommended nor all", () => {
     const presets = terraformPlugin.lintPresets!();
     const sets = ruleSetIds();
-    for (const r of setRules) {
+    for (const r of aws) {
       expect(sets[r.set]).toContain(r.id);
       expect(presets[r.set]).toContain(r.id);
       expect(presets.recommended).not.toContain(r.id);

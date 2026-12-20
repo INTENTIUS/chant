@@ -1,0 +1,73 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "google_container_node_pool.pool",
+      "mode": "managed",
+      "type": "google_container_node_pool",
+      "name": "pool",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "pool",
+          "cluster": "main",
+          "node_config": [
+            {
+              "oauth_scopes": [
+                "https://www.googleapis.com/auth/cloud-platform"
+              ]
+            }
+          ]
+        },
+        "after_unknown": {
+          "id": true,
+          "node_config": [
+            {
+              "service_account": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_container_node_pool.pool",
+          "mode": "managed",
+          "type": "google_container_node_pool",
+          "name": "pool",
+          "provider_config_key": "google",
+          "expressions": {
+            "node_config": [
+              {
+                "oauth_scopes": {
+                  "constant_value": [
+                    "https://www.googleapis.com/auth/cloud-platform"
+                  ]
+                },
+                "service_account": {
+                  "references": [
+                    "var.service_account"
+                  ]
+                }
+              }
+            ]
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

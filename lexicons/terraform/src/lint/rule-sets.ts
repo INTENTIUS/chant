@@ -3,12 +3,14 @@
  * (`aws`, `azure`, `gcp`) and per outside source (`checkov`), on top of the
  * `recommended` preset, which keeps its own rules.
  *
- * A set's members are the rule descriptions in core
- * (`@intentius/chant/rule-description/<cloud>`) whose Terraform face names
- * the set. Each member's catalog entry is built here from its description, with
- * a lineage credit to the CloudFormation, ARM or Config Connector rule it
- * ports. The hand-written catalog (`./audit-catalog.ts`) stays as it is, so
- * `recommended` and `all` do not move when a set grows.
+ * A set's members come two ways. A rule description (in core,
+ * `@intentius/chant/rule-description/<cloud>`, or a converted Checkov rule)
+ * joins through its Terraform face's `set` and `catalog`; its lineage credits
+ * the CloudFormation, ARM or Config Connector faces it carries and the face's
+ * `ports`. Any other rule, written by hand or built from a Terraform-only
+ * description in this lexicon, joins through a {@link SetRule} listed in
+ * `./set-rules-<cloud>.ts`. The hand-written catalog (`./audit-catalog.ts`)
+ * stays as it is, so `recommended` and `all` do not move when a set grows.
  *
  * Turning a set on: `lint: { presets: { terraform: "aws" } }` in
  * `chant.config.ts` runs `recommended` and the aws set in `chant build` and
@@ -23,18 +25,20 @@ import { azureRules } from "@intentius/chant/rule-description/azure";
 import { gcpRules } from "@intentius/chant/rule-description/gcp";
 import { checkovRules } from "../checkov";
 import { awsSetRules } from "./set-rules-aws";
+import { azureSetRules } from "./set-rules-azure";
+import { gcpSetRules } from "./set-rules-gcp";
 
 /** Every rule description a Terraform face may come from. */
 export const describedRules: readonly RuleDescription[] = [...awsRules, ...azureRules, ...gcpRules];
 
 /**
- * A set rule that is not built from a description carrying the template face
- * it ports: a hand-written rule (a join between resources, JSON in a string),
- * or one built from a Terraform-only description because its CloudFormation,
- * ARM or Config Connector check is still hand-written. Its source check (an
- * opt-in `PostSynthCheck` with `ruleSet`) and its plan policy (exported from
- * `plan-rules/<set>`) are written beside it; this entry gives its catalog
- * entry and the chant rules it ports, for the lineage credit.
+ * A set rule that is not built from a description carrying its set: a
+ * hand-written rule (a join between resources, JSON in a string), or one built
+ * from a Terraform-only description because its CloudFormation, ARM or Config
+ * Connector check is still hand-written. Its source check (an opt-in
+ * `PostSynthCheck` with `ruleSet`) and its plan policy (exported from
+ * `plan-rules/<set>`) are written beside it, both under `id`; this entry gives
+ * its set, its catalog entry and the chant rules it ports, for the lineage.
  */
 export interface SetRule {
   id: string;
@@ -42,13 +46,13 @@ export interface SetRule {
   /** The check's one-line description, as on its `PostSynthCheck`. */
   description: string;
   level: "error" | "warning";
-  /** The chant rules it ports (`WAW018`). */
+  /** The chant rules it ports (`WAW018`), credited in the lineage. */
   ports: string[];
   catalog: TerraformCatalog;
 }
 
 /** Every {@link SetRule}, across sets. */
-export const setRules: readonly SetRule[] = [...awsSetRules];
+export const setRules: readonly SetRule[] = [...awsSetRules, ...azureSetRules, ...gcpSetRules];
 
 /** The sets, in the order a preset list shows them. `checkov` is filled by the Checkov conversion. */
 export const RULE_SETS: readonly RuleSet[] = ["aws", "azure", "gcp", "checkov"];
@@ -77,41 +81,29 @@ export function ruleSetIds(): Record<RuleSet, string[]> {
   return out;
 }
 
-/** Catalog entries of the set rules, built from their descriptions. */
-export const terraformRuleSetCatalog: Record<string, RuleMeta> = Object.fromEntries(
-  setDescriptions.flatMap((d) => {
-    const tf = d.faces.terraform;
-    if (!tf?.set || !tf.catalog) return [];
-    const c = tf.catalog;
-    const meta: RuleMeta = {
-      id: tf.id,
-      tier: c.tier,
-      fixKind: "guidance",
-      category: c.category,
-      title: c.title,
-      remediation: c.remediation,
-      ...(c.authority?.length ? { authority: c.authority } : {}),
-      lineage: [
-        ...portedIds(d).map((id) => chantRuleLineage(id, c.relation)),
-        ...(checkovLineage.has(tf.id) ? [{ ...checkovLineage.get(tf.id)!, relation: c.relation }] : []),
-      ],
-      yamlBased: false,
-    };
-    return [[tf.id, meta]];
-  }),
-);
-
-for (const r of setRules) {
-  const c = r.catalog;
-  terraformRuleSetCatalog[r.id] = {
-    id: r.id,
+function catalogEntry(id: string, c: TerraformCatalog, ported: string[]): RuleMeta {
+  return {
+    id,
     tier: c.tier,
     fixKind: "guidance",
     category: c.category,
     title: c.title,
     remediation: c.remediation,
     ...(c.authority?.length ? { authority: c.authority } : {}),
-    lineage: r.ports.map((id) => chantRuleLineage(id, c.relation)),
+    lineage: [
+      ...ported.map((p) => chantRuleLineage(p, c.relation)),
+      ...(checkovLineage.has(id) ? [{ ...checkovLineage.get(id)!, relation: c.relation }] : []),
+    ],
     yamlBased: false,
   };
 }
+
+/** Catalog entries of the set rules: from their descriptions, and from the {@link SetRule} entries. */
+export const terraformRuleSetCatalog: Record<string, RuleMeta> = Object.fromEntries([
+  ...setDescriptions.flatMap((d) => {
+    const tf = d.faces.terraform;
+    if (!tf?.set || !tf.catalog) return [];
+    return [[tf.id, catalogEntry(tf.id, tf.catalog, portedIds(d))] as const];
+  }),
+  ...setRules.map((r) => [r.id, catalogEntry(r.id, r.catalog, r.ports)] as const),
+]);

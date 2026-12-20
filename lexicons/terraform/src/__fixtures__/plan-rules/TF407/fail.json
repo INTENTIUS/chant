@@ -1,0 +1,158 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "google_storage_bucket_iam_member.viewer",
+      "mode": "managed",
+      "type": "google_storage_bucket_iam_member",
+      "name": "viewer",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "bucket": "site",
+          "role": "roles/storage.objectViewer",
+          "member": "allUsers"
+        },
+        "after_unknown": {
+          "id": true,
+          "etag": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_storage_bucket_iam_binding.team",
+      "mode": "managed",
+      "type": "google_storage_bucket_iam_binding",
+      "name": "team",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "bucket": "site",
+          "role": "roles/storage.objectViewer",
+          "members": [
+            null,
+            "allAuthenticatedUsers"
+          ]
+        },
+        "after_unknown": {
+          "id": true,
+          "etag": true,
+          "members": [
+            true,
+            false
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_project_iam_policy.project",
+      "mode": "managed",
+      "type": "google_project_iam_policy",
+      "name": "project",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "project": "demo",
+          "policy_data": "{\"bindings\": [{\"role\": \"roles/viewer\", \"members\": [\"user:ops@example.com\", \"allUsers\"]}]}"
+        },
+        "after_unknown": {
+          "id": true,
+          "etag": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_storage_bucket_acl.acl",
+      "mode": "managed",
+      "type": "google_storage_bucket_acl",
+      "name": "acl",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "bucket": "site",
+          "role_entity": [
+            "READER:allUsers"
+          ]
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_bigquery_dataset.data",
+      "mode": "managed",
+      "type": "google_bigquery_dataset",
+      "name": "data",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "dataset_id": "data",
+          "access": [
+            {
+              "role": "READER",
+              "special_group": "allAuthenticatedUsers",
+              "iam_member": null
+            }
+          ]
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_bigquery_dataset.data",
+          "mode": "managed",
+          "type": "google_bigquery_dataset",
+          "name": "data",
+          "provider_config_key": "google",
+          "expressions": {
+            "dataset_id": {
+              "constant_value": "data"
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

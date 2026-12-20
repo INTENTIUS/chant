@@ -3649,6 +3649,72 @@ Set `admin_enabled = false` on the `azurerm_container_registry` and use Microsof
 | Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
 | Prior art | [chant `AZR027`](https://intentius.io/chant/lint-rules/audit-rules/#azr027) (equivalent) |
 
+### TF308
+
+**Policy assignment does not enforce its policy** (merge-worthy · guidance)
+
+Remove `enforce = false` from the `azurerm_*_policy_assignment` (the default is `true`).
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR031`](https://intentius.io/chant/lint-rules/audit-rules/#azr031) (equivalent) |
+
+### TF309
+
+**Azure SQL database with Transparent Data Encryption off** (merge-worthy · guidance)
+
+Remove `transparent_data_encryption_enabled = false` from the `azurerm_mssql_database`.
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR019`](https://intentius.io/chant/lint-rules/audit-rules/#azr019) (overlaps) |
+
+### TF310
+
+**VM OS disk is an unmanaged VHD** (report-only · guidance)
+
+Replace `storage_os_disk.vhd_uri` with `managed_disk_type` on the `azurerm_virtual_machine`.
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR023`](https://intentius.io/chant/lint-rules/audit-rules/#azr023) (equivalent) |
+
+### TF311
+
+**VM without boot diagnostics** (report-only · guidance)
+
+Add a `boot_diagnostics` block to the VM (with `enabled = true` on the legacy `azurerm_virtual_machine`).
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR024`](https://intentius.io/chant/lint-rules/audit-rules/#azr024) (equivalent) |
+
+### TF312
+
+**Azure SQL server without an auditing policy** (report-only · guidance)
+
+Add an `azurerm_mssql_server_extended_auditing_policy` whose `server_id` is the server's `id`, with `enabled` left at `true`.
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR018`](https://intentius.io/chant/lint-rules/audit-rules/#azr018) (extends) |
+
+### TF313
+
+**Network interface no network security group covers** (report-only · guidance)
+
+Associate a network security group with the NIC (`azurerm_network_interface_security_group_association`) or with its subnet (`azurerm_subnet_network_security_group_association`).
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR028`](https://intentius.io/chant/lint-rules/audit-rules/#azr028) (extends) |
+
 ### TF400
 
 **KMS crypto key has no rotation period** (merge-worthy · guidance)
@@ -3696,7 +3762,7 @@ Add `versioning \{ enabled = true }` to the `google_storage_bucket`.
 
 **Cloud SQL instance without automated backups** (report-only · guidance)
 
-Set `settings.backup_configuration.enabled = true` on the `google_sql_database_instance`.
+Set `settings.backup_configuration.enabled = true` on the `google_sql_database_instance`. Read replicas (`master_instance_name` set) are not judged.
 
 | | |
 |---|---|
@@ -3706,7 +3772,7 @@ Set `settings.backup_configuration.enabled = true` on the `google_sql_database_i
 
 **Compute firewall source range is 0.0.0.0/0** (merge-worthy · guidance)
 
-Restrict `source_ranges` on the `google_compute_firewall` to known sources.
+Restrict `source_ranges` on the `google_compute_firewall` to known sources. Egress rules, deny rules and disabled rules are not judged.
 
 | | |
 |---|---|
@@ -3723,6 +3789,72 @@ Set `workload_identity_config \{ workload_pool = "\<project>.svc.id.goog" }` on 
 |---|---|
 | Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
 | Prior art | [chant `WGC202`](https://intentius.io/chant/lint-rules/audit-rules/#wgc202) (equivalent) |
+
+### TF407
+
+**Google Cloud grant to allUsers or allAuthenticatedUsers** (merge-worthy · guidance)
+
+Grant the role, ACL or dataset access to the principals that need it, not to `allUsers` or `allAuthenticatedUsers`. A grant that is public on purpose (a public website bucket) keeps a `# chant-ignore-block: TF407` above the block.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC102`](https://intentius.io/chant/lint-rules/audit-rules/#wgc102) (extends) |
+
+### TF408
+
+**Cloud Storage bucket or Cloud SQL instance without a customer-managed key** (report-only · guidance)
+
+Set `encryption \{ default_kms_key_name = ... }` on the `google_storage_bucket`, or `encryption_key_name` on the `google_sql_database_instance`, to a Cloud KMS key.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC101`](https://intentius.io/chant/lint-rules/audit-rules/#wgc101) (overlaps) |
+
+### TF409
+
+**GKE node pool with the cloud-platform scope on the default service account** (report-only · guidance)
+
+Set `node_config.service_account` on the `google_container_node_pool` to a dedicated service account with only the roles the nodes need, or narrow `node_config.oauth_scopes`.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC203`](https://intentius.io/chant/lint-rules/audit-rules/#wgc203) (overlaps) |
+
+### TF410
+
+**Organization Policy rule turns its constraint off** (merge-worthy · guidance)
+
+Remove the unconditional `enforce = "FALSE"` rule from the `google_org_policy_policy` `spec`, or give it a `condition` that scopes the exception.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC501`](https://intentius.io/chant/lint-rules/audit-rules/#wgc501) (overlaps) |
+
+### TF411
+
+**Organization Policy spec sets no rules** (report-only · guidance)
+
+Add `rules` to the `google_org_policy_policy` `spec`, or set `inherit_from_parent` or `reset` if that is the intent.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC502`](https://intentius.io/chant/lint-rules/audit-rules/#wgc502) (overlaps) |
+
+### TF412
+
+**Cloud Audit Logs config exempts members or logs nothing** (merge-worthy · guidance)
+
+Remove `exempted_members` from each `audit_log_config` of the `google_*_iam_audit_config`.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC503`](https://intentius.io/chant/lint-rules/audit-rules/#wgc503) (equivalent) |
 
 ## Terraform, converted from Checkov (checkov:)
 
@@ -4189,7 +4321,7 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 |---|---|---|---|
 | [Checkov](https://www.checkov.io/) | scanner | Apache-2.0 | 92 |
 | [KICS](https://docs.kics.io/) | scanner | Apache-2.0 | 56 |
-| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 43 |
+| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 55 |
 | [zizmor](https://docs.zizmor.sh/) | scanner | MIT | 38 |
 | [cfn_nag](https://github.com/stelligent/cfn_nag) | scanner | MIT | 20 |
 | [GitLab CI/CD YAML reference](https://docs.gitlab.com/ci/yaml/) | specification | CC-BY-SA-4.0 | 20 |

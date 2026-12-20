@@ -189,6 +189,21 @@ export interface TerraformShape extends Shape {
    * in a listed attribute as absent. Default off: an empty list is a value.
    */
   blocks?: string[];
+  /**
+   * Attributes the provider marks optional and computed: a plan shows one the
+   * configuration leaves unset as known only after apply, though it is unset.
+   * The plan face reads such a value as absent (then {@link Shape.defaults})
+   * when the plan's `configuration` sets no expression for it, and as unknown
+   * otherwise. The source face reads `.tf` files and is not affected.
+   */
+  computed?: string[];
+  /**
+   * Values a reference to another object's attribute cannot hold, per
+   * attribute: a service account's `email` is never the keyword `default`.
+   * Both Terraform faces apply it to a read the format knows is such a
+   * reference.
+   */
+  referenceExcludes?: Record<string, unknown[]>;
 }
 
 /** The catalog half of a Terraform rule in a rule set: what `chant audit` shows for it. */
@@ -227,6 +242,19 @@ export interface TerraformFace {
    */
   set?: RuleSet;
   catalog?: TerraformCatalog;
+  /**
+   * A gate this face adds to the description's `when`, over this face's
+   * attribute names. For a condition Terraform states more exactly than the
+   * template format does (a replica takes no backups of its own), so the
+   * template face keeps its behaviour.
+   */
+  when?: Condition;
+  /**
+   * Chant rules this face ports that are not faces of the description,
+   * because they stay hand-written in their own format (WGC101). The lineage
+   * credits them after the template faces' ids.
+   */
+  ports?: string[];
 }
 
 /** One rule, every format. */
@@ -269,10 +297,13 @@ export type Read =
   /**
    * Not evaluated. `why` is a sentence fragment naming the attribute.
    * `present` is true when the format knows the attribute is set to
-   * something (a CloudFormation intrinsic, a reference to a managed
-   * resource's attribute), so `exists` is settled even though the value is not.
+   * something non-empty (a CloudFormation intrinsic, a reference to a managed
+   * resource's attribute, a template with literal text), so `exists` and
+   * `is_not_empty` are settled even though the value is not. `excludes`
+   * lists values it is known not to be ({@link TerraformShape.referenceExcludes}),
+   * which settles `equals`, `not_equals`, `within` and `not_within` against them.
    */
-  | { kind: "unknown"; why: string; present?: boolean; tail?: string };
+  | { kind: "unknown"; why: string; present?: boolean; tail?: string; excludes?: unknown[] };
 
 /** A list attribute as a format read it: its elements, or why they cannot be listed. */
 export type ListRead = { kind: "elements"; elements: Scope[] } | { kind: "unknown"; why: string; tail?: string };
@@ -474,6 +505,14 @@ export function evaluate(cond: Condition, scope: Scope): Truth {
   if (read.kind === "unknown") {
     if (cond.op === "exists" && read.present) return TRUE;
     if (cond.op === "not_exists" && read.present) return FALSE;
+    if (cond.op === "is_not_empty" && read.present) return TRUE;
+    if (cond.op === "is_empty" && read.present) return FALSE;
+    const ex = read.excludes;
+    if (ex?.length) {
+      const excluded = (v: unknown) => ex.some((e) => deepEqual(e, v));
+      if ((cond.op === "equals" || cond.op === "within") && asList(cond.value).every(excluded)) return FALSE;
+      if ((cond.op === "not_equals" || cond.op === "not_within") && asList(cond.value).every(excluded)) return TRUE;
+    }
     return unknown([read.why], read.tail);
   }
   return applyOp(cond.op, read.kind === "value" ? read.value : undefined, cond.value) ? TRUE : FALSE;
@@ -482,10 +521,14 @@ export function evaluate(cond: Condition, scope: Scope): Truth {
 /** What one subject comes to. */
 export type Verdict = { state: "pass" } | { state: "fail" } | { state: "unknown"; why: string[]; tail?: string };
 
-/** Judge one subject: a finding when `when` holds and `require` does not. */
-export function judge(d: RuleDescription, scope: Scope): Verdict {
+/**
+ * Judge one subject: a finding when `when` holds and `require` does not.
+ * `faceWhen` is a face's own gate ({@link TerraformFace.when}), joined to `when`.
+ */
+export function judge(d: RuleDescription, scope: Scope, faceWhen?: Condition): Verdict {
   const when = d.when ? evaluate(d.when, scope) : TRUE;
-  const violation = both([when, negate(evaluate(d.require, scope))]);
+  const gate = faceWhen ? evaluate(faceWhen, scope) : TRUE;
+  const violation = both([when, gate, negate(evaluate(d.require, scope))]);
   if (violation.state === "true") return { state: "fail" };
   if (violation.state === "false") return { state: "pass" };
   return violation.tail === undefined
@@ -654,9 +697,10 @@ export function terraformFaceOf(d: RuleDescription, id: string): TerraformFace {
   return face;
 }
 
-/** The template faces' ids of a description: the chant rules a Terraform port credits. */
+/** The chant rules a Terraform port credits: the template faces' ids, then the face's {@link TerraformFace.ports}. */
 export function portedIds(d: RuleDescription): string[] {
-  return (["cloudformation", "arm", "kcc"] as const).flatMap((f) => (d.faces[f] ? [d.faces[f]!.id] : []));
+  const faces = (["cloudformation", "arm", "kcc"] as const).flatMap((f) => (d.faces[f] ? [d.faces[f]!.id] : []));
+  return [...faces, ...(d.faces.terraform?.ports ?? [])];
 }
 
 function names(c: Condition, out: Set<string>, lists: Set<string>): void {
@@ -678,18 +722,24 @@ export function validate(d: RuleDescription): void {
   const lists = new Set<string>();
   if (d.when) names(d.when, scalars, lists);
   names(d.require, scalars, lists);
+  const tfScalars = new Set<string>();
+  const tfLists = new Set<string>();
+  if (d.faces.terraform?.when) names(d.faces.terraform.when, tfScalars, tfLists);
   for (const [format, face] of Object.entries(d.faces) as Array<[string, TemplateFace | TerraformFace | undefined]>) {
     if (!face) continue;
+    const own = format === "terraform";
+    const faceScalars = own ? new Set([...scalars, ...tfScalars]) : scalars;
+    const faceLists = own ? new Set([...lists, ...tfLists]) : lists;
     for (const shape of face.resources) {
       const top = d.each ? shape.attrs[d.each] : undefined;
       if (d.each) {
         if (top === undefined || typeof top === "string") throw new Error(`rule description ${d.key}: ${format} ${shape.type} has no list path for "${d.each}"`);
       }
       const where: AttrMap = top && typeof top !== "string" ? top.attrs : shape.attrs;
-      for (const a of scalars) {
+      for (const a of faceScalars) {
         if (typeof where[a] !== "string") throw new Error(`rule description ${d.key}: ${format} ${shape.type} has no path for "${a}"`);
       }
-      for (const l of lists) {
+      for (const l of faceLists) {
         const p = where[l];
         if (p === undefined || typeof p === "string") throw new Error(`rule description ${d.key}: ${format} ${shape.type} has no list path for "${l}"`);
       }
