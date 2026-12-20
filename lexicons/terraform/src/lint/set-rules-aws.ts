@@ -56,6 +56,21 @@ export const awsSetRules: readonly SetRule[] = [
     },
   },
   {
+    id: "TF213",
+    set: "aws",
+    description: "Security group rule opens a port other than 80 or 443 to the internet",
+    level: "error",
+    ports: ["WAW049"],
+    catalog: {
+      tier: "merge-worthy",
+      category: "security",
+      title: "Security group rule opens a port other than 80 or 443 to the internet",
+      remediation: "Restrict the CIDR to the sources that need the port; only TCP or UDP port 80 or 443 is exempt.",
+      authority: [AWS_SEC],
+      relation: "overlaps",
+    },
+  },
+  {
     id: "TF214",
     set: "aws",
     description: "Cognito user pool client allows the implicit OAuth grant",

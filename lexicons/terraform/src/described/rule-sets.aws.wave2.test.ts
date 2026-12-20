@@ -48,6 +48,13 @@ const RULES: Row[] = [
     unknown: ["aws_s3_bucket.var"],
   },
   { id: "TF212", positive: ["error TF212/aws_ecs_task_definition.app"], notDetermined: ["info TF212/aws_ecs_task_definition.flag", "info TF212/aws_ecs_task_definition.local"], fail: ["aws_ecs_task_definition.app"], unknown: ["aws_ecs_task_definition.app"] },
+  {
+    id: "TF213",
+    positive: ["error TF213/aws_security_group.web", "error TF213/aws_security_group_rule.all", "error TF213/aws_vpc_security_group_ingress_rule.redis"],
+    notDetermined: ["info TF213/aws_vpc_security_group_ingress_rule.search"],
+    fail: ["aws_security_group.web"],
+    unknown: ["aws_vpc_security_group_ingress_rule.search"],
+  },
   { id: "TF214", positive: ["error TF214/aws_cognito_user_pool_client.implicit"], notDetermined: ["info TF214/aws_cognito_user_pool_client.var"], fail: ["aws_cognito_user_pool_client.implicit"], unknown: ["aws_cognito_user_pool_client.var"] },
   { id: "TF215", positive: ["warning TF215/aws_ecs_task_definition.app", "warning TF215/aws_ecs_task_definition.app"], notDetermined: ["info TF215/aws_ecs_task_definition.var"], fail: ["aws_ecs_task_definition.app"], unknown: ["aws_ecs_task_definition.var"] },
   { id: "TF216", positive: ["warning TF216/aws_cloudfront_distribution.open"], notDetermined: ["info TF216/aws_cloudfront_distribution.var"], fail: ["aws_cloudfront_distribution.open"], unknown: ["aws_cloudfront_distribution.guarded"] },
@@ -261,5 +268,43 @@ describe("TF212 and TF220 name the container", () => {
   test("TF220", async () => {
     const [d] = checkOf("TF220").check(await load("TF220", "positive"));
     expect(d!.message).toContain('container "sidecar" has no `logConfiguration`');
+  });
+});
+
+describe("TF213 exempts exactly port 80 or 443", () => {
+  test("the message names what is open; the 443 rule beside it is silent", async () => {
+    const d = checkOf("TF213").check(await load("TF213", "positive"));
+    expect(d.map((x) => x.message.replace(/ Only TCP.*/, ""))).toEqual([
+      '"aws_security_group.web" ingress rule 2 allows ingress from 0.0.0.0/0 on tcp port 8080.',
+      '"aws_security_group_rule.all" allows ingress from 0.0.0.0/0 on every port (protocol -1).',
+      '"aws_vpc_security_group_ingress_rule.redis" allows ingress from ::/0 on tcp port 6379.',
+    ]);
+  });
+
+  test("a range that holds 443 is not exempt", async () => {
+    const d = checkOf("TF213").check(
+      await inline(`
+resource "aws_security_group_rule" "range" {
+  type              = "ingress"
+  security_group_id = "sg-0a1b2c3d4e5f60718"
+  from_port         = 80
+  to_port           = 443
+  protocol          = "tcp"
+  cidr_blocks       = ["0.0.0.0/0"]
+}
+`),
+    );
+    expect(d.map((x) => x.message)).toEqual([expect.stringContaining("on tcp ports 80-443")]);
+  });
+
+  test("plan: a known private CIDR settles a rule whose ports are unknown", async () => {
+    const plan = {
+      format_version: "1.2",
+      planned_values: {},
+      resource_changes: [
+        { address: "aws_vpc_security_group_ingress_rule.p", mode: "managed", type: "aws_vpc_security_group_ingress_rule", name: "p", change: { actions: ["create"], before: null, after: { ip_protocol: "tcp", cidr_ipv4: "10.0.0.0/8" }, after_unknown: { from_port: true, to_port: true } } },
+      ],
+    };
+    expect(await checkPlan(planOf("TF213"), plan)).toEqual({ denials: [], warnings: [] });
   });
 });

@@ -230,3 +230,109 @@ export const TF211 = policy("TF211", (plan: TerraformPlan) => {
   }
   return out;
 });
+
+// ── TF213: a security group rule opens a port other than 80 or 443 to the internet ──
+
+type Answer<T> = { state: "yes"; value: T } | { state: "no" } | { state: "unknown"; why: string[] };
+const NO_ANSWER = { state: "no" } as const;
+type Step = string | number;
+
+function showSteps(steps: readonly Step[]): string {
+  return steps.map((s, i) => (typeof s === "number" ? `[${s}]` : i === 0 ? s : `.${s}`)).join("");
+}
+
+function readAt(r: ResourceChange, steps: readonly Step[]): { known: true; value: unknown } | { known: false; why: string } {
+  if (!r.isKnown(steps)) return { known: false, why: `\`${showSteps(steps)}\` is known only after apply` };
+  let at: unknown = (r.raw.change as Json | undefined)?.after;
+  for (const step of steps) {
+    if (at === null || typeof at !== "object") return { known: true, value: undefined };
+    at = (at as Record<string | number, unknown>)[step];
+  }
+  return { known: true, value: at };
+}
+
+function planOpenCidr(r: ResourceChange, base: readonly Step[], names: readonly string[]): Answer<string> {
+  const why: string[] = [];
+  for (const name of names) {
+    const v = readAt(r, [...base, name]);
+    if (!v.known) {
+      why.push(v.why);
+      continue;
+    }
+    for (const item of Array.isArray(v.value) ? v.value : [v.value]) {
+      if (typeof item === "string" && (item.trim() === "0.0.0.0/0" || item.trim() === "::/0")) return { state: "yes", value: item.trim() };
+    }
+  }
+  return why.length > 0 ? { state: "unknown", why } : NO_ANSWER;
+}
+
+function planPort(r: ResourceChange, steps: readonly Step[]): Answer<number> {
+  const v = readAt(r, steps);
+  if (!v.known) return { state: "unknown", why: [v.why] };
+  const n = typeof v.value === "number" ? v.value : typeof v.value === "string" ? Number(v.value.trim()) : NaN;
+  return Number.isInteger(n) ? { state: "yes", value: n } : { state: "unknown", why: [`\`${showSteps(steps)}\` is not set`] };
+}
+
+function planExposure(r: ResourceChange, base: readonly Step[], protocolName: string): Answer<string> {
+  const p = readAt(r, [...base, protocolName]);
+  if (!p.known) return { state: "unknown", why: [p.why] };
+  const protocol = p.value === null || p.value === undefined || p.value === "" ? "tcp" : String(p.value).trim().toLowerCase();
+  if (protocol === "-1" || protocol === "all") return { state: "yes", value: "every port (protocol -1)" };
+  if (["icmp", "icmpv6", "1", "58"].includes(protocol)) return NO_ANSWER;
+  if (!["tcp", "udp", "6", "17"].includes(protocol)) return { state: "yes", value: `protocol ${protocol}` };
+  const from = planPort(r, [...base, "from_port"]);
+  const to = planPort(r, [...base, "to_port"]);
+  if (from.state !== "yes" || to.state !== "yes") {
+    return { state: "unknown", why: [...(from.state === "unknown" ? from.why : []), ...(to.state === "unknown" ? to.why : [])] };
+  }
+  if (from.value === to.value && (from.value === 80 || from.value === 443)) return NO_ANSWER;
+  return { state: "yes", value: from.value === to.value ? `${protocol} port ${from.value}` : `${protocol} ports ${from.value}-${to.value}` };
+}
+
+type IngressVerdict = { state: "open"; cidr: string; reach: string } | { state: "closed" } | { state: "unknown"; why: string[] };
+
+function judgeIngress(ingress: Answer<true>, cidr: Answer<string>, reach: Answer<string>): IngressVerdict {
+  if (ingress.state === "no" || cidr.state === "no" || reach.state === "no") return { state: "closed" };
+  const why = [ingress, cidr, reach].flatMap((a) => (a.state === "unknown" ? a.why : []));
+  if (why.length > 0) return { state: "unknown", why };
+  if (cidr.state !== "yes" || reach.state !== "yes") return { state: "closed" };
+  return { state: "open", cidr: cidr.value, reach: reach.value };
+}
+
+const IS_INGRESS: Answer<true> = { state: "yes", value: true };
+
+/** TF213, the port of WAW049: an ingress rule from 0.0.0.0/0 or ::/0 on anything but TCP or UDP port 80 or 443. */
+export const TF213 = policy("TF213", (plan: TerraformPlan) => {
+  const out: PlanFinding[] = [];
+  const report = (r: ResourceChange, where: string, v: IngressVerdict) => {
+    const subject = where === "" ? r.address : `${r.address} ${where}`;
+    if (v.state === "open") {
+      out.push(deny(`${subject} allows ingress from ${v.cidr} on ${v.reach}. Only TCP or UDP port 80 or 443 should be open to the internet; restrict the CIDR to the sources that need it.`, r));
+    } else if (v.state === "unknown") {
+      out.push(deny(`Not determined at plan time: ${subject}: ${v.why.join("; ")}, so TF213 cannot tell whether it opens a port other than 80 or 443 to 0.0.0.0/0 or ::/0. Make the value known at plan time.`, r));
+    }
+  };
+  for (const r of plan.resources("aws_security_group")) {
+    const change = r.raw.change as Json | undefined;
+    const unknownMarks = (change?.after_unknown as Json | undefined)?.ingress;
+    if (unknownMarks === true) {
+      report(r, "", { state: "unknown", why: ["`ingress` is known only after apply"] });
+      continue;
+    }
+    const after = (change?.after as Json | undefined)?.ingress;
+    const length = Math.max(Array.isArray(after) ? after.length : 0, Array.isArray(unknownMarks) ? unknownMarks.length : 0);
+    for (let i = 0; i < length; i++) {
+      const base = ["ingress", i];
+      report(r, `ingress rule ${i + 1}`, judgeIngress(IS_INGRESS, planOpenCidr(r, base, ["cidr_blocks", "ipv6_cidr_blocks"]), planExposure(r, base, "protocol")));
+    }
+  }
+  for (const r of plan.resources("aws_security_group_rule")) {
+    const t = readAt(r, ["type"]);
+    const ingress: Answer<true> = !t.known ? { state: "unknown", why: [t.why] } : String(t.value ?? "").trim().toLowerCase() === "ingress" ? IS_INGRESS : NO_ANSWER;
+    report(r, "", judgeIngress(ingress, planOpenCidr(r, [], ["cidr_blocks", "ipv6_cidr_blocks"]), planExposure(r, [], "protocol")));
+  }
+  for (const r of plan.resources("aws_vpc_security_group_ingress_rule")) {
+    report(r, "", judgeIngress(IS_INGRESS, planOpenCidr(r, [], ["cidr_ipv4", "cidr_ipv6"]), planExposure(r, [], "ip_protocol")));
+  }
+  return out;
+});

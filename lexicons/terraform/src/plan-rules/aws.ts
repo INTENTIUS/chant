@@ -35,4 +35,4 @@ export const TF219 = terraformPlanRule(albAccessLogsTerraform, "TF219");
 export const TF221 = terraformPlanRule(logGroupRetentionTerraform, "TF221");
 export const TF222 = terraformPlanRule(cloudtrailLogging, "TF222");
 export const TF223 = terraformPlanRule(rdsDeletionProtection, "TF223");
-export { TF211, TF212, TF220 } from "./aws-hand-written";
+export { TF211, TF212, TF213, TF220 } from "./aws-hand-written";
