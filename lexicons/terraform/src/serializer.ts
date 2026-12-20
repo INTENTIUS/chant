@@ -14,11 +14,13 @@ import type { Declarable, Serializer } from "@intentius/chant";
  * `name` and `rulePrefix` are the two members the `Serializer` contract
  * requires, and both are load-bearing: `name` is the key `build()` files this
  * lexicon's output under, and `rulePrefix` is what every `TF*` id is checked
- * against.
+ * against. `checkov:` is the prefix of the rules converted from Checkov's
+ * policies (#5679), which keep Checkov's id after it.
  */
 export const terraformSerializer: Serializer = {
   name: "terraform",
   rulePrefix: "TF",
+  extraRulePrefixes: ["checkov:"],
 
   serialize(_entities: Map<string, Declarable>): string {
     return "";

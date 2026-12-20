@@ -72,6 +72,11 @@ describe("scanSuppressions: directive forms", () => {
     expect(directives?.[0].ids).toEqual(new Set(["TF001"]));
   });
 
+  test("a converted rule's id keeps its colon and the tool's name in lower case", () => {
+    const scan = scanSuppressions("main.tf", `# chant-ignore checkov:CKV2_AWS_34, Checkov:ckv2_gcp_3 TF010\nvariable "x" {\n  type = string\n}\n`);
+    expect(scan.byAnchorLine.get(2)?.[0].ids).toEqual(new Set(["checkov:CKV2_AWS_34", "checkov:CKV2_GCP_3", "TF010"]));
+  });
+
   test('"all" is the wildcard', () => {
     const scan = scanSuppressions("main.tf", `# chant-ignore: all\nvariable "x" {\n  type = string\n}\n`);
     expect(scan.byAnchorLine.get(2)?.[0].ids).toBe("all");
