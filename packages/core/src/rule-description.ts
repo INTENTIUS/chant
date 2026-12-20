@@ -116,6 +116,13 @@ export interface Shape {
   defaults?: Record<string, unknown>;
   /** Attributes whose expression value reads as absent rather than unknown, where the hand-written rule did that. */
   expressionAsAbsent?: string[];
+  /**
+   * An expression met on the way to an attribute (`properties` itself, an
+   * intermediate object) reads as absent rather than unknown, as a property
+   * access on a string does in JavaScript. The hand-written ARM rules read
+   * this way. The attribute's own expression value is still unknown.
+   */
+  expressionContainersAsAbsent?: boolean;
 }
 
 /** What a finding says. A template replaces `{name}` (the entity's name) and `{index}` (1-based element number). */
@@ -128,6 +135,8 @@ export interface MessageArgs {
   index?: number;
   /** The value an attribute read as on the subject, `undefined` when absent or unknown. */
   value(attr: string): unknown;
+  /** Whether the attribute is set to something, known or not: a value, or an expression the format does not evaluate. */
+  present?(attr: string): boolean;
 }
 
 interface FaceBase {
@@ -449,6 +458,10 @@ export function messageArgs(name: string, scope: Scope, index?: number): Message
       const r = scope.read(attr);
       return r.kind === "value" ? r.value : undefined;
     },
+    present(attr: string) {
+      const r = scope.read(attr);
+      return r.kind === "value" || (r.kind === "unknown" && r.present === true);
+    },
   };
 }
 
@@ -461,11 +474,11 @@ export function messageArgs(name: string, scope: Scope, index?: number): Message
  * unknown, and present. Only `undefined` is absent: a JSON `null` is a value,
  * as it is to the hand-written rules.
  */
-export function jsonScope(root: unknown, shape: Pick<Shape, "attrs" | "defaults" | "expressionAsAbsent">, isExpression: (v: unknown) => boolean): Scope {
+export function jsonScope(root: unknown, shape: Pick<Shape, "attrs" | "defaults" | "expressionAsAbsent" | "expressionContainersAsAbsent">, isExpression: (v: unknown) => boolean): Scope {
   const walk = (path: Path): Read => {
     let at: unknown = root;
     for (const step of path.split(".")) {
-      if (isExpression(at)) return { kind: "unknown", why: `\`${path}\` is an expression`, present: true };
+      if (isExpression(at)) return shape.expressionContainersAsAbsent ? { kind: "absent" } : { kind: "unknown", why: `\`${path}\` is an expression`, present: true };
       if (at === null || typeof at !== "object" || Array.isArray(at)) return { kind: "absent" };
       at = (at as Record<string, unknown>)[step];
     }
