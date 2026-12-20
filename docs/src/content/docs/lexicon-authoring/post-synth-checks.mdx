@@ -616,6 +616,91 @@ network, the sweep runs as a scheduled workflow
 (`.github/workflows/prior-art-sweep.yml`) rather than as a test, and it only
 ever reports. No lineage file is edited for you.
 
+## One rule for several formats: rule descriptions
+
+A rule that checks one resource's attributes, such as "an RDS instance is not
+publicly accessible", can be written once as a rule description. Each format
+then builds its check from it, the Terraform plan included. The descriptions
+live in `packages/core/src/rule-description/<cloud>/`, the types and the
+evaluator in `packages/core/src/rule-description.ts`.
+`packages/core/src/rule-description/aws/kms-key-rotation.ts` is a full example.
+
+| Field | Holds |
+|---|---|
+| `when`, `require` | Conditions over named attributes. A resource fails when `when` holds and `require` does not. |
+| `each` | Optional. A list attribute whose elements are judged one by one; a message can use `{index}`. |
+| `types` | How a Terraform source value converts, such as `bool` for a `"true"` string. |
+| `faces` | One entry per format with the rule's id, level and message, and the resource types and attribute paths in that format. |
+
+Operators take Checkov's names, such as `equals`, `not_within` or
+`greater_than`, plus `truthy` and `falsy`. `all`, `any` and `not` combine
+them; `some`, `every` and `none` range over a nested list. A path is a dotted
+string, `{ list, attrs }` for a nested list, or `{ self: true, attrs }` when
+the resource itself is the subject.
+
+A value the check cannot read, such as a CloudFormation `Ref`, a
+`var.` reference or a plan value known only after apply, is unknown. The
+operators use three-valued logic, so a known fact still settles the answer:
+`any(unknown, true)` holds. What an unknown verdict does depends on the face:
+
+| Face | Unknown verdict |
+|---|---|
+| CloudFormation, ARM, Config Connector | `unknown: "pass"` skips the resource, `"fail"` reports it |
+| Terraform source | an `info` diagnostic, `Not determined: "<address>" <why>. <notDetermined>` |
+| Terraform plan | a finding at the rule's level: `error` denies, `warning` warns |
+
+Each rule file stays a short module that keeps its literal `id` and
+`description` (the docs scanner reads them) and calls a builder:
+
+| Format | Builder |
+|---|---|
+| CloudFormation | `cloudFormationCheck(d, id)` in `lexicons/aws/src/lint/described.ts` |
+| ARM | `armCheck(d, id)` in `lexicons/azure/src/lint/described.ts` |
+| Config Connector | `configConnectorCheck(d, id)` in `lexicons/gcp/src/lint/described.ts` |
+| Terraform source | `terraformSourceCheck(d, id, hooks?)` in `lexicons/terraform/src/described/source.ts` |
+| Terraform plan | `terraformPlanRule(d, id)` in `lexicons/terraform/src/described/plan.ts` |
+
+A builder throws at load if the description has no face with that id, or if
+the face misses a path for an attribute a condition names. A Terraform
+attribute whose absence the parse cannot settle takes an `absent` entry on
+its shape; a `defaults` entry replaces an absence with the provider default.
+`terraformSourceCheck` accepts an `absent` hook for an absence that needs
+the rest of the module to settle, as TF036 does with
+`aws_ebs_encryption_by_default`.
+
+To move an existing rule:
+
+1. Write the description with the rule's current messages, and add it to its
+   cloud's list in `packages/core/src/rule-description/<cloud>.ts`.
+2. Replace the rule's body with the builder. Keep the exported names its tests
+   import.
+3. Run the rule's existing tests unchanged. If they fail, the rule's output
+   changed; keep it hand-written.
+
+To port it to Terraform, add a `terraform` face with `set: "<cloud>"` and a
+`catalog` entry, then:
+
+1. Take the next free id in the cloud's block: aws TF200–TF299, azure
+   TF300–TF399, gcp TF400–TF499. TF048–TF099 are for hand-written Terraform
+   rules. Rules converted from Checkov keep their `checkov:` id.
+2. Add `lexicons/terraform/src/lint/post-synth/tfNNN.ts` with `auditOptIn:
+   true` and `ruleSet`, copying `tf200.ts`, and run `npm run generate:barrels`.
+3. Export the plan rule from `lexicons/terraform/src/plan-rules/<cloud>.ts`.
+4. Add `positive.tf`, `negative.tf` and `not-determined.tf` under
+   `fixtures/TFNNN/`, `pass.json`, `fail.json` and `unknown.json` under
+   `src/__fixtures__/plan-rules/TFNNN/`, and a row in
+   `lexicons/terraform/src/described/rule-sets.test.ts`.
+5. Add a `## TFNNN` section to `lexicons/terraform/docs/pages/lint-rules.mdx`
+   and regenerate the audit rules page (`npx tsx --conditions=@intentius/chant-source
+   scripts/generate-audit-rules-doc.ts`).
+
+The catalog entry, with a `chant` lineage credit to the ported rule, is built
+from the face in `lexicons/terraform/src/lint/rule-sets.ts`. Set rules are kept
+out of `terraformAuditCatalog`, so `recommended` and `all` do not change. A
+project turns a set on with `lint.presets.terraform: "aws"` (recommended plus
+the set) or `"aws+gcp"`, and over a plan with
+`export * from "@intentius/chant-lexicon-terraform/plan-rules/aws"`.
+
 ## Target Count
 
 A mature lexicon should have at least 15 post-synth checks covering all four

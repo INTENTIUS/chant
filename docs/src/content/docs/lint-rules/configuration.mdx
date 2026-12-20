@@ -72,6 +72,12 @@ serializer name), and the value is a preset name that lexicon's
 that ships presets, falls back to `"recommended"`, a curated subset, as
 tflint does.
 
+Names joined with `+` select the union of those presets. The terraform
+lexicon ships rule sets this way: `aws`, `azure` and `gcp` are each
+`recommended` plus that cloud's set, so `{ terraform: "aws+gcp" }` runs
+both sets. `chant audit` reads the same setting and runs the named sets'
+rules, which it otherwise leaves out.
+
 A rule the active preset excludes differs from `rules: { ID: "off" }`.
 It never runs the severity-override pass in the first place, so it is
 counted separately. `chant build` reports "N post-synth finding(s) not
