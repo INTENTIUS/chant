@@ -89,7 +89,14 @@ export type Op =
   | "number_of_words_equals"
   | "number_of_words_not_equals"
   | "truthy"
-  | "falsy";
+  | "falsy"
+  | "is_type";
+
+/**
+ * A value's JSON type, for `is_type`: `map` is an object that is not a list.
+ * An expression the format does not evaluate is unknown, absent is no type.
+ */
+export type ValueType = "string" | "number" | "boolean" | "null" | "list" | "map";
 
 /**
  * The condition tree. A leaf reads one logical attribute. `some`, `every`
@@ -118,6 +125,14 @@ export type Path = string;
 export interface ListPath {
   list: Path;
   attrs: AttrMap;
+  /** A lone object where the list is expected counts as a one-element list (an IAM `Statement`). Default off: it is no list. */
+  single?: boolean;
+  /** Only elements that are objects (a map or a list, as JavaScript's `typeof` has it) are elements; others are skipped. */
+  objects?: boolean;
+  /** As {@link Shape.expressionAsAbsent}, for the attributes of one element. */
+  expressionAsAbsent?: string[];
+  /** As {@link Shape.expressionContainersAsAbsent}, for one element: an element that is itself an expression reads as an empty object. */
+  expressionContainersAsAbsent?: boolean;
 }
 
 /** The resource itself as the one element of a list attribute (a standalone rule resource beside an inline list). */
@@ -144,6 +159,13 @@ export interface Shape {
    * this way. The attribute's own expression value is still unknown.
    */
   expressionContainersAsAbsent?: boolean;
+  /**
+   * Paths that hold a JSON document, as an object or as JSON text (a
+   * CloudFormation policy `Content`). Text there is parsed before the read goes
+   * on; text that does not parse reads as absent. Values inside parsed text are
+   * data, never expressions. Read by the template faces.
+   */
+  jsonText?: Path[];
 }
 
 /** What a finding says. A template replaces `{name}` (the entity's name), `{type}` (its resource type, in a template format) and `{index}` (1-based element number). */
@@ -183,6 +205,19 @@ export interface TemplateFace extends FaceBase {
   unknown: "pass" | "fail";
   /** Config Connector: skip a manifest with no `spec` (every hand-written WGC rule that reads `spec` does). Default true for kcc. */
   requireSpec?: boolean;
+  /**
+   * A finding's level by subject: the first entry whose `when` holds gives it,
+   * else {@link FaceBase.level}. For a rule whose level depends on the value
+   * (a deprecated runtime is an error, one nearing end of life a warning).
+   */
+  levels?: Array<{ when: Condition; level: Level }>;
+  /**
+   * The level on the strict full/production tier, where the build's
+   * environment names it (`prod`, `production`, `full`); {@link FaceBase.level}
+   * applies elsewhere. Read by the CloudFormation builder, whose lexicon has
+   * the tier seam.
+   */
+  fullTierLevel?: Level;
 }
 
 /** One Terraform resource shape of a rule. */
@@ -286,14 +321,28 @@ export interface RuleDescription {
    * Judge each element of this logical list attribute as its own subject (one
    * finding per element). `when` and `require` then read the element's
    * attribute names.
+   *
+   * A list of names walks lists inside lists, outer first: `["containers",
+   * "environment"]` judges every environment entry of every container. An
+   * element reads an attribute its own list does not name from the enclosing
+   * element, so a message can name the container. An inner list that is an
+   * expression is one unknown subject. Template faces only.
    */
-  each?: string;
+  each?: string | string[];
   faces: {
     cloudformation?: TemplateFace;
     arm?: TemplateFace;
     kcc?: TemplateFace;
     terraform?: TerraformFace;
   };
+  /**
+   * Further findings of the same rule, for a rule that reports more than one
+   * kind of finding on a resource (a missing block, else each flag of it that
+   * is off). Each part is a description of its own whose template faces carry
+   * this rule's ids; a template face judges each resource by this description,
+   * then by each part in order. Template faces only.
+   */
+  parts?: RuleDescription[];
 }
 
 /** Check a description ({@link validate}) and return it, so a description file reads as data with its type checked. */
@@ -326,6 +375,8 @@ export type ListRead = { kind: "elements"; elements: Scope[] } | { kind: "unknow
 export interface Scope {
   read(attr: string): Read;
   list(attr: string): ListRead;
+  /** Whether this scope names the attribute; a nested `each` reads the rest from the enclosing element. */
+  has?(attr: string): boolean;
 }
 
 export type Truth = { state: "true" } | { state: "false" } | { state: "unknown"; why: string[]; tail?: string };
@@ -463,7 +514,17 @@ export function applyOp(op: Op, actual: unknown, expected: unknown): boolean {
       return Boolean(actual);
     case "falsy":
       return !actual;
+    case "is_type":
+      return actual !== undefined && asList(expected).includes(typeOf(actual));
   }
+}
+
+function typeOf(v: unknown): ValueType | undefined {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "list";
+  const t = typeof v;
+  if (t === "string" || t === "number" || t === "boolean") return t;
+  return t === "object" ? "map" : undefined;
 }
 
 function contains(actual: unknown, expected: unknown): boolean {
@@ -569,23 +630,44 @@ export interface Subject {
   scope: Scope;
   /** 1-based element number for a per-element rule. */
   index?: number;
+  /** A nested `each`: an inner list that could not be listed, judged as unknown. */
+  unknown?: { why: string; tail?: string };
 }
 
 /** The subjects of one resource: itself, or the elements of `d.each` (or why they cannot be listed). */
 export function subjectsOf(d: RuleDescription, resource: Scope): { kind: "subjects"; subjects: Subject[] } | { kind: "unknown"; why: string; tail?: string } {
   if (!d.each) return { kind: "subjects", subjects: [{ scope: resource }] };
-  const listed = resource.list(d.each);
+  const [first, ...inner] = typeof d.each === "string" ? [d.each] : d.each;
+  const listed = resource.list(first!);
   if (listed.kind === "unknown") return listed;
-  return { kind: "subjects", subjects: listed.elements.map((scope, i) => ({ scope, index: i + 1 })) };
+  let level: Subject[] = listed.elements.map((scope, i) => ({ scope, index: i + 1 }));
+  for (const name of inner) {
+    level = level.flatMap((outer): Subject[] => {
+      if (outer.unknown) return [outer];
+      const l = outer.scope.list(name);
+      if (l.kind === "unknown") return [{ scope: outer.scope, unknown: l.tail === undefined ? { why: l.why } : { why: l.why, tail: l.tail } }];
+      return l.elements.map((scope, i) => ({ scope: enclosed(scope, outer.scope), index: i + 1 }));
+    });
+  }
+  return { kind: "subjects", subjects: level };
+}
+
+/** An element's scope that reads an attribute it does not name from the enclosing element. */
+function enclosed(inner: Scope, outer: Scope): Scope {
+  const at = (attr: string) => (inner.has?.(attr) === false ? outer : inner);
+  return {
+    read: (attr) => at(attr).read(attr),
+    list: (attr) => at(attr).list(attr),
+    has: (attr) => inner.has?.(attr) !== false || outer.has?.(attr) === true,
+  };
 }
 
 /** Render a message for a subject. */
 export function renderMessage(m: Message, args: MessageArgs): string {
   if (typeof m === "function") return m(args);
-  return m
-    .replace(/\{name\}/g, args.name)
-    .replace(/\{type\}/g, args.type ?? "")
-    .replace(/\{index\}/g, args.index === undefined ? "" : String(args.index));
+  // One pass with a function: a name is put in as written, so `$&` or `{type}` in it is not read as a pattern.
+  const values: Record<string, string> = { name: args.name, type: args.type ?? "", index: args.index === undefined ? "" : String(args.index) };
+  return m.replace(/\{(name|type|index)\}/g, (_all, key: string) => values[key]!);
 }
 
 /** `MessageArgs` over a scope. */
@@ -614,20 +696,41 @@ export function messageArgs(name: string, scope: Scope, index?: number, type?: s
  * unknown, and present. Only `undefined` is absent: a JSON `null` is a value,
  * as it is to the hand-written rules.
  */
-export function jsonScope(root: unknown, shape: Pick<Shape, "attrs" | "defaults" | "expressionAsAbsent" | "expressionContainersAsAbsent">, isExpression: (v: unknown) => boolean): Scope {
-  const walk = (path: Path): Read => {
-    const why = path === "" ? "the value is an expression" : `\`${path}\` is an expression`;
+export function jsonScope(root: unknown, shape: Pick<Shape, "attrs" | "defaults" | "expressionAsAbsent" | "expressionContainersAsAbsent" | "jsonText">, isExpression: (v: unknown) => boolean): Scope {
+  /** Read a path; `text` is true once the read has gone through parsed JSON text, where nothing is an expression. */
+  const walkText = (path: Path): Read & { text?: boolean } => {
     let at: unknown = root;
-    for (const step of path === "" ? [] : path.split(".")) {
-      if (isExpression(at)) return shape.expressionContainersAsAbsent ? { kind: "absent" } : { kind: "unknown", why, present: true };
+    let text = false;
+    const expr = (v: unknown) => !text && isExpression(v);
+    const why = path === "" ? "the value is an expression" : `\`${path}\` is an expression`;
+    const steps = path === "" ? [] : path.split(".");
+    for (let i = 0; i <= steps.length; i++) {
+      if (i > 0 && typeof at === "string" && shape.jsonText?.includes(steps.slice(0, i).join("."))) {
+        try {
+          at = JSON.parse(at);
+        } catch {
+          return { kind: "absent" };
+        }
+        text = true;
+      }
+      if (i === steps.length) break;
+      if (expr(at)) return shape.expressionContainersAsAbsent ? { kind: "absent" } : { kind: "unknown", why, present: true };
       if (at === null || typeof at !== "object" || Array.isArray(at)) return { kind: "absent" };
-      at = (at as Record<string, unknown>)[step];
+      at = (at as Record<string, unknown>)[steps[i]!];
     }
     if (at === undefined) return { kind: "absent" };
-    if (isExpression(at)) return { kind: "unknown", why, present: true };
-    return { kind: "value", value: at };
+    if (expr(at)) return { kind: "unknown", why, present: true };
+    return text ? { kind: "value", value: at, text } : { kind: "value", value: at };
+  };
+  const walk = (path: Path): Read => {
+    const r = walkText(path);
+    if (r.kind !== "value" || !r.text) return r;
+    return { kind: "value", value: r.value };
   };
   return {
+    has(attr) {
+      return attr in shape.attrs;
+    },
     read(attr) {
       const where = shape.attrs[attr];
       if (where === undefined) throw new Error(`rule description: no path for attribute "${attr}" on this shape`);
@@ -640,10 +743,14 @@ export function jsonScope(root: unknown, shape: Pick<Shape, "attrs" | "defaults"
       const where = shape.attrs[attr];
       if (where === undefined || typeof where === "string") throw new Error(`rule description: "${attr}" is not a list attribute on this shape`);
       if ("self" in where) return { kind: "elements", elements: [jsonScope(root, { attrs: where.attrs, defaults: shape.defaults }, isExpression)] };
-      const r = walk(where.list);
+      const r = walkText(where.list);
       if (r.kind === "unknown") return { kind: "unknown", why: r.why };
-      if (r.kind === "absent" || !Array.isArray(r.value)) return { kind: "elements", elements: [] };
-      return { kind: "elements", elements: r.value.map((item) => jsonScope(item, { attrs: where.attrs }, isExpression)) };
+      if (r.kind === "absent") return { kind: "elements", elements: [] };
+      const listed = Array.isArray(r.value) ? r.value : where.single && r.value !== null && typeof r.value === "object" ? [r.value] : [];
+      const items = where.objects ? listed.filter((item) => item !== null && typeof item === "object") : listed;
+      const inner = r.text ? () => false : isExpression;
+      const { attrs, expressionAsAbsent, expressionContainersAsAbsent } = where;
+      return { kind: "elements", elements: items.map((item) => jsonScope(item, { attrs, expressionAsAbsent, expressionContainersAsAbsent }, inner)) };
     },
   };
 }
@@ -682,28 +789,44 @@ export function runTemplateFace(
   isExpression: (v: unknown) => boolean,
 ): TemplateFinding[] {
   const out: TemplateFinding[] = [];
-  const byType = new Map(face.resources.map((s) => [s.type, s]));
+  const rules = [{ d, face }, ...(d.parts ?? []).map((p) => ({ d: p, face: partFace(p, face.id) }))];
+  const byType = rules.map((r) => new Map(r.face.resources.map((s) => [s.type, s])));
   for (const res of resources) {
-    const shape = byType.get(res.type);
-    if (!shape) continue;
-    const scope = jsonScope(res.root, shape, isExpression);
-    const subjects = subjectsOf(d, scope);
-    if (subjects.kind === "unknown") {
-      if (face.unknown === "fail") out.push(templateFinding(face, res.name, scope, undefined, res.type));
-      continue;
-    }
-    for (const s of subjects.subjects) {
-      const v = judge(d, s.scope);
-      if (v.state === "fail" || (v.state === "unknown" && face.unknown === "fail")) {
-        out.push(templateFinding(face, res.name, s.scope, s.index, res.type));
-      }
+    rules.forEach((r, i) => {
+      const shape = byType[i]!.get(res.type);
+      if (shape) out.push(...judgeResource(r.d, r.face, shape, res, isExpression));
+    });
+  }
+  return out;
+}
+
+/** A part's template face for the rule id `id`. */
+function partFace(p: RuleDescription, id: string): TemplateFace {
+  const face = (["cloudformation", "arm", "kcc"] as const).map((f) => p.faces[f]).find((f) => f?.id === id);
+  if (!face) throw new Error(`rule description ${p.key}: a part has no template face ${id}`);
+  return face;
+}
+
+function judgeResource(d: RuleDescription, face: TemplateFace, shape: Shape, res: TemplateResource, isExpression: (v: unknown) => boolean): TemplateFinding[] {
+  const out: TemplateFinding[] = [];
+  const scope = jsonScope(res.root, shape, isExpression);
+  const subjects = subjectsOf(d, scope);
+  if (subjects.kind === "unknown") {
+    if (face.unknown === "fail") out.push(templateFinding(face, res.name, scope, undefined, res.type));
+    return out;
+  }
+  for (const s of subjects.subjects) {
+    const v = s.unknown ? { state: "unknown" as const } : judge(d, s.scope);
+    if (v.state === "fail" || (v.state === "unknown" && face.unknown === "fail")) {
+      out.push(templateFinding(face, res.name, s.scope, s.index, res.type));
     }
   }
   return out;
 }
 
 function templateFinding(face: TemplateFace, name: string, scope: Scope, index?: number, type?: string): TemplateFinding {
-  return { checkId: face.id, severity: face.level, message: renderMessage(face.message, messageArgs(name, scope, index, type)), entity: name };
+  const level = face.levels?.find((l) => evaluate(l.when, scope).state === "true")?.level ?? face.level;
+  return { checkId: face.id, severity: level, message: renderMessage(face.message, messageArgs(name, scope, index, type)), entity: name };
 }
 
 // ── Faces, sets and checks on a description ─────────────────────────
@@ -751,6 +874,17 @@ export function validate(d: RuleDescription): void {
   const lists = new Set<string>();
   if (d.when) names(d.when, scalars, lists);
   names(d.require, scalars, lists);
+  if (Array.isArray(d.each) && d.faces.terraform) throw new Error(`rule description ${d.key}: a nested each is for template faces; the terraform face cannot read it`);
+  if (d.parts?.length && d.faces.terraform) throw new Error(`rule description ${d.key}: parts are for template faces; the terraform face cannot read them`);
+  for (const p of d.parts ?? []) {
+    for (const f of ["cloudformation", "arm", "kcc"] as const) {
+      if (d.faces[f] && p.faces[f]?.id !== d.faces[f]!.id) throw new Error(`rule description ${d.key}: part ${p.key} has no ${f} face ${d.faces[f]!.id}`);
+    }
+    validate(p);
+  }
+  for (const face of Object.values(d.faces) as Array<TemplateFace | TerraformFace | undefined>) {
+    for (const l of (face && "levels" in face ? face.levels : undefined) ?? []) names(l.when, scalars, lists);
+  }
   const tfScalars = new Set<string>();
   const tfLists = new Set<string>();
   if (d.faces.terraform?.when) names(d.faces.terraform.when, tfScalars, tfLists);
@@ -760,11 +894,13 @@ export function validate(d: RuleDescription): void {
     const faceScalars = own ? new Set([...scalars, ...tfScalars]) : scalars;
     const faceLists = own ? new Set([...lists, ...tfLists]) : lists;
     for (const shape of face.resources) {
-      const top = d.each ? shape.attrs[d.each] : undefined;
-      if (d.each) {
-        if (top === undefined || typeof top === "string") throw new Error(`rule description ${d.key}: ${format} ${shape.type} has no list path for "${d.each}"`);
+      let where: AttrMap = shape.attrs;
+      for (const name of d.each === undefined ? [] : typeof d.each === "string" ? [d.each] : d.each) {
+        const top = where[name];
+        if (top === undefined || typeof top === "string") throw new Error(`rule description ${d.key}: ${format} ${shape.type} has no list path for "${name}"`);
+        // A nested each reads what an element does not name from the enclosing element.
+        where = typeof d.each === "string" ? top.attrs : { ...where, ...top.attrs };
       }
-      const where: AttrMap = top && typeof top !== "string" ? top.attrs : shape.attrs;
       for (const a of faceScalars) {
         if (typeof where[a] !== "string") throw new Error(`rule description ${d.key}: ${format} ${shape.type} has no path for "${a}"`);
       }

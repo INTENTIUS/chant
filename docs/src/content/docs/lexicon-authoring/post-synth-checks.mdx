@@ -628,7 +628,8 @@ evaluator in `packages/core/src/rule-description.ts`.
 | Field | Holds |
 |---|---|
 | `when`, `require` | Conditions over named attributes. A resource fails when `when` holds and `require` does not. |
-| `each` | Optional. A list attribute whose elements are judged one by one; a message can use `{index}`. |
+| `each` | Optional. A list attribute whose elements are judged one by one; a message can use `{index}`. A list of names, such as `["containers", "environment"]`, judges the elements of a list inside each element of another. An inner element reads the attributes it does not name from the element around it, so a message can name the container. Template faces only. |
+| `parts` | Optional. Further descriptions judged on each resource after this one, under the same id, for a rule that reports more than one kind of finding: WAW018 reports a missing block, or else each flag of it that is `false`. Template faces only. |
 | `types` | How a Terraform source value converts, such as `bool` for a `"true"` string. |
 | `faces` | One entry per format with the rule's id, level and message, and the resource types and attribute paths in that format. |
 
@@ -640,13 +641,19 @@ operators are `length_greater_than`, `length_less_than_or_equal`,
 `number_of_words_equals` and `number_of_words_not_equals`. `is_list` and
 `is_object` test a value's type: a list, or a mapping (not a list, not `null`).
 `text_contains` holds when a string contains the value, or when a list or
-mapping contains it in its JSON text. `all`, `any` and
+mapping contains it in its JSON text. `is_type` holds when
+the value's JSON type is the one named, or one of a list: `string`, `number`,
+`boolean`, `null`, `list` or `map`. `all`, `any` and
 `not` combine conditions. `some`, `every` and `none` range over a nested list. A path is a dotted string,
 `{ list, attrs }` for a nested list, or `{ self: true, attrs }` when the
 resource itself is the subject. In a template face the empty path `""` is the
 subject itself, so a list of strings names its element as
 `{ list: "nodeConfig.oauthScopes", attrs: { scope: "" } }`. The Terraform faces
 do not read the empty path, and a Terraform shape that uses it fails at load.
+A nested list can also carry `single` (a lone
+object counts as a one-element list), `objects` (elements that are not objects
+are skipped), and `expressionAsAbsent` and `expressionContainersAsAbsent` for
+its elements, as on a shape.
 
 A message is a string or a function of `MessageArgs`. A string replaces
 `{name}`, `{index}` and, in a template format, `{type}` (the resource type
@@ -678,21 +685,33 @@ Each rule file stays a short module that keeps its literal `id` and
 
 | Format | Builder |
 |---|---|
-| CloudFormation | `cloudFormationCheck(d, id)` in `lexicons/aws/src/lint/described.ts` |
+| CloudFormation | `cloudFormationCheck(d, id, resources?)` in `lexicons/aws/src/lint/described.ts` |
 | ARM | `armCheck(d, id)` in `lexicons/azure/src/lint/described.ts` |
 | Config Connector | `configConnectorCheck(d, id)` in `lexicons/gcp/src/lint/described.ts` |
 | Terraform source | `terraformSourceCheck(d, id, hooks?)` in `lexicons/terraform/src/described/source.ts` |
 | Terraform plan | `terraformPlanRule(d, id)` in `lexicons/terraform/src/described/plan.ts` |
 
 A builder throws at load if the description has no face with that id, or if
-the face misses a path for an attribute a condition names. A shape can also
-carry:
+the face misses a path for an attribute a condition names.
+`cloudFormationCheck` takes the resource shapes from its caller when the
+types come from the lexicon's own data: WAW017 passes one shape per taggable
+type, each with that type's tag property.
+
+A template face can also carry:
+
+| Field | Does |
+|---|---|
+| `levels` | A finding's level by subject: the first entry whose `when` holds gives it, else the face's `level`. WAW011 reports a deprecated runtime as an error and one nearing end of life as a warning. |
+| `fullTierLevel` | The level on the full/production tier (`--env` or `ownership.env` set to `prod`, `production` or `full`); the face's `level` applies elsewhere. The CloudFormation builder reads it. |
+
+A shape can also carry:
 
 | Field | On | Does |
 |---|---|---|
 | `defaults` | any shape | Replaces an absent attribute with the format's default, for every operator. |
 | `expressionAsAbsent` | any shape | Reads the listed attributes' expressions as absent rather than unknown. |
 | `expressionContainersAsAbsent` | any shape | Reads an expression met on the way to an attribute (`properties` itself) as absent; the attribute's own expression stays unknown. |
+| `jsonText` | template shapes | Paths that hold a JSON document as an object or as JSON text, such as an SCP's `Content`. Text there is parsed before the read goes on; text that does not parse reads as absent. Nothing inside parsed text is an expression. |
 | `absent` | Terraform | Attributes whose absence the source face cannot settle: `Not determined` with the entry's `why`. |
 | `blocks` | Terraform | Attributes that are nested blocks. A plan writes a missing block as `[]`; the plan face reads `[]` there as absent. Elsewhere `[]` is a value. |
 | `computed` | Terraform | Optional, computed attributes. A plan shows an unset one as known only after apply; when the plan's `configuration` sets no expression for it, the plan face reads it as absent (then `defaults`). |

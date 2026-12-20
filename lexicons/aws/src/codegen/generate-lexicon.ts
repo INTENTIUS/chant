@@ -9,6 +9,7 @@ import { cfnShortName } from "../spec/parse";
 import type { NamingStrategy } from "./naming";
 import type { ExtensionConstraint } from "./extensions";
 import type { PropertyConstraints } from "@intentius/chant/codegen/json-schema";
+import { lambdaRuntimeStatus } from "@intentius/chant/rule-description/aws";
 import {
   buildRegistry,
   serializeRegistry,
@@ -108,18 +109,9 @@ export function generateLexiconJSON(
 }
 
 /**
- * Lambda runtime deprecation fallback data.
+ * Lambda runtime deprecation fallback data: the table WAW011's rule
+ * description reads (`lambdaRuntimeStatus`).
  */
 export function lambdaRuntimeDeprecations(): Record<string, string> {
-  return {
-    "nodejs14.x": "deprecated",
-    "nodejs16.x": "deprecated",
-    "nodejs18.x": "approaching_eol",
-    "python3.7": "deprecated",
-    "python3.8": "deprecated",
-    "python3.9": "approaching_eol",
-    "dotnet6": "deprecated",
-    "java8": "deprecated",
-    "ruby2.7": "deprecated",
-  };
+  return { ...lambdaRuntimeStatus };
 }

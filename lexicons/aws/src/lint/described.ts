@@ -20,8 +20,8 @@
  */
 
 import type { PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { faceOf, runTemplateFace, type RuleDescription, type TemplateResource } from "@intentius/chant/rule-description";
-import { isIntrinsic, parseCFTemplate } from "./post-synth/cf-refs";
+import { faceOf, runTemplateFace, validate, type RuleDescription, type Shape, type TemplateResource } from "@intentius/chant/rule-description";
+import { isFullTierEnv, isIntrinsic, parseCFTemplate } from "./post-synth/cf-refs";
 
 function* cloudFormationResources(ctx: PostSynthContext): Generator<TemplateResource> {
   for (const [, output] of ctx.outputs) {
@@ -33,8 +33,21 @@ function* cloudFormationResources(ctx: PostSynthContext): Generator<TemplateReso
   }
 }
 
-/** The CloudFormation check of `d`. `id` must be the face's id; a mismatch throws at module load. */
-export function cloudFormationCheck(d: RuleDescription, id: string): (ctx: PostSynthContext) => PostSynthDiagnostic[] {
-  const face = faceOf(d, "cloudformation", id);
-  return (ctx) => runTemplateFace(d, face, cloudFormationResources(ctx), isIntrinsic).map((f) => ({ ...f, lexicon: "aws" }));
+/**
+ * The CloudFormation check of `d`. `id` must be the face's id; a mismatch
+ * throws at module load.
+ *
+ * `resources` replaces the face's resource shapes, for a rule whose types come
+ * from the lexicon's own data (every taggable type, each with its own tag
+ * property). A face with `fullTierLevel` reports at that level when the
+ * build's environment is the full/production tier (`isFullTierEnv`).
+ */
+export function cloudFormationCheck(d: RuleDescription, id: string, resources?: Shape[]): (ctx: PostSynthContext) => PostSynthDiagnostic[] {
+  const declared = faceOf(d, "cloudformation", id);
+  const face = resources ? { ...declared, resources } : declared;
+  if (resources) validate({ ...d, faces: { ...d.faces, cloudformation: face } });
+  return (ctx) => {
+    const full = face.fullTierLevel !== undefined && isFullTierEnv(ctx.env);
+    return runTemplateFace(d, face, cloudFormationResources(ctx), isIntrinsic).map((f) => ({ ...f, ...(full ? { severity: face.fullTierLevel! } : {}), lexicon: "aws" }));
+  };
 }
