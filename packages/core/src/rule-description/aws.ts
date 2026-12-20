@@ -39,8 +39,12 @@ import { cognitoImplicitGrant } from "./aws/cognito-implicit-grant";
 import { cognitoMfaRequired } from "./aws/cognito-mfa-required";
 import { scpDeniesNothing } from "./aws/scp-denies-nothing";
 import { scpAttached } from "./aws/scp-attached";
+import { s3BucketTlsPolicy } from "./aws/s3-bucket-tls-policy";
+import { cloudtrailAuditTrail } from "./aws/cloudtrail-audit-trail";
+import { iamPolicyUnattached } from "./aws/iam-policy-unattached";
+import { subnetCidrInVpc } from "./aws/subnet-cidr-in-vpc";
 
-export { albAccessLogs, albHttpRedirect, cloudfrontWebAcl, cognitoAdvancedSecurity, cognitoImplicitGrant, cognitoMfaRequired, dynamodbPointInTimeRecovery, ebsVolumeEncrypted, ecrScanOnPush, ecrTagImmutability, ecsContainerPrivileged, ecsEfsTransitEncryption, ecsLogConfiguration, ecsPlaintextSecret, eksAddonServiceAccountRole, iamWildcardAction, kmsKeyRotation, lambdaDeprecatedRuntime, lambdaVpcConfig, listenerTlsPolicy, logGroupRetention, rdsBackupRetention, rdsDeletionProtection, rdsProxyRequireTls, rdsPubliclyAccessible, rdsStorageEncrypted, s3PublicAccessBlock, scpAttached, scpDeniesNothing, securityGroupBroadIngress, securityGroupSensitiveIngress, snsTopicEncrypted, sqsQueueEncrypted, taggableResourceTags, tgwBlackholeRoute };
+export { albAccessLogs, albHttpRedirect, cloudfrontWebAcl, cloudtrailAuditTrail, cognitoAdvancedSecurity, cognitoImplicitGrant, cognitoMfaRequired, dynamodbPointInTimeRecovery, ebsVolumeEncrypted, ecrScanOnPush, ecrTagImmutability, ecsContainerPrivileged, ecsEfsTransitEncryption, ecsLogConfiguration, ecsPlaintextSecret, eksAddonServiceAccountRole, iamPolicyUnattached, iamWildcardAction, kmsKeyRotation, lambdaDeprecatedRuntime, lambdaVpcConfig, listenerTlsPolicy, logGroupRetention, rdsBackupRetention, rdsDeletionProtection, rdsProxyRequireTls, rdsPubliclyAccessible, rdsStorageEncrypted, s3BucketTlsPolicy, s3PublicAccessBlock, scpAttached, scpDeniesNothing, securityGroupBroadIngress, securityGroupSensitiveIngress, snsTopicEncrypted, sqsQueueEncrypted, subnetCidrInVpc, taggableResourceTags, tgwBlackholeRoute };
 
 /** The Lambda runtime table WAW011 reads; the aws lexicon's generator writes it into the lexicon too. */
 export { lambdaRuntimeStatus };
@@ -81,4 +85,8 @@ export const awsRules: readonly RuleDescription[] = [
   cognitoMfaRequired,
   scpDeniesNothing,
   scpAttached,
+  s3BucketTlsPolicy,
+  cloudtrailAuditTrail,
+  iamPolicyUnattached,
+  subnetCidrInVpc,
 ];
