@@ -7,7 +7,23 @@
  * export * from "@intentius/chant-lexicon-terraform/plan-rules/azure";
  * ```
  */
-import { keyVaultPurgeProtection } from "@intentius/chant/rule-description/azure";
+import {
+  aksNetworkPolicy,
+  aksRbac,
+  containerRegistryAdmin,
+  keyVaultPurgeProtection,
+  storageAccountPublicBlobAccess,
+  webAppHttpsOnly,
+  webAppIdentity,
+  webAppMinTls,
+} from "@intentius/chant/rule-description/azure";
 import { terraformPlanRule } from "../described/plan";
 
 export const TF300 = terraformPlanRule(keyVaultPurgeProtection, "TF300");
+export const TF301 = terraformPlanRule(storageAccountPublicBlobAccess, "TF301");
+export const TF302 = terraformPlanRule(webAppIdentity, "TF302");
+export const TF303 = terraformPlanRule(webAppHttpsOnly, "TF303");
+export const TF304 = terraformPlanRule(webAppMinTls, "TF304");
+export const TF305 = terraformPlanRule(aksRbac, "TF305");
+export const TF306 = terraformPlanRule(aksNetworkPolicy, "TF306");
+export const TF307 = terraformPlanRule(containerRegistryAdmin, "TF307");

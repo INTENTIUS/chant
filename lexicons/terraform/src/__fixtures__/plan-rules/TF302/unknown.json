@@ -1,0 +1,47 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "azurerm_linux_web_app.linux_web",
+      "mode": "managed",
+      "type": "azurerm_linux_web_app",
+      "name": "linux_web",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "orders-app",
+          "location": "westeurope",
+          "resource_group_name": "orders",
+          "service_plan_id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/orders/providers/Microsoft.Web/serverFarms/orders",
+          "site_config": [
+            {
+              "minimum_tls_version": "1.2"
+            }
+          ],
+          "https_only": true,
+          "identity": [
+            {}
+          ]
+        },
+        "after_unknown": {
+          "id": true,
+          "identity": [
+            {
+              "type": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

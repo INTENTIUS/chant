@@ -3307,6 +3307,80 @@ Set `purge_protection_enabled = true` on the `azurerm_key_vault`. The provider d
 |---|---|
 | Prior art | [chant `AZR017`](https://intentius.io/chant/lint-rules/audit-rules/#azr017) (equivalent) |
 
+### TF301
+
+**Storage account allows public blob access** (merge-worthy · guidance)
+
+Set `allow_nested_items_to_be_public = false` on the `azurerm_storage_account`. The provider default is `false`.
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR014`](https://intentius.io/chant/lint-rules/audit-rules/#azr014) (equivalent) |
+
+### TF302
+
+**Web or function app has no managed identity** (report-only · guidance)
+
+Add `identity \{ type = "SystemAssigned" }` to the app, so it reaches other Azure services without stored credentials.
+
+| | |
+|---|---|
+| Prior art | [chant `AZR020`](https://intentius.io/chant/lint-rules/audit-rules/#azr020) (equivalent) |
+
+### TF303
+
+**Web or function app does not require HTTPS** (merge-worthy · guidance)
+
+Set `https_only = true` on the app. The provider default is `false`.
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR021`](https://intentius.io/chant/lint-rules/audit-rules/#azr021) (equivalent) |
+
+### TF304
+
+**Web or function app allows TLS older than 1.2** (merge-worthy · guidance)
+
+Set `site_config \{ minimum_tls_version = "1.2" }` on the app. The provider default is `1.2`.
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR022`](https://intentius.io/chant/lint-rules/audit-rules/#azr022) (equivalent) |
+
+### TF305
+
+**AKS cluster has Kubernetes RBAC turned off** (report-only · guidance)
+
+Set `role_based_access_control_enabled = true` on the `azurerm_kubernetes_cluster`. The provider default is `true`.
+
+| | |
+|---|---|
+| Prior art | [chant `AZR025`](https://intentius.io/chant/lint-rules/audit-rules/#azr025) (equivalent) |
+
+### TF306
+
+**AKS cluster has no network policy** (report-only · guidance)
+
+Set `network_profile \{ network_policy = "calico" }` (or `azure` or `cilium`) on the `azurerm_kubernetes_cluster`.
+
+| | |
+|---|---|
+| Prior art | [chant `AZR026`](https://intentius.io/chant/lint-rules/audit-rules/#azr026) (equivalent) |
+
+### TF307
+
+**Container registry has the admin user enabled** (merge-worthy · guidance)
+
+Set `admin_enabled = false` on the `azurerm_container_registry` and use Microsoft Entra ID or a service principal. The provider default is `false`.
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR027`](https://intentius.io/chant/lint-rules/audit-rules/#azr027) (equivalent) |
+
 ### TF400
 
 **KMS crypto key has no rotation period** (merge-worthy · guidance)
@@ -3669,6 +3743,7 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 | [kube-score](https://github.com/zegl/kube-score) | scanner | MIT | 15 |
 | [cfn-lint](https://github.com/aws-cloudformation/cfn-lint) | scanner | MIT-0 | 14 |
 | [PSRule for Azure](https://azure.github.io/PSRule.Rules.Azure/) | scanner | MIT | 13 |
+| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 12 |
 | [Google Cloud Policy Library](https://github.com/GoogleCloudPlatform/policy-library) | scanner | Apache-2.0 | 12 |
 | [poutine](https://boostsecurityio.github.io/poutine/) | scanner | Apache-2.0 | 11 |
 | [OpenSSF Scorecard](https://github.com/ossf/scorecard) | scanner | Apache-2.0 | 11 |
@@ -3681,7 +3756,6 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 | [hadolint](https://github.com/hadolint/hadolint) | scanner | GPL-3.0 | 8 |
 | [trivy-checks](https://github.com/aquasecurity/trivy-checks) | scanner | MIT | 8 |
 | [TruffleHog](https://github.com/trufflesecurity/trufflehog) | scanner | AGPL-3.0 | 8 |
-| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 5 |
 | [gixy-ng (maintained Gixy fork)](https://github.com/dvershinin/gixy) | scanner | MPL-2.0 | 5 |
 | [kubesec](https://kubesec.io/) | scanner | Apache-2.0 | 5 |
 | [HashiCorp reference Sentinel policies](https://github.com/hashicorp/terraform-sentinel-policies) | specification | MPL-2.0 | 5 |
