@@ -1,0 +1,63 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_db_instance.var",
+      "mode": "managed",
+      "type": "aws_db_instance",
+      "name": "var",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "identifier": "orders",
+          "engine": "postgres",
+          "instance_class": "db.t3.micro",
+          "allocated_storage": 20,
+          "replicate_source_db": null
+        },
+        "after_unknown": {
+          "arn": true,
+          "backup_retention_period": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "aws_db_instance.var",
+          "mode": "managed",
+          "type": "aws_db_instance",
+          "name": "var",
+          "provider_config_key": "aws",
+          "expressions": {
+            "identifier": {
+              "constant_value": "orders"
+            },
+            "engine": {
+              "constant_value": "postgres"
+            },
+            "backup_retention_period": {
+              "references": [
+                "module.settings.retention",
+                "module.settings"
+              ]
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

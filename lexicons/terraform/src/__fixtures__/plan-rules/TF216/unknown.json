@@ -1,0 +1,37 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_cloudfront_distribution.guarded",
+      "mode": "managed",
+      "type": "aws_cloudfront_distribution",
+      "name": "guarded",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "enabled": true,
+          "origin": [
+            {
+              "domain_name": "orders-assets.s3.us-east-1.amazonaws.com",
+              "origin_id": "assets"
+            }
+          ]
+        },
+        "after_unknown": {
+          "id": true,
+          "web_acl_id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

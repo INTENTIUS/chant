@@ -1,0 +1,267 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_s3_bucket.logs",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "logs",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "bucket": "orders-logs",
+          "force_destroy": false
+        },
+        "after_unknown": {
+          "arn": true,
+          "id": true,
+          "policy": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "aws_s3_bucket_policy.logs",
+      "mode": "managed",
+      "type": "aws_s3_bucket_policy",
+      "name": "logs",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Sid\": \"DenyInsecureTransport\", \"Effect\": \"Deny\", \"Principal\": \"*\", \"Action\": \"s3:*\", \"Resource\": [\"arn:aws:s3:::orders-logs\", \"arn:aws:s3:::orders-logs/*\"], \"Condition\": {\"Bool\": {\"aws:SecureTransport\": \"false\"}}}]}"
+        },
+        "after_unknown": {
+          "id": true,
+          "bucket": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "aws_s3_bucket.data",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "data",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "bucket": "orders-data",
+          "force_destroy": false
+        },
+        "after_unknown": {
+          "arn": true,
+          "id": true,
+          "policy": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "data.aws_iam_policy_document.tls",
+      "mode": "data",
+      "type": "aws_iam_policy_document",
+      "name": "tls",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "read"
+        ],
+        "before": null,
+        "after": {
+          "statement": [
+            {
+              "effect": "Deny"
+            }
+          ]
+        },
+        "after_unknown": {
+          "json": true,
+          "minified_json": true,
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "aws_s3_bucket_policy.data",
+      "mode": "managed",
+      "type": "aws_s3_bucket_policy",
+      "name": "data",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {},
+        "after_unknown": {
+          "id": true,
+          "bucket": true,
+          "policy": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "provider_config": {
+      "aws": {
+        "name": "aws",
+        "full_name": "registry.terraform.io/hashicorp/aws"
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "aws_s3_bucket.logs",
+          "mode": "managed",
+          "type": "aws_s3_bucket",
+          "name": "logs",
+          "provider_config_key": "aws",
+          "expressions": {
+            "bucket": {
+              "constant_value": "orders-logs"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_s3_bucket_policy.logs",
+          "mode": "managed",
+          "type": "aws_s3_bucket_policy",
+          "name": "logs",
+          "provider_config_key": "aws",
+          "expressions": {
+            "bucket": {
+              "references": [
+                "aws_s3_bucket.logs.id",
+                "aws_s3_bucket.logs"
+              ]
+            },
+            "policy": {
+              "references": [
+                "aws_s3_bucket.logs.arn",
+                "aws_s3_bucket.logs"
+              ]
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_s3_bucket.data",
+          "mode": "managed",
+          "type": "aws_s3_bucket",
+          "name": "data",
+          "provider_config_key": "aws",
+          "expressions": {
+            "bucket": {
+              "constant_value": "orders-data"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "data.aws_iam_policy_document.tls",
+          "mode": "data",
+          "type": "aws_iam_policy_document",
+          "name": "tls",
+          "provider_config_key": "aws",
+          "expressions": {
+            "statement": [
+              {
+                "sid": {
+                  "constant_value": "DenyInsecureTransport"
+                },
+                "effect": {
+                  "constant_value": "Deny"
+                },
+                "actions": {
+                  "constant_value": [
+                    "s3:*"
+                  ]
+                },
+                "resources": {
+                  "references": [
+                    "aws_s3_bucket.data.arn",
+                    "aws_s3_bucket.data"
+                  ]
+                },
+                "principals": [
+                  {
+                    "type": {
+                      "constant_value": "*"
+                    },
+                    "identifiers": {
+                      "constant_value": [
+                        "*"
+                      ]
+                    }
+                  }
+                ],
+                "condition": [
+                  {
+                    "test": {
+                      "constant_value": "Bool"
+                    },
+                    "variable": {
+                      "constant_value": "aws:SecureTransport"
+                    },
+                    "values": {
+                      "constant_value": [
+                        "false"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_s3_bucket_policy.data",
+          "mode": "managed",
+          "type": "aws_s3_bucket_policy",
+          "name": "data",
+          "provider_config_key": "aws",
+          "expressions": {
+            "bucket": {
+              "references": [
+                "aws_s3_bucket.data.id",
+                "aws_s3_bucket.data"
+              ]
+            },
+            "policy": {
+              "references": [
+                "data.aws_iam_policy_document.tls.json",
+                "data.aws_iam_policy_document.tls"
+              ]
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_organizations_policy.deny_leave",
+      "mode": "managed",
+      "type": "aws_organizations_policy",
+      "name": "deny_leave",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "deny-leave",
+          "type": "SERVICE_CONTROL_POLICY",
+          "content": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Deny\", \"Action\": \"organizations:LeaveOrganization\", \"Resource\": \"*\"}]}"
+        },
+        "after_unknown": {
+          "id": true,
+          "arn": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "aws_organizations_policy.deny_leave",
+          "mode": "managed",
+          "type": "aws_organizations_policy",
+          "name": "deny_leave",
+          "provider_config_key": "aws",
+          "expressions": {
+            "name": {
+              "constant_value": "deny-leave"
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

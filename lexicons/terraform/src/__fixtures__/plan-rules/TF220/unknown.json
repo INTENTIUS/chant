@@ -1,0 +1,33 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_ecs_task_definition.templated",
+      "mode": "managed",
+      "type": "aws_ecs_task_definition",
+      "name": "templated",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "family": "templated",
+          "network_mode": "awsvpc"
+        },
+        "after_unknown": {
+          "arn": true,
+          "revision": true,
+          "container_definitions": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

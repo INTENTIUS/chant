@@ -3191,7 +3191,7 @@ Remove `sqs_managed_sse_enabled = false` (new queues are encrypted with SSE-SQS 
 | | |
 |---|---|
 | Authority | [Amazon SQS Developer Guide: Encryption at rest in Amazon SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-server-side-encryption.html) |
-| Prior art | [tfsec `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/tfsec/blob/master/docs/checks/aws/sqs/enable-queue-encryption/index.md) (overlaps) · [trivy-checks `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/trivy-checks/blob/main/checks/cloud/aws/sqs/enable_queue_encryption.rego) (overlaps) · [Checkov `CKV_AWS_27`](https://github.com/bridgecrewio/checkov/blob/main/checkov/terraform/checks/resource/aws/SQSQueueEncryption.py) (overlaps) · [KICS `6e8849c1-3aa7-40e3-9063-b85ee300f29f`](https://docs.kics.io/latest/queries/terraform-queries/aws/6e8849c1-3aa7-40e3-9063-b85ee300f29f/) (overlaps) |
+| Prior art | [chant `WAW026`](https://intentius.io/chant/lint-rules/audit-rules/#waw026) (overlaps) · [tfsec `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/tfsec/blob/master/docs/checks/aws/sqs/enable-queue-encryption/index.md) (overlaps) · [trivy-checks `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/trivy-checks/blob/main/checks/cloud/aws/sqs/enable_queue_encryption.rego) (overlaps) · [Checkov `CKV_AWS_27`](https://github.com/bridgecrewio/checkov/blob/main/checkov/terraform/checks/resource/aws/SQSQueueEncryption.py) (overlaps) · [KICS `6e8849c1-3aa7-40e3-9063-b85ee300f29f`](https://docs.kics.io/latest/queries/terraform-queries/aws/6e8849c1-3aa7-40e3-9063-b85ee300f29f/) (overlaps) |
 
 ### TF036
 
@@ -3384,6 +3384,186 @@ Remove `blackhole = true` unless dropping the traffic is intended.
 |---|---|
 | Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
 | Prior art | [chant `WAW064`](https://intentius.io/chant/lint-rules/audit-rules/#waw064) (equivalent) |
+
+### TF210
+
+**S3 public access block leaves a setting off** (merge-worthy · guidance)
+
+Set `block_public_acls`, `block_public_policy`, `ignore_public_acls` and `restrict_public_buckets` to `true`; an omitted setting is `false`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW018`](https://intentius.io/chant/lint-rules/audit-rules/#waw018) (overlaps) |
+
+### TF211
+
+**S3 bucket has no policy that denies requests without TLS** (merge-worthy · guidance)
+
+Add an `aws_s3_bucket_policy` with a statement that denies `s3:*` to `"*"` when `aws:SecureTransport` is `false`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW042`](https://intentius.io/chant/lint-rules/audit-rules/#waw042) (overlaps) |
+
+### TF212
+
+**ECS container runs privileged** (merge-worthy · guidance)
+
+Remove `privileged = true` from the container definition and add only the Linux capabilities it needs.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW047`](https://intentius.io/chant/lint-rules/audit-rules/#waw047) (equivalent) |
+
+### TF213
+
+**Security group rule opens a port other than 80 or 443 to the internet** (merge-worthy · guidance)
+
+Restrict the CIDR to the sources that need the port; only TCP or UDP port 80 or 443 is exempt.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW049`](https://intentius.io/chant/lint-rules/audit-rules/#waw049) (overlaps) |
+
+### TF214
+
+**Cognito user pool client allows the implicit OAuth grant** (merge-worthy · guidance)
+
+Remove `implicit` from `allowed_oauth_flows` and use the `code` grant.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW051`](https://intentius.io/chant/lint-rules/audit-rules/#waw051) (equivalent) |
+
+### TF215
+
+**ECS task definition mounts EFS without transit encryption** (merge-worthy · guidance)
+
+Set `transit_encryption = "ENABLED"` in the volume's `efs_volume_configuration`; an omitted value is `DISABLED`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW032`](https://intentius.io/chant/lint-rules/audit-rules/#waw032) (extends) |
+
+### TF216
+
+**CloudFront distribution has no WAF web ACL** (report-only · guidance)
+
+Set `web_acl_id` to a WAFv2 web ACL ARN.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW023`](https://intentius.io/chant/lint-rules/audit-rules/#waw023) (equivalent) |
+
+### TF217
+
+**Cognito user pool does not require MFA** (merge-worthy · guidance)
+
+Set `mfa_configuration = "ON"`; the default is `OFF`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW052`](https://intentius.io/chant/lint-rules/audit-rules/#waw052) (overlaps) |
+
+### TF218
+
+**HTTP listener does not redirect to HTTPS** (merge-worthy · guidance)
+
+Give the HTTP listener a `default_action` of type `redirect` with `protocol = "HTTPS"`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW044`](https://intentius.io/chant/lint-rules/audit-rules/#waw044) (overlaps) |
+
+### TF219
+
+**Application Load Balancer does not write access logs** (report-only · guidance)
+
+Add `access_logs \{ bucket = ..., enabled = true }`; `enabled` defaults to `false`.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW024`](https://intentius.io/chant/lint-rules/audit-rules/#waw024) (overlaps) |
+
+### TF220
+
+**ECS container has no log configuration** (report-only · guidance)
+
+Add a `logConfiguration` to the container definition, for example the `awslogs` driver with a log group.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW048`](https://intentius.io/chant/lint-rules/audit-rules/#waw048) (equivalent) |
+
+### TF221
+
+**CloudWatch log group keeps its events forever** (report-only · guidance)
+
+Set `retention_in_days` to a retention period; 0, the default, never expires.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW055`](https://intentius.io/chant/lint-rules/audit-rules/#waw055) (extends) |
+
+### TF222
+
+**CloudTrail trail is not logging, or an organization trail covers one Region** (merge-worthy · guidance)
+
+Remove `enable_logging = false`, and set `is_multi_region_trail = true` on an organization trail.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW058`](https://intentius.io/chant/lint-rules/audit-rules/#waw058) (overlaps) |
+
+### TF223
+
+**RDS instance or cluster has no deletion protection** (report-only · guidance)
+
+Set `deletion_protection = true`; the default is `false`.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW040`](https://intentius.io/chant/lint-rules/audit-rules/#waw040) (overlaps) |
+
+### TF224
+
+**Service control policy is attached to nothing** (merge-worthy · guidance)
+
+Attach the policy with an `aws_organizations_policy_attachment` to the organization root, an organizational unit or an account.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW057`](https://intentius.io/chant/lint-rules/audit-rules/#waw057) (equivalent) |
+
+### TF225
+
+**RDS instance has automated backups turned off** (merge-worthy · guidance)
+
+Set `backup_retention_period` to 1 to 35, or remove it (RDS then keeps 1 day). A read replica is exempt.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW039`](https://intentius.io/chant/lint-rules/audit-rules/#waw039) (overlaps) |
+
+### TF226
+
+**Lambda function uses a deprecated runtime** (report-only · guidance)
+
+Move the function to a runtime AWS still supports.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW011`](https://intentius.io/chant/lint-rules/audit-rules/#waw011) (overlaps) |
 
 ### TF300
 
@@ -4009,8 +4189,8 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 |---|---|---|---|
 | [Checkov](https://www.checkov.io/) | scanner | Apache-2.0 | 92 |
 | [KICS](https://docs.kics.io/) | scanner | Apache-2.0 | 56 |
+| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 43 |
 | [zizmor](https://docs.zizmor.sh/) | scanner | MIT | 38 |
-| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 25 |
 | [cfn_nag](https://github.com/stelligent/cfn_nag) | scanner | MIT | 20 |
 | [GitLab CI/CD YAML reference](https://docs.gitlab.com/ci/yaml/) | specification | CC-BY-SA-4.0 | 20 |
 | [AWS Guard Rules Registry](https://github.com/aws-cloudformation/aws-guard-rules-registry) | scanner | Apache-2.0 | 19 |

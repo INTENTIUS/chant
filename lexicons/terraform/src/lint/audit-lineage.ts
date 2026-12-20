@@ -120,7 +120,7 @@
  * choudoufu's own module table (choudoufu#2292), vendored; no surveyed tool
  * checks a module pin against a measured compatibility table.
  */
-import type { Lineage } from "@intentius/chant/audit/catalog";
+import { chantRuleLineage, type Lineage } from "@intentius/chant/audit/catalog";
 
 const TFSEC_V061 = "https://github.com/aquasecurity/tfsec/blob/v0.61.3/docs/checks/general/secrets";
 /** tflint's official language ruleset. */
@@ -548,6 +548,12 @@ export const terraformAuditLineage: Record<string, Lineage[]> = {
     { tool: "kics", rule: "28545147-2fc6-42d5-a1f9-cf226658e591", url: "https://docs.kics.io/latest/queries/terraform-queries/aws/28545147-2fc6-42d5-a1f9-cf226658e591/", relation: "equivalent" },
   ],
   TF035: [
+    // The port of WAW026 (#5679). SQS encrypts a new queue with SSE-SQS unless
+    // told not to, and the provider reads `sqs_managed_sse_enabled` as
+    // optional and computed, so an unset value is encrypted: TF035 fires on an
+    // explicit `false` with no KMS key, which is the condition that holds in
+    // Terraform. WAW026 also fires on absence. No separate set rule.
+    chantRuleLineage("WAW026", "overlaps"),
     { tool: "tfsec", rule: "aws-sqs-enable-queue-encryption", url: "https://github.com/aquasecurity/tfsec/blob/master/docs/checks/aws/sqs/enable-queue-encryption/index.md", relation: "overlaps" },
     { tool: "trivy-checks", rule: "aws-sqs-enable-queue-encryption", url: "https://github.com/aquasecurity/trivy-checks/blob/main/checks/cloud/aws/sqs/enable_queue_encryption.rego", relation: "overlaps" },
     { tool: "checkov", rule: "CKV_AWS_27", url: "https://github.com/bridgecrewio/checkov/blob/main/checkov/terraform/checks/resource/aws/SQSQueueEncryption.py", relation: "overlaps" },

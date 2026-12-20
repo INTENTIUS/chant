@@ -56,6 +56,23 @@ import { tf206 } from "./tf206";
 import { tf207 } from "./tf207";
 import { tf208 } from "./tf208";
 import { tf209 } from "./tf209";
+import { tf210 } from "./tf210";
+import { tf211 } from "./tf211";
+import { tf212 } from "./tf212";
+import { tf213 } from "./tf213";
+import { tf214 } from "./tf214";
+import { tf215 } from "./tf215";
+import { tf216 } from "./tf216";
+import { tf217 } from "./tf217";
+import { tf218 } from "./tf218";
+import { tf219 } from "./tf219";
+import { tf220 } from "./tf220";
+import { tf221 } from "./tf221";
+import { tf222 } from "./tf222";
+import { tf223 } from "./tf223";
+import { tf224 } from "./tf224";
+import { tf225 } from "./tf225";
+import { tf226 } from "./tf226";
 import { tf300 } from "./tf300";
 import { tf301 } from "./tf301";
 import { tf302 } from "./tf302";
@@ -129,6 +146,23 @@ export const postSynthChecks: PostSynthCheck[] = [
   tf207,
   tf208,
   tf209,
+  tf210,
+  tf211,
+  tf212,
+  tf213,
+  tf214,
+  tf215,
+  tf216,
+  tf217,
+  tf218,
+  tf219,
+  tf220,
+  tf221,
+  tf222,
+  tf223,
+  tf224,
+  tf225,
+  tf226,
   tf300,
   tf301,
   tf302,
