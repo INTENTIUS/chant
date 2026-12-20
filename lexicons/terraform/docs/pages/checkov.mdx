@@ -108,7 +108,16 @@ into `<work>/plugin-cache`. It copies each shipped policy's fixture and the plan
 made from it to `lexicons/terraform/src/checkov/__fixtures__/<id>/`, which the
 set's tests replay without `terraform` or the network.
 
-## Rules in the set (13)
+Every proxy variable points at a closed local port during the plan, so a
+provider that contacts a cloud fails it. The `azurerm` provider asks for a token
+while it is configured. The replay configures it for a managed identity
+(`use_msi = true`, `use_cli = false`, `skip_provider_registration = true`), runs
+a stand-in on 127.0.0.1 for the plan and points `ARM_MSI_ENDPOINT` at it. The
+stand-in answers the token request with an unsigned placeholder token and
+refuses anything else. `ARM_PROVIDER_ENHANCED_VALIDATION=false` stops the
+provider listing resource providers from Resource Manager.
+
+## Rules in the set (14)
 
 | Rule | Cloud | Policy |
 |---|---|---|
@@ -119,6 +128,7 @@ set's tests replay without `terraform` or the network.
 | `checkov:CKV2_AWS_60` | AWS | [CKV2_AWS_60](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/RDSEnableCopyTagsToSnapshot.yaml): Ensure RDS instance with copy tags to snapshots is enabled |
 | `checkov:CKV2_AWS_65` | AWS | [CKV2_AWS_65](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AWSdisableS3ACL.yaml): Ensure access control lists for S3 buckets are disabled |
 | `checkov:CKV2_AWS_73` | AWS | [CKV2_AWS_73](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/SQSEncryptionCMK.yaml): Ensure AWS SQS uses CMK not AWS default keys for encryption |
+| `checkov:CKV2_AZURE_9` | Azure | [CKV2_AZURE_9](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/VirtualMachinesUtilizingManagedDisks.yaml): Ensure Virtual Machines are utilizing Managed Disks |
 | `checkov:CKV2_GCP_3` | Google Cloud | [CKV2_GCP_3](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/ServiceAccountHasGCPmanagedKey.yaml): Ensure that there are only GCP-managed service account keys for each service account |
 | `checkov:CKV2_GCP_19` | Google Cloud | [CKV2_GCP_19](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPdisableAlphaClusterFeatureInKubernetesEngineClusters.yaml): Ensure GCP Kubernetes engine clusters have 'alpha cluster' feature disabled |
 | `checkov:CKV2_GCP_22` | Google Cloud | [CKV2_GCP_22](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDocumentAIProcessorEncryptedWithCMK.yaml): Ensure Document AI Processors are encrypted with a Customer Managed Key (CMK) |
@@ -126,7 +136,7 @@ set's tests replay without `terraform` or the network.
 | `checkov:CKV2_GCP_30` | Google Cloud | [CKV2_GCP_30](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowCxAgentLoggingEnabled.yaml): Ensure logging is enabled for Dialogflow CX agents |
 | `checkov:CKV2_GCP_31` | Google Cloud | [CKV2_GCP_31](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowCxWebhookLoggingEnabled.yaml): Ensure logging is enabled for Dialogflow CX webhooks |
 
-## Policies not in the set (183)
+## Policies not in the set (182)
 
 Of the 196 YAML policies for Terraform at 3.4.15:
 
@@ -140,7 +150,6 @@ Of the 196 YAML policies for Terraform at 3.4.15:
 | filters on an attribute other than the resource type | 3 |
 | converted; a face disagrees with the fixture | 2 |
 | a `*` at the end of a path (a list of values) | 1 |
-| converted; planning the fixture needs the network | 1 |
 | reads a data source, which the source face does not judge | 1 |
 
 | Policy | Why |
@@ -235,7 +244,6 @@ Of the 196 YAML policies for Terraform at 3.4.15:
 | [CKV2_AZURE_6](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AccessToPostgreSQLFromAzureServicesIsDisabled.yaml) | Not converted: relates two or more resources (`connection`). |
 | [CKV2_AZURE_7](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureActiveDirectoryAdminIsConfigured.yaml) | Not converted: relates two or more resources (`connection`). |
 | [CKV2_AZURE_8](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/StorageContainerActivityLogsNotPublic.yaml) | Not converted: relates two or more resources (`connection`). |
-| [CKV2_AZURE_9](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/VirtualMachinesUtilizingManagedDisks.yaml) | Converted; the fixture does not plan as written (terraform plan needs the network: the provider contacts login.microsoftonline.com when it is configured). |
 | [CKV2_AZURE_10](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/AzureAntimalwareIsConfiguredWithAutoUpdatesForVMs.yaml) | Not converted: relates two or more resources (`connection`). |
 | [CKV2_AZURE_11](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/DataExplorerEncryptionUsesCustomKey.yaml) | Not converted: relates two or more resources (`connection`). |
 | [CKV2_AZURE_12](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/VMHasBackUpMachine.yaml) | Not converted: relates two or more resources (`connection`). |

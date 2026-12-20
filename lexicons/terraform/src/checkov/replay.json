@@ -142,12 +142,9 @@
     ]
   },
   "CKV2_AZURE_9": {
-    "ships": false,
-    "reason": "the fixture does not plan as written (terraform plan needs the network: the provider contacts login.microsoftonline.com when it is configured).",
+    "ships": true,
     "source": [],
-    "plan": [
-      "terraform plan needs the network: the provider contacts login.microsoftonline.com when it is configured"
-    ]
+    "plan": []
   },
   "CKV2_AZURE_23": {
     "ships": false,
