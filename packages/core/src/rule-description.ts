@@ -46,7 +46,10 @@ export type AttrType = "bool" | "number" | "string";
 /**
  * Operators of a leaf. The names follow Checkov's YAML policies, so a
  * converted policy keeps its operator; `truthy`/`falsy` are JavaScript
- * truthiness, which several hand-written rules test.
+ * truthiness, which several hand-written rules test. `is_list` and
+ * `is_object` test a value's type (a list; a mapping, not a list or `null`),
+ * and `text_contains` tests a string for the text, or a list or mapping for it
+ * in its JSON text.
  */
 export type Op =
   | "exists"
@@ -74,6 +77,9 @@ export type Op =
   | "is_not_empty"
   | "is_true"
   | "is_false"
+  | "is_list"
+  | "is_object"
+  | "text_contains"
   | "intersects"
   | "not_intersects"
   | "subset"
@@ -99,7 +105,13 @@ export type Condition =
   | { every: string; where: Condition }
   | { none: string; where: Condition };
 
-/** A dotted path inside the format's resource root: `Encrypted`, `properties.enablePurgeProtection`, `settings.ip_configuration`. */
+/**
+ * A dotted path inside the format's resource root: `Encrypted`,
+ * `properties.enablePurgeProtection`, `settings.ip_configuration`. In a
+ * template face the empty path `""` is the root itself, so a list of strings
+ * names its element as `{ list: "oauthScopes", attrs: { scope: "" } }`. The
+ * Terraform faces do not read it, and {@link validate} rejects it there.
+ */
 export type Path = string;
 
 /** A list attribute: where the list lives, and its elements' attributes relative to one element. */
@@ -251,8 +263,9 @@ export interface TerraformFace {
    */
   when?: Condition;
   /**
-   * Chant rules this face ports that are not faces of the description,
-   * because they stay hand-written in their own format (WGC101). The lineage
+   * Chant rules this face ports that are not faces of this description,
+   * because they stay hand-written in their own format (WGC501) or are built
+   * from another description with a different condition (WGC101). The lineage
    * credits them after the template faces' ids.
    */
   ports?: string[];
@@ -424,6 +437,12 @@ export function applyOp(op: Op, actual: unknown, expected: unknown): boolean {
       return actual === true;
     case "is_false":
       return actual === false;
+    case "is_list":
+      return Array.isArray(actual);
+    case "is_object":
+      return typeof actual === "object" && actual !== null && !Array.isArray(actual);
+    case "text_contains":
+      return textContains(actual, expected);
     case "intersects":
       return intersects(actual, expected);
     case "not_intersects":
@@ -451,6 +470,14 @@ function contains(actual: unknown, expected: unknown): boolean {
   if (Array.isArray(actual)) return actual.some((a) => deepEqual(a, expected));
   if (typeof actual === "string" && typeof expected === "string") return actual.includes(expected);
   if (actual && typeof actual === "object" && typeof expected === "string") return expected in (actual as object);
+  return false;
+}
+
+/** A string holds `expected`; a list or mapping holds it in its JSON text; anything else never does. */
+function textContains(actual: unknown, expected: unknown): boolean {
+  if (typeof expected !== "string") return false;
+  if (typeof actual === "string") return actual.includes(expected);
+  if (typeof actual === "object" && actual !== null) return JSON.stringify(actual).includes(expected);
   return false;
 }
 
@@ -589,14 +616,15 @@ export function messageArgs(name: string, scope: Scope, index?: number, type?: s
  */
 export function jsonScope(root: unknown, shape: Pick<Shape, "attrs" | "defaults" | "expressionAsAbsent" | "expressionContainersAsAbsent">, isExpression: (v: unknown) => boolean): Scope {
   const walk = (path: Path): Read => {
+    const why = path === "" ? "the value is an expression" : `\`${path}\` is an expression`;
     let at: unknown = root;
-    for (const step of path.split(".")) {
-      if (isExpression(at)) return shape.expressionContainersAsAbsent ? { kind: "absent" } : { kind: "unknown", why: `\`${path}\` is an expression`, present: true };
+    for (const step of path === "" ? [] : path.split(".")) {
+      if (isExpression(at)) return shape.expressionContainersAsAbsent ? { kind: "absent" } : { kind: "unknown", why, present: true };
       if (at === null || typeof at !== "object" || Array.isArray(at)) return { kind: "absent" };
       at = (at as Record<string, unknown>)[step];
     }
     if (at === undefined) return { kind: "absent" };
-    if (isExpression(at)) return { kind: "unknown", why: `\`${path}\` is an expression`, present: true };
+    if (isExpression(at)) return { kind: "unknown", why, present: true };
     return { kind: "value", value: at };
   };
   return {
@@ -747,6 +775,10 @@ export function validate(d: RuleDescription): void {
     }
   }
   for (const s of d.faces.terraform?.resources ?? []) {
+    for (const [a, p] of Object.entries(s.attrs)) {
+      const paths = typeof p === "string" ? [p] : [..."list" in p ? [p.list] : [], ...Object.values(p.attrs).filter((x): x is string => typeof x === "string")];
+      if (paths.includes("")) throw new Error(`rule description ${d.key}: terraform ${s.type} gives "${a}" the empty path, which only a template face reads`);
+    }
     for (const b of s.blocks ?? []) {
       if (typeof s.attrs[b] !== "string") throw new Error(`rule description ${d.key}: terraform ${s.type} lists "${b}" in blocks, which has no path in attrs`);
     }

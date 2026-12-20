@@ -82,6 +82,43 @@ describe("an expression on the way to an attribute", () => {
   });
 });
 
+describe("the empty path (#5679)", () => {
+  test("reads the element itself in a list of scalars", () => {
+    const l = jsonScope({ xs: ["a", null, { Ref: "P" }] }, { attrs: { xs: { list: "xs", attrs: { x: "" } } } }, isRef).list("xs");
+    if (l.kind !== "elements") throw new Error("expected elements");
+    expect(l.elements.map((e) => e.read("x"))).toEqual([
+      { kind: "value", value: "a" },
+      { kind: "value", value: null },
+      { kind: "unknown", why: "the value is an expression", present: true },
+    ]);
+  });
+
+  test("reads the resource root on a resource", () => {
+    expect(jsonScope("text", { attrs: { me: "" } }, isRef).read("me")).toEqual({ kind: "value", value: "text" });
+  });
+
+  test("is refused on a Terraform shape", () => {
+    expect(() =>
+      describeRule({
+        key: "test/empty-path",
+        cloud: "gcp",
+        require: { some: "xs", where: { attr: "x", op: "exists" } },
+        faces: {
+          terraform: {
+            id: "TF499",
+            description: "d",
+            level: "warning",
+            resources: [{ type: "t", attrs: { xs: { list: "xs", attrs: { x: "" } } } }],
+            message: "m",
+            notDetermined: "n",
+            plan: { message: "m", notDetermined: "n" },
+          },
+        },
+      }),
+    ).toThrow(/terraform t gives "xs" the empty path/);
+  });
+});
+
 describe("operators (Checkov's names)", () => {
   test.each([
     ["equals", "x", "x", true],
@@ -118,6 +155,22 @@ describe("operators (Checkov's names)", () => {
     ["number_of_words_not_equals", undefined, 0, true],
     ["truthy", "", undefined, false],
     ["falsy", 0, undefined, true],
+    ["is_list", [], undefined, true],
+    ["is_list", { a: 1 }, undefined, false],
+    ["is_list", "ab", undefined, false],
+    ["is_list", undefined, undefined, false],
+    ["is_object", {}, undefined, true],
+    ["is_object", [], undefined, false],
+    ["is_object", null, undefined, false],
+    ["is_object", "ab", undefined, false],
+    ["text_contains", "cloud-platform.read-only", "cloud-platform", true],
+    ["text_contains", { scope: "cloud-platform" }, "cloud-platform", true],
+    ["text_contains", [["cloud-platform"]], "cloud-platform", true],
+    ["text_contains", { cloud: "platform" }, "cloud-platform", false],
+    ["text_contains", 7, "7", false],
+    ["text_contains", null, "null", false],
+    ["text_contains", undefined, "x", false],
+    ["text_contains", "ab", 1, false],
   ] as const)("%s(%j, %j) is %s", (op, actual, expected, result) => {
     expect(applyOp(op, actual, expected)).toBe(result);
   });
