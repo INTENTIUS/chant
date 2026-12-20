@@ -101,13 +101,7 @@ Both judge the resources that exist after the apply. When a value the rule needs
 export { TF030, TF036 } from "@intentius/chant-lexicon-terraform/plan-rules";
 ```
 
-The lexicon's rule sets are plan rules too, one module per set. Each module exports every rule in its set under the rule's id. TF200 denies; the others warn.
-
-| Module | Rules |
-|---|---|
-| `@intentius/chant-lexicon-terraform/plan-rules/aws` | `TF200` public RDS instance, `TF201` symmetric KMS key without rotation |
-| `@intentius/chant-lexicon-terraform/plan-rules/azure` | `TF300` Key Vault without purge protection |
-| `@intentius/chant-lexicon-terraform/plan-rules/gcp` | `TF400` KMS crypto key without a rotation period, `TF401` Cloud SQL authorized network `0.0.0.0/0` |
+The lexicon's rule sets are plan rules too, one module per set: `plan-rules/aws`, `plan-rules/azure`, `plan-rules/gcp` and `plan-rules/checkov`. Each module exports every rule in its set under the rule's id. The [Terraform rule sets](/chant/lexicons/terraform/rule-sets/) page lists the sets with their rule counts and shows one run over a plan.
 
 ```ts
 // policy/sets.ts

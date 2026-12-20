@@ -80,27 +80,28 @@ export default {
 ```
 
 The key is the lexicon's name (`plugin.name`, e.g. `"terraform"`, not a
-serializer name), and the value is a preset name that lexicon's
+serializer name), and the value is a name that lexicon's
 `lintPresets()` defines. A lexicon that ships presets and has no entry
 here uses `"recommended"`, a curated subset, as tflint does.
 
-An unknown preset name is an error, and nothing runs. The message names the
-bad name, the lexicon and the presets that lexicon has, and `chant lint`,
-`chant build` and `chant audit` all stop on it. This holds for one unknown
-part of a `+` union too (`"aws+typo"`).
+An unknown name is an error, and nothing runs. `chant lint`, `chant
+build` and `chant audit` all stop on it. The message names the bad name, the
+lexicon and the lexicon's own presets. One unknown part of a `+` union is an
+error too (`"aws+typo"`).
 
-Names joined with `+` select the union of those presets. The terraform
+Names joined with `+` select the union of what they name. The terraform
 lexicon ships rule sets this way: `aws`, `azure` and `gcp` are each
 `recommended` plus that cloud's set, so `{ terraform: "aws+gcp" }` runs
 both sets. `chant audit` reads the same setting and runs the named sets'
-rules, which it otherwise leaves out.
+rules, which it otherwise leaves out. [Terraform rule
+sets](/chant/lexicons/terraform/rule-sets/) lists the sets.
 
-A rule the active preset excludes differs from `rules: { ID: "off" }`.
+A rule the active selection excludes differs from `rules: { ID: "off" }`.
 It never runs the severity-override pass in the first place, so it is
 counted separately. `chant build` reports "N post-synth finding(s) not
 reported: excluded by the active lint.presets preset," distinct from the
 `lint.rules`-suppressed count. An explicit `rules` entry for that id always
-wins over the preset and reports it anyway, the same precedence tflint
+wins over the selection and reports it anyway, the same precedence tflint
 documents (rule config over preset over `disabled_by_default`). So you can
 opt one report-only rule back in under `recommended` without switching the
 whole lexicon to `all`:
@@ -115,8 +116,8 @@ export default {
 } satisfies ChantConfig;
 ```
 
-For a lexicon with no `lintPresets()`, `lint.presets` does nothing, whatever
-name it holds, and every finding reports.
+A lexicon with no `lintPresets()` ignores `lint.presets`, so every finding
+reports.
 
 ## File-Specific Overrides
 

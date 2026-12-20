@@ -29,9 +29,10 @@ is named `-op.ts` rather than `.op.ts` on disk) so the page cannot drift from
 what the tests actually run.
 */}
 
-The Terraform lexicon ships one source-level lint rule and forty-four
-post-synth checks, plus TF023, which runs only in `chant audit` and is
-documented here beside the rest of the family. See [Lint
+The Terraform lexicon ships a source-level lint rule and post-synth checks,
+plus TF023, which runs only in `chant audit` and is documented here beside the
+rest of the family. TF200 and up belong to the opt-in [rule
+sets](/chant/lexicons/terraform/rule-sets/). See [Lint
 Rules](/chant/lexicons/terraform/rules/) for the generated, always-current
 table of the checks that run in a build; this page is the reasoning, the fix
 and the credit behind each entry.
@@ -2555,25 +2556,9 @@ The rules below are ports of the aws, azure and gcp lexicons' rules. Most
 are built from one rule description that also builds the original
 CloudFormation, ARM or Config Connector check; a rule that joins resources
 or reads JSON held in a string is written by hand. They are off by default.
-Turn a set on in `chant.config.ts`:
-
-```ts
-export default {
-  lint: { presets: { terraform: "aws" } }, // recommended plus the aws set; "aws+gcp" joins two
-};
-```
-
-`chant build`, `chant lint` and `chant audit` read the same setting. Over a
-plan, a policy file exports the set:
-
-```ts
-// policy/aws.ts
-export * from "@intentius/chant-lexicon-terraform/plan-rules/aws";
-```
-
-On source, a value that comes from a variable, a local or a module is
-reported `Not determined` at `info`. Over a plan, a value known only after
-apply fails at the rule's own level when it decides the answer.
+[Rule sets](/chant/lexicons/terraform/rule-sets/) says how to turn one on for
+`chant audit`, `chant lint` and `chant build`, how to run one over a plan, and
+what `Not determined` means.
 
 ## TF200: an RDS instance is publicly accessible
 

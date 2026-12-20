@@ -17,7 +17,8 @@ verbatim. Those entities are what the post-synth checks and \`chant audit\`
 read.
 
 See [Getting Started](getting-started/) for the config shape, the block-to-entity
-mapping, and what TF001 reports.
+mapping, and what TF001 reports. [Rule sets](rule-sets/) turns on the opt-in
+aws, azure, gcp and Checkov rules, for \`chant audit\` and for plan policies.
 `;
 
 /**
