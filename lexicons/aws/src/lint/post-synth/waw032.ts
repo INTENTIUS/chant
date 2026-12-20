@@ -4,49 +4,19 @@
  * Flags EFS volume configurations on Fargate task definitions where transit
  * encryption has been explicitly disabled. FargateService defaults to ENABLED;
  * this rule catches intentional opt-outs.
+ *
+ * The condition is the rule description `ecsEfsTransitEncryption`
+ * (packages/core/src/rule-description/aws/ecs-efs-transit-encryption.ts).
  */
 
-import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { parseCFTemplate } from "./cf-refs";
+import type { PostSynthCheck } from "@intentius/chant/lint/post-synth";
+import { ecsEfsTransitEncryption } from "@intentius/chant/rule-description/aws";
+import { cloudFormationCheck } from "../described";
 
-export function checkEfsTransitEncryption(ctx: PostSynthContext): PostSynthDiagnostic[] {
-  const diagnostics: PostSynthDiagnostic[] = [];
-
-  for (const [_lexicon, output] of ctx.outputs) {
-    const template = parseCFTemplate(output);
-    if (!template?.Resources) continue;
-
-    for (const [logicalId, resource] of Object.entries(template.Resources)) {
-      if (resource.Type !== "AWS::ECS::TaskDefinition") continue;
-
-      const volumes = resource.Properties?.Volumes;
-      if (!Array.isArray(volumes)) continue;
-
-      for (const volume of volumes) {
-        const efsConfig = volume?.EFSVolumeConfiguration;
-        if (!efsConfig) continue;
-
-        if (efsConfig.TransitEncryption === "DISABLED") {
-          diagnostics.push({
-            checkId: "WAW032",
-            severity: "warning",
-            message: `EFS volume "${volume.Name ?? "unnamed"}" in task "${logicalId}" has transit encryption disabled — set TransitEncryption: ENABLED to protect data in transit`,
-            entity: logicalId,
-            lexicon: "aws",
-          });
-        }
-      }
-    }
-  }
-
-  return diagnostics;
-}
+export const checkEfsTransitEncryption = cloudFormationCheck(ecsEfsTransitEncryption, "WAW032");
 
 export const waw032: PostSynthCheck = {
   id: "WAW032",
   description: "EFS volume on Fargate task has transit encryption disabled",
-
-  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
-    return checkEfsTransitEncryption(ctx);
-  },
+  check: checkEfsTransitEncryption,
 };

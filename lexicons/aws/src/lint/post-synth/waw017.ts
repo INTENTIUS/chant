@@ -3,10 +3,16 @@
  *
  * Flags taggable resources that have no Tags property set.
  * Encourages adding tags for cost allocation and compliance.
+ *
+ * The condition is the rule description `taggableResourceTags`
+ * (packages/core/src/rule-description/aws/taggable-resource-tags.ts). The
+ * taggable types, and the property each keeps its tags in, come from the
+ * lexicon's generated data.
  */
 
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { parseCFTemplate } from "./cf-refs";
+import { taggableResourceTags } from "@intentius/chant/rule-description/aws";
+import { cloudFormationCheck } from "../described";
 import { loadTaggableResources, tagPlacementFor } from "../../taggable";
 
 /**
@@ -16,32 +22,8 @@ export function checkMissingTags(
   ctx: PostSynthContext,
   taggable: Set<string>,
 ): PostSynthDiagnostic[] {
-  if (taggable.size === 0) return [];
-
-  const diagnostics: PostSynthDiagnostic[] = [];
-
-  for (const [_lexicon, output] of ctx.outputs) {
-    const template = parseCFTemplate(output);
-    if (!template?.Resources) continue;
-
-    for (const [logicalId, resource] of Object.entries(template.Resources)) {
-      if (!taggable.has(resource.Type)) continue;
-
-      const props = resource.Properties ?? {};
-      const tagProperty = tagPlacementFor(resource.Type)?.property ?? "Tags";
-      if (!(tagProperty in props)) {
-        diagnostics.push({
-          checkId: "WAW017",
-          severity: "warning",
-          message: `Resource "${logicalId}" (${resource.Type}) supports tagging but has no Tags — consider adding tags for cost allocation and compliance`,
-          entity: logicalId,
-          lexicon: "aws",
-        });
-      }
-    }
-  }
-
-  return diagnostics;
+  const shapes = [...taggable].map((type) => ({ type, attrs: { tags: tagPlacementFor(type)?.property ?? "Tags" }, expressionContainersAsAbsent: true }));
+  return cloudFormationCheck(taggableResourceTags, "WAW017", shapes)(ctx);
 }
 
 export const waw017: PostSynthCheck = {
