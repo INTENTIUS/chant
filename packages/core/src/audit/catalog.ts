@@ -20,7 +20,7 @@
 import type { Lineage } from "./prior-art";
 import { applyLineage as attachLineage } from "./prior-art";
 import { coreAuditLineage } from "./lineage";
-export { PRIOR_ART, applyLineage, lineageLabel, type Lineage, type LineageRelation, type PriorArtEntry, type PriorArtTool } from "./prior-art";
+export { PRIOR_ART, applyLineage, chantRuleLineage, lineageLabel, type Lineage, type LineageRelation, type PriorArtEntry, type PriorArtTool } from "./prior-art";
 
 export type Tier = "merge-worthy" | "report-only";
 

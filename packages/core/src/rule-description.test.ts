@@ -1,0 +1,158 @@
+import { describe, expect, test } from "vitest";
+import {
+  applyOp,
+  describeRule,
+  evaluate,
+  judge,
+  jsonScope,
+  runTemplateFace,
+  type Condition,
+  type RuleDescription,
+  type Scope,
+} from "./rule-description";
+import { awsRules } from "./rule-description/aws";
+import { azureRules } from "./rule-description/azure";
+import { gcpRules } from "./rule-description/gcp";
+
+const isRef = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v) && "Ref" in v;
+const scope = (root: unknown, attrs: Record<string, string>): Scope => jsonScope(root, { attrs }, isRef);
+
+describe("three-valued evaluation", () => {
+  const s = scope({ a: true, b: { Ref: "P" } }, { a: "a", b: "b", c: "c" });
+  const t = (c: Condition) => evaluate(c, s).state;
+
+  test("a leaf reads a value, an absence, or an expression", () => {
+    expect(t({ attr: "a", op: "equals", value: true })).toBe("true");
+    expect(t({ attr: "c", op: "equals", value: true })).toBe("false");
+    expect(t({ attr: "b", op: "equals", value: true })).toBe("unknown");
+  });
+
+  test("an expression is present: exists settles, a comparison does not", () => {
+    expect(t({ attr: "b", op: "exists" })).toBe("true");
+    expect(t({ attr: "b", op: "not_exists" })).toBe("false");
+    expect(t({ attr: "c", op: "exists" })).toBe("false");
+  });
+
+  test("one known fact settles all/any whatever the unknowns hold (Kleene)", () => {
+    const unknown: Condition = { attr: "b", op: "equals", value: 1 };
+    expect(t({ all: [unknown, { attr: "a", op: "equals", value: false }] })).toBe("false");
+    expect(t({ any: [unknown, { attr: "a", op: "equals", value: true }] })).toBe("true");
+    expect(t({ all: [unknown, { attr: "a", op: "equals", value: true }] })).toBe("unknown");
+    expect(t({ not: unknown })).toBe("unknown");
+    const why = evaluate({ all: [unknown, unknown] }, s);
+    expect(why).toEqual({ state: "unknown", why: ["`b` is an expression", "`b` is an expression"] });
+  });
+
+  test("quantifiers over a list", () => {
+    const l = jsonScope({ xs: [{ v: 1 }, { v: { Ref: "P" } }, { v: 3 }] }, { attrs: { xs: { list: "xs", attrs: { v: "v" } } } }, isRef);
+    expect(evaluate({ some: "xs", where: { attr: "v", op: "equals", value: 3 } }, l).state).toBe("true");
+    expect(evaluate({ every: "xs", where: { attr: "v", op: "greater_than", value: 0 } }, l).state).toBe("unknown");
+    expect(evaluate({ every: "xs", where: { attr: "v", op: "less_than", value: 2 } }, l).state).toBe("false");
+    expect(evaluate({ none: "xs", where: { attr: "v", op: "equals", value: 9 } }, l).state).toBe("unknown");
+  });
+
+  test("JSON null is a value, not an absence; a default replaces an absence", () => {
+    const n = jsonScope({ a: null }, { attrs: { a: "a", b: "b" }, defaults: { b: "d" } }, isRef);
+    expect(n.read("a")).toEqual({ kind: "value", value: null });
+    expect(n.read("b")).toEqual({ kind: "value", value: "d" });
+  });
+});
+
+describe("operators (Checkov's names)", () => {
+  test.each([
+    ["equals", "x", "x", true],
+    ["equals", ["a", 1], ["a", 1], true],
+    ["not_equals", undefined, true, true],
+    ["equals_ignore_case", "ON", "on", true],
+    ["within", "b", ["a", "b"], true],
+    ["not_within", undefined, ["a"], true],
+    ["contains", ["implicit", "code"], "implicit", true],
+    ["contains", "cloud-platform.read-only", "cloud-platform", true],
+    ["not_contains", ["a"], "b", true],
+    ["starting_with", "ELBSecurityPolicy-TLS13", "ELBSecurityPolicy", true],
+    ["regex_match", "p-1-2-x", "-1-[23]-", true],
+    ["greater_than", "30", 7, true],
+    ["less_than_or_equal", 7, 7, true],
+    ["is_empty", [], undefined, true],
+    ["is_not_empty", { a: 1 }, undefined, true],
+    ["is_true", "true", undefined, false],
+    ["truthy", "", undefined, false],
+    ["falsy", 0, undefined, true],
+  ] as const)("%s(%j, %j) is %s", (op, actual, expected, result) => {
+    expect(applyOp(op, actual, expected)).toBe(result);
+  });
+});
+
+describe("judging and running a template face", () => {
+  const d: RuleDescription = describeRule({
+    key: "test/x",
+    cloud: "aws",
+    when: { attr: "kind", op: "not_equals", value: "skip" },
+    require: { attr: "on", op: "equals", value: true },
+    faces: {
+      cloudformation: {
+        id: "ZZZ001",
+        description: "d",
+        level: "warning",
+        unknown: "pass",
+        message: 'thing "{name}" is off',
+        resources: [{ type: "T", attrs: { on: "On", kind: "Kind" } }],
+      },
+    },
+  });
+
+  test("a finding when `when` holds and `require` does not", () => {
+    expect(judge(d, scope({ On: false }, { on: "On", kind: "Kind" }))).toEqual({ state: "fail" });
+    expect(judge(d, scope({ On: false, Kind: "skip" }, { on: "On", kind: "Kind" }))).toEqual({ state: "pass" });
+    expect(judge(d, scope({ On: { Ref: "P" } }, { on: "On", kind: "Kind" })).state).toBe("unknown");
+  });
+
+  test("document order, the face's unknown choice, the message template", () => {
+    const face = d.faces.cloudformation!;
+    const resources = [
+      { type: "T", name: "A", root: { On: false } },
+      { type: "U", name: "B", root: { On: false } },
+      { type: "T", name: "C", root: { On: { Ref: "P" } } },
+      { type: "T", name: "D", root: {} },
+    ];
+    expect(runTemplateFace(d, face, resources, isRef).map((f) => f.entity)).toEqual(["A", "D"]);
+    expect(runTemplateFace(d, { ...face, unknown: "fail" }, resources, isRef).map((f) => f.entity)).toEqual(["A", "C", "D"]);
+    expect(runTemplateFace(d, face, resources, isRef)[0]).toEqual({ checkId: "ZZZ001", severity: "warning", message: 'thing "A" is off', entity: "A" });
+  });
+
+  test("a description with a hole fails at load", () => {
+    expect(() =>
+      describeRule({ ...d, faces: { cloudformation: { ...d.faces.cloudformation!, resources: [{ type: "T", attrs: { on: "On" } }] } } }),
+    ).toThrow(/no path for "kind"/);
+    expect(() =>
+      describeRule({
+        key: "test/y",
+        cloud: "aws",
+        require: { attr: "on", op: "exists" },
+        faces: { terraform: { id: "TF999", description: "d", level: "warning", resources: [{ type: "t", attrs: { on: "on" } }], message: "m", notDetermined: "n", plan: { message: "m", notDetermined: "n" }, set: "aws" } },
+      }),
+    ).toThrow(/no catalog entry/);
+  });
+});
+
+describe("the shipped descriptions", () => {
+  const all = [...awsRules, ...azureRules, ...gcpRules];
+
+  test("keys and ids are unique, and each key names its cloud", () => {
+    expect(new Set(all.map((d) => d.key)).size).toBe(all.length);
+    const ids = all.flatMap((d) => Object.values(d.faces).map((f) => f!.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const d of all) expect(d.key.startsWith(`${d.cloud}/`)).toBe(true);
+  });
+
+  test("Terraform ids sit in their cloud's block: aws TF200-TF299, azure TF300-TF399, gcp TF400-TF499", () => {
+    const block = { aws: 200, azure: 300, gcp: 400 } as const;
+    for (const d of all) {
+      const tf = d.faces.terraform;
+      if (!tf?.set) continue;
+      const n = Number(tf.id.slice(2));
+      expect(n >= block[d.cloud] && n < block[d.cloud] + 100, `${tf.id} is outside the ${d.cloud} block`).toBe(true);
+      expect(tf.set).toBe(d.cloud);
+    }
+  });
+});

@@ -182,7 +182,9 @@ export interface LintConfig {
    * it regardless of the active preset, see `resolvePresetIds`/
    * `applyConfiguredPreset` below. Unset, or naming a preset the lexicon
    * does not export, falls back to `"recommended"`. A lexicon that ships no
-   * presets at all is unaffected by this field, same as today.
+   * presets at all is unaffected by this field, same as today. Names joined
+   * with `+` (`"recommended+aws"`, chant #5679) select the union of those
+   * presets; `chant audit` also reads them to turn on rule-set checks.
    */
   presets?: Record<string, string>;
 }
@@ -583,7 +585,7 @@ export interface PostSynthPresetResult {
 
 /**
  * Resolve `lint.presets`' name for one lexicon into the set of check ids that
- * preset enables (chant #2113). `presets` is what a lexicon plugin's
+ * preset enables (chant #2113). Names joined with `+` are unioned (#5679). `presets` is what a lexicon plugin's
  * `lintPresets()` returns (`../lexicon.ts`). A lexicon that ships none
  * passes `undefined` here, in which case this returns `undefined` and
  * `applyConfiguredPreset` below becomes a no-op (every rule reports, exactly
@@ -598,8 +600,16 @@ export function resolvePresetIds(
   presets: Record<string, string[]> | undefined,
   presetName: string,
 ): Set<string> | undefined {
-  const ids = presets?.[presetName];
-  return ids ? new Set(ids) : undefined;
+  // `"recommended+aws"` (chant #5679): the union of the named presets. Any
+  // unknown part makes the whole name unknown, the same safe direction.
+  const names = presetName.split("+").map((n) => n.trim());
+  const out = new Set<string>();
+  for (const name of names) {
+    const ids = presets?.[name];
+    if (!ids) return undefined;
+    for (const id of ids) out.add(id);
+  }
+  return out;
 }
 
 /**

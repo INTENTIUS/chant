@@ -240,6 +240,13 @@ export interface PostSynthCheck {
    */
   auditOptIn?: boolean;
   /**
+   * The rule set this check belongs to (`"aws"`, `"checkov"`; chant #5679). An
+   * `auditOptIn` check with a set also runs in `chant audit` when the project
+   * names the set in its lexicon's preset (`lint.presets.terraform: "aws"`, or
+   * `"recommended+aws"`), as the build does through `lintPresets()`.
+   */
+  ruleSet?: string;
+  /**
    * `"build"`, the default: the check sees one build. A check that reads
    * across build roots is a {@link CrossRootCheck} instead (chant #1939).
    */

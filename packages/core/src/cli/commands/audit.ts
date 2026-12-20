@@ -188,6 +188,28 @@ export function readEnabledRules(path: string): Set<string> {
 }
 
 /**
+ * The rule sets the audited project turns on, per lexicon, from
+ * `lint.presets` (`{ terraform: "recommended+aws" }` turns on `recommended`
+ * and `aws`), read statically like {@link readEnabledRules} (#5679). Only an
+ * `auditOptIn` check with a `ruleSet` consults this. A config that cannot be
+ * read statically turns nothing on.
+ */
+export function readEnabledSets(path: string): Map<string, Set<string>> {
+  const enabled = new Map<string, Set<string>>();
+  try {
+    const read = readConfigFieldsStatically(findProjectConfigPastFragments(path).dir, ["lint"]);
+    const presets = read.status === "read" ? (read.fields.lint as { presets?: unknown } | undefined)?.presets : undefined;
+    if (typeof presets !== "object" || presets === null) return enabled;
+    for (const [lexicon, value] of Object.entries(presets)) {
+      if (typeof value === "string") enabled.set(lexicon, new Set(value.split("+").map((n) => n.trim()).filter((n) => n !== "")));
+    }
+  } catch {
+    // an unreadable config turns nothing on
+  }
+  return enabled;
+}
+
+/**
  * chant#2589 — the lexicons a local target's chant.config declares by path,
  * with any recorded earlier in this process. The config is read statically
  * (../../config-static.ts) and never evaluated, and the paths are not
@@ -638,7 +660,7 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
         suppressionStats,
         skips,
         ...(isUrl ? {} : { root: options.path }),
-        ...(isUrl ? {} : { enabledRules: readEnabledRules(options.path) }),
+        ...(isUrl ? {} : { enabledRules: readEnabledRules(options.path), enabledSets: readEnabledSets(options.path) }),
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

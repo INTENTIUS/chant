@@ -48,7 +48,7 @@ export interface PriorArtEntry {
   /** SPDX identifier where confirmed, else "unverified" or "n/a" for documentation. */
   license: string;
   /** What kind of thing this is, so the rendered credit is honest about it. */
-  kind: "scanner" | "vendor-validator" | "specification";
+  kind: "scanner" | "vendor-validator" | "specification" | "chant";
 }
 
 /**
@@ -100,6 +100,11 @@ export const PRIOR_ART = {
   "kube-bench": { name: "kube-bench", url: "https://github.com/aquasecurity/kube-bench", license: "Apache-2.0", kind: "scanner" },
   "pluto": { name: "Pluto", url: "https://github.com/FairwindsOps/pluto", license: "Apache-2.0", kind: "scanner" },
   "choudoufu": { name: "choudoufu", url: "https://github.com/INTENTIUS/choudoufu", license: "MPL-2.0", kind: "scanner" },
+  // A rule in another chant lexicon (#5679): a Terraform rule that ports a
+  // CloudFormation, ARM or Config Connector rule credits it here, so "TF200
+  // is a port of WAW038" is data, not a comment. Build entries with
+  // `chantRuleLineage`.
+  "chant": { name: "chant", url: "https://intentius.io/chant/lint-rules/audit-rules/", license: "Apache-2.0", kind: "chant" },
   // Terraform lint family (#2107). Registry entries recorded in
   // lexicons/terraform/src/lint/audit-lineage.ts's header comment; added here
   // the first time a shipped rule cites them (#2109).
@@ -159,6 +164,14 @@ export function applyLineage<T extends { id: string; lineage?: Lineage[] }>(
     if (!rule) throw new Error(`audit lineage names ${id}, which this catalog does not define`);
     if (entries.length > 0) rule.lineage = entries;
   }
+}
+
+/**
+ * A credit to a rule in another chant lexicon: the rule a Terraform port came
+ * from (#5679). `relation` says how the two differ, as for any tool.
+ */
+export function chantRuleLineage(rule: string, relation: LineageRelation): Lineage {
+  return { tool: "chant", rule, url: `${PRIOR_ART.chant.url}#${rule.toLowerCase()}`, relation };
 }
 
 /** Render one lineage entry as "tool rule (relation)" for prose contexts. */
