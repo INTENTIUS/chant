@@ -637,10 +637,16 @@ The comparisons take Checkov's names, such as `equals`, `not_within` or
 (an element equals the value), `intersects` and `not_intersects` (the list
 shares an element with the value), `subset` and `not_subset`. The length
 operators are `length_greater_than`, `length_less_than_or_equal`,
-`number_of_words_equals` and `number_of_words_not_equals`. `all`, `any` and
+`number_of_words_equals` and `number_of_words_not_equals`. `is_list` and
+`is_object` test a value's type: a list, or a mapping (not a list, not `null`).
+`text_contains` holds when a string contains the value, or when a list or
+mapping contains it in its JSON text. `all`, `any` and
 `not` combine conditions. `some`, `every` and `none` range over a nested list. A path is a dotted string,
 `{ list, attrs }` for a nested list, or `{ self: true, attrs }` when the
-resource itself is the subject.
+resource itself is the subject. In a template face the empty path `""` is the
+subject itself, so a list of strings names its element as
+`{ list: "nodeConfig.oauthScopes", attrs: { scope: "" } }`. The Terraform faces
+do not read the empty path, and a Terraform shape that uses it fails at load.
 
 A message is a string or a function of `MessageArgs`. A string replaces
 `{name}`, `{index}` and, in a template format, `{type}` (the resource type
@@ -691,6 +697,11 @@ carry:
 | `blocks` | Terraform | Attributes that are nested blocks. A plan writes a missing block as `[]`; the plan face reads `[]` there as absent. Elsewhere `[]` is a value. |
 | `computed` | Terraform | Optional, computed attributes. A plan shows an unset one as known only after apply; when the plan's `configuration` sets no expression for it, the plan face reads it as absent (then `defaults`). |
 | `referenceExcludes` | Terraform | Values a reference to another object cannot hold, per attribute (a service account `email` is never `default`). A reference then settles `equals`, `not_equals`, `within` and `not_within` against them. |
+
+`configConnectorCheck` takes `{ documents: "as-written" }`: each document
+between `---` lines is parsed as it stands, untrimmed, and one that does not
+parse stops the check with the parser's error. The default trims each document
+and skips one that does not parse. WGC101 reads its documents as written.
 
 `terraformSourceCheck` accepts an `absent` hook for an absence that needs
 the rest of the module to settle, as TF036 does with
