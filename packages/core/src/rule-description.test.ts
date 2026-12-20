@@ -120,6 +120,12 @@ describe("judging and running a template face", () => {
     expect(runTemplateFace(d, face, resources, isRef)[0]).toEqual({ checkId: "ZZZ001", severity: "warning", message: 'thing "A" is off', entity: "A" });
   });
 
+  test("a template message can name the resource type with {type}", () => {
+    const face = { ...d.faces.cloudformation!, message: 'thing "{name}" ({type}) is off' };
+    const found = runTemplateFace(d, face, [{ type: "T", name: "A", root: { On: false } }], isRef);
+    expect(found[0]!.message).toBe('thing "A" (T) is off');
+  });
+
   test("a description with a hole fails at load", () => {
     expect(() =>
       describeRule({ ...d, faces: { cloudformation: { ...d.faces.cloudformation!, resources: [{ type: "T", attrs: { on: "On" } }] } } }),

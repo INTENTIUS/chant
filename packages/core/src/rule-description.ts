@@ -118,12 +118,14 @@ export interface Shape {
   expressionAsAbsent?: string[];
 }
 
-/** What a finding says. A template replaces `{name}` (the entity's name) and `{index}` (1-based element number). */
+/** What a finding says. A template replaces `{name}` (the entity's name), `{type}` (its resource type, in a template format) and `{index}` (1-based element number). */
 export type Message = string | ((m: MessageArgs) => string);
 
 export interface MessageArgs {
   /** CloudFormation logical id, ARM resource name, Config Connector `metadata.name`, Terraform address. */
   name: string;
+  /** The resource type a template face judged (`AWS::RDS::DBCluster`); unset in the Terraform faces. */
+  type?: string;
   /** 1-based element number, for a per-element rule. */
   index?: number;
   /** The value an attribute read as on the subject, `undefined` when absent or unknown. */
@@ -437,13 +439,17 @@ export function subjectsOf(d: RuleDescription, resource: Scope): { kind: "subjec
 /** Render a message for a subject. */
 export function renderMessage(m: Message, args: MessageArgs): string {
   if (typeof m === "function") return m(args);
-  return m.replace(/\{name\}/g, args.name).replace(/\{index\}/g, args.index === undefined ? "" : String(args.index));
+  return m
+    .replace(/\{name\}/g, args.name)
+    .replace(/\{type\}/g, args.type ?? "")
+    .replace(/\{index\}/g, args.index === undefined ? "" : String(args.index));
 }
 
 /** `MessageArgs` over a scope. */
-export function messageArgs(name: string, scope: Scope, index?: number): MessageArgs {
+export function messageArgs(name: string, scope: Scope, index?: number, type?: string): MessageArgs {
   return {
     name,
+    ...(type !== undefined ? { type } : {}),
     ...(index !== undefined ? { index } : {}),
     value(attr: string) {
       const r = scope.read(attr);
@@ -535,21 +541,21 @@ export function runTemplateFace(
     const scope = jsonScope(res.root, shape, isExpression);
     const subjects = subjectsOf(d, scope);
     if (subjects.kind === "unknown") {
-      if (face.unknown === "fail") out.push(templateFinding(face, res.name, scope));
+      if (face.unknown === "fail") out.push(templateFinding(face, res.name, scope, undefined, res.type));
       continue;
     }
     for (const s of subjects.subjects) {
       const v = judge(d, s.scope);
       if (v.state === "fail" || (v.state === "unknown" && face.unknown === "fail")) {
-        out.push(templateFinding(face, res.name, s.scope, s.index));
+        out.push(templateFinding(face, res.name, s.scope, s.index, res.type));
       }
     }
   }
   return out;
 }
 
-function templateFinding(face: TemplateFace, name: string, scope: Scope, index?: number): TemplateFinding {
-  return { checkId: face.id, severity: face.level, message: renderMessage(face.message, messageArgs(name, scope, index)), entity: name };
+function templateFinding(face: TemplateFace, name: string, scope: Scope, index?: number, type?: string): TemplateFinding {
+  return { checkId: face.id, severity: face.level, message: renderMessage(face.message, messageArgs(name, scope, index, type)), entity: name };
 }
 
 // ── Faces, sets and checks on a description ─────────────────────────
