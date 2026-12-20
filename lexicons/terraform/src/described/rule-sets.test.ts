@@ -19,16 +19,19 @@ import { resolvePresetIds } from "@intentius/chant/lint/config";
 import { loadFixture } from "../lint/post-synth/fixtures/load";
 import { postSynthChecks } from "../lint/post-synth";
 import { terraformAuditCatalog } from "../lint/audit-catalog";
-import { describedRules, ruleSetIds, setRules, terraformRuleSetCatalog } from "../lint/rule-sets";
+import { describedRules, RULE_SETS, ruleSetIds, setRules, terraformRuleSetCatalog } from "../lint/rule-sets";
 import { terraformPlugin } from "../plugin";
 import * as awsPlan from "../plan-rules/aws";
 import * as azurePlan from "../plan-rules/azure";
 import * as gcpPlan from "../plan-rules/gcp";
+import * as checkovPlan from "../plan-rules/checkov";
 
 const PLAN_FIXTURES = join(import.meta.dirname, "..", "__fixtures__", "plan-rules");
 const planFixture = (id: string, name: string): unknown => JSON.parse(readFileSync(join(PLAN_FIXTURES, id, `${name}.json`), "utf-8"));
 
 const PLAN_SETS: Record<string, Record<string, unknown>> = { aws: awsPlan, azure: azurePlan, gcp: gcpPlan };
+/** Every `plan-rules/<set>` module, `checkov` included (its exports are named by Checkov id, its policies `checkov:<id>`). */
+const PLAN_MODULES: Record<(typeof RULE_SETS)[number], Record<string, unknown>> = { aws: awsPlan, azure: azurePlan, gcp: gcpPlan, checkov: checkovPlan };
 
 interface Row {
   id: string;
@@ -237,23 +240,10 @@ describe("every rule-set rule is registered", () => {
     expect(credited).toEqual(ported);
     expect(terraformPlugin.auditCatalog?.()[id]).toEqual(m);
   });
-
-  test("no plan-rules/<set> module exports a policy that is not a set rule", () => {
-    // A set rule listed in set-rules-<cloud>.ts (hand-written, or built from a Terraform-only description) is a set rule too.
-    const ids = new Set([...setFaces.map(({ f }) => f.id), ...setRules.map((r) => r.id)]);
-    for (const mod of Object.values(PLAN_SETS)) {
-      for (const [name, value] of Object.entries(mod)) if (isPlanPolicy(value)) expect(ids.has(name), name).toBe(true);
-    }
-  });
 });
 
 describe("every set rule listed in set-rules-<cloud>.ts is registered like a described one", () => {
-  const rows = setRules.map((h) => [h.id, h] as const);
-
-  test("ids are unique across described rules and set-rules entries", () => {
-    const ids = [...describedRules.flatMap((d) => (d.faces.terraform ? [d.faces.terraform.id] : [])), ...setRules.map((h) => h.id)];
-    expect(new Set(ids).size).toBe(ids.length);
-  });
+  const rows = setRules.map((r) => [r.id, r] as const);
 
   test.each(rows)("%s: has its three source fixtures and its three plan fixtures", (id) => {
     const src = join(import.meta.dirname, "..", "lint", "post-synth", "fixtures", id);
@@ -262,29 +252,51 @@ describe("every set rule listed in set-rules-<cloud>.ts is registered like a des
     for (const f of ["pass.json", "fail.json", "unknown.json"]) expect(existsSync(join(plan, f)), `${id}/${f}`).toBe(true);
   });
 
-  test.each(rows)("%s: an opt-in check in its set, with the entry's description", (id, h) => {
+  test.each(rows)("%s: an opt-in check in its set, with the entry's description", (id, r) => {
     const c = checkOf(id);
-    expect(c.description).toBe(h.description);
+    expect(c.description).toBe(r.description);
     expect(c.auditOptIn).toBe(true);
-    expect(c.ruleSet).toBe(h.set);
+    expect(c.ruleSet).toBe(r.set);
   });
 
-  test.each(rows)("%s: a plan policy exported under its id from plan-rules/<set>", (id, h) => {
-    const p = PLAN_SETS[h.set]?.[id];
+  test.each(rows)("%s: a plan policy exported under its id from plan-rules/<set>", (id, r) => {
+    const p = PLAN_SETS[r.set]?.[id];
     expect(isPlanPolicy(p)).toBe(true);
     expect((p as PlanPolicy).name).toBe(id);
   });
 
-  test.each(rows)("%s: a catalog entry crediting the rules it ports, in its set's preset and not in recommended or all", (id, h) => {
+  test.each(rows)("%s: a catalog entry crediting the rules it ports", (id, r) => {
     const m = terraformRuleSetCatalog[id]!;
-    expect(m).toMatchObject({ id, tier: h.catalog.tier, category: h.catalog.category, yamlBased: false });
-    expect((m.lineage ?? []).filter((l) => l.tool === "chant").map((l) => l.rule)).toEqual(h.ports);
+    expect(m).toMatchObject({ id, tier: r.catalog.tier, category: r.catalog.category, title: r.catalog.title, yamlBased: false });
+    expect((m.lineage ?? []).filter((l) => l.tool === "chant").map((l) => l.rule)).toEqual(r.ports);
     expect(terraformPlugin.auditCatalog?.()[id]).toEqual(m);
-    expect(ruleSetIds()[h.set]).toContain(id);
-    const presets = terraformPlugin.lintPresets!();
-    expect(presets[h.set]).toContain(id);
-    expect(presets.recommended).not.toContain(id);
-    expect(presets.all).not.toContain(id);
+  });
+});
+
+describe("each set is exactly the rules registered for it", () => {
+  const sets = ruleSetIds();
+  const ID = { aws: /^TF2\d\d$/, azure: /^TF3\d\d$/, gcp: /^TF4\d\d$/, checkov: /^checkov:CKV2?_[A-Z]+_\d+$/ } as const;
+
+  test("ids are unique across sets, described rules and set-rules entries", () => {
+    const all = Object.values(sets).flat();
+    expect(new Set(all).size).toBe(all.length);
+    const listed = [...describedRules.flatMap((d) => (d.faces.terraform ? [d.faces.terraform.id] : [])), ...setRules.map((r) => r.id)];
+    expect(new Set(listed).size).toBe(listed.length);
+  });
+
+  test.each(RULE_SETS.map((s) => [s] as const))("%s: its ids are the opt-in source checks of the set, and the policies plan-rules/<set> exports", (set) => {
+    expect(sets[set].length).toBeGreaterThan(0);
+    for (const id of sets[set]) expect(id).toMatch(ID[set]);
+    const checks = terraformPlugin.postSynthChecks!().filter((c) => c.ruleSet === set);
+    for (const c of checks) expect(c.auditOptIn, c.id).toBe(true);
+    expect(checks.map((c) => c.id).sort()).toEqual(sets[set]);
+    // No plan-rules/<set> export is outside the set, and no set rule lacks one.
+    const policies = Object.values(PLAN_MODULES[set]).filter(isPlanPolicy).map((p) => (p as PlanPolicy).name);
+    expect(policies.sort()).toEqual(sets[set]);
+  });
+
+  test("every set rule has a catalog entry, and no other rule is in the set catalog", () => {
+    expect(Object.keys(terraformRuleSetCatalog).sort()).toEqual(Object.values(sets).flat().sort());
   });
 });
 
@@ -294,6 +306,7 @@ describe("presets: recommended does not move, each set is recommended plus the s
 
   test("recommended and all hold no set rule", () => {
     expect(presets.recommended!.slice().sort()).toEqual(recommended);
+    expect(presets.recommended).toHaveLength(32);
     const setIds = Object.values(ruleSetIds()).flat();
     for (const id of setIds) {
       expect(presets.recommended).not.toContain(id);
@@ -306,7 +319,6 @@ describe("presets: recommended does not move, each set is recommended plus the s
     for (const set of ["aws", "azure", "gcp", "checkov"] as const) {
       expect(presets[set]!.slice().sort()).toEqual([...recommended, ...sets[set]].sort());
     }
-    expect(sets.aws).toEqual(["TF200", "TF201", "TF202", "TF203", "TF204", "TF205", "TF206", "TF207", "TF208", "TF209", ...setRules.filter((r) => r.set === "aws").map((r) => r.id).sort()]);
   });
 
   test("names joined with + are unioned, and an unknown part is an error that names it", () => {
@@ -332,7 +344,11 @@ describe("a policy file re-exports the sets and runs them in the sandbox", () =>
     const result = await runPolicyCommand({ policies: join(import.meta.dirname, "..", "__fixtures__", "plan-rules-policy"), plan });
     expect(result.stderr).toBe("");
     expect(result.exitCode).toBe(0);
-    expect(result.verdict?.denials.map((d) => `${d.rule} ${d.resource}`)).toEqual(["TF200 aws_db_instance.public"]);
-    expect(result.verdict?.warnings.map((d) => `${d.rule} ${d.resource}`)).toEqual(["TF223 aws_db_instance.public", "TF401 google_sql_database_instance.db", "TF404 google_sql_database_instance.db", "TF408 google_sql_database_instance.db"]);
+    // The whole verdict over these two fixtures, from the aws and gcp sets and TF036: every rule that fires, at its level.
+    const v = result.verdict!;
+    expect({ denials: v.denials.map((d) => `${d.rule} ${d.resource}`), warnings: v.warnings.map((d) => `${d.rule} ${d.resource}`) }).toEqual({
+      denials: ["TF200 aws_db_instance.public"],
+      warnings: ["TF223 aws_db_instance.public", "TF401 google_sql_database_instance.db", "TF404 google_sql_database_instance.db", "TF408 google_sql_database_instance.db"],
+    });
   }, 60_000);
 });

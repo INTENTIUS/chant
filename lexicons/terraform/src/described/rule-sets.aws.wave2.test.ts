@@ -1,22 +1,22 @@
 /**
  * The second wave of the aws rule set (#5679): rules whose Terraform checks
  * are written by hand or built from a Terraform-only description
- * (`./aws.ts`), registered through `../lint/set-rules-aws.ts`. Each rule's
- * source check over its `.tf` fixtures, its plan policy over its plan
- * fixtures, and the registration a set rule needs (opt-in check, catalog
- * entry crediting the chant rule it ports, plan export, presets).
+ * (`./aws.ts`), registered through `../lint/set-rules-aws.ts`: each rule's
+ * source check over its `.tf` fixtures and its plan policy over its plan
+ * fixtures. Registration (opt-in check, catalog entry crediting the chant
+ * rule it ports, plan export, presets) is covered for every set rule by
+ * `./rule-sets.test.ts`.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { checkPlan } from "@intentius/chant/plan-policy/testing";
-import { isPlanPolicy, type PlanPolicy } from "@intentius/chant/plan-policy";
+import type { PlanPolicy } from "@intentius/chant/plan-policy";
 import type { PostSynthCheck, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { loadFixture } from "../lint/post-synth/fixtures/load";
 import { blocksToEntities } from "../hcl/parse";
 import { postSynthChecks } from "../lint/post-synth";
-import { ruleSetIds, setRules, terraformRuleSetCatalog } from "../lint/rule-sets";
-import { terraformPlugin } from "../plugin";
+import { setRules } from "../lint/rule-sets";
 import * as awsPlan from "../plan-rules/aws";
 
 const PLAN_FIXTURES = join(import.meta.dirname, "..", "__fixtures__", "plan-rules");
@@ -162,48 +162,10 @@ describe("messages name what the rule found", () => {
   });
 });
 
-describe("set rules outside a description's set (set-rules-aws.ts)", () => {
-  const aws = setRules.filter((r) => r.set === "aws");
-  const ids = aws.map((r) => r.id);
-
+describe("set rules listed in set-rules-aws.ts", () => {
+  // Their registration (check, plan export, catalog entry, presets) is covered for every set rule in rule-sets.test.ts.
   test("the table above covers every aws set rule listed there", () => {
-    for (const id of ids) expect(RULES.map((r) => r.id)).toContain(id);
-  });
-
-  test.each(aws.map((r) => [r.id, r] as const))("%s: an opt-in check in its set, with the entry's description", (id, r) => {
-    const c = checkOf(id);
-    expect(c.description).toBe(r.description);
-    expect(c.auditOptIn).toBe(true);
-    expect(c.ruleSet).toBe(r.set);
-  });
-
-  test.each(aws.map((r) => [r.id, r] as const))("%s: a plan policy exported under its id from plan-rules/<set>", (id) => {
-    const p = planOf(id);
-    expect(isPlanPolicy(p)).toBe(true);
-    expect(p.name).toBe(id);
-  });
-
-  test.each(aws.map((r) => [r.id, r] as const))("%s: a catalog entry crediting the rule it ports", (id, r) => {
-    const m = terraformRuleSetCatalog[id]!;
-    expect(m).toMatchObject({ id, tier: r.catalog.tier, category: r.catalog.category, title: r.catalog.title, yamlBased: false });
-    expect((m.lineage ?? []).filter((l) => l.tool === "chant").map((l) => l.rule)).toEqual(r.ports);
-    expect(terraformPlugin.auditCatalog?.()[id]).toEqual(m);
-  });
-
-  test("each is in its set, and in neither recommended nor all", () => {
-    const presets = terraformPlugin.lintPresets!();
-    const sets = ruleSetIds();
-    for (const r of aws) {
-      expect(sets[r.set]).toContain(r.id);
-      expect(presets[r.set]).toContain(r.id);
-      expect(presets.recommended).not.toContain(r.id);
-      expect(presets.all).not.toContain(r.id);
-    }
-  });
-
-  test("no id is both a set rule here and a described set rule", () => {
-    const all = Object.values(ruleSetIds()).flat();
-    expect(new Set(all).size).toBe(all.length);
+    for (const r of setRules.filter((x) => x.set === "aws")) expect(RULES.map((x) => x.id)).toContain(r.id);
   });
 });
 
