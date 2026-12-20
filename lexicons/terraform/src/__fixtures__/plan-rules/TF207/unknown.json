@@ -1,0 +1,38 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_cognito_user_pool.var",
+      "mode": "managed",
+      "type": "aws_cognito_user_pool",
+      "name": "var",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "var",
+          "user_pool_add_ons": [
+            {}
+          ]
+        },
+        "after_unknown": {
+          "arn": true,
+          "user_pool_add_ons": [
+            {
+              "advanced_security_mode": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

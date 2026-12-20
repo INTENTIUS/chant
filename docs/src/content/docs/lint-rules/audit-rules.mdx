@@ -3297,6 +3297,94 @@ Set `enable_key_rotation = true` on a `SYMMETRIC_DEFAULT` key. Asymmetric and HM
 | Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
 | Prior art | [chant `WAW043`](https://intentius.io/chant/lint-rules/audit-rules/#waw043) (equivalent) |
 
+### TF202
+
+**Lambda function is not attached to a VPC** (report-only · guidance)
+
+Add a `vpc_config` block with `subnet_ids` and `security_group_ids`, if the function needs network isolation or private resources.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW022`](https://intentius.io/chant/lint-rules/audit-rules/#waw022) (equivalent) |
+
+### TF203
+
+**DynamoDB table has no point-in-time recovery** (report-only · guidance)
+
+Add `point_in_time_recovery \{ enabled = true }` to the table.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW027`](https://intentius.io/chant/lint-rules/audit-rules/#waw027) (equivalent) |
+
+### TF204
+
+**RDS cluster has automated backups turned off** (merge-worthy · guidance)
+
+Set `backup_retention_period` to 1 to 35 (the default is 1).
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW039`](https://intentius.io/chant/lint-rules/audit-rules/#waw039) (overlaps) |
+
+### TF205
+
+**RDS proxy does not require TLS** (merge-worthy · guidance)
+
+Set `require_tls = true` on the proxy.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW041`](https://intentius.io/chant/lint-rules/audit-rules/#waw041) (equivalent) |
+
+### TF206
+
+**HTTPS or TLS listener does not use a TLS 1.2+ SSL policy** (merge-worthy · guidance)
+
+Set `ssl_policy` to a predefined TLS 1.2+ policy, such as `ELBSecurityPolicy-TLS13-1-2-2021-06`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW045`](https://intentius.io/chant/lint-rules/audit-rules/#waw045) (equivalent) |
+
+### TF207
+
+**Cognito user pool does not have advanced security enabled** (merge-worthy · guidance)
+
+Add `user_pool_add_ons \{ advanced_security_mode = "AUDIT" }` (or `ENFORCED`).
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW050`](https://intentius.io/chant/lint-rules/audit-rules/#waw050) (equivalent) |
+
+### TF208
+
+**ECR repository does not scan images on push** (merge-worthy · guidance)
+
+Add `image_scanning_configuration \{ scan_on_push = true }`, or turn on registry-level scanning.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW053`](https://intentius.io/chant/lint-rules/audit-rules/#waw053) (equivalent) |
+
+### TF209
+
+**Transit Gateway route drops traffic** (report-only · guidance)
+
+Remove `blackhole = true` unless dropping the traffic is intended.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW064`](https://intentius.io/chant/lint-rules/audit-rules/#waw064) (equivalent) |
+
 ### TF300
 
 **Key Vault purge protection not enabled** (report-only · guidance)
@@ -3796,6 +3884,7 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 | [KubeLinter](https://github.com/stackrox/kube-linter) | scanner | Apache-2.0 | 17 |
 | [kube-score](https://github.com/zegl/kube-score) | scanner | MIT | 15 |
 | [cfn-lint](https://github.com/aws-cloudformation/cfn-lint) | scanner | MIT-0 | 14 |
+| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 13 |
 | [PSRule for Azure](https://azure.github.io/PSRule.Rules.Azure/) | scanner | MIT | 13 |
 | [Google Cloud Policy Library](https://github.com/GoogleCloudPlatform/policy-library) | scanner | Apache-2.0 | 12 |
 | [poutine](https://boostsecurityio.github.io/poutine/) | scanner | Apache-2.0 | 11 |
