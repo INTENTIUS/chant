@@ -210,8 +210,8 @@ describe("every rule-set rule is registered", () => {
 
   // The cases themselves are in this file and in rule-sets.<cloud>.test.ts. This holds every set rule to the six fixtures those cases read.
   test.each(setFaces.map(({ f }) => f.id).filter((id) => /^TF\d+$/.test(id)))("%s: has its three source fixtures and its three plan fixtures", (id) => {
-    const src = join(__dirname, "..", "lint", "post-synth", "fixtures", id);
-    const plan = join(__dirname, "..", "__fixtures__", "plan-rules", id);
+    const src = join(import.meta.dirname, "..", "lint", "post-synth", "fixtures", id);
+    const plan = join(import.meta.dirname, "..", "__fixtures__", "plan-rules", id);
     for (const f of ["positive.tf", "negative.tf", "not-determined.tf"]) expect(existsSync(join(src, f)), `${id}/${f}`).toBe(true);
     for (const f of ["pass.json", "fail.json", "unknown.json"]) expect(existsSync(join(plan, f)), `${id}/${f}`).toBe(true);
   });
