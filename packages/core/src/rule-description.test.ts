@@ -7,6 +7,7 @@ import {
   jsonScope,
   messageArgs,
   portedIds,
+  renderMessage,
   runTemplateFace,
   type Condition,
   type RuleDescription,
@@ -412,5 +413,12 @@ describe("template-face extensions for the remaining aws rules (#5679)", () => {
     expect(() =>
       describeRule({ key: "test/p", cloud: "aws", require: { attr: "v", op: "exists" }, faces: { terraform: { ...tf, resources: [{ type: "t", attrs: { v: "v" } }] } }, parts: [part] }),
     ).toThrow(/parts are for template faces/);
+  });
+});
+
+describe("a string message", () => {
+  test("puts a name in as written, whatever it contains", () => {
+    const args = { name: "a$&b{type}", type: "T", index: 2 } as Parameters<typeof renderMessage>[1];
+    expect(renderMessage('"{name}" of {type} at {index}', args)).toBe('"a$&b{type}" of T at 2');
   });
 });
