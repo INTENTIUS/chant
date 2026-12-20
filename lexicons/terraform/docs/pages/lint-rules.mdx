@@ -2990,6 +2990,183 @@ resource "azurerm_container_registry" "shared" {
 }
 ```
 
+## TF308: a policy assignment does not enforce its policy
+
+An `azurerm_management_group_policy_assignment`,
+`azurerm_subscription_policy_assignment`,
+`azurerm_resource_group_policy_assignment` or
+`azurerm_resource_policy_assignment` with `enforce = false`. Severity `error`,
+in the `azure` set. The port of AZR031, which reads the ARM string
+`enforcementMode`; azurerm states it as a bool.
+
+**Why it matters.** The policy is assigned but enforces nothing.
+
+**The fix.** Remove `enforce = false` (the default is `true`). Use a policy
+exemption for the resources that need one.
+
+**Prior art.** chant's
+[`AZR031`](/chant/lint-rules/audit-rules/#azr031) (equivalent).
+
+```hcl
+resource "azurerm_subscription_policy_assignment" "audit_only" {
+  name                 = "allowed-locations"
+  subscription_id      = "/subscriptions/00000000-0000-0000-0000-000000000000"
+  policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/e56962a6-4747-49cd-b67b-bf8b01975c4c"
+  enforce              = false
+}
+```
+
+## TF309: an Azure SQL database has Transparent Data Encryption off
+
+An `azurerm_mssql_database` with `transparent_data_encryption_enabled = false`.
+Severity `warning`, in the `azure` set. The port of AZR019. The provider
+default is `true`, so only an explicit `false` fails.
+
+**Why it matters.** The database, its backups and its logs are not encrypted
+at rest.
+
+**The fix.** Remove the line.
+
+**Prior art.** chant's
+[`AZR019`](/chant/lint-rules/audit-rules/#azr019) (overlaps: AZR019 looks for
+a `transparentDataEncryption` child resource and does not read its state).
+
+```hcl
+resource "azurerm_mssql_database" "warehouse" {
+  name                                = "warehouse"
+  server_id                           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/data/providers/Microsoft.Sql/servers/main"
+  sku_name                            = "DW100c"
+  transparent_data_encryption_enabled = false
+}
+```
+
+## TF310: a VM OS disk is an unmanaged VHD
+
+An `azurerm_virtual_machine` whose `storage_os_disk.vhd_uri` is set. Severity
+`warning`, in the `azure` set. The port of AZR023.
+`azurerm_linux_virtual_machine` and `azurerm_windows_virtual_machine` support
+only managed disks and are not read.
+
+**Why it matters.** An unmanaged disk lives in a storage account you manage,
+without the availability and snapshot features of managed disks.
+
+**The fix.** Use `managed_disk_type` in place of `vhd_uri`, or move to
+`azurerm_linux_virtual_machine` or `azurerm_windows_virtual_machine`.
+
+**Prior art.** chant's
+[`AZR023`](/chant/lint-rules/audit-rules/#azr023) (equivalent).
+
+```hcl
+resource "azurerm_virtual_machine" "legacy" {
+  name                  = "legacy"
+  location              = "westeurope"
+  resource_group_name   = "app"
+  network_interface_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/app/providers/Microsoft.Network/networkInterfaces/legacy"]
+  vm_size               = "Standard_B2s"
+
+  storage_os_disk {
+    name          = "legacy-os"
+    create_option = "FromImage"
+    vhd_uri       = "https://legacystore.blob.core.windows.net/vhds/legacy-os.vhd"
+  }
+}
+```
+
+## TF311: a VM has no boot diagnostics
+
+An `azurerm_linux_virtual_machine` or `azurerm_windows_virtual_machine` with no
+`boot_diagnostics` block, or an `azurerm_virtual_machine` whose block is
+missing or sets `enabled = false`. Severity `warning`, in the `azure` set. The
+port of AZR024. An empty `boot_diagnostics {}` turns them on with a managed
+storage account.
+
+**Why it matters.** A VM that fails to start leaves no console output or
+screenshot to diagnose it from.
+
+**The fix.** Add `boot_diagnostics {}`.
+
+**Prior art.** chant's
+[`AZR024`](/chant/lint-rules/audit-rules/#azr024) (equivalent).
+
+```hcl
+resource "azurerm_linux_virtual_machine" "web" {
+  name                  = "web"
+  location              = "westeurope"
+  resource_group_name   = "app"
+  size                  = "Standard_B2s"
+  admin_username        = "ops"
+  network_interface_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/app/providers/Microsoft.Network/networkInterfaces/web"]
+}
+```
+
+## TF312: an Azure SQL server has no auditing policy
+
+An `azurerm_mssql_server` that no `azurerm_mssql_server_extended_auditing_policy`
+names in `server_id`, or whose only policies set `enabled = false`. Severity
+`warning`, in the `azure` set. The port of AZR018. On source, `server_id` is
+followed when it is `azurerm_mssql_server.<name>.id` or a literal id ending in
+the server's name; one from a variable, a module or a data source leaves the
+server `Not determined`. Over a plan, it is followed through the plan's
+configuration.
+
+**Why it matters.** Without server auditing, database events leave no audit
+log.
+
+**The fix.** Add an `azurerm_mssql_server_extended_auditing_policy` with
+`server_id = azurerm_mssql_server.<name>.id`.
+
+**Prior art.** chant's
+[`AZR018`](/chant/lint-rules/audit-rules/#azr018) (extends: AZR018 does not
+read whether the auditing setting is on).
+
+```hcl
+resource "azurerm_mssql_server" "bare" {
+  name                = "orders-sql"
+  resource_group_name = "data"
+  location            = "westeurope"
+  version             = "12.0"
+}
+```
+
+## TF313: a network interface is covered by no network security group
+
+An `azurerm_network_interface` that no
+`azurerm_network_interface_security_group_association` names, on a subnet that
+no `azurerm_subnet_network_security_group_association` names. Severity
+`warning`, in the `azure` set. The port of AZR028, which fires even when the
+subnet has a group. A subnet managed outside the module (a literal id, a data
+source, a variable) may have its group there, so such a NIC is `Not
+determined` on source and fails at `warning` over a plan unless a NIC
+association settles it.
+
+**Why it matters.** Nothing filters traffic to or from the interface.
+
+**The fix.** Associate a network security group with the NIC or its subnet.
+
+**Prior art.** chant's
+[`AZR028`](/chant/lint-rules/audit-rules/#azr028) (extends).
+
+```hcl
+resource "azurerm_subnet" "app" {
+  name                 = "app"
+  resource_group_name  = "net"
+  virtual_network_name = "main"
+  address_prefixes     = ["10.0.1.0/24"]
+}
+
+resource "azurerm_network_interface" "web" {
+  name                = "web"
+  location            = "westeurope"
+  resource_group_name = "app"
+
+  ip_configuration {
+    name                          = "internal"
+    subnet_id                     = azurerm_subnet.app.id
+    private_ip_address_allocation = "Dynamic"
+  }
+}
+```
+
 ## TF400: a KMS crypto key has no rotation period
 
 A `google_kms_crypto_key` with no `rotation_period`, or an empty one. Severity
@@ -3103,14 +3280,14 @@ resource "google_storage_bucket" "off" {
 
 ## TF404: a Cloud SQL instance has no automated backups
 
-A `google_sql_database_instance` whose `settings.backup_configuration.enabled` is not `true`. Severity `warning`, in the `gcp` set. The port of WGC108. A read replica takes no backups of its own and is flagged too.
+A `google_sql_database_instance` whose `settings.backup_configuration.enabled` is not `true`. Severity `warning`, in the `gcp` set. The port of WGC108. A read replica (`master_instance_name` set) takes no backups of its own and is not judged; WGC108 flags it.
 
 **Why it matters.** Without backups a lost or corrupted database cannot be restored.
 
 **The fix.** Set `settings.backup_configuration.enabled = true`.
 
 **Prior art.** chant's
-[`WGC108`](/chant/lint-rules/audit-rules/#wgc108) (equivalent).
+[`WGC108`](/chant/lint-rules/audit-rules/#wgc108) (equivalent, less read replicas).
 
 ```hcl
 resource "google_sql_database_instance" "unset" {
@@ -3138,14 +3315,14 @@ resource "google_sql_database_instance" "off" {
 
 ## TF405: a Compute firewall source range is 0.0.0.0/0
 
-A `google_compute_firewall` whose `source_ranges` lists `0.0.0.0/0`. Severity `warning`, in the `gcp` set. The port of WGC109. Direction, allow or deny and ports are not read, and the firewall policy rule resources are not covered.
+An enabled ingress `google_compute_firewall` with `allow` blocks whose `source_ranges` lists `0.0.0.0/0`. Severity `warning`, in the `gcp` set. The port of WGC109, which also flags egress, deny and disabled rules. Ports are not read, and the firewall policy rule resources are not covered.
 
-**Why it matters.** The rule matches traffic from the whole internet.
+**Why it matters.** The rule admits traffic from the whole internet.
 
 **The fix.** Restrict `source_ranges` to the ranges that need access.
 
 **Prior art.** chant's
-[`WGC109`](/chant/lint-rules/audit-rules/#wgc109) (equivalent).
+[`WGC109`](/chant/lint-rules/audit-rules/#wgc109) (equivalent, for rules that admit traffic).
 
 ```hcl
 resource "google_compute_firewall" "open" {
@@ -3188,3 +3365,187 @@ resource "google_container_cluster" "empty" {
   }
 }
 ```
+
+## TF407: a Google Cloud grant to allUsers or allAuthenticatedUsers
+
+A grant whose member is `allUsers` or `allAuthenticatedUsers`, in any of:
+`member` on a `google_*_iam_member`, `members` on a `google_*_iam_binding`,
+`bindings[].members` in the `policy_data` of a `google_*_iam_policy` or in a
+`google_iam_policy` data source, `entity` on a Cloud Storage access control,
+the entity of a `role_entity` entry on a Cloud Storage ACL, and
+`special_group` or `iam_member` on BigQuery dataset access. Severity
+`warning`, in the `gcp` set. The port of WGC102, which searches the
+serialized output for the two words.
+
+On source, a member that is an attribute of another resource
+(`google_service_account.app.member`) or a template whose text cannot spell
+either word (`"serviceAccount:${...}"`) is not public; a variable is `Not
+determined`. A `policy_data` that is `data.google_iam_policy.<name>.policy_data`
+is judged at the data source.
+
+**Why it matters.** Anyone on the internet, or anyone with a Google account,
+gets the role.
+
+**The fix.** Grant the role to the principals that need it. A grant that is
+public on purpose (a public website bucket) keeps a
+`# chant-ignore-block: TF407` above the block.
+
+**Prior art.** chant's
+[`WGC102`](/chant/lint-rules/audit-rules/#wgc102) (extends).
+
+```hcl
+resource "google_cloud_run_v2_service_iam_member" "invoker" {
+  name   = "web"
+  role   = "roles/run.invoker"
+  member = "allUsers"
+}
+```
+
+## TF408: a Cloud Storage bucket or Cloud SQL instance has no customer-managed key
+
+A `google_storage_bucket` with no `encryption.default_kms_key_name`, or a
+`google_sql_database_instance` with no `encryption_key_name`. Severity
+`warning`, in the `gcp` set, and not in the merge-worthy tier: Google Cloud
+encrypts both at rest with Google-managed keys by default. The port of WGC101,
+which never reads SQL encryption.
+
+**Why it matters.** With a Google-managed key you cannot rotate, disable or
+audit the key yourself.
+
+**The fix.** Set a Cloud KMS key where you need control over it.
+
+**Prior art.** chant's
+[`WGC101`](/chant/lint-rules/audit-rules/#wgc101) (overlaps).
+
+```hcl
+resource "google_storage_bucket" "plain" {
+  name     = "orders-archive"
+  location = "EU"
+}
+```
+
+## TF409: a GKE node pool has the cloud-platform scope on the default service account
+
+A `google_container_node_pool` whose `node_config.oauth_scopes` holds
+`cloud-platform` (alias or URL) while `node_config.service_account` is unset or
+`"default"`. Severity `warning`, in the `gcp` set. The port of WGC203, which
+flags the scope whatever the service account. Google recommends the
+`cloud-platform` scope with a narrowly granted service account, so that
+combination passes.
+
+**Why it matters.** The default Compute Engine service account usually holds
+the project Editor role, and every pod on the nodes can use it.
+
+**The fix.** Set `node_config.service_account` to an account granted only
+what the nodes need.
+
+**Prior art.** chant's
+[`WGC203`](/chant/lint-rules/audit-rules/#wgc203) (overlaps).
+
+```hcl
+resource "google_container_node_pool" "unset" {
+  name    = "general"
+  cluster = "main"
+
+  node_config {
+    oauth_scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+  }
+}
+```
+
+## TF410: an Organization Policy rule turns its constraint off
+
+A `google_org_policy_policy` with a `spec` rule that sets `enforce = "FALSE"`
+and has no `condition`. Severity `error`, in the `gcp` set. The port of WGC501.
+A rule with a `condition` is a scoped exception beside an enforced default and
+passes. `reset = true` restores the constraint's default, which is enforced
+for some constraints, so it is not read. `dry_run_spec` enforces nothing by
+design and is not read.
+
+**Why it matters.** The constraint is not enforced where the policy applies.
+
+**The fix.** Remove the rule, or give it a `condition` that scopes the
+exception.
+
+**Prior art.** chant's
+[`WGC501`](/chant/lint-rules/audit-rules/#wgc501) (overlaps).
+
+```hcl
+resource "google_org_policy_policy" "off" {
+  name   = "projects/demo/policies/iam.disableServiceAccountKeyCreation"
+  parent = "projects/demo"
+
+  spec {
+    rules {
+      enforce = "FALSE"
+    }
+  }
+}
+```
+
+## TF411: an Organization Policy spec sets no rules
+
+A `google_org_policy_policy` whose `spec` has no `rules`, no
+`inherit_from_parent = true` and no `reset = true`, with no `dry_run_spec`.
+Severity `warning`, in the `gcp` set. The port of WGC502.
+
+**Why it matters.** The policy binds its constraint to nothing.
+
+**The fix.** Add the rules the constraint needs, or set `inherit_from_parent`
+or `reset` if that is the intent.
+
+**Prior art.** chant's
+[`WGC502`](/chant/lint-rules/audit-rules/#wgc502) (overlaps).
+
+```hcl
+resource "google_org_policy_policy" "empty" {
+  name   = "projects/demo/policies/compute.requireOsLogin"
+  parent = "projects/demo"
+
+  spec {}
+}
+```
+
+## TF412: a Cloud Audit Logs config exempts members
+
+A `google_project_iam_audit_config`, `google_folder_iam_audit_config` or
+`google_organization_iam_audit_config` with `exempted_members` in an
+`audit_log_config`, or with no `audit_log_config`. Severity `error`, in the
+`gcp` set. The port of WGC503. Audit configs inside `google_*_iam_policy` JSON
+are not read.
+
+**Why it matters.** Calls by the exempted identities leave no audit record.
+
+**The fix.** Remove the exemptions.
+
+**Prior art.** chant's
+[`WGC503`](/chant/lint-rules/audit-rules/#wgc503) (equivalent).
+
+```hcl
+resource "google_project_iam_audit_config" "all" {
+  project = "demo"
+  service = "allServices"
+
+  audit_log_config {
+    log_type         = "DATA_READ"
+    exempted_members = ["serviceAccount:batch@demo.iam.gserviceaccount.com"]
+  }
+}
+```
+
+## Azure and Google Cloud rules without a Terraform rule
+
+These portable rules have no Terraform rule, because Terraform cannot express
+the condition or it cannot be judged from one root:
+
+| Rule | Why |
+|---|---|
+| [`AZR015`](/chant/lint-rules/audit-rules/#azr015) | azurerm has no setting that turns storage encryption off; Azure always encrypts storage accounts. |
+| [`AZR016`](/chant/lint-rules/audit-rules/#azr016) | azurerm has no soft-delete switch; Azure always turns soft delete on for Key Vault. |
+| [`AZR029`](/chant/lint-rules/audit-rules/#azr029) | azurerm has no setting that turns managed disk encryption off; Azure always encrypts managed disks. |
+| [`AZR032`](/chant/lint-rules/audit-rules/#azr032) | A definition with no assignment in one root is usually assigned from another root or an initiative, so its absence proves nothing. |
+| [`AZR033`](/chant/lint-rules/audit-rules/#azr033) | azurerm has no resource for the tenant's subscription policy (`blockSubscriptionsLeavingTenant`). |
+| [`WGC204`](/chant/lint-rules/audit-rules/#wgc204) | `shielded_instance_config` is filled in by the API when left out, with vTPM and integrity monitoring on by default, so a missing block is not a weaker VM. |
+| [`WGC301`](/chant/lint-rules/audit-rules/#wgc301) | Audit log config usually lives in an organization or project root, not beside the resources it covers. |
+| [`WGC302`](/chant/lint-rules/audit-rules/#wgc302) | APIs are usually enabled in a project root, so a missing `google_project_service` in one root proves nothing. |
+| [`WGC303`](/chant/lint-rules/audit-rules/#wgc303) | VPC Service Controls perimeters usually live in an organization root. |
