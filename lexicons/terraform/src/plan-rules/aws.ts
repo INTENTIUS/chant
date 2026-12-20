@@ -1,7 +1,7 @@
 /**
  * The aws rule set over a plan (#5679): every Terraform rule in the `aws` set
  * as a plan policy: built from its rule description, or written by hand
- * where a description cannot state the rule (TF211, TF212, TF213, TF220).
+ * where a description cannot state the rule (TF211, TF212, TF213, TF220, TF224, TF225).
  *
  * ```ts
  * // policy/aws.ts
@@ -12,7 +12,7 @@
  * stay in `@intentius/chant-lexicon-terraform/plan-rules`.
  */
 import { cognitoAdvancedSecurity, dynamodbPointInTimeRecovery, ecrScanOnPush, kmsKeyRotation, lambdaVpcConfig, listenerTlsPolicy, rdsBackupRetention, rdsProxyRequireTls, rdsPubliclyAccessible, tgwBlackholeRoute } from "@intentius/chant/rule-description/aws";
-import { albAccessLogsTerraform, cloudfrontWebAcl, cloudtrailLogging, cognitoImplicitFlow, cognitoMfa, efsTransitEncryption, httpListenerRedirect, logGroupRetentionTerraform, rdsDeletionProtection, s3PublicAccessBlock } from "../described/aws";
+import { albAccessLogsTerraform, cloudfrontWebAcl, lambdaDeprecatedRuntime, cloudtrailLogging, cognitoImplicitFlow, cognitoMfa, efsTransitEncryption, httpListenerRedirect, logGroupRetentionTerraform, rdsDeletionProtection, s3PublicAccessBlock } from "../described/aws";
 import { terraformPlanRule } from "../described/plan";
 
 export const TF200 = terraformPlanRule(rdsPubliclyAccessible, "TF200");
@@ -35,4 +35,5 @@ export const TF219 = terraformPlanRule(albAccessLogsTerraform, "TF219");
 export const TF221 = terraformPlanRule(logGroupRetentionTerraform, "TF221");
 export const TF222 = terraformPlanRule(cloudtrailLogging, "TF222");
 export const TF223 = terraformPlanRule(rdsDeletionProtection, "TF223");
-export { TF211, TF212, TF213, TF220, TF224 } from "./aws-hand-written";
+export { TF211, TF212, TF213, TF220, TF224, TF225 } from "./aws-hand-written";
+export const TF226 = terraformPlanRule(lambdaDeprecatedRuntime, "TF226");

@@ -333,3 +333,94 @@ export const rdsDeletionProtection = describeRule({
     },
   },
 });
+
+/**
+ * TF225, the port of WAW039 for `aws_db_instance` (TF204 covers
+ * `aws_rds_cluster`). `backup_retention_period` is optional and computed in
+ * the provider; an unset value takes the RDS API default, "Default: 1"
+ * (https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html),
+ * so only an explicit `0` fails. A read replica (`replicate_source_db` set)
+ * is exempt: its backups follow its source. The plan policy is written by
+ * hand (`../plan-rules/aws-hand-written.ts`), because on a plan an unset
+ * computed value is known only after apply.
+ */
+export const dbInstanceBackupRetention = describeRule({
+  key: "aws/db-instance-backup-retention-terraform",
+  cloud: "aws",
+  types: { retention: "number" },
+  when: { attr: "replicaOf", op: "not_exists" },
+  require: { attr: "retention", op: "not_equals", value: 0 },
+  faces: {
+    terraform: {
+      id: "TF225",
+      description: "RDS instance has automated backups turned off",
+      level: "error",
+      resources: [{ type: "aws_db_instance", attrs: { retention: "backup_retention_period", replicaOf: "replicate_source_db" }, defaults: { retention: 1 } }],
+      message: "sets `backup_retention_period = 0`, which turns automated backups off. Set a retention of 1 to 35 days, or remove the line (RDS then keeps 1 day).",
+      notDetermined: "TF225 does not evaluate expressions, so it cannot tell whether this instance keeps backups.",
+      plan: {
+        message: "plans `backup_retention_period = 0`, which turns automated backups off. Set a retention of 1 to 35 days.",
+        notDetermined: "so TF225 cannot tell whether the instance keeps backups. Make the value known at plan time.",
+      },
+    },
+  },
+});
+
+/**
+ * Lambda runtimes AWS lists as deprecated, read from
+ * https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html on
+ * 2026-12-20 (the "Deprecated runtimes" table, rows whose deprecation has
+ * happened). A runtime only scheduled for deprecation is not listed.
+ */
+export const DEPRECATED_LAMBDA_RUNTIMES: readonly string[] = [
+  "nodejs20.x",
+  "ruby3.2",
+  "python3.9",
+  "nodejs18.x",
+  "dotnet6",
+  "python3.8",
+  "nodejs16.x",
+  "dotnet7",
+  "java8",
+  "go1.x",
+  "provided",
+  "ruby2.7",
+  "nodejs14.x",
+  "python3.7",
+  "dotnetcore3.1",
+  "nodejs12.x",
+  "python3.6",
+  "dotnet5.0",
+  "dotnetcore2.1",
+  "nodejs10.x",
+  "ruby2.5",
+  "python2.7",
+  "nodejs8.10",
+  "nodejs4.3",
+  "nodejs4.3-edge",
+  "nodejs6.10",
+  "dotnetcore1.0",
+  "dotnetcore2.0",
+  "nodejs",
+];
+
+/** TF226, the port of WAW011 for deprecated runtimes. `runtime` (lambda_function). */
+export const lambdaDeprecatedRuntime = describeRule({
+  key: "aws/lambda-deprecated-runtime-terraform",
+  cloud: "aws",
+  require: { attr: "runtime", op: "not_within", value: [...DEPRECATED_LAMBDA_RUNTIMES] },
+  faces: {
+    terraform: {
+      id: "TF226",
+      description: "Lambda function uses a deprecated runtime",
+      level: "error",
+      resources: [{ type: "aws_lambda_function", attrs: { runtime: "runtime" } }],
+      message: (m) => `uses \`runtime = "${String(m.value("runtime"))}"\`, which AWS has deprecated: it no longer gets security patches. Move to a supported runtime.`,
+      notDetermined: "TF226 does not evaluate expressions, so it cannot tell whether the runtime is deprecated.",
+      plan: {
+        message: (m) => `plans \`runtime = "${String(m.value("runtime"))}"\`, which AWS has deprecated. Move to a supported runtime.`,
+        notDetermined: "so TF226 cannot tell whether the runtime is deprecated. Make the value known at plan time.",
+      },
+    },
+  },
+});

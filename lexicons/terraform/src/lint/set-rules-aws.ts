@@ -230,4 +230,32 @@ export const awsSetRules: readonly SetRule[] = [
       relation: "equivalent",
     },
   },
+  {
+    id: "TF225",
+    set: "aws",
+    description: "RDS instance has automated backups turned off",
+    level: "error",
+    ports: ["WAW039"],
+    catalog: {
+      tier: "merge-worthy",
+      category: "best-practice",
+      title: "RDS instance has automated backups turned off",
+      remediation: "Set `backup_retention_period` to 1 to 35, or remove it (RDS then keeps 1 day). A read replica is exempt.",
+      relation: "overlaps",
+    },
+  },
+  {
+    id: "TF226",
+    set: "aws",
+    description: "Lambda function uses a deprecated runtime",
+    level: "error",
+    ports: ["WAW011"],
+    catalog: {
+      tier: "report-only",
+      category: "best-practice",
+      title: "Lambda function uses a deprecated runtime",
+      remediation: "Move the function to a runtime AWS still supports.",
+      relation: "overlaps",
+    },
+  },
 ];

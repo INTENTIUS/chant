@@ -72,6 +72,8 @@ const RULES: Row[] = [
   { id: "TF222", positive: ["error TF222/aws_cloudtrail.org", "error TF222/aws_cloudtrail.paused"], notDetermined: ["info TF222/aws_cloudtrail.var"], fail: ["aws_cloudtrail.paused"], unknown: ["aws_cloudtrail.var"] },
   { id: "TF223", positive: ["warning TF223/aws_db_instance.unset", "warning TF223/aws_rds_cluster.off"], notDetermined: ["info TF223/aws_db_instance.var"], fail: ["aws_db_instance.unset"], unknown: ["aws_db_instance.var"] },
   { id: "TF224", positive: ["error TF224/aws_organizations_policy.deny_leave"], notDetermined: ["info TF224/aws_organizations_policy.deny_leave"], fail: ["aws_organizations_policy.deny_leave"], unknown: ["aws_organizations_policy.deny_leave"] },
+  { id: "TF225", positive: ["error TF225/aws_db_instance.off"], notDetermined: ["info TF225/aws_db_instance.var"], fail: ["aws_db_instance.off"], unknown: ["aws_db_instance.var"] },
+  { id: "TF226", positive: ["error TF226/aws_lambda_function.old"], notDetermined: ["info TF226/aws_lambda_function.var"], fail: ["aws_lambda_function.old"], unknown: ["aws_lambda_function.var"] },
 ];
 
 const checkOf = (id: string): PostSynthCheck => {
@@ -307,5 +309,14 @@ resource "aws_security_group_rule" "range" {
       ],
     };
     expect(await checkPlan(planOf("TF213"), plan)).toEqual({ denials: [], warnings: [] });
+  });
+});
+
+describe("TF225 over a plan reads the configuration for an unset retention", () => {
+  test("with no configuration section, an unset retention known only after apply is not determined", async () => {
+    const doc = planFixture("TF225", "pass") as Record<string, unknown>;
+    const { configuration: _drop, ...bare } = doc;
+    const v = await checkPlan(planOf("TF225"), bare);
+    expect(v.denials.map((f) => f.message)).toEqual([expect.stringMatching(/^Not determined at plan time: aws_db_instance\.unset: `backup_retention_period` is known only after apply/)]);
   });
 });

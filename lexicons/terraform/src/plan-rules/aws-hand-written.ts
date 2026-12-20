@@ -378,3 +378,37 @@ export const TF224 = policy("TF224", (plan: TerraformPlan) => {
   }
   return out;
 });
+
+// ── TF225: an RDS instance with automated backups turned off ──
+
+/**
+ * TF225, the port of WAW039 for `aws_db_instance`. Its source check is built
+ * from the description `dbInstanceBackupRetention` (`../described/aws.ts`).
+ * Written by hand because `backup_retention_period` is computed: a new
+ * instance that leaves it unset shows it as known only after apply, and the
+ * plan's configuration settles that case, since RDS then keeps 1 day.
+ */
+export const TF225 = policy("TF225", (plan: TerraformPlan) => {
+  const out: PlanFinding[] = [];
+  for (const r of plan.resources("aws_db_instance")) {
+    const cfg = configResource(configModule(plan, r.moduleAddress), "managed", "aws_db_instance", r.name);
+    const configured = cfg !== undefined;
+    const replica = readAt(r, ["replicate_source_db"]);
+    if (replica.known && typeof replica.value === "string" && replica.value !== "") continue;
+    const retention = readAt(r, ["backup_retention_period"]);
+    const why: string[] = [];
+    if (!replica.known) why.push(replica.why);
+    let value: unknown;
+    if (retention.known) value = retention.value;
+    else if (configured && expression(cfg, "backup_retention_period") === undefined) value = 1;
+    else why.push(retention.why);
+    if (value !== undefined && value !== null && Number(value) !== 0) continue;
+    if (why.length > 0) {
+      out.push(deny(`Not determined at plan time: ${r.address}: ${why.join("; ")}, so TF225 cannot tell whether the instance keeps backups. Make the value known at plan time.`, r));
+      continue;
+    }
+    if (value === undefined || value === null) continue;
+    out.push(deny(`${r.address} plans \`backup_retention_period = 0\`, which turns automated backups off. Set a retention of 1 to 35 days.`, r));
+  }
+  return out;
+});
