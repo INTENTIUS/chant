@@ -13,6 +13,7 @@ import { checkPlan } from "@intentius/chant/plan-policy/testing";
 import { isPlanPolicy, type PlanPolicy } from "@intentius/chant/plan-policy";
 import type { PostSynthCheck, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { loadFixture } from "../lint/post-synth/fixtures/load";
+import { blocksToEntities } from "../hcl/parse";
 import { postSynthChecks } from "../lint/post-synth";
 import { ruleSetIds, setRules, terraformRuleSetCatalog } from "../lint/rule-sets";
 import { terraformPlugin } from "../plugin";
@@ -38,6 +39,13 @@ const RULES: Row[] = [
     notDetermined: ["info TF210/aws_s3_bucket_public_access_block.var"],
     fail: ["aws_s3_bucket_public_access_block.partial"],
     unknown: ["aws_s3_bucket_public_access_block.var"],
+  },
+  {
+    id: "TF211",
+    positive: ["error TF211/aws_s3_bucket.open", "error TF211/aws_s3_bucket.weak"],
+    notDetermined: ["info TF211/aws_s3_bucket.passed", "info TF211/aws_s3_bucket.var"],
+    fail: ["aws_s3_bucket.open"],
+    unknown: ["aws_s3_bucket.var"],
   },
   { id: "TF212", positive: ["error TF212/aws_ecs_task_definition.app"], notDetermined: ["info TF212/aws_ecs_task_definition.flag", "info TF212/aws_ecs_task_definition.local"], fail: ["aws_ecs_task_definition.app"], unknown: ["aws_ecs_task_definition.app"] },
   { id: "TF214", positive: ["error TF214/aws_cognito_user_pool_client.implicit"], notDetermined: ["info TF214/aws_cognito_user_pool_client.var"], fail: ["aws_cognito_user_pool_client.implicit"], unknown: ["aws_cognito_user_pool_client.var"] },
@@ -71,6 +79,11 @@ const ruleOf = (id: string) => {
 const planOf = (id: string): PlanPolicy => (awsPlan as Record<string, unknown>)[id] as PlanPolicy;
 const verdicts = (d: PostSynthDiagnostic[]) => d.map((x) => `${x.severity} ${x.entity}`).sort();
 const load = (id: string, name: string) => loadFixture(id, name);
+/** A context over one inline `.tf` source, rooted at `T`. */
+async function inline(source: string) {
+  const entities = await blocksToEntities([{ name: "main.tf", source }], "T");
+  return { outputs: new Map(), entities, buildResult: { outputs: new Map(), entities, warnings: [], errors: [], sourceFileCount: 1 } };
+}
 
 describe.each(RULES)("$id over .tf source", (row) => {
   test("positive.tf: the findings at the rule's level", async () => {
@@ -180,5 +193,73 @@ describe("set rules outside a description's set (set-rules-aws.ts)", () => {
   test("no id is both a set rule here and a described set rule", () => {
     const all = Object.values(ruleSetIds()).flat();
     expect(new Set(all).size).toBe(all.length);
+  });
+});
+
+describe("TF211 reads the statement, not only its presence", () => {
+  const bucketWith = (statement: string) => `
+resource "aws_s3_bucket" "b" {
+  bucket = "orders"
+}
+
+resource "aws_s3_bucket_policy" "b" {
+  bucket = aws_s3_bucket.b.id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [${statement}]
+  })
+}
+`;
+
+  test("a TLS deny for one principal only is not TLS-only", async () => {
+    const d = checkOf("TF211").check(await inline(bucketWith(`{ Effect = "Deny", Principal = { AWS = "arn:aws:iam::123456789012:root" }, Action = "s3:*", Resource = "*", Condition = { Bool = { "aws:SecureTransport" = "false" } } }`)));
+    expect(verdicts(d)).toEqual(["error T/aws_s3_bucket.b"]);
+    expect(d[0]!.message).toContain("has a bucket policy with no statement that denies requests without TLS");
+  });
+
+  test("a condition value from a variable is not determined", async () => {
+    const d = checkOf("TF211").check(await inline(bucketWith(`{ Effect = "Deny", Principal = "*", Action = "s3:*", Resource = "*", Condition = { Bool = { "aws:SecureTransport" = var.flag } } }`)));
+    expect(verdicts(d)).toEqual(["info T/aws_s3_bucket.b"]);
+    expect(d[0]!.message).toContain("aws:SecureTransport is");
+  });
+
+  test("a policy in the root whose bucket cannot be resolved makes an unmatched bucket not determined", async () => {
+    const d = checkOf("TF211").check(await inline(`
+resource "aws_s3_bucket" "b" {
+  bucket = "orders"
+}
+
+resource "aws_s3_bucket_policy" "other" {
+  bucket = var.bucket
+  policy = "{}"
+}
+`));
+    expect(verdicts(d)).toEqual(["info T/aws_s3_bucket.b"]);
+    expect(d[0]!.message).toContain("`aws_s3_bucket_policy.other` may name it");
+  });
+
+  test("plan: a policy whose bucket is known only after apply and named by no reference leaves every bucket not determined", async () => {
+    const plan = {
+      format_version: "1.2",
+      planned_values: {},
+      resource_changes: [
+        { address: "aws_s3_bucket.b", mode: "managed", type: "aws_s3_bucket", name: "b", change: { actions: ["create"], before: null, after: { bucket: "orders" }, after_unknown: { policy: true } } },
+        { address: "aws_s3_bucket_policy.other", mode: "managed", type: "aws_s3_bucket_policy", name: "other", change: { actions: ["create"], before: null, after: { policy: "{}" }, after_unknown: { bucket: true } } },
+      ],
+    };
+    const v = await checkPlan(planOf("TF211"), plan);
+    expect(v.denials.map((f) => f.message)).toEqual([expect.stringMatching(/^Not determined at plan time: aws_s3_bucket\.b: `aws_s3_bucket_policy\.other` may name it/)]);
+  });
+});
+
+describe("TF212 and TF220 name the container", () => {
+  test("TF212", async () => {
+    const [d] = checkOf("TF212").check(await load("TF212", "positive"));
+    expect(d!.message).toContain('container "agent" sets `privileged = true`');
+  });
+
+  test("TF220", async () => {
+    const [d] = checkOf("TF220").check(await load("TF220", "positive"));
+    expect(d!.message).toContain('container "sidecar" has no `logConfiguration`');
   });
 });

@@ -26,6 +26,21 @@ export const awsSetRules: readonly SetRule[] = [
     },
   },
   {
+    id: "TF211",
+    set: "aws",
+    description: "S3 bucket has no policy that denies requests without TLS",
+    level: "error",
+    ports: ["WAW042"],
+    catalog: {
+      tier: "merge-worthy",
+      category: "security",
+      title: "S3 bucket has no policy that denies requests without TLS",
+      remediation: 'Add an `aws_s3_bucket_policy` with a statement that denies `s3:*` to `"*"` when `aws:SecureTransport` is `false`.',
+      authority: [AWS_SEC],
+      relation: "overlaps",
+    },
+  },
+  {
     id: "TF212",
     set: "aws",
     description: "ECS container runs privileged",
