@@ -336,3 +336,45 @@ export const TF213 = policy("TF213", (plan: TerraformPlan) => {
   }
   return out;
 });
+
+// ── TF224: a service control policy is attached to nothing ──
+
+/** TF224, the port of WAW057: a service control policy that no attachment in the plan names. */
+export const TF224 = policy("TF224", (plan: TerraformPlan) => {
+  const out: PlanFinding[] = [];
+  const policies = plan.resources("aws_organizations_policy");
+  const attached = new Set<ResourceChange>();
+  const doubts: string[] = [];
+  for (const a of plan.resources("aws_organizations_policy_attachment")) {
+    const cfg = configResource(configModule(plan, a.moduleAddress), "managed", "aws_organizations_policy_attachment", a.name);
+    const refName = references(cfg, "policy_id")
+      .map((x) => /^aws_organizations_policy\.([A-Za-z_][\w-]*)$/.exec(x)?.[1])
+      .find((x) => x !== undefined);
+    let targets: ResourceChange[] = [];
+    if (refName !== undefined) {
+      const same = policies.filter((p) => p.name === refName && stripIndex(p.moduleAddress) === stripIndex(a.moduleAddress));
+      targets = same.length > 1 ? same.filter((p) => p.index !== undefined && p.index === a.index && p.moduleAddress === a.moduleAddress) : same;
+    }
+    if (targets.length === 0) {
+      const id = knownString(a, "policy_id");
+      if (id !== undefined) targets = policies.filter((p) => knownString(p, "id") === id);
+      else {
+        doubts.push(`\`${a.address}\` may name it (its \`policy_id\` is known only after apply)`);
+        continue;
+      }
+    }
+    for (const p of targets) attached.add(p);
+  }
+  for (const p of policies) {
+    if (attached.has(p)) continue;
+    const why = [...doubts];
+    if (!p.isKnown("type")) why.unshift("`type` is known only after apply");
+    else if ((knownString(p, "type") ?? "SERVICE_CONTROL_POLICY") !== "SERVICE_CONTROL_POLICY") continue;
+    if (why.length > 0) {
+      out.push(deny(`Not determined at plan time: ${p.address}: ${why.join("; ")}, so TF224 cannot tell whether the service control policy is attached. Make the value known at plan time.`, p));
+      continue;
+    }
+    out.push(deny(`${p.address} is a service control policy that no \`aws_organizations_policy_attachment\` in this plan attaches, so it filters nothing. Attach it to the organization root, an organizational unit or an account.`, p));
+  }
+  return out;
+});

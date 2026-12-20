@@ -70,6 +70,7 @@ import { tf220 } from "./tf220";
 import { tf221 } from "./tf221";
 import { tf222 } from "./tf222";
 import { tf223 } from "./tf223";
+import { tf224 } from "./tf224";
 import { tf300 } from "./tf300";
 import { tf301 } from "./tf301";
 import { tf302 } from "./tf302";
@@ -157,6 +158,7 @@ export const postSynthChecks: PostSynthCheck[] = [
   tf221,
   tf222,
   tf223,
+  tf224,
   tf300,
   tf301,
   tf302,

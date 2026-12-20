@@ -215,4 +215,19 @@ export const awsSetRules: readonly SetRule[] = [
       relation: "overlaps",
     },
   },
+  {
+    id: "TF224",
+    set: "aws",
+    description: "Service control policy is attached to nothing",
+    level: "error",
+    ports: ["WAW057"],
+    catalog: {
+      tier: "merge-worthy",
+      category: "security",
+      title: "Service control policy is attached to nothing",
+      remediation: "Attach the policy with an `aws_organizations_policy_attachment` to the organization root, an organizational unit or an account.",
+      authority: [AWS_SEC],
+      relation: "equivalent",
+    },
+  },
 ];

@@ -71,6 +71,7 @@ const RULES: Row[] = [
   { id: "TF221", positive: ["warning TF221/aws_cloudwatch_log_group.unset", "warning TF221/aws_cloudwatch_log_group.zero"], notDetermined: ["info TF221/aws_cloudwatch_log_group.var"], fail: ["aws_cloudwatch_log_group.unset"], unknown: ["aws_cloudwatch_log_group.var"] },
   { id: "TF222", positive: ["error TF222/aws_cloudtrail.org", "error TF222/aws_cloudtrail.paused"], notDetermined: ["info TF222/aws_cloudtrail.var"], fail: ["aws_cloudtrail.paused"], unknown: ["aws_cloudtrail.var"] },
   { id: "TF223", positive: ["warning TF223/aws_db_instance.unset", "warning TF223/aws_rds_cluster.off"], notDetermined: ["info TF223/aws_db_instance.var"], fail: ["aws_db_instance.unset"], unknown: ["aws_db_instance.var"] },
+  { id: "TF224", positive: ["error TF224/aws_organizations_policy.deny_leave"], notDetermined: ["info TF224/aws_organizations_policy.deny_leave"], fail: ["aws_organizations_policy.deny_leave"], unknown: ["aws_organizations_policy.deny_leave"] },
 ];
 
 const checkOf = (id: string): PostSynthCheck => {
