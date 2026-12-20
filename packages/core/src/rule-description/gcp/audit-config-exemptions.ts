@@ -1,6 +1,7 @@
 /**
  * A Cloud Audit Logs config that exempts members: TF412 (Terraform, gcp set),
- * a port of WGC503, which stays hand-written in Config Connector. A config
+ * a port of WGC503, which has its own description
+ * (`audit-config-captures.ts`). A config
  * with an `exempted_members` entry in any `audit_log_config` fails: those
  * identities' calls are not logged. A config with no `audit_log_config`
  * fails too, as WGC503's "captures nothing"; the provider requires the block,

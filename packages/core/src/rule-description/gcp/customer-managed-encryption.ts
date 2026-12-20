@@ -1,9 +1,9 @@
 /**
  * A Cloud Storage bucket or Cloud SQL instance without a customer-managed
- * key: TF408 (Terraform, gcp set), a port of WGC101. WGC101 stays
- * hand-written in Config Connector: it flags a bucket with no `encryption`
- * block and a SQL instance missing `ipConfiguration` or `backupConfiguration`,
- * and never reads SQL encryption. TF408 states the condition it names: the
+ * key: TF408 (Terraform, gcp set), a port of WGC101. WGC101 has its own
+ * description (`encryption-configuration.ts`): it flags a bucket with no
+ * `encryption` block and a SQL instance missing `ipConfiguration` or
+ * `backupConfiguration`, and never reads SQL encryption. TF408 states the condition it names: the
  * resource names a Cloud KMS key.
  *
  * Google Cloud encrypts both at rest with Google-managed keys by default, so

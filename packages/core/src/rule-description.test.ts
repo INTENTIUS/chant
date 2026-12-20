@@ -7,6 +7,7 @@ import {
   jsonScope,
   messageArgs,
   portedIds,
+  renderMessage,
   runTemplateFace,
   type Condition,
   type RuleDescription,
@@ -82,6 +83,43 @@ describe("an expression on the way to an attribute", () => {
   });
 });
 
+describe("the empty path (#5679)", () => {
+  test("reads the element itself in a list of scalars", () => {
+    const l = jsonScope({ xs: ["a", null, { Ref: "P" }] }, { attrs: { xs: { list: "xs", attrs: { x: "" } } } }, isRef).list("xs");
+    if (l.kind !== "elements") throw new Error("expected elements");
+    expect(l.elements.map((e) => e.read("x"))).toEqual([
+      { kind: "value", value: "a" },
+      { kind: "value", value: null },
+      { kind: "unknown", why: "the value is an expression", present: true },
+    ]);
+  });
+
+  test("reads the resource root on a resource", () => {
+    expect(jsonScope("text", { attrs: { me: "" } }, isRef).read("me")).toEqual({ kind: "value", value: "text" });
+  });
+
+  test("is refused on a Terraform shape", () => {
+    expect(() =>
+      describeRule({
+        key: "test/empty-path",
+        cloud: "gcp",
+        require: { some: "xs", where: { attr: "x", op: "exists" } },
+        faces: {
+          terraform: {
+            id: "TF499",
+            description: "d",
+            level: "warning",
+            resources: [{ type: "t", attrs: { xs: { list: "xs", attrs: { x: "" } } } }],
+            message: "m",
+            notDetermined: "n",
+            plan: { message: "m", notDetermined: "n" },
+          },
+        },
+      }),
+    ).toThrow(/terraform t gives "xs" the empty path/);
+  });
+});
+
 describe("operators (Checkov's names)", () => {
   test.each([
     ["equals", "x", "x", true],
@@ -118,6 +156,22 @@ describe("operators (Checkov's names)", () => {
     ["number_of_words_not_equals", undefined, 0, true],
     ["truthy", "", undefined, false],
     ["falsy", 0, undefined, true],
+    ["is_list", [], undefined, true],
+    ["is_list", { a: 1 }, undefined, false],
+    ["is_list", "ab", undefined, false],
+    ["is_list", undefined, undefined, false],
+    ["is_object", {}, undefined, true],
+    ["is_object", [], undefined, false],
+    ["is_object", null, undefined, false],
+    ["is_object", "ab", undefined, false],
+    ["text_contains", "cloud-platform.read-only", "cloud-platform", true],
+    ["text_contains", { scope: "cloud-platform" }, "cloud-platform", true],
+    ["text_contains", [["cloud-platform"]], "cloud-platform", true],
+    ["text_contains", { cloud: "platform" }, "cloud-platform", false],
+    ["text_contains", 7, "7", false],
+    ["text_contains", null, "null", false],
+    ["text_contains", undefined, "x", false],
+    ["text_contains", "ab", 1, false],
   ] as const)("%s(%j, %j) is %s", (op, actual, expected, result) => {
     expect(applyOp(op, actual, expected)).toBe(result);
   });
@@ -251,5 +305,120 @@ describe("the shipped descriptions", () => {
       expect(n >= block[d.cloud] && n < block[d.cloud] + 100, `${tf.id} is outside the ${d.cloud} block`).toBe(true);
       expect(tf.set).toBe(d.cloud);
     }
+  });
+});
+
+describe("template-face extensions for the remaining aws rules (#5679)", () => {
+  const face = (over: Partial<import("./rule-description").TemplateFace> = {}) => ({
+    id: "ZZZ002",
+    description: "d",
+    level: "warning" as const,
+    unknown: "pass" as const,
+    message: "{name}",
+    resources: [],
+    ...over,
+  });
+
+  test("is_type names a value's JSON type; absent has none", () => {
+    expect(applyOp("is_type", "s", "string")).toBe(true);
+    expect(applyOp("is_type", 1, "number")).toBe(true);
+    expect(applyOp("is_type", false, "boolean")).toBe(true);
+    expect(applyOp("is_type", null, "null")).toBe(true);
+    expect(applyOp("is_type", [], "list")).toBe(true);
+    expect(applyOp("is_type", [], "map")).toBe(false);
+    expect(applyOp("is_type", {}, ["map", "list"])).toBe(true);
+    expect(applyOp("is_type", undefined, ["map", "list", "null"])).toBe(false);
+    const s = scope({ a: { Ref: "P" } }, { a: "a" });
+    expect(evaluate({ attr: "a", op: "is_type", value: "map" }, s).state).toBe("unknown");
+  });
+
+  test("a list path can take a lone object, skip non-objects, and read an element's expressions as absent", () => {
+    const l = (xs: unknown, list: Partial<import("./rule-description").ListPath>) =>
+      jsonScope({ xs }, { attrs: { xs: { list: "xs", attrs: { v: "v" }, ...list } } }, isRef).list("xs");
+    expect(l({ v: 1 }, {})).toEqual({ kind: "elements", elements: [] });
+    expect(l({ v: 1 }, { single: true }).kind === "elements" && (l({ v: 1 }, { single: true }) as { elements: Scope[] }).elements.length).toBe(1);
+    const filtered = l([null, "x", 5, { v: 1 }, [], { Ref: "P" }], { objects: true }) as { elements: Scope[] };
+    expect(filtered.elements.length).toBe(3);
+    expect(filtered.elements[2]!.read("v").kind).toBe("unknown");
+    const absent = l([{ Ref: "P" }, { v: { Ref: "P" } }], { expressionContainersAsAbsent: true, expressionAsAbsent: ["v"] }) as { elements: Scope[] };
+    expect(absent.elements.map((e) => e.read("v").kind)).toEqual(["absent", "absent"]);
+  });
+
+  test("a jsonText path parses JSON text; text that does not parse is absent; nothing inside is an expression", () => {
+    const shape = { attrs: { doc: "Doc", effect: "Doc.Effect", stmts: { list: "Doc.Statement", attrs: { e: "Effect" } } }, jsonText: ["Doc"] };
+    const text = jsonScope({ Doc: JSON.stringify({ Effect: "Deny", Statement: [{ Ref: "x" }, { Effect: "Allow" }] }) }, shape, isRef);
+    expect(text.read("effect")).toEqual({ kind: "value", value: "Deny" });
+    const els = text.list("stmts") as { elements: Scope[] };
+    expect(els.elements.map((e) => e.read("e").kind)).toEqual(["absent", "value"]);
+    expect(jsonScope({ Doc: "{bad" }, shape, isRef).read("doc")).toEqual({ kind: "absent" });
+    expect(jsonScope({ Doc: { Effect: { Ref: "P" } } }, shape, isRef).read("effect").kind).toBe("unknown");
+  });
+
+  test("a nested each judges inner elements, reads the rest from the enclosing element, and makes an expression inner list one unknown subject", () => {
+    const d = describeRule({
+      key: "test/nested",
+      cloud: "aws",
+      each: ["outer", "inner"],
+      require: { attr: "v", op: "not_equals", value: "bad" },
+      faces: {
+        cloudformation: face({
+          resources: [{ type: "T", attrs: { outer: { list: "Outer", attrs: { label: "Label", inner: { list: "Inner", attrs: { v: "V" } } } } } }],
+          message: (m) => `${m.name}/${String(m.value("label"))}/${m.index}`,
+        }),
+      },
+    });
+    const root = { Outer: [{ Label: "a", Inner: [{ V: "ok" }, { V: "bad" }] }, { Label: "b", Inner: { Ref: "P" } }, { Label: "c", Inner: [{ V: "bad" }] }] };
+    const run = (unknown: "pass" | "fail") => runTemplateFace(d, { ...d.faces.cloudformation!, unknown }, [{ type: "T", name: "R", root }], isRef).map((f) => f.message);
+    expect(run("pass")).toEqual(["R/a/2", "R/c/1"]);
+    expect(run("fail")).toEqual(["R/a/2", "R/b/undefined", "R/c/1"]);
+  });
+
+  test("levels pick a finding's level by subject", () => {
+    const d = describeRule({
+      key: "test/levels",
+      cloud: "aws",
+      require: { attr: "v", op: "not_within", value: ["a", "b"] },
+      faces: { cloudformation: face({ resources: [{ type: "T", attrs: { v: "V" } }], levels: [{ when: { attr: "v", op: "equals", value: "a" }, level: "error" }] }) },
+    });
+    const found = runTemplateFace(d, d.faces.cloudformation!, [{ type: "T", name: "A", root: { V: "a" } }, { type: "T", name: "B", root: { V: "b" } }], isRef);
+    expect(found.map((f) => f.severity)).toEqual(["error", "warning"]);
+  });
+
+  test("parts report further findings on each resource, in order, under the rule's id", () => {
+    const part = (flag: string): RuleDescription => ({
+      key: `test/parts/${flag}`,
+      cloud: "aws",
+      require: { attr: "f", op: "not_equals", value: false },
+      faces: { cloudformation: face({ resources: [{ type: "T", attrs: { f: `Block.${flag}` } }], message: `{name} ${flag}` }) },
+    });
+    const d = describeRule({
+      key: "test/parts",
+      cloud: "aws",
+      require: { attr: "block", op: "exists" },
+      faces: { cloudformation: face({ resources: [{ type: "T", attrs: { block: "Block" } }], message: "{name} missing" }) },
+      parts: [part("A"), part("B")],
+    });
+    const found = runTemplateFace(d, d.faces.cloudformation!, [
+      { type: "T", name: "X", root: { Block: { B: false, A: false } } },
+      { type: "T", name: "Y", root: {} },
+    ], isRef);
+    expect(found.map((f) => f.message)).toEqual(["X A", "X B", "Y missing"]);
+    expect(() => describeRule({ ...d, key: "test/parts2", parts: [{ ...part("A"), faces: { cloudformation: face({ id: "ZZZ003", resources: [{ type: "T", attrs: { f: "F" } }] }) } }] })).toThrow(/no cloudformation face ZZZ002/);
+  });
+
+  test("nested each and parts are for template faces only", () => {
+    const tf = { id: "TF998", description: "d", level: "warning" as const, resources: [{ type: "t", attrs: { xs: { list: "xs", attrs: { ys: { list: "ys", attrs: { v: "v" } } } } } }], message: "m", notDetermined: "n", plan: { message: "m", notDetermined: "n" } };
+    expect(() => describeRule({ key: "test/n", cloud: "aws", each: ["xs", "ys"], require: { attr: "v", op: "exists" }, faces: { terraform: tf } })).toThrow(/nested each/);
+    const part: RuleDescription = { key: "test/p/1", cloud: "aws", require: { attr: "v", op: "exists" }, faces: { cloudformation: face({ resources: [{ type: "T", attrs: { v: "V" } }] }) } };
+    expect(() =>
+      describeRule({ key: "test/p", cloud: "aws", require: { attr: "v", op: "exists" }, faces: { terraform: { ...tf, resources: [{ type: "t", attrs: { v: "v" } }] } }, parts: [part] }),
+    ).toThrow(/parts are for template faces/);
+  });
+});
+
+describe("a string message", () => {
+  test("puts a name in as written, whatever it contains", () => {
+    const args = { name: "a$&b{type}", type: "T", index: 2 } as Parameters<typeof renderMessage>[1];
+    expect(renderMessage('"{name}" of {type} at {index}', args)).toBe('"a$&b{type}" of T at 2');
   });
 });

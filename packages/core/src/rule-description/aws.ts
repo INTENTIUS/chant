@@ -24,8 +24,26 @@ import { ecrScanOnPush } from "./aws/ecr-scan-on-push";
 import { ecrTagImmutability } from "./aws/ecr-tag-immutability";
 import { logGroupRetention } from "./aws/log-group-retention";
 import { tgwBlackholeRoute } from "./aws/tgw-blackhole-route";
+import { lambdaDeprecatedRuntime, lambdaRuntimeStatus } from "./aws/lambda-deprecated-runtime";
+import { taggableResourceTags } from "./aws/taggable-resource-tags";
+import { s3PublicAccessBlock } from "./aws/s3-public-access-block";
+import { securityGroupSensitiveIngress, securityGroupBroadIngress } from "./aws/security-group-ingress";
+import { iamWildcardAction } from "./aws/iam-wildcard-action";
+import { cloudfrontWebAcl } from "./aws/cloudfront-web-acl";
+import { ecsEfsTransitEncryption } from "./aws/ecs-efs-transit-encryption";
+import { rdsDeletionProtection } from "./aws/rds-deletion-protection";
+import { albHttpRedirect } from "./aws/alb-http-redirect";
+import { ecsPlaintextSecret } from "./aws/ecs-plaintext-secret";
+import { ecsLogConfiguration } from "./aws/ecs-log-configuration";
+import { cognitoImplicitGrant } from "./aws/cognito-implicit-grant";
+import { cognitoMfaRequired } from "./aws/cognito-mfa-required";
+import { scpDeniesNothing } from "./aws/scp-denies-nothing";
+import { scpAttached } from "./aws/scp-attached";
 
-export { albAccessLogs, cognitoAdvancedSecurity, dynamodbPointInTimeRecovery, ebsVolumeEncrypted, ecrScanOnPush, ecrTagImmutability, ecsContainerPrivileged, eksAddonServiceAccountRole, kmsKeyRotation, lambdaVpcConfig, listenerTlsPolicy, logGroupRetention, rdsBackupRetention, rdsProxyRequireTls, rdsPubliclyAccessible, rdsStorageEncrypted, snsTopicEncrypted, sqsQueueEncrypted, tgwBlackholeRoute };
+export { albAccessLogs, albHttpRedirect, cloudfrontWebAcl, cognitoAdvancedSecurity, cognitoImplicitGrant, cognitoMfaRequired, dynamodbPointInTimeRecovery, ebsVolumeEncrypted, ecrScanOnPush, ecrTagImmutability, ecsContainerPrivileged, ecsEfsTransitEncryption, ecsLogConfiguration, ecsPlaintextSecret, eksAddonServiceAccountRole, iamWildcardAction, kmsKeyRotation, lambdaDeprecatedRuntime, lambdaVpcConfig, listenerTlsPolicy, logGroupRetention, rdsBackupRetention, rdsDeletionProtection, rdsProxyRequireTls, rdsPubliclyAccessible, rdsStorageEncrypted, s3PublicAccessBlock, scpAttached, scpDeniesNothing, securityGroupBroadIngress, securityGroupSensitiveIngress, snsTopicEncrypted, sqsQueueEncrypted, taggableResourceTags, tgwBlackholeRoute };
+
+/** The Lambda runtime table WAW011 reads; the aws lexicon's generator writes it into the lexicon too. */
+export { lambdaRuntimeStatus };
 
 export const awsRules: readonly RuleDescription[] = [
   ebsVolumeEncrypted,
@@ -47,4 +65,20 @@ export const awsRules: readonly RuleDescription[] = [
   ecrTagImmutability,
   logGroupRetention,
   tgwBlackholeRoute,
+  lambdaDeprecatedRuntime,
+  taggableResourceTags,
+  s3PublicAccessBlock,
+  securityGroupSensitiveIngress,
+  securityGroupBroadIngress,
+  iamWildcardAction,
+  cloudfrontWebAcl,
+  ecsEfsTransitEncryption,
+  rdsDeletionProtection,
+  albHttpRedirect,
+  ecsPlaintextSecret,
+  ecsLogConfiguration,
+  cognitoImplicitGrant,
+  cognitoMfaRequired,
+  scpDeniesNothing,
+  scpAttached,
 ];
