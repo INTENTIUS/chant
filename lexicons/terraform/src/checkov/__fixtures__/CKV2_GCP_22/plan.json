@@ -1,0 +1,169 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_document_ai_processor.processor_bad",
+          "mode": "managed",
+          "type": "google_document_ai_processor",
+          "name": "processor_bad",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "display_name": "bad-processor",
+            "kms_key_name": null,
+            "location": "us",
+            "project": "chant-placeholder",
+            "timeouts": null,
+            "type": "OCR_PROCESSOR"
+          },
+          "sensitive_values": {}
+        },
+        {
+          "address": "google_document_ai_processor.processor_good",
+          "mode": "managed",
+          "type": "google_document_ai_processor",
+          "name": "processor_good",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "display_name": "good-processor",
+            "kms_key_name": "my_super_secret_key_name",
+            "location": "us",
+            "project": "chant-placeholder",
+            "timeouts": null,
+            "type": "OCR_PROCESSOR"
+          },
+          "sensitive_values": {}
+        }
+      ]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "google_document_ai_processor.processor_bad",
+      "mode": "managed",
+      "type": "google_document_ai_processor",
+      "name": "processor_bad",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "display_name": "bad-processor",
+          "kms_key_name": null,
+          "location": "us",
+          "project": "chant-placeholder",
+          "timeouts": null,
+          "type": "OCR_PROCESSOR"
+        },
+        "after_unknown": {
+          "id": true,
+          "name": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_document_ai_processor.processor_good",
+      "mode": "managed",
+      "type": "google_document_ai_processor",
+      "name": "processor_good",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "display_name": "good-processor",
+          "kms_key_name": "my_super_secret_key_name",
+          "location": "us",
+          "project": "chant-placeholder",
+          "timeouts": null,
+          "type": "OCR_PROCESSOR"
+        },
+        "after_unknown": {
+          "id": true,
+          "name": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "provider_config": {
+      "google": {
+        "name": "google",
+        "full_name": "registry.terraform.io/hashicorp/google",
+        "version_constraint": "6.50.0",
+        "expressions": {
+          "access_token": {
+            "constant_value": "chant-placeholder"
+          },
+          "project": {
+            "constant_value": "chant-placeholder"
+          },
+          "region": {
+            "constant_value": "us-central1"
+          }
+        }
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_document_ai_processor.processor_bad",
+          "mode": "managed",
+          "type": "google_document_ai_processor",
+          "name": "processor_bad",
+          "provider_config_key": "google",
+          "expressions": {
+            "display_name": {
+              "constant_value": "bad-processor"
+            },
+            "location": {
+              "constant_value": "us"
+            },
+            "type": {
+              "constant_value": "OCR_PROCESSOR"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_document_ai_processor.processor_good",
+          "mode": "managed",
+          "type": "google_document_ai_processor",
+          "name": "processor_good",
+          "provider_config_key": "google",
+          "expressions": {
+            "display_name": {
+              "constant_value": "good-processor"
+            },
+            "kms_key_name": {
+              "constant_value": "my_super_secret_key_name"
+            },
+            "location": {
+              "constant_value": "us"
+            },
+            "type": {
+              "constant_value": "OCR_PROCESSOR"
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  },
+  "timestamp": "2026-12-20T18:59:56Z",
+  "applyable": true,
+  "complete": true,
+  "errored": false
+}

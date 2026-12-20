@@ -1,0 +1,248 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "aws_ssm_parameter.aws_ssm_parameter_not_ok",
+          "mode": "managed",
+          "type": "aws_ssm_parameter",
+          "name": "aws_ssm_parameter_not_ok",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "values": {
+            "allowed_pattern": ".*",
+            "data_type": "text",
+            "description": "policy test",
+            "name": "sample",
+            "overwrite": null,
+            "tags": null,
+            "tier": "Standard",
+            "type": "String",
+            "value": "test",
+            "value_wo": null,
+            "value_wo_version": null
+          },
+          "sensitive_values": {
+            "tags_all": {},
+            "value": true,
+            "value_wo": true
+          }
+        },
+        {
+          "address": "aws_ssm_parameter.aws_ssm_parameter_ok",
+          "mode": "managed",
+          "type": "aws_ssm_parameter",
+          "name": "aws_ssm_parameter_ok",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "values": {
+            "allowed_pattern": ".*",
+            "data_type": "text",
+            "description": "policy test",
+            "name": "sample",
+            "overwrite": null,
+            "tags": null,
+            "tier": "Standard",
+            "type": "SecureString",
+            "value": "test",
+            "value_wo": null,
+            "value_wo_version": null
+          },
+          "sensitive_values": {
+            "tags_all": {},
+            "value": true,
+            "value_wo": true
+          }
+        }
+      ]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "aws_ssm_parameter.aws_ssm_parameter_not_ok",
+      "mode": "managed",
+      "type": "aws_ssm_parameter",
+      "name": "aws_ssm_parameter_not_ok",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "allowed_pattern": ".*",
+          "data_type": "text",
+          "description": "policy test",
+          "name": "sample",
+          "overwrite": null,
+          "tags": null,
+          "tier": "Standard",
+          "type": "String",
+          "value": "test",
+          "value_wo": null,
+          "value_wo_version": null
+        },
+        "after_unknown": {
+          "arn": true,
+          "has_value_wo": true,
+          "id": true,
+          "insecure_value": true,
+          "key_id": true,
+          "tags_all": true,
+          "version": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "tags_all": {},
+          "value": true,
+          "value_wo": true
+        }
+      }
+    },
+    {
+      "address": "aws_ssm_parameter.aws_ssm_parameter_ok",
+      "mode": "managed",
+      "type": "aws_ssm_parameter",
+      "name": "aws_ssm_parameter_ok",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "allowed_pattern": ".*",
+          "data_type": "text",
+          "description": "policy test",
+          "name": "sample",
+          "overwrite": null,
+          "tags": null,
+          "tier": "Standard",
+          "type": "SecureString",
+          "value": "test",
+          "value_wo": null,
+          "value_wo_version": null
+        },
+        "after_unknown": {
+          "arn": true,
+          "has_value_wo": true,
+          "id": true,
+          "insecure_value": true,
+          "key_id": true,
+          "tags_all": true,
+          "version": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "tags_all": {},
+          "value": true,
+          "value_wo": true
+        }
+      }
+    }
+  ],
+  "configuration": {
+    "provider_config": {
+      "aws": {
+        "name": "aws",
+        "full_name": "registry.terraform.io/hashicorp/aws",
+        "version_constraint": "5.100.0",
+        "expressions": {
+          "access_key": {
+            "constant_value": "chant-placeholder"
+          },
+          "region": {
+            "constant_value": "us-east-1"
+          },
+          "secret_key": {
+            "constant_value": "chant-placeholder"
+          },
+          "skip_credentials_validation": {
+            "constant_value": true
+          },
+          "skip_metadata_api_check": {
+            "constant_value": true
+          },
+          "skip_region_validation": {
+            "constant_value": true
+          },
+          "skip_requesting_account_id": {
+            "constant_value": true
+          }
+        }
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "aws_ssm_parameter.aws_ssm_parameter_not_ok",
+          "mode": "managed",
+          "type": "aws_ssm_parameter",
+          "name": "aws_ssm_parameter_not_ok",
+          "provider_config_key": "aws",
+          "expressions": {
+            "allowed_pattern": {
+              "constant_value": ".*"
+            },
+            "data_type": {
+              "constant_value": "text"
+            },
+            "description": {
+              "constant_value": "policy test"
+            },
+            "name": {
+              "constant_value": "sample"
+            },
+            "tier": {
+              "constant_value": "Standard"
+            },
+            "type": {
+              "constant_value": "String"
+            },
+            "value": {
+              "constant_value": "test"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_ssm_parameter.aws_ssm_parameter_ok",
+          "mode": "managed",
+          "type": "aws_ssm_parameter",
+          "name": "aws_ssm_parameter_ok",
+          "provider_config_key": "aws",
+          "expressions": {
+            "allowed_pattern": {
+              "constant_value": ".*"
+            },
+            "data_type": {
+              "constant_value": "text"
+            },
+            "description": {
+              "constant_value": "policy test"
+            },
+            "name": {
+              "constant_value": "sample"
+            },
+            "tier": {
+              "constant_value": "Standard"
+            },
+            "type": {
+              "constant_value": "SecureString"
+            },
+            "value": {
+              "constant_value": "test"
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  },
+  "timestamp": "2026-12-20T18:58:25Z",
+  "applyable": true,
+  "complete": true,
+  "errored": false
+}

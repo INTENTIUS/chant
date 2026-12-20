@@ -1,0 +1,602 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_dialogflow_cx_agent.agent",
+          "mode": "managed",
+          "type": "google_dialogflow_cx_agent",
+          "name": "agent",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "avatar_uri": null,
+            "default_language_code": "en",
+            "delete_chat_engine_on_destroy": false,
+            "description": "Example description.",
+            "display_name": "dialogflowcx-agent",
+            "enable_spell_correction": true,
+            "enable_stackdriver_logging": null,
+            "git_integration_settings": [],
+            "location": "global",
+            "project": "chant-placeholder",
+            "security_settings": null,
+            "speech_to_text_settings": [
+              {
+                "enable_speech_adaptation": true
+              }
+            ],
+            "supported_language_codes": [
+              "it",
+              "de",
+              "es"
+            ],
+            "text_to_speech_settings": [],
+            "time_zone": "America/New_York",
+            "timeouts": null
+          },
+          "sensitive_values": {
+            "advanced_settings": [],
+            "gen_app_builder_settings": [],
+            "git_integration_settings": [],
+            "speech_to_text_settings": [
+              {}
+            ],
+            "supported_language_codes": [
+              false,
+              false,
+              false
+            ],
+            "text_to_speech_settings": []
+          }
+        },
+        {
+          "address": "google_dialogflow_cx_webhook.bad_unset_webhook",
+          "mode": "managed",
+          "type": "google_dialogflow_cx_webhook",
+          "name": "bad_unset_webhook",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "disabled": null,
+            "display_name": "BadUnsetWebhook",
+            "enable_spell_correction": null,
+            "enable_stackdriver_logging": null,
+            "generic_web_service": [
+              {
+                "allowed_ca_certs": null,
+                "http_method": null,
+                "oauth_config": [],
+                "parameter_mapping": null,
+                "request_body": null,
+                "request_headers": null,
+                "secret_version_for_username_password": null,
+                "secret_versions_for_request_headers": [],
+                "service_agent_auth": null,
+                "uri": "https://paloaltonetworks.com",
+                "webhook_type": null
+              }
+            ],
+            "security_settings": null,
+            "service_directory": [],
+            "timeout": null,
+            "timeouts": null
+          },
+          "sensitive_values": {
+            "generic_web_service": [
+              {
+                "oauth_config": [],
+                "secret_versions_for_request_headers": []
+              }
+            ],
+            "service_directory": []
+          }
+        },
+        {
+          "address": "google_dialogflow_cx_webhook.bad_webhook",
+          "mode": "managed",
+          "type": "google_dialogflow_cx_webhook",
+          "name": "bad_webhook",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "disabled": null,
+            "display_name": "BadWebhook",
+            "enable_spell_correction": null,
+            "enable_stackdriver_logging": false,
+            "generic_web_service": [
+              {
+                "allowed_ca_certs": null,
+                "http_method": null,
+                "oauth_config": [],
+                "parameter_mapping": null,
+                "request_body": null,
+                "request_headers": null,
+                "secret_version_for_username_password": null,
+                "secret_versions_for_request_headers": [],
+                "service_agent_auth": null,
+                "uri": "https://paloaltonetworks.com",
+                "webhook_type": null
+              }
+            ],
+            "security_settings": null,
+            "service_directory": [],
+            "timeout": null,
+            "timeouts": null
+          },
+          "sensitive_values": {
+            "generic_web_service": [
+              {
+                "oauth_config": [],
+                "secret_versions_for_request_headers": []
+              }
+            ],
+            "service_directory": []
+          }
+        },
+        {
+          "address": "google_dialogflow_cx_webhook.good_webhook",
+          "mode": "managed",
+          "type": "google_dialogflow_cx_webhook",
+          "name": "good_webhook",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "disabled": null,
+            "display_name": "GoodWebhook",
+            "enable_spell_correction": null,
+            "enable_stackdriver_logging": true,
+            "generic_web_service": [
+              {
+                "allowed_ca_certs": null,
+                "http_method": null,
+                "oauth_config": [],
+                "parameter_mapping": null,
+                "request_body": null,
+                "request_headers": null,
+                "secret_version_for_username_password": null,
+                "secret_versions_for_request_headers": [],
+                "service_agent_auth": null,
+                "uri": "https://paloaltonetworks.com",
+                "webhook_type": null
+              }
+            ],
+            "security_settings": null,
+            "service_directory": [],
+            "timeout": null,
+            "timeouts": null
+          },
+          "sensitive_values": {
+            "generic_web_service": [
+              {
+                "oauth_config": [],
+                "secret_versions_for_request_headers": []
+              }
+            ],
+            "service_directory": []
+          }
+        }
+      ]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "google_dialogflow_cx_agent.agent",
+      "mode": "managed",
+      "type": "google_dialogflow_cx_agent",
+      "name": "agent",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "avatar_uri": null,
+          "default_language_code": "en",
+          "delete_chat_engine_on_destroy": false,
+          "description": "Example description.",
+          "display_name": "dialogflowcx-agent",
+          "enable_spell_correction": true,
+          "enable_stackdriver_logging": null,
+          "git_integration_settings": [],
+          "location": "global",
+          "project": "chant-placeholder",
+          "security_settings": null,
+          "speech_to_text_settings": [
+            {
+              "enable_speech_adaptation": true
+            }
+          ],
+          "supported_language_codes": [
+            "it",
+            "de",
+            "es"
+          ],
+          "text_to_speech_settings": [],
+          "time_zone": "America/New_York",
+          "timeouts": null
+        },
+        "after_unknown": {
+          "advanced_settings": true,
+          "gen_app_builder_settings": true,
+          "git_integration_settings": [],
+          "id": true,
+          "name": true,
+          "speech_to_text_settings": [
+            {}
+          ],
+          "start_flow": true,
+          "supported_language_codes": [
+            false,
+            false,
+            false
+          ],
+          "text_to_speech_settings": []
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "advanced_settings": [],
+          "gen_app_builder_settings": [],
+          "git_integration_settings": [],
+          "speech_to_text_settings": [
+            {}
+          ],
+          "supported_language_codes": [
+            false,
+            false,
+            false
+          ],
+          "text_to_speech_settings": []
+        }
+      }
+    },
+    {
+      "address": "google_dialogflow_cx_webhook.bad_unset_webhook",
+      "mode": "managed",
+      "type": "google_dialogflow_cx_webhook",
+      "name": "bad_unset_webhook",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "disabled": null,
+          "display_name": "BadUnsetWebhook",
+          "enable_spell_correction": null,
+          "enable_stackdriver_logging": null,
+          "generic_web_service": [
+            {
+              "allowed_ca_certs": null,
+              "http_method": null,
+              "oauth_config": [],
+              "parameter_mapping": null,
+              "request_body": null,
+              "request_headers": null,
+              "secret_version_for_username_password": null,
+              "secret_versions_for_request_headers": [],
+              "service_agent_auth": null,
+              "uri": "https://paloaltonetworks.com",
+              "webhook_type": null
+            }
+          ],
+          "security_settings": null,
+          "service_directory": [],
+          "timeout": null,
+          "timeouts": null
+        },
+        "after_unknown": {
+          "generic_web_service": [
+            {
+              "oauth_config": [],
+              "secret_versions_for_request_headers": []
+            }
+          ],
+          "id": true,
+          "name": true,
+          "parent": true,
+          "service_directory": [],
+          "start_flow": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "generic_web_service": [
+            {
+              "oauth_config": [],
+              "secret_versions_for_request_headers": []
+            }
+          ],
+          "service_directory": []
+        }
+      }
+    },
+    {
+      "address": "google_dialogflow_cx_webhook.bad_webhook",
+      "mode": "managed",
+      "type": "google_dialogflow_cx_webhook",
+      "name": "bad_webhook",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "disabled": null,
+          "display_name": "BadWebhook",
+          "enable_spell_correction": null,
+          "enable_stackdriver_logging": false,
+          "generic_web_service": [
+            {
+              "allowed_ca_certs": null,
+              "http_method": null,
+              "oauth_config": [],
+              "parameter_mapping": null,
+              "request_body": null,
+              "request_headers": null,
+              "secret_version_for_username_password": null,
+              "secret_versions_for_request_headers": [],
+              "service_agent_auth": null,
+              "uri": "https://paloaltonetworks.com",
+              "webhook_type": null
+            }
+          ],
+          "security_settings": null,
+          "service_directory": [],
+          "timeout": null,
+          "timeouts": null
+        },
+        "after_unknown": {
+          "generic_web_service": [
+            {
+              "oauth_config": [],
+              "secret_versions_for_request_headers": []
+            }
+          ],
+          "id": true,
+          "name": true,
+          "parent": true,
+          "service_directory": [],
+          "start_flow": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "generic_web_service": [
+            {
+              "oauth_config": [],
+              "secret_versions_for_request_headers": []
+            }
+          ],
+          "service_directory": []
+        }
+      }
+    },
+    {
+      "address": "google_dialogflow_cx_webhook.good_webhook",
+      "mode": "managed",
+      "type": "google_dialogflow_cx_webhook",
+      "name": "good_webhook",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "disabled": null,
+          "display_name": "GoodWebhook",
+          "enable_spell_correction": null,
+          "enable_stackdriver_logging": true,
+          "generic_web_service": [
+            {
+              "allowed_ca_certs": null,
+              "http_method": null,
+              "oauth_config": [],
+              "parameter_mapping": null,
+              "request_body": null,
+              "request_headers": null,
+              "secret_version_for_username_password": null,
+              "secret_versions_for_request_headers": [],
+              "service_agent_auth": null,
+              "uri": "https://paloaltonetworks.com",
+              "webhook_type": null
+            }
+          ],
+          "security_settings": null,
+          "service_directory": [],
+          "timeout": null,
+          "timeouts": null
+        },
+        "after_unknown": {
+          "generic_web_service": [
+            {
+              "oauth_config": [],
+              "secret_versions_for_request_headers": []
+            }
+          ],
+          "id": true,
+          "name": true,
+          "parent": true,
+          "service_directory": [],
+          "start_flow": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "generic_web_service": [
+            {
+              "oauth_config": [],
+              "secret_versions_for_request_headers": []
+            }
+          ],
+          "service_directory": []
+        }
+      }
+    }
+  ],
+  "configuration": {
+    "provider_config": {
+      "google": {
+        "name": "google",
+        "full_name": "registry.terraform.io/hashicorp/google",
+        "version_constraint": "6.50.0",
+        "expressions": {
+          "access_token": {
+            "constant_value": "chant-placeholder"
+          },
+          "project": {
+            "constant_value": "chant-placeholder"
+          },
+          "region": {
+            "constant_value": "us-central1"
+          }
+        }
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_dialogflow_cx_agent.agent",
+          "mode": "managed",
+          "type": "google_dialogflow_cx_agent",
+          "name": "agent",
+          "provider_config_key": "google",
+          "expressions": {
+            "default_language_code": {
+              "constant_value": "en"
+            },
+            "description": {
+              "constant_value": "Example description."
+            },
+            "display_name": {
+              "constant_value": "dialogflowcx-agent"
+            },
+            "enable_spell_correction": {
+              "constant_value": true
+            },
+            "location": {
+              "constant_value": "global"
+            },
+            "speech_to_text_settings": [
+              {
+                "enable_speech_adaptation": {
+                  "constant_value": true
+                }
+              }
+            ],
+            "supported_language_codes": {
+              "constant_value": [
+                "it",
+                "de",
+                "es"
+              ]
+            },
+            "time_zone": {
+              "constant_value": "America/New_York"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_dialogflow_cx_webhook.bad_unset_webhook",
+          "mode": "managed",
+          "type": "google_dialogflow_cx_webhook",
+          "name": "bad_unset_webhook",
+          "provider_config_key": "google",
+          "expressions": {
+            "display_name": {
+              "constant_value": "BadUnsetWebhook"
+            },
+            "generic_web_service": [
+              {
+                "uri": {
+                  "constant_value": "https://paloaltonetworks.com"
+                }
+              }
+            ],
+            "parent": {
+              "references": [
+                "google_dialogflow_cx_agent.agent.id",
+                "google_dialogflow_cx_agent.agent"
+              ]
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_dialogflow_cx_webhook.bad_webhook",
+          "mode": "managed",
+          "type": "google_dialogflow_cx_webhook",
+          "name": "bad_webhook",
+          "provider_config_key": "google",
+          "expressions": {
+            "display_name": {
+              "constant_value": "BadWebhook"
+            },
+            "enable_stackdriver_logging": {
+              "constant_value": false
+            },
+            "generic_web_service": [
+              {
+                "uri": {
+                  "constant_value": "https://paloaltonetworks.com"
+                }
+              }
+            ],
+            "parent": {
+              "references": [
+                "google_dialogflow_cx_agent.agent.id",
+                "google_dialogflow_cx_agent.agent"
+              ]
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_dialogflow_cx_webhook.good_webhook",
+          "mode": "managed",
+          "type": "google_dialogflow_cx_webhook",
+          "name": "good_webhook",
+          "provider_config_key": "google",
+          "expressions": {
+            "display_name": {
+              "constant_value": "GoodWebhook"
+            },
+            "enable_stackdriver_logging": {
+              "constant_value": true
+            },
+            "generic_web_service": [
+              {
+                "uri": {
+                  "constant_value": "https://paloaltonetworks.com"
+                }
+              }
+            ],
+            "parent": {
+              "references": [
+                "google_dialogflow_cx_agent.agent.id",
+                "google_dialogflow_cx_agent.agent"
+              ]
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  },
+  "relevant_attributes": [
+    {
+      "resource": "google_dialogflow_cx_agent.agent",
+      "attribute": [
+        "id"
+      ]
+    }
+  ],
+  "timestamp": "2026-12-20T19:00:01Z",
+  "applyable": true,
+  "complete": true,
+  "errored": false
+}

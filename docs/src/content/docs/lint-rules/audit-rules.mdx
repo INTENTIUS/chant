@@ -3329,6 +3329,140 @@ Restrict `settings.ip_configuration.authorized_networks` to known sources, or re
 | Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
 | Prior art | [chant `WGC105`](https://intentius.io/chant/lint-rules/audit-rules/#wgc105) (equivalent) |
 
+## Terraform, converted from Checkov (checkov:)
+
+The `checkov` rule set, off until a project turns it on: rules converted from Checkov's YAML policies, each with a source face and a plan face. See the [Checkov rule set](/chant/lexicons/terraform/checkov/) for how to turn it on and how a policy is converted.
+
+### checkov:CKV2_AWS_34
+
+**AWS SSM Parameter should be Encrypted** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_34. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_34`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AWSSSMParameterShouldBeEncrypted.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_50
+
+**Ensure AWS ElastiCache Redis cluster with Multi-AZ Automatic Failover feature set to enabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_50. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_50`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ElastiCacheRedisConfiguredAutomaticFailOver.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_58
+
+**Ensure AWS Neptune cluster deletion protection is enabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_58. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_58`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/NeptuneDeletionProtectionEnabled.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_59
+
+**Ensure ElasticSearch/OpenSearch has dedicated master node enabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_59. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_59`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ElasticSearchDedicatedMasterEnabled.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_60
+
+**Ensure RDS instance with copy tags to snapshots is enabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_60. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_60`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/RDSEnableCopyTagsToSnapshot.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_65
+
+**Ensure access control lists for S3 buckets are disabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_65. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_65`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AWSdisableS3ACL.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_73
+
+**Ensure AWS SQS uses CMK not AWS default keys for encryption** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_73. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_73`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/SQSEncryptionCMK.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_19
+
+**Ensure GCP Kubernetes engine clusters have 'alpha cluster' feature disabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_19. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_19`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPdisableAlphaClusterFeatureInKubernetesEngineClusters.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_22
+
+**Ensure Document AI Processors are encrypted with a Customer Managed Key (CMK)** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_22. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_22`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDocumentAIProcessorEncryptedWithCMK.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_29
+
+**Ensure logging is enabled for Dialogflow agents** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_29. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_29`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowAgentLoggingEnabled.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_3
+
+**Ensure that there are only GCP-managed service account keys for each service account** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_3. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_3`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/ServiceAccountHasGCPmanagedKey.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_30
+
+**Ensure logging is enabled for Dialogflow CX agents** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_30. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_30`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowCxAgentLoggingEnabled.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_31
+
+**Ensure logging is enabled for Dialogflow CX webhooks** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_31. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_31`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowCxWebhookLoggingEnabled.yaml) (overlaps) |
+
 ## Secrets & credentials (SEC)
 
 Lexicon-independent — scans the raw text of every scanned file for likely credentials, regardless of which audit lexicons are installed. Matched values are always redacted; see [suppressing false positives](/chant/cli/audit/#suppressing-a-secrets-finding).
@@ -3658,7 +3792,7 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 
 | Tool | Kind | Licence | Credits |
 |---|---|---|---|
-| [Checkov](https://www.checkov.io/) | scanner | Apache-2.0 | 79 |
+| [Checkov](https://www.checkov.io/) | scanner | Apache-2.0 | 92 |
 | [KICS](https://docs.kics.io/) | scanner | Apache-2.0 | 56 |
 | [zizmor](https://docs.zizmor.sh/) | scanner | MIT | 38 |
 | [cfn_nag](https://github.com/stelligent/cfn_nag) | scanner | MIT | 20 |

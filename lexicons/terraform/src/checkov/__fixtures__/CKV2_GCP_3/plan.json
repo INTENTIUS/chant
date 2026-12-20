@@ -1,0 +1,249 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_service_account.account",
+          "mode": "managed",
+          "type": "google_service_account",
+          "name": "account",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "account_id": "dev-foo-account",
+            "create_ignore_already_exists": null,
+            "description": null,
+            "disabled": false,
+            "display_name": null,
+            "email": "dev-foo-account@chant-placeholder.iam.gserviceaccount.com",
+            "member": "serviceAccount:dev-foo-account@chant-placeholder.iam.gserviceaccount.com",
+            "project": "chant-placeholder",
+            "timeouts": null
+          },
+          "sensitive_values": {}
+        },
+        {
+          "address": "google_service_account_key.account_bad",
+          "mode": "managed",
+          "type": "google_service_account_key",
+          "name": "account_bad",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "keepers": null,
+            "key_algorithm": "KEY_ALG_RSA_2048",
+            "private_key_type": "TYPE_GOOGLE_CREDENTIALS_FILE",
+            "public_key_data": "foo",
+            "public_key_type": "TYPE_X509_PEM_FILE"
+          },
+          "sensitive_values": {
+            "private_key": true
+          }
+        },
+        {
+          "address": "google_service_account_key.account_ok",
+          "mode": "managed",
+          "type": "google_service_account_key",
+          "name": "account_ok",
+          "provider_name": "registry.terraform.io/hashicorp/google",
+          "schema_version": 0,
+          "values": {
+            "keepers": null,
+            "key_algorithm": "KEY_ALG_RSA_2048",
+            "private_key_type": "TYPE_GOOGLE_CREDENTIALS_FILE",
+            "public_key_data": null,
+            "public_key_type": "TYPE_X509_PEM_FILE"
+          },
+          "sensitive_values": {
+            "private_key": true
+          }
+        }
+      ]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "google_service_account.account",
+      "mode": "managed",
+      "type": "google_service_account",
+      "name": "account",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "account_id": "dev-foo-account",
+          "create_ignore_already_exists": null,
+          "description": null,
+          "disabled": false,
+          "display_name": null,
+          "email": "dev-foo-account@chant-placeholder.iam.gserviceaccount.com",
+          "member": "serviceAccount:dev-foo-account@chant-placeholder.iam.gserviceaccount.com",
+          "project": "chant-placeholder",
+          "timeouts": null
+        },
+        "after_unknown": {
+          "id": true,
+          "name": true,
+          "unique_id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_service_account_key.account_bad",
+      "mode": "managed",
+      "type": "google_service_account_key",
+      "name": "account_bad",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "keepers": null,
+          "key_algorithm": "KEY_ALG_RSA_2048",
+          "private_key_type": "TYPE_GOOGLE_CREDENTIALS_FILE",
+          "public_key_data": "foo",
+          "public_key_type": "TYPE_X509_PEM_FILE"
+        },
+        "after_unknown": {
+          "id": true,
+          "name": true,
+          "private_key": true,
+          "public_key": true,
+          "service_account_id": true,
+          "valid_after": true,
+          "valid_before": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "private_key": true
+        }
+      }
+    },
+    {
+      "address": "google_service_account_key.account_ok",
+      "mode": "managed",
+      "type": "google_service_account_key",
+      "name": "account_ok",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "keepers": null,
+          "key_algorithm": "KEY_ALG_RSA_2048",
+          "private_key_type": "TYPE_GOOGLE_CREDENTIALS_FILE",
+          "public_key_data": null,
+          "public_key_type": "TYPE_X509_PEM_FILE"
+        },
+        "after_unknown": {
+          "id": true,
+          "name": true,
+          "private_key": true,
+          "public_key": true,
+          "service_account_id": true,
+          "valid_after": true,
+          "valid_before": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "private_key": true
+        }
+      }
+    }
+  ],
+  "configuration": {
+    "provider_config": {
+      "google": {
+        "name": "google",
+        "full_name": "registry.terraform.io/hashicorp/google",
+        "version_constraint": "6.50.0",
+        "expressions": {
+          "access_token": {
+            "constant_value": "chant-placeholder"
+          },
+          "project": {
+            "constant_value": "chant-placeholder"
+          },
+          "region": {
+            "constant_value": "us-central1"
+          }
+        }
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_service_account.account",
+          "mode": "managed",
+          "type": "google_service_account",
+          "name": "account",
+          "provider_config_key": "google",
+          "expressions": {
+            "account_id": {
+              "constant_value": "dev-foo-account"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_service_account_key.account_bad",
+          "mode": "managed",
+          "type": "google_service_account_key",
+          "name": "account_bad",
+          "provider_config_key": "google",
+          "expressions": {
+            "public_key_data": {
+              "constant_value": "foo"
+            },
+            "service_account_id": {
+              "references": [
+                "google_service_account.account.name",
+                "google_service_account.account"
+              ]
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_service_account_key.account_ok",
+          "mode": "managed",
+          "type": "google_service_account_key",
+          "name": "account_ok",
+          "provider_config_key": "google",
+          "expressions": {
+            "service_account_id": {
+              "references": [
+                "google_service_account.account.name",
+                "google_service_account.account"
+              ]
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  },
+  "relevant_attributes": [
+    {
+      "resource": "google_service_account.account",
+      "attribute": [
+        "name"
+      ]
+    }
+  ],
+  "timestamp": "2026-12-20T18:59:52Z",
+  "applyable": true,
+  "complete": true,
+  "errored": false
+}
