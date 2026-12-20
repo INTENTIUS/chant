@@ -4,8 +4,57 @@
  * `azure` rule set from them.
  */
 import type { RuleDescription } from "../rule-description";
+import { aksNetworkPolicy } from "./azure/aks-network-policy";
+import { aksRbac } from "./azure/aks-rbac";
+import { containerRegistryAdmin } from "./azure/container-registry-admin";
 import { keyVaultPurgeProtection } from "./azure/key-vault-purge-protection";
+import { keyVaultSoftDelete } from "./azure/key-vault-soft-delete";
+import { managedDiskEncryption } from "./azure/managed-disk-encryption";
+import { nicNsg } from "./azure/nic-nsg";
+import { policyAssignmentEnforced } from "./azure/policy-assignment-enforced";
+import { storageAccountEncryption } from "./azure/storage-account-encryption";
+import { storageAccountPublicBlobAccess } from "./azure/storage-account-public-blob-access";
+import { subscriptionLeaveTenantBlocked } from "./azure/subscription-leave-tenant-blocked";
+import { vmBootDiagnostics } from "./azure/vm-boot-diagnostics";
+import { vmManagedDisk } from "./azure/vm-managed-disk";
+import { webAppHttpsOnly } from "./azure/web-app-https-only";
+import { webAppIdentity } from "./azure/web-app-identity";
+import { webAppMinTls } from "./azure/web-app-min-tls";
 
-export { keyVaultPurgeProtection };
+export {
+  aksNetworkPolicy,
+  aksRbac,
+  containerRegistryAdmin,
+  keyVaultPurgeProtection,
+  keyVaultSoftDelete,
+  managedDiskEncryption,
+  nicNsg,
+  policyAssignmentEnforced,
+  storageAccountEncryption,
+  storageAccountPublicBlobAccess,
+  subscriptionLeaveTenantBlocked,
+  vmBootDiagnostics,
+  vmManagedDisk,
+  webAppHttpsOnly,
+  webAppIdentity,
+  webAppMinTls,
+};
 
-export const azureRules: readonly RuleDescription[] = [keyVaultPurgeProtection];
+export const azureRules: readonly RuleDescription[] = [
+  storageAccountPublicBlobAccess,
+  storageAccountEncryption,
+  keyVaultSoftDelete,
+  keyVaultPurgeProtection,
+  webAppIdentity,
+  webAppHttpsOnly,
+  webAppMinTls,
+  vmManagedDisk,
+  vmBootDiagnostics,
+  aksRbac,
+  aksNetworkPolicy,
+  containerRegistryAdmin,
+  nicNsg,
+  managedDiskEncryption,
+  policyAssignmentEnforced,
+  subscriptionLeaveTenantBlocked,
+];

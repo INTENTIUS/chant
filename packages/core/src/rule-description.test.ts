@@ -5,6 +5,7 @@ import {
   evaluate,
   judge,
   jsonScope,
+  messageArgs,
   runTemplateFace,
   type Condition,
   type RuleDescription,
@@ -55,6 +56,28 @@ describe("three-valued evaluation", () => {
     const n = jsonScope({ a: null }, { attrs: { a: "a", b: "b" }, defaults: { b: "d" } }, isRef);
     expect(n.read("a")).toEqual({ kind: "value", value: null });
     expect(n.read("b")).toEqual({ kind: "value", value: "d" });
+  });
+});
+
+describe("an expression on the way to an attribute", () => {
+  const root = { properties: { Ref: "P" }, other: { x: { Ref: "P" } } };
+  const attrs = { a: "properties.a", b: "other.x" };
+
+  test("unknown by default", () => {
+    expect(jsonScope(root, { attrs }, isRef).read("a")).toMatchObject({ kind: "unknown", present: true });
+  });
+
+  test("absent with expressionContainersAsAbsent, but the attribute's own expression is still unknown", () => {
+    const s = jsonScope(root, { attrs, expressionContainersAsAbsent: true }, isRef);
+    expect(s.read("a")).toEqual({ kind: "absent" });
+    expect(s.read("b")).toMatchObject({ kind: "unknown", present: true });
+  });
+
+  test("message args say whether an attribute is present", () => {
+    const s = jsonScope({ properties: { a: 1 }, other: { x: { Ref: "P" } } }, { attrs: { ...attrs, c: "properties.c" } }, isRef);
+    const m = messageArgs("n", s);
+    expect([m.present!("a"), m.present!("b"), m.present!("c")]).toEqual([true, true, false]);
+    expect(m.value("b")).toBeUndefined();
   });
 });
 

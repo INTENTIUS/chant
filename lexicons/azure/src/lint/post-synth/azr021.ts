@@ -3,42 +3,16 @@
  *
  * Warns when a Web App does not enforce HTTPS-only traffic.
  * HTTP traffic can be intercepted and exposes sensitive data.
+ * The condition is the rule description `webAppHttpsOnly` (packages/core/src/rule-description/
+ * azure/web-app-https-only.ts), which also builds the Terraform rule of the azure set where there is one.
  */
 
-import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { parseArmTemplate } from "./arm-refs";
-
-const WEB_APP_TYPE = "Microsoft.Web/sites";
+import type { PostSynthCheck } from "@intentius/chant/lint/post-synth";
+import { webAppHttpsOnly } from "@intentius/chant/rule-description/azure";
+import { armCheck } from "../described";
 
 export const azr021: PostSynthCheck = {
   id: "AZR021",
   description: "App Service missing HTTPS-only — set httpsOnly to true to enforce encrypted traffic",
-
-  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
-    const diagnostics: PostSynthDiagnostic[] = [];
-
-    for (const [_lexicon, output] of ctx.outputs) {
-      const template = parseArmTemplate(output);
-      if (!template?.resources) continue;
-
-      for (const resource of template.resources) {
-        if (resource.type !== WEB_APP_TYPE) continue;
-
-        const resourceName = typeof resource.name === "string" ? resource.name : String(resource.name);
-        const props = resource.properties ?? {};
-
-        if (props.httpsOnly !== true) {
-          diagnostics.push({
-            checkId: "AZR021",
-            severity: "warning",
-            message: `App Service "${resourceName}" does not enforce HTTPS-only — set httpsOnly to true`,
-            entity: resourceName,
-            lexicon: "azure",
-          });
-        }
-      }
-    }
-
-    return diagnostics;
-  },
+  check: armCheck(webAppHttpsOnly, "AZR021"),
 };
