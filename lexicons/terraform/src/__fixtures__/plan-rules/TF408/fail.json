@@ -1,0 +1,92 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "google_storage_bucket.bucket",
+      "mode": "managed",
+      "type": "google_storage_bucket",
+      "name": "bucket",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "bucket",
+          "location": "EU",
+          "encryption": []
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_sql_database_instance.db",
+      "mode": "managed",
+      "type": "google_sql_database_instance",
+      "name": "db",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "db",
+          "database_version": "POSTGRES_15",
+          "settings": [
+            {
+              "tier": "db-f1-micro"
+            }
+          ]
+        },
+        "after_unknown": {
+          "id": true,
+          "encryption_key_name": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_storage_bucket.bucket",
+          "mode": "managed",
+          "type": "google_storage_bucket",
+          "name": "bucket",
+          "provider_config_key": "google",
+          "expressions": {
+            "name": {
+              "constant_value": "bucket"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "google_sql_database_instance.db",
+          "mode": "managed",
+          "type": "google_sql_database_instance",
+          "name": "db",
+          "provider_config_key": "google",
+          "expressions": {
+            "name": {
+              "constant_value": "x"
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

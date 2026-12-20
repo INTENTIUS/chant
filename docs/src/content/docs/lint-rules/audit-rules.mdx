@@ -3191,7 +3191,7 @@ Remove `sqs_managed_sse_enabled = false` (new queues are encrypted with SSE-SQS 
 | | |
 |---|---|
 | Authority | [Amazon SQS Developer Guide: Encryption at rest in Amazon SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-server-side-encryption.html) |
-| Prior art | [tfsec `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/tfsec/blob/master/docs/checks/aws/sqs/enable-queue-encryption/index.md) (overlaps) · [trivy-checks `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/trivy-checks/blob/main/checks/cloud/aws/sqs/enable_queue_encryption.rego) (overlaps) · [Checkov `CKV_AWS_27`](https://github.com/bridgecrewio/checkov/blob/main/checkov/terraform/checks/resource/aws/SQSQueueEncryption.py) (overlaps) · [KICS `6e8849c1-3aa7-40e3-9063-b85ee300f29f`](https://docs.kics.io/latest/queries/terraform-queries/aws/6e8849c1-3aa7-40e3-9063-b85ee300f29f/) (overlaps) |
+| Prior art | [chant `WAW026`](https://intentius.io/chant/lint-rules/audit-rules/#waw026) (overlaps) · [tfsec `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/tfsec/blob/master/docs/checks/aws/sqs/enable-queue-encryption/index.md) (overlaps) · [trivy-checks `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/trivy-checks/blob/main/checks/cloud/aws/sqs/enable_queue_encryption.rego) (overlaps) · [Checkov `CKV_AWS_27`](https://github.com/bridgecrewio/checkov/blob/main/checkov/terraform/checks/resource/aws/SQSQueueEncryption.py) (overlaps) · [KICS `6e8849c1-3aa7-40e3-9063-b85ee300f29f`](https://docs.kics.io/latest/queries/terraform-queries/aws/6e8849c1-3aa7-40e3-9063-b85ee300f29f/) (overlaps) |
 
 ### TF036
 
@@ -3274,6 +3274,731 @@ Keep or add a `backend` block of type s3, gcs or azurerm with a literal bucket, 
 **Live root pins a module version the known-module catalog has no row for, or one with refusals** (report-only · guidance)
 
 Run `choudoufu live-check` on the root to see each refused site, or pin a version whose examples are clear in the static tier of choudoufu's module table (https://intentius.io/choudoufu/aws/compatibility/#modules). Off by default; terragucci turns it on for its users.
+
+### TF200
+
+**RDS instance is publicly accessible** (merge-worthy · guidance)
+
+Set `publicly_accessible = false` (the default) and reach the database through the VPC.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW038`](https://intentius.io/chant/lint-rules/audit-rules/#waw038) (equivalent) |
+
+### TF201
+
+**Symmetric KMS key does not rotate** (merge-worthy · guidance)
+
+Set `enable_key_rotation = true` on a `SYMMETRIC_DEFAULT` key. Asymmetric and HMAC keys are exempt.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW043`](https://intentius.io/chant/lint-rules/audit-rules/#waw043) (equivalent) |
+
+### TF202
+
+**Lambda function is not attached to a VPC** (report-only · guidance)
+
+Add a `vpc_config` block with `subnet_ids` and `security_group_ids`, if the function needs network isolation or private resources.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW022`](https://intentius.io/chant/lint-rules/audit-rules/#waw022) (equivalent) |
+
+### TF203
+
+**DynamoDB table has no point-in-time recovery** (report-only · guidance)
+
+Add `point_in_time_recovery \{ enabled = true }` to the table.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW027`](https://intentius.io/chant/lint-rules/audit-rules/#waw027) (equivalent) |
+
+### TF204
+
+**RDS cluster has automated backups turned off** (merge-worthy · guidance)
+
+Set `backup_retention_period` to 1 to 35 (the default is 1).
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW039`](https://intentius.io/chant/lint-rules/audit-rules/#waw039) (overlaps) |
+
+### TF205
+
+**RDS proxy does not require TLS** (merge-worthy · guidance)
+
+Set `require_tls = true` on the proxy.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW041`](https://intentius.io/chant/lint-rules/audit-rules/#waw041) (equivalent) |
+
+### TF206
+
+**HTTPS or TLS listener does not use a TLS 1.2+ SSL policy** (merge-worthy · guidance)
+
+Set `ssl_policy` to a predefined TLS 1.2+ policy, such as `ELBSecurityPolicy-TLS13-1-2-2021-06`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW045`](https://intentius.io/chant/lint-rules/audit-rules/#waw045) (equivalent) |
+
+### TF207
+
+**Cognito user pool does not have advanced security enabled** (merge-worthy · guidance)
+
+Add `user_pool_add_ons \{ advanced_security_mode = "AUDIT" }` (or `ENFORCED`).
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW050`](https://intentius.io/chant/lint-rules/audit-rules/#waw050) (equivalent) |
+
+### TF208
+
+**ECR repository does not scan images on push** (merge-worthy · guidance)
+
+Add `image_scanning_configuration \{ scan_on_push = true }`, or turn on registry-level scanning.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW053`](https://intentius.io/chant/lint-rules/audit-rules/#waw053) (equivalent) |
+
+### TF209
+
+**Transit Gateway route drops traffic** (report-only · guidance)
+
+Remove `blackhole = true` unless dropping the traffic is intended.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW064`](https://intentius.io/chant/lint-rules/audit-rules/#waw064) (equivalent) |
+
+### TF210
+
+**S3 public access block leaves a setting off** (merge-worthy · guidance)
+
+Set `block_public_acls`, `block_public_policy`, `ignore_public_acls` and `restrict_public_buckets` to `true`; an omitted setting is `false`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW018`](https://intentius.io/chant/lint-rules/audit-rules/#waw018) (overlaps) |
+
+### TF211
+
+**S3 bucket has no policy that denies requests without TLS** (merge-worthy · guidance)
+
+Add an `aws_s3_bucket_policy` with a statement that denies `s3:*` to `"*"` when `aws:SecureTransport` is `false`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW042`](https://intentius.io/chant/lint-rules/audit-rules/#waw042) (overlaps) |
+
+### TF212
+
+**ECS container runs privileged** (merge-worthy · guidance)
+
+Remove `privileged = true` from the container definition and add only the Linux capabilities it needs.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW047`](https://intentius.io/chant/lint-rules/audit-rules/#waw047) (equivalent) |
+
+### TF213
+
+**Security group rule opens a port other than 80 or 443 to the internet** (merge-worthy · guidance)
+
+Restrict the CIDR to the sources that need the port; only TCP or UDP port 80 or 443 is exempt.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW049`](https://intentius.io/chant/lint-rules/audit-rules/#waw049) (overlaps) |
+
+### TF214
+
+**Cognito user pool client allows the implicit OAuth grant** (merge-worthy · guidance)
+
+Remove `implicit` from `allowed_oauth_flows` and use the `code` grant.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW051`](https://intentius.io/chant/lint-rules/audit-rules/#waw051) (equivalent) |
+
+### TF215
+
+**ECS task definition mounts EFS without transit encryption** (merge-worthy · guidance)
+
+Set `transit_encryption = "ENABLED"` in the volume's `efs_volume_configuration`; an omitted value is `DISABLED`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW032`](https://intentius.io/chant/lint-rules/audit-rules/#waw032) (extends) |
+
+### TF216
+
+**CloudFront distribution has no WAF web ACL** (report-only · guidance)
+
+Set `web_acl_id` to a WAFv2 web ACL ARN.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW023`](https://intentius.io/chant/lint-rules/audit-rules/#waw023) (equivalent) |
+
+### TF217
+
+**Cognito user pool does not require MFA** (merge-worthy · guidance)
+
+Set `mfa_configuration = "ON"`; the default is `OFF`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW052`](https://intentius.io/chant/lint-rules/audit-rules/#waw052) (overlaps) |
+
+### TF218
+
+**HTTP listener does not redirect to HTTPS** (merge-worthy · guidance)
+
+Give the HTTP listener a `default_action` of type `redirect` with `protocol = "HTTPS"`.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW044`](https://intentius.io/chant/lint-rules/audit-rules/#waw044) (overlaps) |
+
+### TF219
+
+**Application Load Balancer does not write access logs** (report-only · guidance)
+
+Add `access_logs \{ bucket = ..., enabled = true }`; `enabled` defaults to `false`.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW024`](https://intentius.io/chant/lint-rules/audit-rules/#waw024) (overlaps) |
+
+### TF220
+
+**ECS container has no log configuration** (report-only · guidance)
+
+Add a `logConfiguration` to the container definition, for example the `awslogs` driver with a log group.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW048`](https://intentius.io/chant/lint-rules/audit-rules/#waw048) (equivalent) |
+
+### TF221
+
+**CloudWatch log group keeps its events forever** (report-only · guidance)
+
+Set `retention_in_days` to a retention period; 0, the default, never expires.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW055`](https://intentius.io/chant/lint-rules/audit-rules/#waw055) (extends) |
+
+### TF222
+
+**CloudTrail trail is not logging, or an organization trail covers one Region** (merge-worthy · guidance)
+
+Remove `enable_logging = false`, and set `is_multi_region_trail = true` on an organization trail.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW058`](https://intentius.io/chant/lint-rules/audit-rules/#waw058) (overlaps) |
+
+### TF223
+
+**RDS instance or cluster has no deletion protection** (report-only · guidance)
+
+Set `deletion_protection = true`; the default is `false`.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW040`](https://intentius.io/chant/lint-rules/audit-rules/#waw040) (overlaps) |
+
+### TF224
+
+**Service control policy is attached to nothing** (merge-worthy · guidance)
+
+Attach the policy with an `aws_organizations_policy_attachment` to the organization root, an organizational unit or an account.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW057`](https://intentius.io/chant/lint-rules/audit-rules/#waw057) (equivalent) |
+
+### TF225
+
+**RDS instance has automated backups turned off** (merge-worthy · guidance)
+
+Set `backup_retention_period` to 1 to 35, or remove it (RDS then keeps 1 day). A read replica is exempt.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW039`](https://intentius.io/chant/lint-rules/audit-rules/#waw039) (overlaps) |
+
+### TF226
+
+**Lambda function uses a deprecated runtime** (report-only · guidance)
+
+Move the function to a runtime AWS still supports.
+
+| | |
+|---|---|
+| Prior art | [chant `WAW011`](https://intentius.io/chant/lint-rules/audit-rules/#waw011) (overlaps) |
+
+### TF300
+
+**Key Vault purge protection not enabled** (report-only · guidance)
+
+Set `purge_protection_enabled = true` on the `azurerm_key_vault` (`false` unless set).
+
+| | |
+|---|---|
+| Prior art | [chant `AZR017`](https://intentius.io/chant/lint-rules/audit-rules/#azr017) (equivalent) |
+
+### TF301
+
+**Storage account allows public blob access** (merge-worthy · guidance)
+
+Set `allow_nested_items_to_be_public = false` on the `azurerm_storage_account` (`false` unless set).
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR014`](https://intentius.io/chant/lint-rules/audit-rules/#azr014) (equivalent) |
+
+### TF302
+
+**Web or function app has no managed identity** (report-only · guidance)
+
+Add `identity \{ type = "SystemAssigned" }` to the app, so it reaches other Azure services without stored credentials.
+
+| | |
+|---|---|
+| Prior art | [chant `AZR020`](https://intentius.io/chant/lint-rules/audit-rules/#azr020) (equivalent) |
+
+### TF303
+
+**Web or function app does not require HTTPS** (merge-worthy · guidance)
+
+Set `https_only = true` on the app (`false` unless set).
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR021`](https://intentius.io/chant/lint-rules/audit-rules/#azr021) (equivalent) |
+
+### TF304
+
+**Outdated TLS versions allowed on a web or function app** (merge-worthy · guidance)
+
+Set `site_config \{ minimum_tls_version = "1.2" }` on the app (`1.2` unless set).
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR022`](https://intentius.io/chant/lint-rules/audit-rules/#azr022) (equivalent) |
+
+### TF305
+
+**AKS cluster has Kubernetes RBAC turned off** (report-only · guidance)
+
+Set `role_based_access_control_enabled = true` on the `azurerm_kubernetes_cluster` (`true` unless set).
+
+| | |
+|---|---|
+| Prior art | [chant `AZR025`](https://intentius.io/chant/lint-rules/audit-rules/#azr025) (equivalent) |
+
+### TF306
+
+**AKS cluster has no network policy** (report-only · guidance)
+
+Set `network_profile \{ network_policy = "calico" }` (or `azure` or `cilium`) on the `azurerm_kubernetes_cluster`.
+
+| | |
+|---|---|
+| Prior art | [chant `AZR026`](https://intentius.io/chant/lint-rules/audit-rules/#azr026) (equivalent) |
+
+### TF307
+
+**Container registry has the admin user enabled** (merge-worthy · guidance)
+
+Set `admin_enabled = false` on the `azurerm_container_registry` and use Microsoft Entra ID or a service principal (`false` unless set).
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR027`](https://intentius.io/chant/lint-rules/audit-rules/#azr027) (equivalent) |
+
+### TF308
+
+**Policy assignment does not enforce its policy** (merge-worthy · guidance)
+
+Remove `enforce = false` from the `azurerm_*_policy_assignment` (the default is `true`).
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR031`](https://intentius.io/chant/lint-rules/audit-rules/#azr031) (equivalent) |
+
+### TF309
+
+**Azure SQL database with Transparent Data Encryption off** (merge-worthy · guidance)
+
+Remove `transparent_data_encryption_enabled = false` from the `azurerm_mssql_database`.
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR019`](https://intentius.io/chant/lint-rules/audit-rules/#azr019) (overlaps) |
+
+### TF310
+
+**VM OS disk is an unmanaged VHD** (report-only · guidance)
+
+Replace `storage_os_disk.vhd_uri` with `managed_disk_type` on the `azurerm_virtual_machine`.
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR023`](https://intentius.io/chant/lint-rules/audit-rules/#azr023) (equivalent) |
+
+### TF311
+
+**VM without boot diagnostics** (report-only · guidance)
+
+Add a `boot_diagnostics` block to the VM (with `enabled = true` on the legacy `azurerm_virtual_machine`).
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR024`](https://intentius.io/chant/lint-rules/audit-rules/#azr024) (equivalent) |
+
+### TF312
+
+**Azure SQL server without an auditing policy** (report-only · guidance)
+
+Add an `azurerm_mssql_server_extended_auditing_policy` whose `server_id` is the server's `id`, with `enabled` left at `true`.
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR018`](https://intentius.io/chant/lint-rules/audit-rules/#azr018) (extends) |
+
+### TF313
+
+**Network interface no network security group covers** (report-only · guidance)
+
+Associate a network security group with the NIC (`azurerm_network_interface_security_group_association`) or with its subnet (`azurerm_subnet_network_security_group_association`).
+
+| | |
+|---|---|
+| Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
+| Prior art | [chant `AZR028`](https://intentius.io/chant/lint-rules/audit-rules/#azr028) (extends) |
+
+### TF400
+
+**KMS crypto key has no rotation period** (merge-worthy · guidance)
+
+Set `rotation_period` on the `google_kms_crypto_key`, such as `"7776000s"` (90 days).
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC110`](https://intentius.io/chant/lint-rules/audit-rules/#wgc110) (equivalent) |
+
+### TF401
+
+**Cloud SQL authorized network allows any address** (merge-worthy · guidance)
+
+Restrict `settings.ip_configuration.authorized_networks` to known sources, or reach the instance through private IP or the Cloud SQL Auth Proxy.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC105`](https://intentius.io/chant/lint-rules/audit-rules/#wgc105) (equivalent) |
+
+### TF402
+
+**Cloud Storage bucket without uniform bucket-level access** (merge-worthy · guidance)
+
+Set `uniform_bucket_level_access = true` on the `google_storage_bucket`.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC104`](https://intentius.io/chant/lint-rules/audit-rules/#wgc104) (equivalent) |
+
+### TF403
+
+**Cloud Storage bucket without object versioning** (report-only · guidance)
+
+Add `versioning \{ enabled = true }` to the `google_storage_bucket`.
+
+| | |
+|---|---|
+| Prior art | [chant `WGC107`](https://intentius.io/chant/lint-rules/audit-rules/#wgc107) (equivalent) |
+
+### TF404
+
+**Cloud SQL instance without automated backups** (report-only · guidance)
+
+Set `settings.backup_configuration.enabled = true` on the `google_sql_database_instance`. Read replicas (`master_instance_name` set) are not judged.
+
+| | |
+|---|---|
+| Prior art | [chant `WGC108`](https://intentius.io/chant/lint-rules/audit-rules/#wgc108) (equivalent) |
+
+### TF405
+
+**Compute firewall source range allows any address** (merge-worthy · guidance)
+
+Restrict `source_ranges` on the `google_compute_firewall` to known sources. Egress rules, deny rules and disabled rules are not judged.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC109`](https://intentius.io/chant/lint-rules/audit-rules/#wgc109) (equivalent) |
+
+### TF406
+
+**GKE cluster without Workload Identity** (merge-worthy · guidance)
+
+Set `workload_identity_config \{ workload_pool = "\<project>.svc.id.goog" }` on the `google_container_cluster`.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC202`](https://intentius.io/chant/lint-rules/audit-rules/#wgc202) (equivalent) |
+
+### TF407
+
+**Google Cloud grant to allUsers or allAuthenticatedUsers** (merge-worthy · guidance)
+
+Grant the role, ACL or dataset access to the principals that need it, not to `allUsers` or `allAuthenticatedUsers`. A grant that is public on purpose (a public website bucket) keeps a `# chant-ignore-block: TF407` above the block.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC102`](https://intentius.io/chant/lint-rules/audit-rules/#wgc102) (extends) |
+
+### TF408
+
+**Cloud Storage bucket or Cloud SQL instance without a customer-managed key** (report-only · guidance)
+
+Set `encryption \{ default_kms_key_name = ... }` on the `google_storage_bucket`, or `encryption_key_name` on the `google_sql_database_instance`, to a Cloud KMS key.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC101`](https://intentius.io/chant/lint-rules/audit-rules/#wgc101) (overlaps) |
+
+### TF409
+
+**GKE node pool with the cloud-platform scope on the default service account** (report-only · guidance)
+
+Set `node_config.service_account` on the `google_container_node_pool` to a dedicated service account with only the roles the nodes need, or narrow `node_config.oauth_scopes`.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC203`](https://intentius.io/chant/lint-rules/audit-rules/#wgc203) (overlaps) |
+
+### TF410
+
+**Organization Policy rule turns its constraint off** (merge-worthy · guidance)
+
+Remove the unconditional `enforce = "FALSE"` rule from the `google_org_policy_policy` `spec`, or give it a `condition` that scopes the exception.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC501`](https://intentius.io/chant/lint-rules/audit-rules/#wgc501) (overlaps) |
+
+### TF411
+
+**Organization Policy spec sets no rules** (report-only · guidance)
+
+Add `rules` to the `google_org_policy_policy` `spec`, or set `inherit_from_parent` or `reset` if that is the intent.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC502`](https://intentius.io/chant/lint-rules/audit-rules/#wgc502) (overlaps) |
+
+### TF412
+
+**Cloud Audit Logs config exempts members or logs nothing** (merge-worthy · guidance)
+
+Remove `exempted_members` from each `audit_log_config` of the `google_*_iam_audit_config`.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC503`](https://intentius.io/chant/lint-rules/audit-rules/#wgc503) (equivalent) |
+
+## Terraform, converted from Checkov (checkov:)
+
+The `checkov` rule set, off until a project turns it on: rules converted from Checkov's YAML policies, each with a source face and a plan face. See the [Checkov rule set](/chant/lexicons/terraform/checkov/) for how to turn it on and how a policy is converted.
+
+### checkov:CKV2_AWS_34
+
+**AWS SSM Parameter should be Encrypted** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_34. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_34`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AWSSSMParameterShouldBeEncrypted.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_50
+
+**Ensure AWS ElastiCache Redis cluster with Multi-AZ Automatic Failover feature set to enabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_50. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_50`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ElastiCacheRedisConfiguredAutomaticFailOver.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_58
+
+**Ensure AWS Neptune cluster deletion protection is enabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_58. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_58`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/NeptuneDeletionProtectionEnabled.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_59
+
+**Ensure ElasticSearch/OpenSearch has dedicated master node enabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_59. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_59`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/ElasticSearchDedicatedMasterEnabled.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_60
+
+**Ensure RDS instance with copy tags to snapshots is enabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_60. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_60`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/RDSEnableCopyTagsToSnapshot.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_65
+
+**Ensure access control lists for S3 buckets are disabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_65. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_65`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/AWSdisableS3ACL.yaml) (overlaps) |
+
+### checkov:CKV2_AWS_73
+
+**Ensure AWS SQS uses CMK not AWS default keys for encryption** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AWS_73. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AWS_73`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/aws/SQSEncryptionCMK.yaml) (overlaps) |
+
+### checkov:CKV2_AZURE_9
+
+**Ensure Virtual Machines are utilizing Managed Disks** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_AZURE_9. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_AZURE_9`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/azure/VirtualMachinesUtilizingManagedDisks.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_19
+
+**Ensure GCP Kubernetes engine clusters have 'alpha cluster' feature disabled** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_19. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_19`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPdisableAlphaClusterFeatureInKubernetesEngineClusters.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_22
+
+**Ensure Document AI Processors are encrypted with a Customer Managed Key (CMK)** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_22. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_22`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDocumentAIProcessorEncryptedWithCMK.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_29
+
+**Ensure logging is enabled for Dialogflow agents** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_29. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_29`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowAgentLoggingEnabled.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_3
+
+**Ensure that there are only GCP-managed service account keys for each service account** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_3. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_3`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/ServiceAccountHasGCPmanagedKey.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_30
+
+**Ensure logging is enabled for Dialogflow CX agents** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_30. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_30`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowCxAgentLoggingEnabled.yaml) (overlaps) |
+
+### checkov:CKV2_GCP_31
+
+**Ensure logging is enabled for Dialogflow CX webhooks** (report-only · guidance)
+
+Change the resource so it meets Checkov CKV2_GCP_31. The condition is in the policy linked under lineage.
+
+| | |
+|---|---|
+| Prior art | [Checkov `CKV2_GCP_31`](https://github.com/bridgecrewio/checkov/blob/3.4.15/checkov/terraform/checks/graph_checks/gcp/GCPDialogFlowCxWebhookLoggingEnabled.yaml) (overlaps) |
 
 ## Secrets & credentials (SEC)
 
@@ -3604,8 +4329,9 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 
 | Tool | Kind | Licence | Credits |
 |---|---|---|---|
-| [Checkov](https://www.checkov.io/) | scanner | Apache-2.0 | 79 |
+| [Checkov](https://www.checkov.io/) | scanner | Apache-2.0 | 93 |
 | [KICS](https://docs.kics.io/) | scanner | Apache-2.0 | 56 |
+| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 55 |
 | [zizmor](https://docs.zizmor.sh/) | scanner | MIT | 38 |
 | [cfn_nag](https://github.com/stelligent/cfn_nag) | scanner | MIT | 20 |
 | [GitLab CI/CD YAML reference](https://docs.gitlab.com/ci/yaml/) | specification | CC-BY-SA-4.0 | 20 |

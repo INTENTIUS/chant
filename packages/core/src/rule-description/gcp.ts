@@ -1,0 +1,51 @@
+/**
+ * The gcp rule descriptions (#5679). `@intentius/chant/rule-description/gcp`.
+ * Add a moved rule's description here; the terraform lexicon builds its
+ * `gcp` rule set from them.
+ */
+import type { RuleDescription } from "../rule-description";
+import { uniformBucketLevelAccess } from "./gcp/uniform-bucket-level-access";
+import { bucketVersioning } from "./gcp/bucket-versioning";
+import { sqlBackupEnabled } from "./gcp/sql-backup-enabled";
+import { firewallOpenSource } from "./gcp/firewall-open-source";
+import { gkeWorkloadIdentity } from "./gcp/gke-workload-identity";
+import { shieldedInstanceConfig } from "./gcp/shielded-instance-config";
+import { kmsCryptoKeyRotation } from "./gcp/kms-crypto-key-rotation";
+import { sqlAuthorizedNetworkOpen } from "./gcp/sql-authorized-network-open";
+import { customerManagedEncryption } from "./gcp/customer-managed-encryption";
+import { nodePoolBroadScope } from "./gcp/node-pool-broad-scope";
+import { orgPolicyEnforced } from "./gcp/org-policy-enforced";
+import { orgPolicyHasRules } from "./gcp/org-policy-has-rules";
+import { auditConfigExemptions } from "./gcp/audit-config-exemptions";
+
+export {
+  kmsCryptoKeyRotation,
+  sqlAuthorizedNetworkOpen,
+  uniformBucketLevelAccess,
+  bucketVersioning,
+  sqlBackupEnabled,
+  firewallOpenSource,
+  gkeWorkloadIdentity,
+  shieldedInstanceConfig,
+  customerManagedEncryption,
+  nodePoolBroadScope,
+  orgPolicyEnforced,
+  orgPolicyHasRules,
+  auditConfigExemptions,
+};
+
+export const gcpRules: readonly RuleDescription[] = [
+  sqlAuthorizedNetworkOpen,
+  kmsCryptoKeyRotation,
+  uniformBucketLevelAccess,
+  bucketVersioning,
+  sqlBackupEnabled,
+  firewallOpenSource,
+  gkeWorkloadIdentity,
+  shieldedInstanceConfig,
+  customerManagedEncryption,
+  nodePoolBroadScope,
+  orgPolicyEnforced,
+  orgPolicyHasRules,
+  auditConfigExemptions,
+];

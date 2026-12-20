@@ -1,0 +1,460 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "aws_neptune_cluster.fail_1",
+          "mode": "managed",
+          "type": "aws_neptune_cluster",
+          "name": "fail_1",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "values": {
+            "apply_immediately": true,
+            "backup_retention_period": 5,
+            "cluster_identifier": "neptune-cluster-demo",
+            "copy_tags_to_snapshot": null,
+            "deletion_protection": false,
+            "enable_cloudwatch_logs_exports": null,
+            "engine": "neptune",
+            "final_snapshot_identifier": null,
+            "global_cluster_identifier": null,
+            "iam_database_authentication_enabled": true,
+            "iam_roles": null,
+            "neptune_instance_parameter_group_name": null,
+            "port": 8182,
+            "preferred_backup_window": "07:00-09:00",
+            "replication_source_identifier": null,
+            "serverless_v2_scaling_configuration": [],
+            "skip_final_snapshot": true,
+            "snapshot_identifier": null,
+            "storage_encrypted": false,
+            "tags": null,
+            "timeouts": null
+          },
+          "sensitive_values": {
+            "availability_zones": [],
+            "cluster_members": [],
+            "serverless_v2_scaling_configuration": [],
+            "tags_all": {},
+            "vpc_security_group_ids": []
+          }
+        },
+        {
+          "address": "aws_neptune_cluster.fail_2",
+          "mode": "managed",
+          "type": "aws_neptune_cluster",
+          "name": "fail_2",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "values": {
+            "apply_immediately": true,
+            "backup_retention_period": 5,
+            "cluster_identifier": "neptune-cluster-demo",
+            "copy_tags_to_snapshot": null,
+            "deletion_protection": null,
+            "enable_cloudwatch_logs_exports": null,
+            "engine": "neptune",
+            "final_snapshot_identifier": null,
+            "global_cluster_identifier": null,
+            "iam_database_authentication_enabled": true,
+            "iam_roles": null,
+            "neptune_instance_parameter_group_name": null,
+            "port": 8182,
+            "preferred_backup_window": "07:00-09:00",
+            "replication_source_identifier": null,
+            "serverless_v2_scaling_configuration": [],
+            "skip_final_snapshot": true,
+            "snapshot_identifier": null,
+            "storage_encrypted": false,
+            "tags": null,
+            "timeouts": null
+          },
+          "sensitive_values": {
+            "availability_zones": [],
+            "cluster_members": [],
+            "serverless_v2_scaling_configuration": [],
+            "tags_all": {},
+            "vpc_security_group_ids": []
+          }
+        },
+        {
+          "address": "aws_neptune_cluster.pass",
+          "mode": "managed",
+          "type": "aws_neptune_cluster",
+          "name": "pass",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "values": {
+            "apply_immediately": true,
+            "backup_retention_period": 5,
+            "cluster_identifier": "neptune-cluster-demo",
+            "copy_tags_to_snapshot": null,
+            "deletion_protection": true,
+            "enable_cloudwatch_logs_exports": null,
+            "engine": "neptune",
+            "final_snapshot_identifier": null,
+            "global_cluster_identifier": null,
+            "iam_database_authentication_enabled": true,
+            "iam_roles": null,
+            "neptune_instance_parameter_group_name": null,
+            "port": 8182,
+            "preferred_backup_window": "07:00-09:00",
+            "replication_source_identifier": null,
+            "serverless_v2_scaling_configuration": [],
+            "skip_final_snapshot": true,
+            "snapshot_identifier": null,
+            "storage_encrypted": false,
+            "tags": null,
+            "timeouts": null
+          },
+          "sensitive_values": {
+            "availability_zones": [],
+            "cluster_members": [],
+            "serverless_v2_scaling_configuration": [],
+            "tags_all": {},
+            "vpc_security_group_ids": []
+          }
+        }
+      ]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "aws_neptune_cluster.fail_1",
+      "mode": "managed",
+      "type": "aws_neptune_cluster",
+      "name": "fail_1",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "apply_immediately": true,
+          "backup_retention_period": 5,
+          "cluster_identifier": "neptune-cluster-demo",
+          "copy_tags_to_snapshot": null,
+          "deletion_protection": false,
+          "enable_cloudwatch_logs_exports": null,
+          "engine": "neptune",
+          "final_snapshot_identifier": null,
+          "global_cluster_identifier": null,
+          "iam_database_authentication_enabled": true,
+          "iam_roles": null,
+          "neptune_instance_parameter_group_name": null,
+          "port": 8182,
+          "preferred_backup_window": "07:00-09:00",
+          "replication_source_identifier": null,
+          "serverless_v2_scaling_configuration": [],
+          "skip_final_snapshot": true,
+          "snapshot_identifier": null,
+          "storage_encrypted": false,
+          "tags": null,
+          "timeouts": null
+        },
+        "after_unknown": {
+          "allow_major_version_upgrade": true,
+          "arn": true,
+          "availability_zones": true,
+          "cluster_identifier_prefix": true,
+          "cluster_members": true,
+          "cluster_resource_id": true,
+          "endpoint": true,
+          "engine_version": true,
+          "hosted_zone_id": true,
+          "id": true,
+          "kms_key_arn": true,
+          "neptune_cluster_parameter_group_name": true,
+          "neptune_subnet_group_name": true,
+          "preferred_maintenance_window": true,
+          "reader_endpoint": true,
+          "serverless_v2_scaling_configuration": [],
+          "storage_type": true,
+          "tags_all": true,
+          "vpc_security_group_ids": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "availability_zones": [],
+          "cluster_members": [],
+          "serverless_v2_scaling_configuration": [],
+          "tags_all": {},
+          "vpc_security_group_ids": []
+        }
+      }
+    },
+    {
+      "address": "aws_neptune_cluster.fail_2",
+      "mode": "managed",
+      "type": "aws_neptune_cluster",
+      "name": "fail_2",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "apply_immediately": true,
+          "backup_retention_period": 5,
+          "cluster_identifier": "neptune-cluster-demo",
+          "copy_tags_to_snapshot": null,
+          "deletion_protection": null,
+          "enable_cloudwatch_logs_exports": null,
+          "engine": "neptune",
+          "final_snapshot_identifier": null,
+          "global_cluster_identifier": null,
+          "iam_database_authentication_enabled": true,
+          "iam_roles": null,
+          "neptune_instance_parameter_group_name": null,
+          "port": 8182,
+          "preferred_backup_window": "07:00-09:00",
+          "replication_source_identifier": null,
+          "serverless_v2_scaling_configuration": [],
+          "skip_final_snapshot": true,
+          "snapshot_identifier": null,
+          "storage_encrypted": false,
+          "tags": null,
+          "timeouts": null
+        },
+        "after_unknown": {
+          "allow_major_version_upgrade": true,
+          "arn": true,
+          "availability_zones": true,
+          "cluster_identifier_prefix": true,
+          "cluster_members": true,
+          "cluster_resource_id": true,
+          "endpoint": true,
+          "engine_version": true,
+          "hosted_zone_id": true,
+          "id": true,
+          "kms_key_arn": true,
+          "neptune_cluster_parameter_group_name": true,
+          "neptune_subnet_group_name": true,
+          "preferred_maintenance_window": true,
+          "reader_endpoint": true,
+          "serverless_v2_scaling_configuration": [],
+          "storage_type": true,
+          "tags_all": true,
+          "vpc_security_group_ids": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "availability_zones": [],
+          "cluster_members": [],
+          "serverless_v2_scaling_configuration": [],
+          "tags_all": {},
+          "vpc_security_group_ids": []
+        }
+      }
+    },
+    {
+      "address": "aws_neptune_cluster.pass",
+      "mode": "managed",
+      "type": "aws_neptune_cluster",
+      "name": "pass",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "apply_immediately": true,
+          "backup_retention_period": 5,
+          "cluster_identifier": "neptune-cluster-demo",
+          "copy_tags_to_snapshot": null,
+          "deletion_protection": true,
+          "enable_cloudwatch_logs_exports": null,
+          "engine": "neptune",
+          "final_snapshot_identifier": null,
+          "global_cluster_identifier": null,
+          "iam_database_authentication_enabled": true,
+          "iam_roles": null,
+          "neptune_instance_parameter_group_name": null,
+          "port": 8182,
+          "preferred_backup_window": "07:00-09:00",
+          "replication_source_identifier": null,
+          "serverless_v2_scaling_configuration": [],
+          "skip_final_snapshot": true,
+          "snapshot_identifier": null,
+          "storage_encrypted": false,
+          "tags": null,
+          "timeouts": null
+        },
+        "after_unknown": {
+          "allow_major_version_upgrade": true,
+          "arn": true,
+          "availability_zones": true,
+          "cluster_identifier_prefix": true,
+          "cluster_members": true,
+          "cluster_resource_id": true,
+          "endpoint": true,
+          "engine_version": true,
+          "hosted_zone_id": true,
+          "id": true,
+          "kms_key_arn": true,
+          "neptune_cluster_parameter_group_name": true,
+          "neptune_subnet_group_name": true,
+          "preferred_maintenance_window": true,
+          "reader_endpoint": true,
+          "serverless_v2_scaling_configuration": [],
+          "storage_type": true,
+          "tags_all": true,
+          "vpc_security_group_ids": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "availability_zones": [],
+          "cluster_members": [],
+          "serverless_v2_scaling_configuration": [],
+          "tags_all": {},
+          "vpc_security_group_ids": []
+        }
+      }
+    }
+  ],
+  "configuration": {
+    "provider_config": {
+      "aws": {
+        "name": "aws",
+        "full_name": "registry.terraform.io/hashicorp/aws",
+        "version_constraint": "5.100.0",
+        "expressions": {
+          "access_key": {
+            "constant_value": "chant-placeholder"
+          },
+          "region": {
+            "constant_value": "us-east-1"
+          },
+          "secret_key": {
+            "constant_value": "chant-placeholder"
+          },
+          "skip_credentials_validation": {
+            "constant_value": true
+          },
+          "skip_metadata_api_check": {
+            "constant_value": true
+          },
+          "skip_region_validation": {
+            "constant_value": true
+          },
+          "skip_requesting_account_id": {
+            "constant_value": true
+          }
+        }
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "aws_neptune_cluster.fail_1",
+          "mode": "managed",
+          "type": "aws_neptune_cluster",
+          "name": "fail_1",
+          "provider_config_key": "aws",
+          "expressions": {
+            "apply_immediately": {
+              "constant_value": true
+            },
+            "backup_retention_period": {
+              "constant_value": 5
+            },
+            "cluster_identifier": {
+              "constant_value": "neptune-cluster-demo"
+            },
+            "deletion_protection": {
+              "constant_value": false
+            },
+            "engine": {
+              "constant_value": "neptune"
+            },
+            "iam_database_authentication_enabled": {
+              "constant_value": true
+            },
+            "preferred_backup_window": {
+              "constant_value": "07:00-09:00"
+            },
+            "skip_final_snapshot": {
+              "constant_value": true
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_neptune_cluster.fail_2",
+          "mode": "managed",
+          "type": "aws_neptune_cluster",
+          "name": "fail_2",
+          "provider_config_key": "aws",
+          "expressions": {
+            "apply_immediately": {
+              "constant_value": true
+            },
+            "backup_retention_period": {
+              "constant_value": 5
+            },
+            "cluster_identifier": {
+              "constant_value": "neptune-cluster-demo"
+            },
+            "engine": {
+              "constant_value": "neptune"
+            },
+            "iam_database_authentication_enabled": {
+              "constant_value": true
+            },
+            "preferred_backup_window": {
+              "constant_value": "07:00-09:00"
+            },
+            "skip_final_snapshot": {
+              "constant_value": true
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_neptune_cluster.pass",
+          "mode": "managed",
+          "type": "aws_neptune_cluster",
+          "name": "pass",
+          "provider_config_key": "aws",
+          "expressions": {
+            "apply_immediately": {
+              "constant_value": true
+            },
+            "backup_retention_period": {
+              "constant_value": 5
+            },
+            "cluster_identifier": {
+              "constant_value": "neptune-cluster-demo"
+            },
+            "deletion_protection": {
+              "constant_value": true
+            },
+            "engine": {
+              "constant_value": "neptune"
+            },
+            "iam_database_authentication_enabled": {
+              "constant_value": true
+            },
+            "preferred_backup_window": {
+              "constant_value": "07:00-09:00"
+            },
+            "skip_final_snapshot": {
+              "constant_value": true
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  },
+  "timestamp": "2026-12-20T18:58:44Z",
+  "applyable": true,
+  "complete": true,
+  "errored": false
+}

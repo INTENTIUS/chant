@@ -1,0 +1,33 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_lambda_function.current",
+      "mode": "managed",
+      "type": "aws_lambda_function",
+      "name": "current",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "function_name": "fn",
+          "role": "arn:aws:iam::123456789012:role/lambda",
+          "handler": "app.handler",
+          "runtime": "python3.13"
+        },
+        "after_unknown": {
+          "arn": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

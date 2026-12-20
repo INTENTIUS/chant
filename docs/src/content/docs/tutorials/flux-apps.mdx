@@ -129,7 +129,7 @@ spec:
     - name: api
 ```
 
-Three lint rules check the loop before anything reaches a cluster:
+These lint rules check the loop before anything reaches a cluster:
 
 - FLUX001 catches a `GitRepository` with no `spec.ref`. It falls back to the `master` branch, which on most repos no longer exists. The source stalls and everything downstream stalls with it. `FluxGitSource` always pins a branch or tag.
 - FLUX002 checks that every `Kustomization.spec.sourceRef` names a source the build declares (the bootstrap-created `flux-system` repo is exempt). With an undeclared source, the kustomize-controller waits forever on an artifact that never arrives.

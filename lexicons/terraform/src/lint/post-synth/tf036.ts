@@ -27,14 +27,22 @@
  * plans to replace it on every apply.
  *
  * Scope: root and child modules alike (#2112).
+ *
+ * The condition, the messages and the plan rule come from the rule
+ * description `ebsVolumeEncrypted` (packages/core/src/rule-description/aws/
+ * ebs-volume-encrypted.ts), which also builds WAW028. This file adds the one
+ * reading a description cannot state: the `depends_on` relation to
+ * `aws_ebs_encryption_by_default`, as a hook on an absent `encrypted`.
  */
 
-import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
+import type { PostSynthCheck, PostSynthContext } from "@intentius/chant/lint/post-synth";
+import type { Read } from "@intentius/chant/rule-description";
+import { ebsVolumeEncrypted } from "@intentius/chant/rule-description/aws";
+import { terraformSourceCheck } from "../../described/source";
 import { scopeOfKey } from "../../hcl/parse";
 import type { TerraformBlock } from "./blocks";
-import { finding, isGiven, notDetermined, readBool, resourcesOfType } from "./flat-attributes";
+import { isGiven, readBool, resourcesOfType } from "./flat-attributes";
 
-const ID = "TF036";
 const DEFAULT_TYPE = "aws_ebs_encryption_by_default";
 
 /** The `aws_ebs_encryption_by_default.<name>` addresses a volume's `depends_on` names. */
@@ -55,65 +63,34 @@ function sameTarget(a: TerraformBlock, b: TerraformBlock): boolean {
   return a.body.provider === b.body.provider && a.body.region === b.body.region;
 }
 
+/** An unset `encrypted`: settled by an enabled default the volume depends on, else not determined with the reason. */
+function absentEncrypted(_attr: string, block: TerraformBlock, ctx: PostSynthContext): Read {
+  const scope = scopeOfKey(block.key);
+  const inScope = resourcesOfType(ctx, DEFAULT_TYPE).filter((d) => scopeOfKey(d.key) === scope && sameTarget(d, block));
+  const enabled = inScope.filter((d) => {
+    const e = readBool(d.body, "enabled");
+    return e.kind === "absent" || (e.kind === "known" && e.value);
+  });
+  const named = new Set(dependsOnDefaults(block));
+  if (enabled.some((d) => named.has(d.address))) return { kind: "value", value: true };
+
+  const parts = ["does not set `encrypted`"];
+  if (isGiven(block.body, "snapshot_id")) parts.push("and is built from `snapshot_id`, whose encryption it inherits");
+  const why =
+    `${parts.join(" ")}, so whether it is encrypted depends on the Region's EBS encryption by default, which is ` +
+    "account state" +
+    (enabled.length > 0
+      ? `. \`${enabled[0].address}\` turns the default on in this module, but the volume does not \`depends_on\` it, so it may be created first`
+      : "");
+  return {
+    kind: "unknown",
+    why,
+    tail: "Set `encrypted = true` to make the answer explicit, or add `depends_on` naming an enabled `aws_ebs_encryption_by_default`.",
+  };
+}
+
 export const tf036: PostSynthCheck = {
   id: "TF036",
   description: "EBS volume does not ask for encryption",
-
-  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
-    const out: PostSynthDiagnostic[] = [];
-    const defaults = resourcesOfType(ctx, DEFAULT_TYPE);
-
-    for (const block of resourcesOfType(ctx, "aws_ebs_volume")) {
-      const encrypted = readBool(block.body, "encrypted");
-      if (encrypted.kind === "known" && encrypted.value) continue;
-      if (encrypted.kind === "known") {
-        out.push(
-          finding(
-            ID,
-            "warning",
-            block,
-            "sets `encrypted = false`. With the Region's EBS encryption by default off, the volume is unencrypted; " +
-              "with it on, AWS encrypts the volume anyway and, because `encrypted` forces replacement, Terraform " +
-              "plans to replace it on every apply. Set `encrypted = true` (and `kms_key_id` for a customer managed " +
-              "key), or remove the line.",
-          ),
-        );
-        continue;
-      }
-      if (encrypted.kind === "unknown") {
-        out.push(
-          notDetermined(ID, block, encrypted.reason, "TF036 does not evaluate expressions, so it cannot tell whether this volume is encrypted."),
-        );
-        continue;
-      }
-
-      const scope = scopeOfKey(block.key);
-      const inScope = defaults.filter((d) => scopeOfKey(d.key) === scope && sameTarget(d, block));
-      const enabled = inScope.filter((d) => {
-        const e = readBool(d.body, "enabled");
-        return e.kind === "absent" || (e.kind === "known" && e.value);
-      });
-      const named = new Set(dependsOnDefaults(block));
-      if (enabled.some((d) => named.has(d.address))) continue;
-
-      const parts = ["does not set `encrypted`"];
-      if (isGiven(block.body, "snapshot_id")) parts.push("and is built from `snapshot_id`, whose encryption it inherits");
-      const reason =
-        `${parts.join(" ")}, so whether it is encrypted depends on the Region's EBS encryption by default, which is ` +
-        "account state" +
-        (enabled.length > 0
-          ? `. \`${enabled[0].address}\` turns the default on in this module, but the volume does not \`depends_on\` it, so it may be created first`
-          : "");
-      out.push(
-        notDetermined(
-          ID,
-          block,
-          reason,
-          "Set `encrypted = true` to make the answer explicit, or add `depends_on` naming an enabled " +
-            "`aws_ebs_encryption_by_default`.",
-        ),
-      );
-    }
-    return out;
-  },
+  check: terraformSourceCheck(ebsVolumeEncrypted, "TF036", { absent: absentEncrypted }),
 };

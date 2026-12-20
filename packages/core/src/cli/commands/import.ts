@@ -570,7 +570,7 @@ export async function buildErrorWarnings(plugin: LexiconPlugin, outputDir: strin
     const output = result.outputs.get(plugin.serializer.name);
     const outputs = new Map(output === undefined ? [] : [[plugin.serializer.name, output]]);
     const diagnostics = runPostSynthChecks(checks, { ...result, outputs });
-    const presetIds = resolvePresetIds(plugin.lintPresets?.(), config.lint?.presets?.[plugin.name] ?? "recommended");
+    const presetIds = resolvePresetIds(plugin.lintPresets?.(), config.lint?.presets?.[plugin.name] ?? "recommended", plugin.name);
     const afterPreset = applyConfiguredPreset(diagnostics, presetIds, rules).diagnostics;
     const real = (path: string): string => {
       try {

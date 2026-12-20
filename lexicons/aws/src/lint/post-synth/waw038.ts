@@ -4,47 +4,19 @@
  * Flags RDS instances with PubliclyAccessible: true — the instance gets a
  * public IP/DNS name reachable from the internet instead of staying inside
  * the VPC. (DBCluster has no PubliclyAccessible property; that's set on the
- * member DBInstance.)
+ * member DBInstance.) The condition is the rule description
+ * `rdsPubliclyAccessible` (packages/core/src/rule-description/aws/
+ * rds-publicly-accessible.ts), which also builds the Terraform rule TF200.
  */
 
-import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { parseCFTemplate, isIntrinsic } from "./cf-refs";
+import type { PostSynthCheck } from "@intentius/chant/lint/post-synth";
+import { rdsPubliclyAccessible } from "@intentius/chant/rule-description/aws";
+import { cloudFormationCheck } from "../described";
 
-export function checkRdsPubliclyAccessible(ctx: PostSynthContext): PostSynthDiagnostic[] {
-  const diagnostics: PostSynthDiagnostic[] = [];
-
-  for (const [_lexicon, output] of ctx.outputs) {
-    const template = parseCFTemplate(output);
-    if (!template?.Resources) continue;
-
-    for (const [logicalId, resource] of Object.entries(template.Resources)) {
-      if (resource.Type !== "AWS::RDS::DBInstance") continue;
-
-      const props = resource.Properties ?? {};
-      const publiclyAccessible = props.PubliclyAccessible;
-
-      if (isIntrinsic(publiclyAccessible)) continue;
-
-      if (publiclyAccessible === true) {
-        diagnostics.push({
-          checkId: "WAW038",
-          severity: "error",
-          message: `RDS instance "${logicalId}" has PubliclyAccessible: true — keep the database inside the VPC, unreachable from the internet`,
-          entity: logicalId,
-          lexicon: "aws",
-        });
-      }
-    }
-  }
-
-  return diagnostics;
-}
+export const checkRdsPubliclyAccessible = cloudFormationCheck(rdsPubliclyAccessible, "WAW038");
 
 export const waw038: PostSynthCheck = {
   id: "WAW038",
   description: "RDS instance is publicly accessible — keep databases inside the VPC",
-
-  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
-    return checkRdsPubliclyAccessible(ctx);
-  },
+  check: checkRdsPubliclyAccessible,
 };

@@ -1,0 +1,33 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "google_kms_crypto_key.key",
+      "mode": "managed",
+      "type": "google_kms_crypto_key",
+      "name": "key",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "orders",
+          "key_ring": "projects/p/locations/global/keyRings/r",
+          "purpose": "ENCRYPT_DECRYPT"
+        },
+        "after_unknown": {
+          "id": true,
+          "rotation_period": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

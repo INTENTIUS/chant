@@ -20,7 +20,7 @@
 import type { Lineage } from "./prior-art";
 import { applyLineage as attachLineage } from "./prior-art";
 import { coreAuditLineage } from "./lineage";
-export { PRIOR_ART, applyLineage, lineageLabel, type Lineage, type LineageRelation, type PriorArtEntry, type PriorArtTool } from "./prior-art";
+export { PRIOR_ART, applyLineage, chantRuleLineage, lineageLabel, type Lineage, type LineageRelation, type PriorArtEntry, type PriorArtTool } from "./prior-art";
 
 export type Tier = "merge-worthy" | "report-only";
 
@@ -402,8 +402,9 @@ attachLineage(RULE_CATALOG, coreAuditLineage);
  * `LexiconPlugin.auditCatalog()` (#687), so a lexicon can declare its own rules'
  * metadata next to the rules. Unlike the internal `meta()` it takes `category`
  * explicitly (a lexicon owns its rules' categories) rather than reading core's
- * curated `RULE_CATEGORY` map: an authority citation still forces `security`,
- * otherwise the passed `category` (default `best-practice`) applies.
+ * curated `RULE_CATEGORY` map: a stated `category` is kept, with or without an
+ * authority citation. With none stated, an authority makes the rule `security`
+ * and anything else `best-practice`.
  */
 export function auditRule(
   id: string,
@@ -413,7 +414,8 @@ export function auditRule(
   remediation: string,
   opts?: { authority?: Authority[]; category?: Category; lineage?: Lineage[] },
 ): RuleMeta {
-  const category: Category = opts?.authority && opts.authority.length > 0 ? "security" : (opts?.category ?? "best-practice");
+  const cited = !!opts?.authority && opts.authority.length > 0;
+  const category: Category = opts?.category ?? (cited ? "security" : "best-practice");
   return {
     id,
     tier,
@@ -497,5 +499,7 @@ export const RULES_DOC_PATH = "/chant/lint-rules/audit-rules/";
 
 /** Absolute URL to a rule's entry in the audit rules reference. */
 export function ruleDocUrl(id: string): string {
-  return `https://intentius.io${RULES_DOC_PATH}#${id.toLowerCase()}`;
+  // Starlight's heading slug lower-cases the id and drops a colon, so
+  // `### checkov:CKV2_AWS_34` is `#checkovckv2_aws_34` (#5679).
+  return `https://intentius.io${RULES_DOC_PATH}#${id.toLowerCase().replace(/:/g, "")}`;
 }

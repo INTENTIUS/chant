@@ -4,6 +4,7 @@
   "type": "module",
   "files": [
     "dist/",
+    "third-party/",
     "workspace-kinds.json"
   ],
   "exports": {

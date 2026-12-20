@@ -53,6 +53,8 @@ just docs
 - `src/serializer.ts`, a deliberate no-op: the `.tf` files are the artifact
 - `src/lint/rules/`, source-level lint rules
 - `src/lint/post-synth/`, checks over the parsed roots (TF001 and up)
+- `src/described/`, the Terraform source and plan checks built from rule descriptions
+- `src/plan-rules/`, the rule sets as plan policies, one module per set; `docs/pages/rule-sets.mdx` says how to turn a set on
 - `src/lsp/`, LSP completions and hover
 
 ## Acceptance evidence

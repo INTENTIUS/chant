@@ -323,6 +323,8 @@ export interface RepoFile {
 export interface DetectPlugin {
   name: string;
   detectTemplate?: (data: unknown) => boolean;
+  /** The lexicon's lint presets, when it has any; `chant audit` checks `lint.presets` names against them. */
+  lintPresets?(): Record<string, string[]>;
 }
 
 /**

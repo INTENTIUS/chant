@@ -309,6 +309,8 @@ export async function auditFiles(
     skips?: AuditSkip[];
     /** Check ids the project enabled with `lint.rules`; a check marked `auditOptIn` runs only when listed here (#3190). */
     enabledRules?: ReadonlySet<string>;
+    /** Rule sets the project turned on per lexicon through `lint.presets` (#5679); an `auditOptIn` check whose `ruleSet` is listed runs. */
+    enabledSets?: ReadonlyMap<string, ReadonlySet<string>>;
     /** The directory the audit walked, absolute; absent for a remote tree. Reaches a check as `ctx.audit.root` (#5109). */
     root?: string;
   } = {},
@@ -326,7 +328,10 @@ export async function auditFiles(
   }
 
   for (const [lexicon, files] of byLexicon) {
-    const checks = (await provider(lexicon)).filter((c) => !c.auditOptIn || opts.enabledRules?.has(c.id));
+    const sets = opts.enabledSets?.get(lexicon);
+    const checks = (await provider(lexicon)).filter(
+      (c) => !c.auditOptIn || opts.enabledRules?.has(c.id) || (c.ruleSet !== undefined && sets?.has(c.ruleSet) === true),
+    );
     if (checks.length === 0) continue;
     const parseEntities = await entitiesProvider(lexicon);
     findings.push(...(await auditLexicon(lexicon, files, checks, parseEntities, opts.suppressionStats, opts.skips, { ...(opts.root !== undefined ? { root: auditRootDir(opts.root) } : {}) })));

@@ -10,43 +10,19 @@
  * infrastructure — but it is also exactly what a copy-pasted route table or
  * a forgotten cleanup step leaves behind. Warn so it stays a conscious
  * choice rather than a silent accident.
+ *
+ * The condition is the rule description `tgwBlackholeRoute`
+ * (packages/core/src/rule-description/aws/tgw-blackhole-route.ts).
  */
 
-import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { parseCFTemplate } from "./cf-refs";
+import type { PostSynthCheck } from "@intentius/chant/lint/post-synth";
+import { tgwBlackholeRoute } from "@intentius/chant/rule-description/aws";
+import { cloudFormationCheck } from "../described";
 
-export function checkTgwBlackholeRoute(ctx: PostSynthContext): PostSynthDiagnostic[] {
-  const diagnostics: PostSynthDiagnostic[] = [];
-
-  for (const [_lexicon, output] of ctx.outputs) {
-    const template = parseCFTemplate(output);
-    if (!template?.Resources) continue;
-
-    for (const [logicalId, resource] of Object.entries(template.Resources)) {
-      if (resource.Type !== "AWS::EC2::TransitGatewayRoute") continue;
-
-      const props = resource.Properties ?? {};
-      if (props.Blackhole !== true) continue;
-
-      const cidr = typeof props.DestinationCidrBlock === "string" ? props.DestinationCidrBlock : "(unknown destination)";
-      diagnostics.push({
-        checkId: "WAW064",
-        severity: "warning",
-        message: `TransitGatewayRoute "${logicalId}" declares Blackhole: true for destination ${cidr} — traffic matching this route is silently dropped; confirm this is intentional`,
-        entity: logicalId,
-        lexicon: "aws",
-      });
-    }
-  }
-
-  return diagnostics;
-}
+export const checkTgwBlackholeRoute = cloudFormationCheck(tgwBlackholeRoute, "WAW064");
 
 export const waw064: PostSynthCheck = {
   id: "WAW064",
   description: "Transit Gateway route table declares a Blackhole route — confirm the traffic drop is intentional, not an accident",
-
-  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
-    return checkTgwBlackholeRoute(ctx);
-  },
+  check: checkTgwBlackholeRoute,
 };

@@ -1,0 +1,23 @@
+The `checkov` rule set of @intentius/chant-lexicon-terraform
+
+The rules under src/checkov/rules/ (dist/checkov/rules/ in the published
+package) are converted from the YAML policies of Checkov 3.4.15, commit
+cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50, https://github.com/bridgecrewio/checkov,
+in checkov/terraform/checks/graph_checks/.
+
+Copyright 2019 Palo Alto Networks
+
+Licensed under the Apache License, Version 2.0. A copy of the licence is in
+LICENSE beside this file.
+
+The files were changed: a program (scripts/checkov/convert.ts in the chant
+repository) rewrote each YAML policy as a chant rule description in
+TypeScript. Each converted file names the policy file it came from.
+
+The test fixtures under src/checkov/__fixtures__/ in the chant repository are
+copies of Checkov's own fixtures from tests/terraform/graph/checks/resources/,
+with a plan JSON made from each by terraform. They are not in the published
+package.
+
+Checkov is a trademark of its owner. The name is used only to say where the
+rules came from.

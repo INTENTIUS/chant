@@ -1,0 +1,45 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "google_org_policy_policy.policy",
+      "mode": "managed",
+      "type": "google_org_policy_policy",
+      "name": "policy",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "projects/demo/policies/x",
+          "parent": "projects/demo",
+          "spec": [
+            {
+              "rules": [],
+              "reset": null
+            }
+          ],
+          "dry_run_spec": []
+        },
+        "after_unknown": {
+          "id": true,
+          "spec": [
+            {
+              "etag": true,
+              "update_time": true,
+              "inherit_from_parent": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

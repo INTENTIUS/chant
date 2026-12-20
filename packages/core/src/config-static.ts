@@ -28,6 +28,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import * as ts from "typescript";
+import { LintConfigShapeError, lintSectionOf } from "./lint/config-shape";
 import { ChantConfigSchema, findProjectConfigPastFragments } from "./config";
 import { collectConsts, fold, propName, FoldError } from "./fold/fold";
 import type { LexiconDeclaration } from "./lexicon-module";
@@ -93,6 +94,8 @@ export function readConfigFieldsStatically(dir: string, fields: readonly string[
   try {
     return { status: "read", configPath, fields: readFields(configPath, fields) };
   } catch (err) {
+    // A config that says two things is refused, not read as saying nothing.
+    if (err instanceof LintConfigShapeError) throw err;
     return { status: "unknown", configPath, reason: unreadableReason(err) };
   }
 }
@@ -125,7 +128,9 @@ function readJsonFields(configPath: string, fields: readonly string[]): Record<s
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Unreadable("the config is not a JSON object");
   }
-  return Object.fromEntries(fields.map((f) => [f, (parsed as Record<string, unknown>)[f]]));
+  const obj = parsed as Record<string, unknown>;
+  // `lint` is read as the section `chant lint` reads, whichever shape the file uses (../lint/config-shape.ts).
+  return Object.fromEntries(fields.map((f) => [f, f === "lint" ? lintSectionOf(obj, configPath) : obj[f]]));
 }
 
 function readTsFields(configPath: string, fields: readonly string[]): Record<string, unknown> {

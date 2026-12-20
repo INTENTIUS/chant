@@ -40,7 +40,7 @@ The Flux and CNPG rows show the override at work: six distinct groups all map to
 
 ### Spec validation
 
-A generated CRD class takes `spec: Record<string, unknown>`. The field names, scalar types and enums from the CRD's `openAPIV3Schema` do not reach the TypeScript constructor; they ship in the lexicon JSON instead, as a `specSchema` on each custom resource's entry. Two post-synth checks read it at `chant lint` time:
+A generated CRD class takes `spec: Record<string, unknown>`. The field names, scalar types and enums from the CRD's `openAPIV3Schema` do not reach the TypeScript constructor; they ship in the lexicon JSON instead, as a `specSchema` on each custom resource's entry. Post-synth checks read it at `chant lint` time:
 
 - `WK8501` flags a `spec` field the CRD does not declare, with a "did you mean" suggestion. The API server would prune it and the controller would never see it.
 - `WK8502` flags a scalar with the wrong type (`replicas: "2"`) or a value outside its enum (`desiredState: "Runing"`).

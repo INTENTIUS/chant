@@ -6,6 +6,19 @@ diataxis: reference
 
 Lint rules are configured in `chant.config.ts` under the `lint` key.
 
+A `chant.config.json` takes the same `lint` key:
+
+```json
+{
+  "lint": {
+    "rules": { "COR004": "warning" },
+    "presets": { "terraform": "recommended+aws" }
+  }
+}
+```
+
+`chant lint`, `chant build` and `chant audit` read that key. A `chant.config.json` that holds only lint keys, such as `{ "extends": [...], "rules": {...} }`, is read as the same section, so a file written that way keeps working. A file that has both a `lint` key and a top-level `rules`, `extends`, `overrides`, `plugins`, `policies` or `presets` uses both. If one key is set in both places with different values, the command stops with an error that names both. Keep the one under `lint`.
+
 ## Basic Configuration
 
 ```typescript
@@ -67,17 +80,28 @@ export default {
 ```
 
 The key is the lexicon's name (`plugin.name`, e.g. `"terraform"`, not a
-serializer name), and the value is a preset name that lexicon's
-`lintPresets()` defines. An unknown preset name, or no entry for a lexicon
-that ships presets, falls back to `"recommended"`, a curated subset, as
-tflint does.
+serializer name), and the value is a name that lexicon's
+`lintPresets()` defines. A lexicon that ships presets and has no entry
+here uses `"recommended"`, a curated subset, as tflint does.
 
-A rule the active preset excludes differs from `rules: { ID: "off" }`.
+An unknown name is an error, and nothing runs. `chant lint`, `chant
+build` and `chant audit` all stop on it. The message names the bad name, the
+lexicon and the lexicon's own presets. One unknown part of a `+` union is an
+error too (`"aws+typo"`).
+
+Names joined with `+` select the union of what they name. The terraform
+lexicon ships rule sets this way: `aws`, `azure` and `gcp` are each
+`recommended` plus that cloud's set, so `{ terraform: "aws+gcp" }` runs
+both sets. `chant audit` reads the same setting and runs the named sets'
+rules, which it otherwise leaves out. [Terraform rule
+sets](/chant/lexicons/terraform/rule-sets/) lists the sets.
+
+A rule the active selection excludes differs from `rules: { ID: "off" }`.
 It never runs the severity-override pass in the first place, so it is
 counted separately. `chant build` reports "N post-synth finding(s) not
 reported: excluded by the active lint.presets preset," distinct from the
 `lint.rules`-suppressed count. An explicit `rules` entry for that id always
-wins over the preset and reports it anyway, the same precedence tflint
+wins over the selection and reports it anyway, the same precedence tflint
 documents (rule config over preset over `disabled_by_default`). So you can
 opt one report-only rule back in under `recommended` without switching the
 whole lexicon to `all`:
@@ -92,8 +116,8 @@ export default {
 } satisfies ChantConfig;
 ```
 
-For a lexicon with no `lintPresets()`, `lint.presets` does nothing and every
-finding reports.
+A lexicon with no `lintPresets()` ignores `lint.presets`, so every finding
+reports.
 
 ## File-Specific Overrides
 

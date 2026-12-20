@@ -425,7 +425,9 @@ describe("reading a member's pipeline", () => {
     expect(readMemberPipeline(dir)).toMatchObject({ status: "folded", spec: { name: "shop" } });
     expect(readPipelineAt(head, dir)).toMatchObject({ status: "folded" });
     expect(readPipelineAt(empty, dir)).toEqual({ status: "absent" });
-    expect(await readMemberPromotionOrder(dir)).toEqual([{ name: "dev", canary: false }, { name: "staging", canary: false }, { name: "prod", canary: false }]);
+    // The file's prod stage has a freeze window, so the order is read at a stated time: before the window, then inside it.
+    expect(await readMemberPromotionOrder(dir, new Date("2026-12-01T00:00:00Z"))).toEqual([{ name: "dev", canary: false }, { name: "staging", canary: false }, { name: "prod", canary: false }]);
+    expect(await readMemberPromotionOrder(dir, new Date("2026-12-25T00:00:00Z"))).toEqual([{ name: "dev", canary: false }, { name: "staging", canary: false }, { name: "prod", canary: false, held: { kind: "freeze", until: "2027-01-04T00:00:00Z", reason: "year end" } }]);
     // The plan note's section: the folded diff between the two commits, and none for a commit the checkout lacks.
     expect(pipelineNoteSection(empty, head, dir)).toContain('+  "name": "shop",');
     expect(pipelineNoteSection(head, head, dir)).toBeUndefined();

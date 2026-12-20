@@ -104,10 +104,20 @@ function parseDirectiveBody(rest: string): { ids: SuppressionIds; expires?: stri
   const ids = new Set(
     joined
       .split(/[,\s]+/)
-      .map((s) => s.trim().toUpperCase())
+      .map((s) => ruleIdSpelling(s.trim()))
       .filter(Boolean),
   );
   return { ids, expires };
+}
+
+/**
+ * A rule id as the checks spell it: `tf010` is `TF010`. An id converted from
+ * another tool keeps the tool's name in lower case before the colon
+ * (`checkov:ckv2_aws_34` is `checkov:CKV2_AWS_34`, #5679).
+ */
+export function ruleIdSpelling(id: string): string {
+  const colon = id.lastIndexOf(":");
+  return colon < 0 ? id.toUpperCase() : `${id.slice(0, colon).toLowerCase()}:${id.slice(colon + 1).toUpperCase()}`;
 }
 
 /** One file's suppression scan: block start lines by address, and the parsed directives. */

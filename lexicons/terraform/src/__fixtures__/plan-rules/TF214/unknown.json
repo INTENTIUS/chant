@@ -1,0 +1,33 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_cognito_user_pool_client.var",
+      "mode": "managed",
+      "type": "aws_cognito_user_pool_client",
+      "name": "var",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "web",
+          "user_pool_id": "us-east-1_EXAMPLE",
+          "allowed_oauth_flows_user_pool_client": true
+        },
+        "after_unknown": {
+          "id": true,
+          "allowed_oauth_flows": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

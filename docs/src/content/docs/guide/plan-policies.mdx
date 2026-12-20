@@ -101,6 +101,14 @@ Both judge the resources that exist after the apply. When a value the rule needs
 export { TF030, TF036 } from "@intentius/chant-lexicon-terraform/plan-rules";
 ```
 
+The lexicon's rule sets are plan rules too, one module per set: `plan-rules/aws`, `plan-rules/azure`, `plan-rules/gcp` and `plan-rules/checkov`. Each module exports every rule in its set under the rule's id. The [Terraform rule sets](/chant/lexicons/terraform/rule-sets/) page lists the sets with their rule counts and shows one run over a plan.
+
+```ts
+// policy/sets.ts
+export * from "@intentius/chant-lexicon-terraform/plan-rules/aws";
+export * from "@intentius/chant-lexicon-terraform/plan-rules/gcp";
+```
+
 ## Test a policy
 
 `@intentius/chant/plan-policy/testing` has two helpers. `checkPlan` runs policies in the test's process. `runPolicyCommand` runs policy files as `chant plan policy` does, in the sandbox, and returns the exit code, stdout, stderr and verdict.

@@ -6,6 +6,7 @@ import type { Severity, RuleConfig } from "./rule";
 import type { PostSynthDiagnostic } from "./post-synth";
 import { moduleDir, getRuntime } from "../runtime-adapter";
 import { canonicalRuleId, type RuleMeta } from "../audit/catalog";
+import { lintSectionOf } from "./config-shape";
 import strictPreset from "./presets/strict.json" with { type: "json" };
 
 // chant #1117 — the upward config-discovery walk moved to a shared module
@@ -180,9 +181,11 @@ export interface LintConfig {
    * suppressed (it never runs the severity-override gauntlet in the first
    * place), but an explicit `rules` entry for it always wins and re-enables
    * it regardless of the active preset, see `resolvePresetIds`/
-   * `applyConfiguredPreset` below. Unset, or naming a preset the lexicon
-   * does not export, falls back to `"recommended"`. A lexicon that ships no
-   * presets at all is unaffected by this field, same as today.
+   * `applyConfiguredPreset` below. Unset, it is `"recommended"`; naming a
+   * preset the lexicon does not export is an error. A lexicon that ships no
+   * presets at all is unaffected by this field, same as today. Names joined
+   * with `+` (`"recommended+aws"`, chant #5679) select the union of those
+   * presets; `chant audit` also reads them to turn on rule-set checks.
    */
   presets?: Record<string, string>;
 }
@@ -320,21 +323,11 @@ function loadConfigFile(configPath: string, visited: Set<string> = new Set()): L
     throw new Error(`Invalid config file ${configPath}: must be an object`);
   }
 
-  // Accept both shapes: lint fields at top level (legacy) OR nested under a
-  // "lint" key (matches chant.config.ts ChantConfig shape). When the JSON has
-  // both a top-level "rules"/"extends"/etc AND a "lint": {...}, prefer the
-  // nested one — that matches the explicit ChantConfig contract.
+  // Both shapes: a `lint` key (the shape the docs give, as `chant.config.ts`
+  // writes it) and lint keys at the top of the file (a lint fragment). A key
+  // set in both with different values is an error (`./config-shape.ts`).
   const rawObj = raw as Record<string, unknown>;
-  let config: LintConfig;
-  if (
-    rawObj.lint &&
-    typeof rawObj.lint === "object" &&
-    !Array.isArray(rawObj.lint)
-  ) {
-    config = rawObj.lint as LintConfig;
-  } else {
-    config = rawObj as LintConfig;
-  }
+  const config = (lintSectionOf(rawObj, configPath) ?? {}) as LintConfig;
 
   // Validate with Zod schema
   const parseResult = LintConfigSchema.safeParse(config);
@@ -396,6 +389,14 @@ function loadConfigFile(configPath: string, visited: Set<string> = new Set()): L
     mergedConfig.plugins = config.plugins;
   }
 
+  // `policies` and `presets` are the project's own, like `plugins`: not inherited.
+  if (config.policies) {
+    mergedConfig.policies = config.policies;
+  }
+  if (config.presets) {
+    mergedConfig.presets = config.presets;
+  }
+
   return mergedConfig;
 }
 
@@ -403,7 +404,8 @@ function loadConfigFile(configPath: string, visited: Set<string> = new Set()): L
  * Load lint configuration from a directory.
  *
  * Tries `chant.config.ts` first (extracts `lint` property from ChantConfig),
- * then falls back to `chant.config.json` (legacy LintConfig format).
+ * then falls back to `chant.config.json`: a `lint` key, or lint keys at the top
+ * of the file (./config-shape.ts).
  * Returns default configuration if neither exists.
  *
  * chant #1113 — the `chant.config.ts` branch executes project-authored code,
@@ -583,30 +585,46 @@ export interface PostSynthPresetResult {
 
 /**
  * Resolve `lint.presets`' name for one lexicon into the set of check ids that
- * preset enables (chant #2113). `presets` is what a lexicon plugin's
+ * preset enables (chant #2113). Names joined with `+` are unioned (#5679). `presets` is what a lexicon plugin's
  * `lintPresets()` returns (`../lexicon.ts`). A lexicon that ships none
  * passes `undefined` here, in which case this returns `undefined` and
  * `applyConfiguredPreset` below becomes a no-op (every rule reports, exactly
  * today's behavior for a lexicon this feature doesn't touch).
  *
- * An unrecognized preset name (a typo, or a name the lexicon doesn't define)
- * also returns `undefined` rather than an empty set. Falling back to
- * unfiltered is the safe failure direction; silently reporting nothing would
- * not be.
+ * An unrecognized preset name, alone or as one part of a `+` union, throws an
+ * error naming the bad name, the lexicon and the names it has. It never
+ * widens what runs. A lexicon with no presets ignores the name (`undefined`).
  */
 export function resolvePresetIds(
   presets: Record<string, string[]> | undefined,
   presetName: string,
+  lexicon = "the lexicon",
 ): Set<string> | undefined {
-  const ids = presets?.[presetName];
-  return ids ? new Set(ids) : undefined;
+  if (!presets) return undefined;
+  const bad = unknownPresetNames(presets, presetName);
+  if (bad.length > 0) throw new Error(unknownPresetMessage(presets, bad, lexicon));
+  const out = new Set<string>();
+  for (const name of presetName.split("+").map((n) => n.trim())) {
+    for (const id of presets[name]!) out.add(id);
+  }
+  return out;
+}
+
+/** The parts of a (possibly `+`-joined) preset name that `presets` does not define. */
+export function unknownPresetNames(presets: Record<string, string[]>, presetName: string): string[] {
+  return presetName.split("+").map((n) => n.trim()).filter((n) => !Object.prototype.hasOwnProperty.call(presets, n));
+}
+
+/** The error for an unknown preset name: the bad name(s), the lexicon, and the names it has. */
+export function unknownPresetMessage(presets: Record<string, string[]>, bad: string[], lexicon: string): string {
+  const names = bad.map((n) => `"${n}"`).join(", ");
+  return `lint.presets.${lexicon}: unknown preset ${names} for lexicon "${lexicon}". Its presets are: ${Object.keys(presets).join(", ")}. Join names with "+" to combine them.`;
 }
 
 /**
  * Filter post-synth diagnostics down to an active preset's ids (chant
  * #2113). `presetIds` is `resolvePresetIds`'s output. `undefined` disables
- * filtering entirely (a lexicon with no presets, or an unresolved preset
- * name), matching tflint's own precedence chain (`--only` / rule config,
+ * filtering entirely (a lexicon with no presets), matching tflint's own precedence chain (`--only` / rule config,
  * then preset, then `disabled_by_default`, `tflint-ruleset-terraform`'s
  * config docs): an explicit `lint.rules` entry for a check id always keeps
  * that id's findings, whether or not the active preset includes it, so a

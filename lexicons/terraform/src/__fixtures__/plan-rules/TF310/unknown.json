@@ -1,0 +1,44 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "azurerm_virtual_machine.vm",
+      "mode": "managed",
+      "type": "azurerm_virtual_machine",
+      "name": "vm",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "vm",
+          "vm_size": "Standard_B2s",
+          "storage_os_disk": [
+            {
+              "name": "vm-os",
+              "create_option": "FromImage",
+              "managed_disk_type": null
+            }
+          ],
+          "boot_diagnostics": []
+        },
+        "after_unknown": {
+          "id": true,
+          "storage_os_disk": [
+            {
+              "vhd_uri": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

@@ -19,7 +19,7 @@ When you scaffold a new project with `chant init --lexicon k8s`, the skill is in
 The `chant-k8s` skill covers:
 
 - **Build** — `chant build src/ --output manifests.yaml`
-- **Lint** — `chant lint src/` + post-synth checks (20 rules)
+- **Lint** — `chant lint src/` + post-synth checks
 - **Apply** — `kubectl apply -f manifests.yaml`
 - **Status** — `kubectl get pods,svc,deploy`
 - **Rollback** — `kubectl rollout undo deployment/my-app`

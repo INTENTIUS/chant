@@ -858,8 +858,30 @@ describe("resolvePresetIds (chant #2113)", () => {
     expect(resolvePresetIds(presets, "all")).toEqual(new Set(["A001", "A002", "A003"]));
   });
 
-  test("an unrecognized preset name falls back to unfiltered (undefined), not an empty set", () => {
-    expect(resolvePresetIds(presets, "typo-of-recommended")).toBeUndefined();
+  test("an unrecognized preset name is an error naming it, the lexicon and the lexicon's presets", () => {
+    expect(() => resolvePresetIds(presets, "typo-of-recommended", "terraform")).toThrow(
+      'lint.presets.terraform: unknown preset "typo-of-recommended" for lexicon "terraform". Its presets are: recommended, all.',
+    );
+  });
+
+  test("one unknown part of a + union is an error, however many parts are known", () => {
+    expect(() => resolvePresetIds(presets, "all+typo", "terraform")).toThrow('unknown preset "typo"');
+    expect(() => resolvePresetIds(presets, "typo+nope", "terraform")).toThrow('"typo", "nope"');
+    expect(() => resolvePresetIds(presets, "all+", "terraform")).toThrow('unknown preset ""');
+  });
+
+  test("names Object.prototype members are not presets", () => {
+    expect(() => resolvePresetIds(presets, "toString", "terraform")).toThrow("unknown preset");
+  });
+
+  test("a known + union is the union of its presets, with spaces tolerated", () => {
+    const wide = { ...presets, aws: ["A9"] };
+    expect(resolvePresetIds(wide, "recommended+aws")).toEqual(new Set(["A001", "A002", "A9"]));
+    expect(resolvePresetIds(wide, "recommended + aws")).toEqual(new Set(["A001", "A002", "A9"]));
+  });
+
+  test("a lexicon with no presets ignores any name, as before", () => {
+    expect(resolvePresetIds(undefined, "typo+nope", "sql")).toBeUndefined();
   });
 });
 

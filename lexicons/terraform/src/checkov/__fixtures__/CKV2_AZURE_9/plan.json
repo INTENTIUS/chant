@@ -1,0 +1,663 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "azurerm_virtual_machine.virtual_machine_bad",
+          "mode": "managed",
+          "type": "azurerm_virtual_machine",
+          "name": "virtual_machine_bad",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "schema_version": 0,
+          "values": {
+            "additional_capabilities": [],
+            "boot_diagnostics": [],
+            "delete_data_disks_on_termination": false,
+            "delete_os_disk_on_termination": false,
+            "identity": [],
+            "location": "location",
+            "name": "my-vm",
+            "network_interface_ids": [
+              "1234567"
+            ],
+            "os_profile": [
+              {
+                "admin_password": "Password1234!",
+                "admin_username": "testadmin",
+                "computer_name": "hostname"
+              }
+            ],
+            "os_profile_linux_config": [
+              {
+                "disable_password_authentication": false,
+                "ssh_keys": []
+              }
+            ],
+            "os_profile_secrets": [],
+            "os_profile_windows_config": [],
+            "plan": [],
+            "primary_network_interface_id": null,
+            "proximity_placement_group_id": null,
+            "resource_group_name": "group_name",
+            "storage_image_reference": [
+              {
+                "id": "",
+                "offer": "UbuntuServer",
+                "publisher": "Canonical",
+                "sku": "16.04-LTS",
+                "version": "latest"
+              }
+            ],
+            "storage_os_disk": [
+              {
+                "caching": "ReadWrite",
+                "create_option": "FromImage",
+                "image_uri": null,
+                "name": "myosdisk1",
+                "vhd_uri": "uri://foo",
+                "write_accelerator_enabled": false
+              }
+            ],
+            "tags": {
+              "environment": "staging"
+            },
+            "timeouts": null,
+            "vm_size": "Standard_DS1_v2",
+            "zones": null
+          },
+          "sensitive_values": {
+            "additional_capabilities": [],
+            "boot_diagnostics": [],
+            "identity": [],
+            "network_interface_ids": [
+              false
+            ],
+            "os_profile": true,
+            "os_profile_linux_config": [
+              {
+                "ssh_keys": []
+              }
+            ],
+            "os_profile_secrets": [],
+            "os_profile_windows_config": [],
+            "plan": [],
+            "storage_data_disk": [],
+            "storage_image_reference": [
+              {}
+            ],
+            "storage_os_disk": [
+              {}
+            ],
+            "tags": {}
+          }
+        },
+        {
+          "address": "azurerm_virtual_machine.virtual_machine_good",
+          "mode": "managed",
+          "type": "azurerm_virtual_machine",
+          "name": "virtual_machine_good",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "schema_version": 0,
+          "values": {
+            "additional_capabilities": [],
+            "boot_diagnostics": [],
+            "delete_data_disks_on_termination": false,
+            "delete_os_disk_on_termination": false,
+            "identity": [],
+            "location": "location",
+            "name": "my-vm",
+            "network_interface_ids": [
+              "1234567"
+            ],
+            "os_profile": [
+              {
+                "admin_password": "Password1234!",
+                "admin_username": "testadmin",
+                "computer_name": "hostname"
+              }
+            ],
+            "os_profile_linux_config": [
+              {
+                "disable_password_authentication": false,
+                "ssh_keys": []
+              }
+            ],
+            "os_profile_secrets": [],
+            "os_profile_windows_config": [],
+            "plan": [],
+            "primary_network_interface_id": null,
+            "proximity_placement_group_id": null,
+            "resource_group_name": "group_name",
+            "storage_image_reference": [
+              {
+                "id": "",
+                "offer": "UbuntuServer",
+                "publisher": "Canonical",
+                "sku": "16.04-LTS",
+                "version": "latest"
+              }
+            ],
+            "storage_os_disk": [
+              {
+                "caching": "ReadWrite",
+                "create_option": "FromImage",
+                "image_uri": null,
+                "managed_disk_type": "Standard_LRS",
+                "name": "myosdisk1",
+                "vhd_uri": null,
+                "write_accelerator_enabled": false
+              }
+            ],
+            "tags": {
+              "environment": "staging"
+            },
+            "timeouts": null,
+            "vm_size": "Standard_DS1_v2",
+            "zones": null
+          },
+          "sensitive_values": {
+            "additional_capabilities": [],
+            "boot_diagnostics": [],
+            "identity": [],
+            "network_interface_ids": [
+              false
+            ],
+            "os_profile": true,
+            "os_profile_linux_config": [
+              {
+                "ssh_keys": []
+              }
+            ],
+            "os_profile_secrets": [],
+            "os_profile_windows_config": [],
+            "plan": [],
+            "storage_data_disk": [],
+            "storage_image_reference": [
+              {}
+            ],
+            "storage_os_disk": [
+              {}
+            ],
+            "tags": {}
+          }
+        }
+      ]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "azurerm_virtual_machine.virtual_machine_bad",
+      "mode": "managed",
+      "type": "azurerm_virtual_machine",
+      "name": "virtual_machine_bad",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "additional_capabilities": [],
+          "boot_diagnostics": [],
+          "delete_data_disks_on_termination": false,
+          "delete_os_disk_on_termination": false,
+          "identity": [],
+          "location": "location",
+          "name": "my-vm",
+          "network_interface_ids": [
+            "1234567"
+          ],
+          "os_profile": [
+            {
+              "admin_password": "Password1234!",
+              "admin_username": "testadmin",
+              "computer_name": "hostname"
+            }
+          ],
+          "os_profile_linux_config": [
+            {
+              "disable_password_authentication": false,
+              "ssh_keys": []
+            }
+          ],
+          "os_profile_secrets": [],
+          "os_profile_windows_config": [],
+          "plan": [],
+          "primary_network_interface_id": null,
+          "proximity_placement_group_id": null,
+          "resource_group_name": "group_name",
+          "storage_image_reference": [
+            {
+              "id": "",
+              "offer": "UbuntuServer",
+              "publisher": "Canonical",
+              "sku": "16.04-LTS",
+              "version": "latest"
+            }
+          ],
+          "storage_os_disk": [
+            {
+              "caching": "ReadWrite",
+              "create_option": "FromImage",
+              "image_uri": null,
+              "name": "myosdisk1",
+              "vhd_uri": "uri://foo",
+              "write_accelerator_enabled": false
+            }
+          ],
+          "tags": {
+            "environment": "staging"
+          },
+          "timeouts": null,
+          "vm_size": "Standard_DS1_v2",
+          "zones": null
+        },
+        "after_unknown": {
+          "additional_capabilities": [],
+          "availability_set_id": true,
+          "boot_diagnostics": [],
+          "id": true,
+          "identity": [],
+          "license_type": true,
+          "network_interface_ids": [
+            false
+          ],
+          "os_profile": [
+            {
+              "custom_data": true
+            }
+          ],
+          "os_profile_linux_config": [
+            {
+              "ssh_keys": []
+            }
+          ],
+          "os_profile_secrets": [],
+          "os_profile_windows_config": [],
+          "plan": [],
+          "storage_data_disk": true,
+          "storage_image_reference": [
+            {}
+          ],
+          "storage_os_disk": [
+            {
+              "disk_size_gb": true,
+              "managed_disk_id": true,
+              "managed_disk_type": true,
+              "os_type": true
+            }
+          ],
+          "tags": {}
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "additional_capabilities": [],
+          "boot_diagnostics": [],
+          "identity": [],
+          "network_interface_ids": [
+            false
+          ],
+          "os_profile": true,
+          "os_profile_linux_config": [
+            {
+              "ssh_keys": []
+            }
+          ],
+          "os_profile_secrets": [],
+          "os_profile_windows_config": [],
+          "plan": [],
+          "storage_data_disk": [],
+          "storage_image_reference": [
+            {}
+          ],
+          "storage_os_disk": [
+            {}
+          ],
+          "tags": {}
+        }
+      }
+    },
+    {
+      "address": "azurerm_virtual_machine.virtual_machine_good",
+      "mode": "managed",
+      "type": "azurerm_virtual_machine",
+      "name": "virtual_machine_good",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "additional_capabilities": [],
+          "boot_diagnostics": [],
+          "delete_data_disks_on_termination": false,
+          "delete_os_disk_on_termination": false,
+          "identity": [],
+          "location": "location",
+          "name": "my-vm",
+          "network_interface_ids": [
+            "1234567"
+          ],
+          "os_profile": [
+            {
+              "admin_password": "Password1234!",
+              "admin_username": "testadmin",
+              "computer_name": "hostname"
+            }
+          ],
+          "os_profile_linux_config": [
+            {
+              "disable_password_authentication": false,
+              "ssh_keys": []
+            }
+          ],
+          "os_profile_secrets": [],
+          "os_profile_windows_config": [],
+          "plan": [],
+          "primary_network_interface_id": null,
+          "proximity_placement_group_id": null,
+          "resource_group_name": "group_name",
+          "storage_image_reference": [
+            {
+              "id": "",
+              "offer": "UbuntuServer",
+              "publisher": "Canonical",
+              "sku": "16.04-LTS",
+              "version": "latest"
+            }
+          ],
+          "storage_os_disk": [
+            {
+              "caching": "ReadWrite",
+              "create_option": "FromImage",
+              "image_uri": null,
+              "managed_disk_type": "Standard_LRS",
+              "name": "myosdisk1",
+              "vhd_uri": null,
+              "write_accelerator_enabled": false
+            }
+          ],
+          "tags": {
+            "environment": "staging"
+          },
+          "timeouts": null,
+          "vm_size": "Standard_DS1_v2",
+          "zones": null
+        },
+        "after_unknown": {
+          "additional_capabilities": [],
+          "availability_set_id": true,
+          "boot_diagnostics": [],
+          "id": true,
+          "identity": [],
+          "license_type": true,
+          "network_interface_ids": [
+            false
+          ],
+          "os_profile": [
+            {
+              "custom_data": true
+            }
+          ],
+          "os_profile_linux_config": [
+            {
+              "ssh_keys": []
+            }
+          ],
+          "os_profile_secrets": [],
+          "os_profile_windows_config": [],
+          "plan": [],
+          "storage_data_disk": true,
+          "storage_image_reference": [
+            {}
+          ],
+          "storage_os_disk": [
+            {
+              "disk_size_gb": true,
+              "managed_disk_id": true,
+              "os_type": true
+            }
+          ],
+          "tags": {}
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "additional_capabilities": [],
+          "boot_diagnostics": [],
+          "identity": [],
+          "network_interface_ids": [
+            false
+          ],
+          "os_profile": true,
+          "os_profile_linux_config": [
+            {
+              "ssh_keys": []
+            }
+          ],
+          "os_profile_secrets": [],
+          "os_profile_windows_config": [],
+          "plan": [],
+          "storage_data_disk": [],
+          "storage_image_reference": [
+            {}
+          ],
+          "storage_os_disk": [
+            {}
+          ],
+          "tags": {}
+        }
+      }
+    }
+  ],
+  "configuration": {
+    "provider_config": {
+      "azurerm": {
+        "name": "azurerm",
+        "full_name": "registry.terraform.io/hashicorp/azurerm",
+        "version_constraint": "3.117.1",
+        "expressions": {
+          "environment": {
+            "constant_value": "public"
+          },
+          "features": [
+            {}
+          ],
+          "skip_provider_registration": {
+            "constant_value": true
+          },
+          "subscription_id": {
+            "constant_value": "00000000-0000-0000-0000-000000000000"
+          },
+          "tenant_id": {
+            "constant_value": "00000000-0000-0000-0000-000000000000"
+          },
+          "use_cli": {
+            "constant_value": false
+          },
+          "use_msi": {
+            "constant_value": true
+          }
+        }
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "azurerm_virtual_machine.virtual_machine_bad",
+          "mode": "managed",
+          "type": "azurerm_virtual_machine",
+          "name": "virtual_machine_bad",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "location": {
+              "constant_value": "location"
+            },
+            "name": {
+              "constant_value": "my-vm"
+            },
+            "network_interface_ids": {
+              "constant_value": [
+                "1234567"
+              ]
+            },
+            "os_profile": [
+              {
+                "admin_password": {
+                  "constant_value": "Password1234!"
+                },
+                "admin_username": {
+                  "constant_value": "testadmin"
+                },
+                "computer_name": {
+                  "constant_value": "hostname"
+                }
+              }
+            ],
+            "os_profile_linux_config": [
+              {
+                "disable_password_authentication": {
+                  "constant_value": false
+                }
+              }
+            ],
+            "resource_group_name": {
+              "constant_value": "group_name"
+            },
+            "storage_image_reference": [
+              {
+                "offer": {
+                  "constant_value": "UbuntuServer"
+                },
+                "publisher": {
+                  "constant_value": "Canonical"
+                },
+                "sku": {
+                  "constant_value": "16.04-LTS"
+                },
+                "version": {
+                  "constant_value": "latest"
+                }
+              }
+            ],
+            "storage_os_disk": [
+              {
+                "caching": {
+                  "constant_value": "ReadWrite"
+                },
+                "create_option": {
+                  "constant_value": "FromImage"
+                },
+                "name": {
+                  "constant_value": "myosdisk1"
+                },
+                "vhd_uri": {
+                  "constant_value": "uri://foo"
+                }
+              }
+            ],
+            "tags": {
+              "constant_value": {
+                "environment": "staging"
+              }
+            },
+            "vm_size": {
+              "constant_value": "Standard_DS1_v2"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "azurerm_virtual_machine.virtual_machine_good",
+          "mode": "managed",
+          "type": "azurerm_virtual_machine",
+          "name": "virtual_machine_good",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "location": {
+              "constant_value": "location"
+            },
+            "name": {
+              "constant_value": "my-vm"
+            },
+            "network_interface_ids": {
+              "constant_value": [
+                "1234567"
+              ]
+            },
+            "os_profile": [
+              {
+                "admin_password": {
+                  "constant_value": "Password1234!"
+                },
+                "admin_username": {
+                  "constant_value": "testadmin"
+                },
+                "computer_name": {
+                  "constant_value": "hostname"
+                }
+              }
+            ],
+            "os_profile_linux_config": [
+              {
+                "disable_password_authentication": {
+                  "constant_value": false
+                }
+              }
+            ],
+            "resource_group_name": {
+              "constant_value": "group_name"
+            },
+            "storage_image_reference": [
+              {
+                "offer": {
+                  "constant_value": "UbuntuServer"
+                },
+                "publisher": {
+                  "constant_value": "Canonical"
+                },
+                "sku": {
+                  "constant_value": "16.04-LTS"
+                },
+                "version": {
+                  "constant_value": "latest"
+                }
+              }
+            ],
+            "storage_os_disk": [
+              {
+                "caching": {
+                  "constant_value": "ReadWrite"
+                },
+                "create_option": {
+                  "constant_value": "FromImage"
+                },
+                "managed_disk_type": {
+                  "constant_value": "Standard_LRS"
+                },
+                "name": {
+                  "constant_value": "myosdisk1"
+                }
+              }
+            ],
+            "tags": {
+              "constant_value": {
+                "environment": "staging"
+              }
+            },
+            "vm_size": {
+              "constant_value": "Standard_DS1_v2"
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  },
+  "timestamp": "2026-12-20T19:48:49Z",
+  "applyable": true,
+  "complete": true,
+  "errored": false
+}

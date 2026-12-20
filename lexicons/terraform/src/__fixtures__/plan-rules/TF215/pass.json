@@ -1,0 +1,46 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_ecs_task_definition.app",
+      "mode": "managed",
+      "type": "aws_ecs_task_definition",
+      "name": "app",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "family": "app",
+          "container_definitions": "[]",
+          "volume": [
+            {
+              "name": "data",
+              "host_path": null,
+              "efs_volume_configuration": [
+                {
+                  "file_system_id": "fs-0123456789abcdef0",
+                  "root_directory": "/",
+                  "transit_encryption": "ENABLED",
+                  "transit_encryption_port": null,
+                  "authorization_config": []
+                }
+              ]
+            }
+          ]
+        },
+        "after_unknown": {
+          "arn": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

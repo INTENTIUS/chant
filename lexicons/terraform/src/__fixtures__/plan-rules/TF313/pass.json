@@ -1,0 +1,243 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "azurerm_subnet.app",
+      "mode": "managed",
+      "type": "azurerm_subnet",
+      "name": "app",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "app",
+          "address_prefixes": [
+            "10.0.1.0/24"
+          ]
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_subnet.db",
+      "mode": "managed",
+      "type": "azurerm_subnet",
+      "name": "db",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "db",
+          "address_prefixes": [
+            "10.0.1.0/24"
+          ]
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_subnet_network_security_group_association.db",
+      "mode": "managed",
+      "type": "azurerm_subnet_network_security_group_association",
+      "name": "db",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "network_security_group_id": "/subscriptions/x/nsg"
+        },
+        "after_unknown": {
+          "id": true,
+          "subnet_id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_network_interface.web",
+      "mode": "managed",
+      "type": "azurerm_network_interface",
+      "name": "web",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "web",
+          "ip_configuration": [
+            {
+              "name": "internal",
+              "private_ip_address_allocation": "Dynamic"
+            }
+          ]
+        },
+        "after_unknown": {
+          "id": true,
+          "ip_configuration": [
+            {
+              "subnet_id": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_network_interface_security_group_association.web",
+      "mode": "managed",
+      "type": "azurerm_network_interface_security_group_association",
+      "name": "web",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "network_security_group_id": "/subscriptions/x/nsg"
+        },
+        "after_unknown": {
+          "id": true,
+          "network_interface_id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_network_interface.db",
+      "mode": "managed",
+      "type": "azurerm_network_interface",
+      "name": "db",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "db",
+          "ip_configuration": [
+            {
+              "name": "internal",
+              "private_ip_address_allocation": "Dynamic"
+            }
+          ]
+        },
+        "after_unknown": {
+          "id": true,
+          "ip_configuration": [
+            {
+              "subnet_id": true
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "azurerm_subnet_network_security_group_association.db",
+          "mode": "managed",
+          "type": "azurerm_subnet_network_security_group_association",
+          "name": "db",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "subnet_id": {
+              "references": [
+                "azurerm_subnet.db.id",
+                "azurerm_subnet.db"
+              ]
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "azurerm_network_interface_security_group_association.web",
+          "mode": "managed",
+          "type": "azurerm_network_interface_security_group_association",
+          "name": "web",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "network_interface_id": {
+              "references": [
+                "azurerm_network_interface.web.id",
+                "azurerm_network_interface.web"
+              ]
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "azurerm_network_interface.web",
+          "mode": "managed",
+          "type": "azurerm_network_interface",
+          "name": "web",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "ip_configuration": [
+              {
+                "subnet_id": {
+                  "references": [
+                    "azurerm_subnet.app.id",
+                    "azurerm_subnet.app"
+                  ]
+                }
+              }
+            ]
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "azurerm_network_interface.db",
+          "mode": "managed",
+          "type": "azurerm_network_interface",
+          "name": "db",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "ip_configuration": [
+              {
+                "subnet_id": {
+                  "references": [
+                    "azurerm_subnet.db.id",
+                    "azurerm_subnet.db"
+                  ]
+                }
+              }
+            ]
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

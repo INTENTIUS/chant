@@ -91,7 +91,7 @@ export function staticPromotionOrder(source: string): PromotionStep[] | undefine
  * A TypeScript config is read as text when it is plain ({@link staticPromotionOrder}),
  * and loaded otherwise.
  */
-export async function readMemberPromotionOrder(dir: string): Promise<PromotionStep[] | null> {
+export async function readMemberPromotionOrder(dir: string, now: Date = new Date()): Promise<PromotionStep[] | null> {
   try {
     // #5324: a member with a pipeline takes its order from the folded stages; one that does not fold has none to read.
     // The fold loads the TypeScript compiler, so it is imported only for a member that has the file.
@@ -101,7 +101,6 @@ export async function readMemberPromotionOrder(dir: string): Promise<PromotionSt
       if (pipeline.status === "folded") {
         // #5354: a held stage says so, with what the person who lifts the hold reads first.
         const { stageHeldAt } = await import("../pipeline/stages");
-        const now = new Date();
         return pipeline.spec.stages.map((s) => {
           const held = stageHeldAt(s, now);
           const { stage: _stage, ...rest } = held ?? { stage: "" };

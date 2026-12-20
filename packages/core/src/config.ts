@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "fs";
 import { dirname, join, resolve } from "path";
 import { z } from "zod";
 import type { LintConfig } from "./lint/config";
+import { lintSectionOf } from "./lint/config-shape";
 import type { OwnershipMarker } from "./ownership";
 import { DEFAULT_SBOM_FORMAT, type SbomFormat } from "./components/verbs/sbom-generator";
 import type { Severity } from "./components/verbs/vuln-scan";
@@ -938,7 +939,9 @@ export async function loadChantConfig(dir: string, opts: { fresh?: boolean } = {
     const { readFileSync } = await import("fs");
     const content = readFileSync(jsonPath, "utf-8");
     const parsed = JSON.parse(content);
-    return { config: normalizeConfig(parsed, jsonPath), configPath: jsonPath };
+    // The lint section is read as `chant lint` and `chant audit` read it, whichever shape the file uses (./lint/config-shape.ts).
+    const lint = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? lintSectionOf(parsed, jsonPath) : undefined;
+    return { config: normalizeConfig(lint === undefined ? parsed : { ...parsed, lint }, jsonPath), configPath: jsonPath };
   }
 
   return { config: DEFAULT_CHANT_CONFIG };

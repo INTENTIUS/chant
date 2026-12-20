@@ -7,8 +7,10 @@ import { createSkillsLoader } from "@intentius/chant/lexicon-plugin-helpers";
 import { terraformSerializer } from "./serializer";
 import { rules } from "./lint/rules";
 import { postSynthChecks } from "./lint/post-synth";
+import { checkovChecks } from "./checkov/checks";
 import { withCallersChain } from "./lint/post-synth/scope";
 import { terraformAuditCatalog } from "./lint/audit-catalog";
+import { ruleSetIds, terraformRuleSetCatalog } from "./lint/rule-sets";
 import { completions } from "./lsp/completions";
 import { hover } from "./lsp/hover";
 import { ownRoots, terraformConfigSchema, type TerraformConfig } from "./config";
@@ -274,14 +276,19 @@ export const terraformPlugin: LexiconPlugin = {
   /**
    * The generated barrel of checks, each wrapped so a finding inside a
    * descended child module names the call chain that reached it (#2112). See
-   * `./lint/post-synth/scope.ts`.
+   * `./lint/post-synth/scope.ts`. The `checkov` set's checks, built from
+   * the converted Checkov rules (`./checkov/checks.ts`), join it.
    */
   postSynthChecks() {
-    return withCallersChain(postSynthChecks);
+    return withCallersChain([...postSynthChecks, ...checkovChecks]);
   },
 
+  /**
+   * The hand-written catalog plus the rule-set rules' entries, which are built
+   * from their rule descriptions (`./lint/rule-sets.ts`, #5679).
+   */
   auditCatalog() {
-    return terraformAuditCatalog;
+    return { ...terraformAuditCatalog, ...terraformRuleSetCatalog };
   },
 
   /**
@@ -296,7 +303,12 @@ export const terraformPlugin: LexiconPlugin = {
   lintPresets() {
     const ids = Object.keys(terraformAuditCatalog);
     const recommended = ids.filter((id) => terraformAuditCatalog[id].tier === "merge-worthy");
-    return { recommended, all: ids };
+    // The rule sets (#5679): `aws`, `azure`, `gcp` and `checkov` are each
+    // `recommended` plus the set, and `"aws+gcp"` joins presets. The sets'
+    // rules are not in `terraformAuditCatalog`, so `recommended` and `all` do
+    // not change when a set grows.
+    const sets = Object.fromEntries(Object.entries(ruleSetIds()).map(([set, members]) => [set, [...recommended, ...members]]));
+    return { recommended, all: ids, ...sets };
   },
 
   /**

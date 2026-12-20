@@ -81,8 +81,8 @@ directory:
 `e2b template create chant-steward --dockerfile e2b.chant-steward.Dockerfile --cpu-count 2 --memory-mb 2048`.
 A steward that already exists keeps its sandbox until it is deleted.
 
-Two lint rules check a template's sizes and that its base image is pinned
-(E2B001, E2B002). Two post-synth checks catch a name E2B refuses or two
+Lint rules check a template's sizes and that its base image is pinned
+(E2B001, E2B002). Post-synth checks catch a name E2B refuses or two
 templates sharing one (E2B011), and a template with no visible git or Node
 (E2B012). The [docs](https://intentius.io/chant/lexicons/e2b/)
 cover each property and rule.

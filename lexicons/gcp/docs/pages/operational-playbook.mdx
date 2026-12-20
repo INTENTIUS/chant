@@ -17,7 +17,7 @@ This playbook covers chant-built Config Connector manifests from build to troubl
 | Step | Command | What it catches |
 |------|---------|-----------------|
 | Lint source | `chant lint src/` | Hardcoded project IDs (WGC001), regions (WGC002), public IAM (WGC003) |
-| Build manifests | `chant build src/ --output manifests.yaml` | Post-synth: missing encryption (WGC101), public IAM (WGC102), missing project annotation (WGC103), 14 more checks |
+| Build manifests | `chant build src/ --output manifests.yaml` | Post-synth: missing encryption (WGC101), public IAM (WGC102), missing project annotation (WGC103), and more |
 | Server dry-run | `kubectl apply -f manifests.yaml --dry-run=server` | K8s API validation: CRD schema errors, admission webhooks |
 
 ## Deploy to Kubernetes

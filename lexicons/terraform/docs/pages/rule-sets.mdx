@@ -1,0 +1,118 @@
+---
+title: Rule sets
+description: The opt-in Terraform rule sets for aws, azure, gcp and Checkov, how to turn one on for chant audit, chant lint and chant build, and how to run one as plan policies
+diataxis: how-to
+prompt: |
+  Read https://intentius.io/chant/lexicons/terraform/rule-sets/.
+  Turn on the `aws` rule set for this repository's Terraform roots with `lint.presets.terraform` in the chant config, run `npx chant audit .`, and report what the set's rules find. Add a policy file that re-exports `@intentius/chant-lexicon-terraform/plan-rules/aws`, and run it over a plan with `npx chant plan policy`. Open a pull request with the config and the policy.
+  Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
+---
+
+The `recommended` preset runs the Terraform lexicon's own checks, TF001 and up. Four more sets are off until you turn one on. Each rule in a set has a source check, which `chant audit`, `chant lint` and `chant build` run over `.tf` files, and a plan policy, which `chant plan policy` runs over a plan. Both carry one id.
+
+| Set | Rule ids | Rules | Built from | Plan module |
+|---|---|---|---|---|
+| `aws` | `TF200` to `TF226` | 27 | chant's aws rules | `@intentius/chant-lexicon-terraform/plan-rules/aws` |
+| `azure` | `TF300` to `TF313` | 14 | chant's azure rules | `@intentius/chant-lexicon-terraform/plan-rules/azure` |
+| `gcp` | `TF400` to `TF412` | 13 | chant's gcp rules | `@intentius/chant-lexicon-terraform/plan-rules/gcp` |
+| `checkov` | `checkov:CKV2_…` | 14 | [Checkov](/chant/lexicons/terraform/checkov/) YAML policies | `@intentius/chant-lexicon-terraform/plan-rules/checkov` |
+
+A test holds the Rules column to the registry. [Lint rules](/chant/lexicons/terraform/lint-rules/) has a section for each `TF` rule: what it reads, why it matters, the fix and its prior art. The [Checkov page](/chant/lexicons/terraform/checkov/) lists the converted policies and the ones left out.
+
+## Turn a set on for audit, lint and build
+
+Name the set under `lint.presets.terraform`. The same value works in `chant.config.json`:
+
+```json
+{
+  "lexicons": ["terraform"],
+  "lint": { "presets": { "terraform": "aws" } }
+}
+```
+
+and in `chant.config.ts`:
+
+```ts
+export default {
+  lexicons: ["terraform"],
+  lint: { presets: { terraform: "aws+gcp" } },
+};
+```
+
+A set name runs `recommended` and the set. `+` joins names, so `"aws+gcp"` runs both clouds and `"recommended+aws"` is the same as `"aws"`. An unknown name stops the command:
+
+```
+lint.presets.terraform: unknown preset "awss" for lexicon "terraform". Its presets are: recommended, all, aws, azure, gcp, checkov. Join names with "+" to combine them.
+```
+
+`chant audit` reads the same setting. With `aws` on, a root holding a public RDS instance and one whose `publicly_accessible` comes from a variable reports these TF200 findings, among others:
+
+```
+$ chant audit . | grep TF200
+  [TF200] error  . (audit-root/aws_db_instance.orders)  — RDS instance is publicly accessible
+  [TF200] info  . (audit-root/aws_db_instance.reports)  — RDS instance is publicly accessible
+```
+
+`chant lint` and `chant build` run the set over the roots named under `terraform.roots`, and print the finding's own message:
+
+```
+[app/aws_db_instance.reports] Not determined: "aws_db_instance.reports" `publicly_accessible` is an expression (var.public). TF200 does not evaluate expressions, so it cannot tell whether this instance is publicly accessible.  TF200
+```
+
+[Rule Configuration](/chant/lint-rules/configuration/#selecting-a-lexicon-preset-chant-2113) has the rest of the `lint` section.
+
+## Run a set as plan policies
+
+A policy file re-exports the set:
+
+```ts
+// policy/aws.ts
+export * from "@intentius/chant-lexicon-terraform/plan-rules/aws";
+```
+
+Pipe a plan into `chant plan policy` with the folder that holds it:
+
+```bash
+terraform show -json p | npx chant plan policy policy
+```
+
+The command prints one JSON document. A plan with a public instance gives:
+
+```
+$ chant plan policy policy < plan.json | jq '.denials'
+[
+  {
+    "rule": "TF200",
+    "resource": "aws_db_instance.public",
+    "message": "aws_db_instance.public plans `publicly_accessible = true`, so the instance gets a public address reachable from the internet. Set it to `false`."
+  }
+]
+```
+
+Each module exports every rule of its set under the rule's id. A rule's level is in its [section](/chant/lexicons/terraform/lint-rules/). The [plan policies guide](/chant/guide/plan-policies/) covers writing, testing and running policies, and the exit codes.
+
+## What Not determined means
+
+A source check judges one root module as written. A value it cannot read from the text, such as a variable, a local or a module input, leaves the answer open. The check reports `Not determined`, at `info`, with the attribute and the reason. It never guesses a pass or a fail.
+
+A plan has resolved variables, locals and modules, so most of those values are known. A value the provider computes at apply is still unknown. When that value decides the answer, the rule reports at its own level and says so:
+
+```
+$ chant plan policy policy < unknown.json | jq '.denials'
+[
+  {
+    "rule": "TF200",
+    "resource": "aws_db_instance.db",
+    "message": "Not determined at plan time: aws_db_instance.db: `publicly_accessible` is known only after apply, so TF200 cannot tell whether the instance is publicly accessible. Make the value known at plan time."
+  }
+]
+```
+
+## Rules with no Terraform rule
+
+Some rules in chant's own lexicons have no Terraform rule, because the condition cannot be judged from one root without guessing or Terraform cannot express it. The lint rules page lists them with the reason for each:
+
+- [aws rules with no Terraform rule](/chant/lexicons/terraform/lint-rules/#aws-rules-with-no-terraform-rule)
+- [Azure and Google Cloud rules without a Terraform rule](/chant/lexicons/terraform/lint-rules/#azure-and-google-cloud-rules-without-a-terraform-rule)
+
+The Checkov page lists, for each policy it leaves out, the reason.

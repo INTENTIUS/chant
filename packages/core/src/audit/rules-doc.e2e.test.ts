@@ -19,7 +19,7 @@ describe("audit rules reference", () => {
     for (const id of Object.keys(catalog)) {
       // `### GHA033` → Starlight slug `#gha033`, which ruleDocUrl targets.
       expect(page).toContain(`### ${id}`);
-      expect(ruleDocUrl(id)).toBe(`https://intentius.io/chant/lint-rules/audit-rules/#${id.toLowerCase()}`);
+      expect(ruleDocUrl(id)).toBe(`https://intentius.io/chant/lint-rules/audit-rules/#${id.toLowerCase().replace(/:/g, "")}`);
     }
   });
 });
