@@ -682,7 +682,9 @@ To port it to Terraform, add a `terraform` face with `set: "<cloud>"` and a
 
 1. Take the next free id in the cloud's block: aws TF200–TF299, azure
    TF300–TF399, gcp TF400–TF499. TF048–TF099 are for hand-written Terraform
-   rules. Rules converted from Checkov keep their `checkov:` id.
+   rules. Rules converted from Checkov keep their `checkov:` id; they are
+   written by `scripts/checkov/convert.ts`, not by hand (see the terraform
+   lexicon's [Checkov rule set](/chant/lexicons/terraform/checkov/)).
 2. Add `lexicons/terraform/src/lint/post-synth/tfNNN.ts` with `auditOptIn:
    true` and `ruleSet`, copying `tf200.ts`, and run `npm run generate:barrels`.
 3. Export the plan rule from `lexicons/terraform/src/plan-rules/<cloud>.ts`.
