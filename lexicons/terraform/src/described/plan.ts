@@ -77,8 +77,32 @@ function walk(from: At, path: string): Walked {
   return { kind: "at", at };
 }
 
-/** Whether the configuration sets an expression at a dotted path: `undefined` when the plan carries no configuration for the resource. */
-export type Configured = (path: string) => boolean | undefined;
+/**
+ * Whether the configuration sets an expression at a dotted path: `undefined`
+ * when the plan carries no configuration for the resource. `object` is set
+ * when that expression refers to one managed resource or data source only
+ * (`google_kms_crypto_key.k.id`): a value the provider computes, which is
+ * never empty, as the source face reads such a reference.
+ */
+export type Configured = (path: string) => boolean | "object" | undefined;
+
+const VALUE_ROOTS = new Set(["var", "local", "module", "each", "count", "path", "terraform", "self"]);
+
+/** Whether a configuration expression is references to one managed resource or data source and nothing else. */
+function objectReference(e: unknown): boolean {
+  if (e === null || typeof e !== "object" || Array.isArray(e)) return false;
+  const x = e as Record<string, unknown>;
+  if ("constant_value" in x || !Array.isArray(x.references) || x.references.length === 0) return false;
+  const roots = new Set(
+    x.references.map((ref) => {
+      const parts = String(ref).replace(/\[[^\]]*\]/g, "").split(".");
+      return parts[0] === "data" ? parts.slice(0, 3).join(".") : parts.slice(0, 2).join(".");
+    }),
+  );
+  if (roots.size !== 1) return false;
+  const [root] = [...roots];
+  return root!.split(".").length >= 2 && !VALUE_ROOTS.has(root!.split(".")[0]!);
+}
 
 /** The `expressions` of a managed resource's block in the plan's `configuration`, found by module path and `type.name`. */
 export function configurationOf(plan: TerraformPlan, r: ResourceChange): Record<string, unknown> | undefined {
@@ -109,21 +133,31 @@ export function configuredIn(expressions: Record<string, unknown> | undefined): 
       at = (at as Record<string, unknown>)[step];
       if (at === undefined) return false;
     }
-    return true;
+    return objectReference(at) ? "object" : true;
   };
 }
 
 function planScope(r: ResourceChange, base: At, attrs: AttrMap, shape: TerraformShape, element: boolean, configured: Configured = () => undefined): Scope {
-  const unsetComputed = (name: string, where: string): Read | undefined =>
-    !element && shape.computed?.includes(name) && configured(where) === false ? withDefault({ kind: "absent" }, shape.defaults, name) : undefined;
+  // An unknown value: unset in the configuration (an optional, computed attribute) reads as absent; a reference to a managed object is present.
+  const unsetComputed = (name: string, where: string): Read | undefined => {
+    if (element) return undefined;
+    const c = configured(where);
+    if (c === false && shape.computed?.includes(name)) return withDefault({ kind: "absent" }, shape.defaults, name);
+    return undefined;
+  };
+  const present = (where: string, read: Read, name: string): Read => {
+    if (element || read.kind !== "unknown" || configured(where) !== "object") return read;
+    const excludes = shape.referenceExcludes?.[name];
+    return excludes ? { ...read, present: true, excludes } : { ...read, present: true };
+  };
   return {
     read(name): Read {
       const where = attrs[name];
       if (typeof where !== "string") throw new Error(`rule description: "${name}" has no attribute path on ${shape.type}`);
       const w = walk(base, where);
-      if (w.kind === "unknown") return unsetComputed(name, where) ?? w;
+      if (w.kind === "unknown") return unsetComputed(name, where) ?? present(where, w, name);
       if (w.kind !== "at") return w;
-      if (!r.isKnown(w.at.steps)) return unsetComputed(name, where) ?? { kind: "unknown", why: `\`${show(w.at.steps)}\` is known only after apply` };
+      if (!r.isKnown(w.at.steps)) return unsetComputed(name, where) ?? present(where, { kind: "unknown", why: `\`${show(w.at.steps)}\` is known only after apply` }, name);
       if (w.at.after === null || w.at.after === undefined) return element ? { kind: "absent" } : withDefault({ kind: "absent" }, shape.defaults, name);
       return { kind: "value", value: w.at.after };
     },
@@ -165,7 +199,7 @@ export function terraformPlanRule(d: RuleDescription, id: string): PlanPolicy<Te
     for (const shape of face.resources) {
       for (const r of plan.resources(shape.type)) {
         const { after, unknown } = rawChange(r);
-        const scope = planScope(r, { steps: [], after, unknown }, shape.attrs, shape, false, configuredIn(shape.computed?.length ? configurationOf(plan, r) : undefined));
+        const scope = planScope(r, { steps: [], after, unknown }, shape.attrs, shape, false, configuredIn(configurationOf(plan, r)));
         const subjects = subjectsOf(d, scope);
         if (subjects.kind === "unknown") {
           out.push(level(`Not determined at plan time: ${r.address}: ${subjects.why}, ${face.plan.notDetermined}`, r));

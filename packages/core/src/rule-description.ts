@@ -181,6 +181,13 @@ export interface TerraformShape extends Shape {
    * otherwise. The source face reads `.tf` files and is not affected.
    */
   computed?: string[];
+  /**
+   * Values a reference to another object's attribute cannot hold, per
+   * attribute: a service account's `email` is never the keyword `default`.
+   * Both Terraform faces apply it to a read the format knows is such a
+   * reference.
+   */
+  referenceExcludes?: Record<string, unknown[]>;
 }
 
 /** The catalog half of a Terraform rule in a rule set: what `chant audit` shows for it. */
@@ -276,9 +283,11 @@ export type Read =
    * `present` is true when the format knows the attribute is set to
    * something non-empty (a CloudFormation intrinsic, a reference to a managed
    * resource's attribute, a template with literal text), so `exists` and
-   * `is_not_empty` are settled even though the value is not.
+   * `is_not_empty` are settled even though the value is not. `excludes`
+   * lists values it is known not to be ({@link TerraformShape.referenceExcludes}),
+   * which settles `equals`, `not_equals`, `within` and `not_within` against them.
    */
-  | { kind: "unknown"; why: string; present?: boolean; tail?: string };
+  | { kind: "unknown"; why: string; present?: boolean; tail?: string; excludes?: unknown[] };
 
 /** A list attribute as a format read it: its elements, or why they cannot be listed. */
 export type ListRead = { kind: "elements"; elements: Scope[] } | { kind: "unknown"; why: string; tail?: string };
@@ -438,6 +447,12 @@ export function evaluate(cond: Condition, scope: Scope): Truth {
     if (cond.op === "not_exists" && read.present) return FALSE;
     if (cond.op === "is_not_empty" && read.present) return TRUE;
     if (cond.op === "is_empty" && read.present) return FALSE;
+    const ex = read.excludes;
+    if (ex?.length) {
+      const excluded = (v: unknown) => ex.some((e) => deepEqual(e, v));
+      if ((cond.op === "equals" || cond.op === "within") && asList(cond.value).every(excluded)) return FALSE;
+      if ((cond.op === "not_equals" || cond.op === "not_within") && asList(cond.value).every(excluded)) return TRUE;
+    }
     return unknown([read.why], read.tail);
   }
   return applyOp(cond.op, read.kind === "value" ? read.value : undefined, cond.value) ? TRUE : FALSE;

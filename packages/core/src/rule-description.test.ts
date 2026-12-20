@@ -201,6 +201,14 @@ describe("a Terraform face's own gate, credits and non-empty reads (#5679, secon
     expect(judge(d, s({ on: false, replica: { Ref: "P" } }), d.faces.terraform!.when)).toEqual({ state: "pass" });
   });
 
+  test("a read known not to hold some values settles equality against them", () => {
+    const known: Scope = { read: () => ({ kind: "unknown", why: "w", present: true, excludes: ["default"] }), list: () => ({ kind: "elements", elements: [] }) };
+    expect(evaluate({ attr: "a", op: "equals", value: "default" }, known).state).toBe("false");
+    expect(evaluate({ attr: "a", op: "not_equals", value: "default" }, known).state).toBe("true");
+    expect(evaluate({ attr: "a", op: "within", value: ["default", "other"] }, known).state).toBe("unknown");
+    expect(evaluate({ attr: "a", op: "equals", value: "other" }, known).state).toBe("unknown");
+  });
+
   test("the lineage credits the template faces, then the face's ports", () => {
     expect(portedIds(d)).toEqual(["ZZZ002", "ZZZ003"]);
   });

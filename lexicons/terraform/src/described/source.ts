@@ -155,6 +155,7 @@ function sourceScope(body: BlockBody, attrs: AttrMap, c: ScopeContext): Scope {
       if (typeof where !== "string") throw new Error(`rule description ${c.d.key}: "${name}" has no attribute path on ${c.shape.type}`);
       const w = walk(body, where);
       if (w.kind === "at") return convert(where, w.value, c.d.types?.[name]);
+      if (w.kind === "unknown" && w.present && !c.element && c.shape.referenceExcludes?.[name]) return { ...w, excludes: c.shape.referenceExcludes[name] };
       if (w.kind !== "absent") return w;
       if (!c.element) {
         const hooked = c.hooks?.absent?.(name, c.block, c.ctx);
