@@ -33,7 +33,7 @@ const HAND_WRITTEN: Record<string, { format: string[]; several: string[] }> = {
   },
   azure: {
     format: ["AZR010", "AZR011", "AZR012", "AZR013", "AZR030"],
-    several: ["AZR018", "AZR019", "AZR032"],
+    several: [],
   },
   gcp: {
     format: ["WGC103", "WGC106", "WGC111", "WGC112", "WGC113", "WGC201", "WGC401", "WGC402", "WGC403"],

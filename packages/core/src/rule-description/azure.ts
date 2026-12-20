@@ -24,6 +24,9 @@ import { policyAssignmentEnforce } from "./azure/policy-assignment-enforce";
 import { sqlDatabaseTde } from "./azure/sql-database-tde";
 import { vmUnmanagedOsDisk } from "./azure/vm-unmanaged-os-disk";
 import { vmBootDiagnosticsTf } from "./azure/vm-boot-diagnostics-tf";
+import { sqlServerAuditing } from "./azure/sql-server-auditing";
+import { sqlDatabaseTdeResource } from "./azure/sql-database-tde-resource";
+import { policyDefinitionAssigned } from "./azure/policy-definition-assigned";
 
 export {
   aksNetworkPolicy,
@@ -46,6 +49,9 @@ export {
   sqlDatabaseTde,
   vmUnmanagedOsDisk,
   vmBootDiagnosticsTf,
+  sqlServerAuditing,
+  sqlDatabaseTdeResource,
+  policyDefinitionAssigned,
 };
 
 export const azureRules: readonly RuleDescription[] = [
@@ -69,4 +75,7 @@ export const azureRules: readonly RuleDescription[] = [
   sqlDatabaseTde,
   vmUnmanagedOsDisk,
   vmBootDiagnosticsTf,
+  sqlServerAuditing,
+  sqlDatabaseTdeResource,
+  policyDefinitionAssigned,
 ];
