@@ -6,6 +6,19 @@ diataxis: reference
 
 Lint rules are configured in `chant.config.ts` under the `lint` key.
 
+A `chant.config.json` takes the same `lint` key:
+
+```json
+{
+  "lint": {
+    "rules": { "COR004": "warning" },
+    "presets": { "terraform": "recommended+aws" }
+  }
+}
+```
+
+`chant lint`, `chant build` and `chant audit` read that key. A `chant.config.json` that holds only lint keys, such as `{ "extends": [...], "rules": {...} }`, is read as the same section, so a file written that way keeps working. A file that has both a `lint` key and a top-level `rules`, `extends`, `overrides`, `plugins`, `policies` or `presets` uses both. If one key is set in both places with different values, the command stops with an error that names both. Keep the one under `lint`.
+
 ## Basic Configuration
 
 ```typescript

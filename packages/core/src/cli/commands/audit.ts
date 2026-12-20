@@ -5,6 +5,7 @@
  * directly and runs the real post-synth checks via the audit core.
  */
 
+import { LintConfigShapeError } from "../../lint/config-shape";
 import { existsSync, readFileSync, statSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
 import { auditFiles, describeSkip, type AuditSkip, type AuditInput, type AuditFinding, type ChecksProvider, type SuppressionStats } from "../../audit/core";
@@ -182,7 +183,8 @@ export function readEnabledRules(path: string): Set<string> {
       const severity = Array.isArray(value) ? value[0] : value;
       if (severity !== "off") enabled.add(id);
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof LintConfigShapeError) throw err;
     // an unreadable config enables nothing
   }
   return enabled;
@@ -204,7 +206,8 @@ export function readEnabledSets(path: string): Map<string, Set<string>> {
     for (const [lexicon, value] of Object.entries(presets)) {
       if (typeof value === "string") enabled.set(lexicon, new Set(value.split("+").map((n) => n.trim()).filter((n) => n !== "")));
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof LintConfigShapeError) throw err;
     // an unreadable config turns nothing on
   }
   return enabled;
@@ -233,7 +236,8 @@ function readConfiguredPresetNames(path: string): Map<string, string> {
     const presets = read.status === "read" ? (read.fields.lint as { presets?: unknown } | undefined)?.presets : undefined;
     if (typeof presets !== "object" || presets === null) return out;
     for (const [lexicon, value] of Object.entries(presets)) if (typeof value === "string") out.set(lexicon, value);
-  } catch {
+  } catch (err) {
+    if (err instanceof LintConfigShapeError) throw err;
     // an unreadable config names nothing
   }
   return out;

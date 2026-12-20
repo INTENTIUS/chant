@@ -6,6 +6,7 @@ import type { Severity, RuleConfig } from "./rule";
 import type { PostSynthDiagnostic } from "./post-synth";
 import { moduleDir, getRuntime } from "../runtime-adapter";
 import { canonicalRuleId, type RuleMeta } from "../audit/catalog";
+import { lintSectionOf } from "./config-shape";
 import strictPreset from "./presets/strict.json" with { type: "json" };
 
 // chant #1117 — the upward config-discovery walk moved to a shared module
@@ -322,21 +323,11 @@ function loadConfigFile(configPath: string, visited: Set<string> = new Set()): L
     throw new Error(`Invalid config file ${configPath}: must be an object`);
   }
 
-  // Accept both shapes: lint fields at top level (legacy) OR nested under a
-  // "lint" key (matches chant.config.ts ChantConfig shape). When the JSON has
-  // both a top-level "rules"/"extends"/etc AND a "lint": {...}, prefer the
-  // nested one — that matches the explicit ChantConfig contract.
+  // Both shapes: a `lint` key (the shape the docs give, as `chant.config.ts`
+  // writes it) and lint keys at the top of the file (a lint fragment). A key
+  // set in both with different values is an error (`./config-shape.ts`).
   const rawObj = raw as Record<string, unknown>;
-  let config: LintConfig;
-  if (
-    rawObj.lint &&
-    typeof rawObj.lint === "object" &&
-    !Array.isArray(rawObj.lint)
-  ) {
-    config = rawObj.lint as LintConfig;
-  } else {
-    config = rawObj as LintConfig;
-  }
+  const config = (lintSectionOf(rawObj, configPath) ?? {}) as LintConfig;
 
   // Validate with Zod schema
   const parseResult = LintConfigSchema.safeParse(config);
@@ -398,6 +389,14 @@ function loadConfigFile(configPath: string, visited: Set<string> = new Set()): L
     mergedConfig.plugins = config.plugins;
   }
 
+  // `policies` and `presets` are the project's own, like `plugins`: not inherited.
+  if (config.policies) {
+    mergedConfig.policies = config.policies;
+  }
+  if (config.presets) {
+    mergedConfig.presets = config.presets;
+  }
+
   return mergedConfig;
 }
 
@@ -405,7 +404,8 @@ function loadConfigFile(configPath: string, visited: Set<string> = new Set()): L
  * Load lint configuration from a directory.
  *
  * Tries `chant.config.ts` first (extracts `lint` property from ChantConfig),
- * then falls back to `chant.config.json` (legacy LintConfig format).
+ * then falls back to `chant.config.json`: a `lint` key, or lint keys at the top
+ * of the file (./config-shape.ts).
  * Returns default configuration if neither exists.
  *
  * chant #1113 — the `chant.config.ts` branch executes project-authored code,
