@@ -39,7 +39,7 @@ Org-administration kinds (`group`, `serviceaccount`, `cloudaccount`, `auditctx`,
 
 ## What the checks are for
 
-Control Plane accepts several plausible-looking configurations and then quietly does nothing with them. The 22 CPL rules are weighted toward exactly those:
+Control Plane accepts several plausible-looking configurations and then quietly does nothing with them. The CPL rules are weighted toward exactly those:
 
 | | |
 |---|---|

@@ -52,7 +52,7 @@ function lineageLink(l: Lineage): string {
 /**
  * A rule's backing, as a two-column table: the authority that says the finding
  * matters, and the prior art that checked it first. A table rather than two
- * "Label: ..." lines so that 379 rules do not read as 379 repeated sentences.
+ * "Label: ..." lines so that the rules do not read as hundreds of repeated sentences.
  */
 function backingTable(m: RuleMeta): string {
   const rows: string[] = [];

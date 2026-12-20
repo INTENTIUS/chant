@@ -216,7 +216,7 @@ The upstream [`gitlab-org/ci-cd/github-actions-to-gitlab-ci`](https://gitlab.com
 | **Composite-shape recognition** | suggests in prose | `--use-composites` rewrites IR; emits `NodePipeline({...})` instead of raw jobs |
 | **Programmatic invocation** from CI scripts | requires an agent host | plain `chant migrate` CLI; also an MCP tool (`gitlab:migrate`) and companion skill |
 | **Extend the action mapping table** | edit the prompt, redeploy | typed `ActionMapping[]` registry; user-supplied mappings on roadmap (`--action-mapping <file>`) |
-| **Lint the generated YAML against chant's own rules** | not applicable | 23 WGL lint rules + 19 post-synth checks run on the output via `chant lint` |
+| **Lint the generated YAML against chant's own rules** | not applicable | the WGL lint rules and post-synth checks run on the output via `chant lint` |
 | **Quick translation in an agent context** with no install | ✅ ideal fit — paste workflow, get answer | requires `npm install --save-dev @intentius/chant` first |
 
 The skills are complementary: if you're inside an AI agent helping a user evaluate GitLab CI/CD from a GitHub Actions background, use the upstream skill; it's optimised for that conversation. If you're committing the translation to a repository or running it from CI, use chant migrate.

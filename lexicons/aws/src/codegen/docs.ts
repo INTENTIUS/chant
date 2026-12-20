@@ -112,10 +112,10 @@ export async function generateDocs(options?: { verbose?: boolean }): Promise<voi
     // moves to a separate "intrinsics-guide" page in docs/pages/ — content
     // unchanged, just no longer sharing a slug with generated data.
     // `rules` is NOT suppressed: the hand-written `lint-rules` page in docs/pages/
-    // explains 26 of the lexicon's 50 rules in depth, and the whole WAW032+
+    // explains some of the lexicon's rules in depth, and the whole WAW032+
     // hardening pass had no entry there at all (#1312). The generated table is
     // the complete, always-current list, so both ship: a hand-written overview
-    // beside a generated reference. Duplicating 24 descriptions into the prose
+    // beside a generated reference. Duplicating every description into the prose
     // page would just create a third copy to drift.
     suppressPages: ["pseudo-parameters"],
     examplesDir: join(pkgDir, "examples"),
