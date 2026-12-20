@@ -108,23 +108,27 @@ describe("RULE_CATALOG (aggregated: core static + lexicon-contributed, #687)", (
     expect(uncategorized, "core static rules missing an explicit RULE_CATEGORY entry").toEqual([]);
   });
 
-  test("an authority citation always means security", async () => {
+  test("an authority entry is well-formed: a name and an https URL", async () => {
     for (const [id, m] of Object.entries(await aggregate())) {
-      if (m.authority && m.authority.length > 0) {
-        expect(m.category, `${id} cites an authority, so it is security`).toBe("security");
+      for (const a of m.authority ?? []) {
+        expect(a.name.length, `${id} authority name`).toBeGreaterThan(0);
+        expect(a.url.startsWith("https://"), `${id} authority url ${a.url}`).toBe(true);
       }
     }
   });
 
-  test("authority citations only attach to merge-worthy entries", async () => {
-    for (const [id, m] of Object.entries(await aggregate())) {
-      if (m.authority && m.authority.length > 0) {
-        expect(m.tier, `${id} with authority is merge-worthy`).toBe("merge-worthy");
-        for (const a of m.authority) {
-          expect(a.name.length).toBeGreaterThan(0);
-          expect(a.url.startsWith("https://")).toBe(true);
-        }
-      }
+  test("a rule with an authority and no stated category is security", () => {
+    const m = auditRule("ZZZ002", "merge-worthy", "guidance", "t", "r", { authority: [{ name: "A", url: "https://example.invalid/a" }] });
+    expect(m.category).toBe("security");
+  });
+
+  test("a Terraform set rule keeps a stated non-security category beside its citation", async () => {
+    const catalog = await resolveAuditCatalog(["terraform"]);
+    for (const id of ["TF202", "TF310", "TF411"]) {
+      const m = catalog[id];
+      expect(m, `${id} present`).toBeDefined();
+      expect(m.authority?.length ?? 0, `${id} cites an authority`).toBeGreaterThan(0);
+      expect(m.category, `${id} is not forced to security`).not.toBe("security");
     }
   });
 
@@ -199,12 +203,12 @@ describe("RULE_CATALOG (aggregated: core static + lexicon-contributed, #687)", (
 });
 
 describe("auditRule (lexicon-facing catalog constructor, #687)", () => {
-  test("an authority citation forces category=security", () => {
+  test("an authority citation keeps a stated category", () => {
     const r = auditRule("WAW999", "merge-worthy", "guidance", "T", "fix", {
       authority: [{ name: "AWS", url: "https://x" }],
-      category: "best-practice", // overridden by the authority
+      category: "best-practice",
     });
-    expect(r.category).toBe("security");
+    expect(r.category).toBe("best-practice");
     expect(r.tier).toBe("merge-worthy");
     expect(r.yamlBased).toBe(true);
   });

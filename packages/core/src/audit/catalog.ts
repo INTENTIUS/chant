@@ -402,8 +402,9 @@ attachLineage(RULE_CATALOG, coreAuditLineage);
  * `LexiconPlugin.auditCatalog()` (#687), so a lexicon can declare its own rules'
  * metadata next to the rules. Unlike the internal `meta()` it takes `category`
  * explicitly (a lexicon owns its rules' categories) rather than reading core's
- * curated `RULE_CATEGORY` map: an authority citation still forces `security`,
- * otherwise the passed `category` (default `best-practice`) applies.
+ * curated `RULE_CATEGORY` map: a stated `category` is kept, with or without an
+ * authority citation. With none stated, an authority makes the rule `security`
+ * and anything else `best-practice`.
  */
 export function auditRule(
   id: string,
@@ -413,7 +414,8 @@ export function auditRule(
   remediation: string,
   opts?: { authority?: Authority[]; category?: Category; lineage?: Lineage[] },
 ): RuleMeta {
-  const category: Category = opts?.authority && opts.authority.length > 0 ? "security" : (opts?.category ?? "best-practice");
+  const cited = !!opts?.authority && opts.authority.length > 0;
+  const category: Category = opts?.category ?? (cited ? "security" : "best-practice");
   return {
     id,
     tier,
