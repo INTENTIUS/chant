@@ -633,10 +633,20 @@ evaluator in `packages/core/src/rule-description.ts`.
 | `faces` | One entry per format with the rule's id, level and message, and the resource types and attribute paths in that format. |
 
 Operators take Checkov's names, such as `equals`, `not_within` or
-`greater_than`, plus `truthy` and `falsy`. `all`, `any` and `not` combine
-them; `some`, `every` and `none` range over a nested list. A path is a dotted
-string, `{ list, attrs }` for a nested list, or `{ self: true, attrs }` when
-the resource itself is the subject.
+`greater_than`, plus `truthy` and `falsy`. Over lists: `contains_item` (an
+element equals the value), `intersects` and `not_intersects` (shares an element
+with the value), `subset` and `not_subset`. Over lengths: `length_greater_than`,
+`length_less_than_or_equal`, `number_of_words_equals` and
+`number_of_words_not_equals`. `all`, `any` and `not` combine them; `some`,
+`every` and `none` range over a nested list. A path is a dotted string,
+`{ list, attrs }` for a nested list, or `{ self: true, attrs }` when the
+resource itself is the subject.
+
+A message is a string or a function of `MessageArgs`. A string replaces
+`{name}`, `{index}` and, in a template format, `{type}` (the resource type
+judged). A function reads `value(attr)` and `present(attr)`, which is true
+when the attribute is set, to a value or to an expression the format does not
+evaluate.
 
 A value the check cannot read, such as a CloudFormation `Ref`, a
 `var.` reference or a plan value known only after apply, is unknown. The
@@ -648,6 +658,14 @@ operators use three-valued logic, so a known fact still settles the answer:
 | CloudFormation, ARM, Config Connector | `unknown: "pass"` skips the resource, `"fail"` reports it |
 | Terraform source | an `info` diagnostic, `Not determined: "<address>" <why>. <notDetermined>` |
 | Terraform plan | a finding at the rule's level: `error` denies, `warning` warns |
+
+Some unknown values are settled anyway. An expression the format knows is set
+(a CloudFormation intrinsic, a Terraform reference to a managed resource's
+attribute) satisfies `exists` and `is_not_empty` and fails `not_exists` and
+`is_empty`. The plan face reads the plan's `configuration` for this: a value
+known only after apply whose expression refers to one managed resource or data
+source is set; one from a variable, a local or several resources stays
+unknown.
 
 Each rule file stays a short module that keeps its literal `id` and
 `description` (the docs scanner reads them) and calls a builder:
@@ -661,9 +679,19 @@ Each rule file stays a short module that keeps its literal `id` and
 | Terraform plan | `terraformPlanRule(d, id)` in `lexicons/terraform/src/described/plan.ts` |
 
 A builder throws at load if the description has no face with that id, or if
-the face misses a path for an attribute a condition names. A Terraform
-attribute whose absence the parse cannot settle takes an `absent` entry on
-its shape; a `defaults` entry replaces an absence with the provider default.
+the face misses a path for an attribute a condition names. A shape can also
+carry:
+
+| Field | On | Does |
+|---|---|---|
+| `defaults` | any shape | Replaces an absent attribute with the format's default, for every operator. |
+| `expressionAsAbsent` | any shape | Reads the listed attributes' expressions as absent rather than unknown. |
+| `expressionContainersAsAbsent` | any shape | Reads an expression met on the way to an attribute (`properties` itself) as absent; the attribute's own expression stays unknown. |
+| `absent` | Terraform | Attributes whose absence the source face cannot settle: `Not determined` with the entry's `why`. |
+| `blocks` | Terraform | Attributes that are nested blocks. A plan writes a missing block as `[]`; the plan face reads `[]` there as absent. Elsewhere `[]` is a value. |
+| `computed` | Terraform | Optional, computed attributes. A plan shows an unset one as known only after apply; when the plan's `configuration` sets no expression for it, the plan face reads it as absent (then `defaults`). |
+| `referenceExcludes` | Terraform | Values a reference to another object cannot hold, per attribute (a service account `email` is never `default`). A reference then settles `equals`, `not_equals`, `within` and `not_within` against them. |
+
 `terraformSourceCheck` accepts an `absent` hook for an absence that needs
 the rest of the module to settle, as TF036 does with
 `aws_ebs_encryption_by_default`.
@@ -678,7 +706,11 @@ To move an existing rule:
    changed; keep it hand-written.
 
 To port it to Terraform, add a `terraform` face with `set: "<cloud>"` and a
-`catalog` entry, then:
+`catalog` entry. The face can add its own `when`, a gate over its attribute
+names joined to the description's, for a condition Terraform states more
+exactly (a read replica takes no backups of its own); the template faces keep
+theirs. `ports` lists chant rules the face ports that are not faces of the
+description, because they stay hand-written in their own format. Then:
 
 1. Take the next free id in the cloud's block: aws TF200–TF299, azure
    TF300–TF399, gcp TF400–TF499. TF048–TF099 are for hand-written Terraform
@@ -691,17 +723,35 @@ To port it to Terraform, add a `terraform` face with `set: "<cloud>"` and a
 4. Add `positive.tf`, `negative.tf` and `not-determined.tf` under
    `fixtures/TFNNN/`, `pass.json`, `fail.json` and `unknown.json` under
    `src/__fixtures__/plan-rules/TFNNN/`, and a row in
-   `lexicons/terraform/src/described/rule-sets.test.ts`.
+   `lexicons/terraform/src/described/rule-sets.test.ts` or the cloud's
+   `rule-sets.<cloud>.wave2.test.ts`.
 5. Add a `## TFNNN` section to `lexicons/terraform/docs/pages/lint-rules.mdx`
    and regenerate the audit rules page (`npx tsx --conditions=@intentius/chant-source
    scripts/generate-audit-rules-doc.ts`).
 
-The catalog entry, with a `chant` lineage credit to the ported rule, is built
+The catalog entry, with a `chant` lineage credit to each ported rule, is built
 from the face in `lexicons/terraform/src/lint/rule-sets.ts`. Set rules are kept
 out of `terraformAuditCatalog`, so `recommended` and `all` do not change. A
 project turns a set on with `lint.presets.terraform: "aws"` (recommended plus
 the set) or `"aws+gcp"`, and over a plan with
 `export * from "@intentius/chant-lexicon-terraform/plan-rules/aws"`.
+
+### A set rule without a description in its set
+
+A rule a description cannot state (a join over several resources, a policy
+held as JSON in a string) is written by hand. A rule whose template check is
+still hand-written can use a Terraform-only description, a `terraform` face
+with no `set`, in `lexicons/terraform/src/described/<cloud>.ts`. Either joins
+its set through a `SetRule` entry in
+`lexicons/terraform/src/lint/set-rules-<cloud>.ts`: `id`, `set`,
+`description`, `level`, the chant rules it `ports`, and its `catalog`.
+`rule-sets.ts` adds it to the set and builds its catalog entry and lineage
+from the entry. Steps 2 to 5 above still apply: a source check with
+`auditOptIn` and `ruleSet`, a plan policy exported from `plan-rules/<cloud>`
+under the same id, the six fixtures, and a docs section.
+`lexicons/terraform/src/described/rule-sets.test.ts` checks that each set is
+exactly its source checks and its plan exports, and that every set rule has
+its six fixtures.
 
 ## Target Count
 
