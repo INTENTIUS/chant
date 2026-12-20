@@ -1,0 +1,107 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "google_sql_database_instance.partly",
+      "mode": "managed",
+      "type": "google_sql_database_instance",
+      "name": "partly",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "orders",
+          "database_version": "POSTGRES_15",
+          "settings": [
+            {
+              "tier": "db-f1-micro",
+              "ip_configuration": [
+                {
+                  "ipv4_enabled": true,
+                  "authorized_networks": [
+                    {
+                      "name": "office",
+                      "value": "10.0.0.0/8",
+                      "expiration_time": ""
+                    },
+                    {
+                      "name": "input",
+                      "expiration_time": ""
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "after_unknown": {
+          "self_link": true,
+          "settings": [
+            {
+              "ip_configuration": [
+                {
+                  "authorized_networks": [
+                    {},
+                    {
+                      "value": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "google_sql_database_instance.whole",
+      "mode": "managed",
+      "type": "google_sql_database_instance",
+      "name": "whole",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "logs",
+          "database_version": "POSTGRES_15",
+          "settings": [
+            {
+              "tier": "db-f1-micro",
+              "ip_configuration": [
+                {
+                  "ipv4_enabled": true
+                }
+              ]
+            }
+          ]
+        },
+        "after_unknown": {
+          "self_link": true,
+          "settings": [
+            {
+              "ip_configuration": [
+                {
+                  "authorized_networks": true
+                }
+              ]
+            }
+          ]
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

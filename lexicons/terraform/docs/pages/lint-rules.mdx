@@ -2546,3 +2546,157 @@ module "eks" {
 
 From `fixtures/TF047/refused/main.tf`. `unknown-version` and `unknown-module`
 report at `info`; `clear` is quiet.
+
+## Rule sets
+
+The rules below are ports of the aws, azure and gcp lexicons' rules, each
+built from one rule description that also builds the original
+CloudFormation, ARM or Config Connector check. They are off by default. Turn
+a set on in `chant.config.ts`:
+
+```ts
+export default {
+  lint: { presets: { terraform: "aws" } }, // recommended plus the aws set; "aws+gcp" joins two
+};
+```
+
+`chant build`, `chant lint` and `chant audit` read the same setting. Over a
+plan, a policy file exports the set:
+
+```ts
+// policy/aws.ts
+export * from "@intentius/chant-lexicon-terraform/plan-rules/aws";
+```
+
+On source, a value that comes from a variable, a local or a module is
+reported `Not determined` at `info`. Over a plan, a value known only after
+apply fails at the rule's own level when it decides the answer.
+
+## TF200: an RDS instance is publicly accessible
+
+An `aws_db_instance` with `publicly_accessible = true`. Severity `error`, in
+the `aws` set. The port of WAW038.
+
+**Why it matters.** The instance gets a public address, so the database is
+reachable from the internet rather than only from inside the VPC.
+
+**The fix.** Remove the line (the provider default is `false`) and reach the
+database through the VPC.
+
+**Prior art.** chant's
+[`WAW038`](/chant/lint-rules/audit-rules/#waw038) (equivalent).
+
+```hcl
+resource "aws_db_instance" "public" {
+  identifier          = "orders-public"
+  engine              = "postgres"
+  instance_class      = "db.t3.micro"
+  allocated_storage   = 20
+  publicly_accessible = true
+}
+```
+
+## TF201: a symmetric KMS key does not rotate
+
+An `aws_kms_key` whose `customer_master_key_spec` is `SYMMETRIC_DEFAULT` (or
+unset) and whose `enable_key_rotation` is not `true`. Severity `warning`, in
+the `aws` set. The port of WAW043.
+
+**Why it matters.** Without rotation the same key material encrypts data for
+the key's whole life.
+
+**The fix.** Set `enable_key_rotation = true`. Asymmetric and HMAC keys are
+exempt: AWS does not rotate them.
+
+**Prior art.** chant's
+[`WAW043`](/chant/lint-rules/audit-rules/#waw043) (equivalent).
+
+```hcl
+resource "aws_kms_key" "unset" {
+  description = "app data"
+}
+```
+
+## TF300: a Key Vault has no purge protection
+
+An `azurerm_key_vault` whose `purge_protection_enabled` is not `true`.
+Severity `warning`, in the `azure` set. The port of AZR017.
+
+**Why it matters.** Without purge protection a deleted vault and its keys can
+be purged before the retention period ends.
+
+**The fix.** Set `purge_protection_enabled = true`. The provider default is
+`false`.
+
+**Prior art.** chant's
+[`AZR017`](/chant/lint-rules/audit-rules/#azr017) (equivalent).
+
+```hcl
+resource "azurerm_key_vault" "vault" {
+  name                = "orders-kv"
+  location            = "westeurope"
+  resource_group_name = "orders"
+  tenant_id           = "00000000-0000-0000-0000-000000000000"
+  sku_name            = "standard"
+}
+```
+
+## TF400: a KMS crypto key has no rotation period
+
+A `google_kms_crypto_key` with no `rotation_period`, or an empty one. Severity
+`warning`, in the `gcp` set. The port of WGC110.
+
+**Why it matters.** The key material is never rotated.
+
+**The fix.** Set `rotation_period`, such as `"7776000s"` (90 days).
+
+**Prior art.** chant's
+[`WGC110`](/chant/lint-rules/audit-rules/#wgc110) (equivalent).
+
+```hcl
+resource "google_kms_crypto_key" "unset" {
+  name     = "orders"
+  key_ring = "projects/p/locations/global/keyRings/r"
+}
+```
+
+## TF401: a Cloud SQL authorized network is 0.0.0.0/0
+
+A `google_sql_database_instance` with an
+`settings.ip_configuration.authorized_networks` entry whose `value` is
+`0.0.0.0/0`. One finding per open entry. Severity `warning`, in the `gcp` set.
+The port of WGC105.
+
+**Why it matters.** The instance accepts connections from the whole internet.
+
+**The fix.** Restrict the authorized networks to the sources that need them,
+or reach the instance through private IP or the Cloud SQL Auth Proxy.
+
+**Prior art.** chant's
+[`WGC105`](/chant/lint-rules/audit-rules/#wgc105) (equivalent).
+
+```hcl
+resource "google_sql_database_instance" "db" {
+  name             = "orders"
+  database_version = "POSTGRES_15"
+  region           = "europe-west1"
+
+  settings {
+    tier = "db-f1-micro"
+
+    ip_configuration {
+      ipv4_enabled = true
+
+      authorized_networks {
+        name  = "anyone"
+        value = "0.0.0.0/0"
+      }
+
+      authorized_networks {
+        name  = "office"
+        value = "10.0.0.0/8"
+      }
+    }
+  }
+}
+```

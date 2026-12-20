@@ -20,7 +20,9 @@
  * ```
  */
 
-import { deny, policy, warn, type PathStep, type PlanFinding, type ResourceChange } from "./plan-policy";
+import { ebsVolumeEncrypted } from "@intentius/chant/rule-description/aws";
+import { terraformPlanRule } from "./described/plan";
+import { deny, policy, type PathStep, type PlanFinding, type ResourceChange } from "./plan-policy";
 
 /** The ports TF030 treats as sensitive, with the name a message gives each. Same list as the source rule. */
 const SENSITIVE_PORTS: ReadonlyMap<number, string> = new Map([
@@ -188,22 +190,9 @@ function lengthOf(r: ResourceChange, name: string): number {
   return Math.max(Array.isArray(a) ? a.length : 0, Array.isArray(u) ? u.length : 0);
 }
 
-/** TF036 over a plan: an EBS volume that is not encrypted, or whose encryption is decided only at apply. */
-export const TF036 = policy("TF036", (plan) =>
-  plan.resources("aws_ebs_volume").map((r) => {
-    if (!r.isKnown("encrypted")) {
-      return warn(
-        `Not determined at plan time: ${r.address}: \`encrypted\` is known only after apply, so whether the volume is ` +
-          "encrypted depends on the Region's EBS encryption by default, or on its snapshot. Set `encrypted = true` to make the answer explicit.",
-        r,
-      );
-    }
-    if (r.after.encrypted === true) return null;
-    return warn(
-      `${r.address} plans \`encrypted = false\`. With the Region's EBS encryption by default off, the volume is unencrypted; ` +
-        "with it on, AWS encrypts the volume anyway and, because `encrypted` forces replacement, Terraform plans to replace it on every apply. " +
-        "Set `encrypted = true` (and `kms_key_id` for a customer managed key).",
-      r,
-    );
-  }),
-);
+/**
+ * TF036 over a plan: an EBS volume that is not encrypted, or whose encryption
+ * is decided only at apply. Built from the rule description
+ * `ebsVolumeEncrypted`, which also builds the source rule and WAW028.
+ */
+export const TF036 = terraformPlanRule(ebsVolumeEncrypted, "TF036");

@@ -1,0 +1,81 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_kms_key.rotating",
+      "mode": "managed",
+      "type": "aws_kms_key",
+      "name": "rotating",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "description": "k",
+          "customer_master_key_spec": "SYMMETRIC_DEFAULT",
+          "enable_key_rotation": true,
+          "key_usage": "ENCRYPT_DECRYPT"
+        },
+        "after_unknown": {
+          "arn": true,
+          "key_id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "aws_kms_key.signing",
+      "mode": "managed",
+      "type": "aws_kms_key",
+      "name": "signing",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "description": "k",
+          "customer_master_key_spec": "RSA_2048",
+          "enable_key_rotation": false,
+          "key_usage": "ENCRYPT_DECRYPT"
+        },
+        "after_unknown": {
+          "arn": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "aws_kms_key.settled",
+      "mode": "managed",
+      "type": "aws_kms_key",
+      "name": "settled",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "description": "k",
+          "enable_key_rotation": true
+        },
+        "after_unknown": {
+          "arn": true,
+          "customer_master_key_spec": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

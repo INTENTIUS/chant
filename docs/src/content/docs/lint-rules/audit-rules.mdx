@@ -3275,6 +3275,60 @@ Keep or add a `backend` block of type s3, gcs or azurerm with a literal bucket, 
 
 Run `choudoufu live-check` on the root to see each refused site, or pin a version whose examples are clear in the static tier of choudoufu's module table (https://intentius.io/choudoufu/aws/compatibility/#modules). Off by default; terragucci turns it on for its users.
 
+### TF200
+
+**RDS instance is publicly accessible** (merge-worthy · guidance)
+
+Set `publicly_accessible = false` (the default) and reach the database through the VPC.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW038`](https://intentius.io/chant/lint-rules/audit-rules/#waw038) (equivalent) |
+
+### TF201
+
+**Symmetric KMS key does not rotate** (merge-worthy · guidance)
+
+Set `enable_key_rotation = true` on a `SYMMETRIC_DEFAULT` key. Asymmetric and HMAC keys are exempt.
+
+| | |
+|---|---|
+| Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
+| Prior art | [chant `WAW043`](https://intentius.io/chant/lint-rules/audit-rules/#waw043) (equivalent) |
+
+### TF300
+
+**Key Vault purge protection not enabled** (report-only · guidance)
+
+Set `purge_protection_enabled = true` on the `azurerm_key_vault`. The provider default is `false`.
+
+| | |
+|---|---|
+| Prior art | [chant `AZR017`](https://intentius.io/chant/lint-rules/audit-rules/#azr017) (equivalent) |
+
+### TF400
+
+**KMS crypto key has no rotation period** (merge-worthy · guidance)
+
+Set `rotation_period` on the `google_kms_crypto_key`, such as `"7776000s"` (90 days).
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC110`](https://intentius.io/chant/lint-rules/audit-rules/#wgc110) (equivalent) |
+
+### TF401
+
+**Cloud SQL authorized network is 0.0.0.0/0** (merge-worthy · guidance)
+
+Restrict `settings.ip_configuration.authorized_networks` to known sources, or reach the instance through private IP or the Cloud SQL Auth Proxy.
+
+| | |
+|---|---|
+| Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
+| Prior art | [chant `WGC105`](https://intentius.io/chant/lint-rules/audit-rules/#wgc105) (equivalent) |
+
 ## Secrets & credentials (SEC)
 
 Lexicon-independent — scans the raw text of every scanned file for likely credentials, regardless of which audit lexicons are installed. Matched values are always redacted; see [suppressing false positives](/chant/cli/audit/#suppressing-a-secrets-finding).
@@ -3627,6 +3681,7 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 | [hadolint](https://github.com/hadolint/hadolint) | scanner | GPL-3.0 | 8 |
 | [trivy-checks](https://github.com/aquasecurity/trivy-checks) | scanner | MIT | 8 |
 | [TruffleHog](https://github.com/trufflesecurity/trufflehog) | scanner | AGPL-3.0 | 8 |
+| [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 5 |
 | [gixy-ng (maintained Gixy fork)](https://github.com/dvershinin/gixy) | scanner | MPL-2.0 | 5 |
 | [kubesec](https://kubesec.io/) | scanner | Apache-2.0 | 5 |
 | [HashiCorp reference Sentinel policies](https://github.com/hashicorp/terraform-sentinel-policies) | specification | MPL-2.0 | 5 |

@@ -1,0 +1,32 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_kms_key.rotation",
+      "mode": "managed",
+      "type": "aws_kms_key",
+      "name": "rotation",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "description": "k",
+          "customer_master_key_spec": "SYMMETRIC_DEFAULT"
+        },
+        "after_unknown": {
+          "arn": true,
+          "enable_key_rotation": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}
