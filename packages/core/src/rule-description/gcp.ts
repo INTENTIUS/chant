@@ -22,6 +22,10 @@ import { nodePoolCloudPlatformScope } from "./gcp/node-pool-cloud-platform-scope
 import { orgPolicyDefinesRules } from "./gcp/org-policy-defines-rules";
 import { orgPolicyNotEnforced } from "./gcp/org-policy-not-enforced";
 import { auditConfigCaptures } from "./gcp/audit-config-captures";
+import { publicIamMemberText } from "./gcp/public-iam-member-text";
+import { auditConfigPresent } from "./gcp/audit-config-present";
+import { serviceUsagePresent } from "./gcp/service-usage-present";
+import { servicePerimeterPresent } from "./gcp/service-perimeter-present";
 
 export {
   kmsCryptoKeyRotation,
@@ -42,6 +46,10 @@ export {
   orgPolicyDefinesRules,
   orgPolicyNotEnforced,
   auditConfigCaptures,
+  publicIamMemberText,
+  auditConfigPresent,
+  serviceUsagePresent,
+  servicePerimeterPresent,
 };
 
 export const gcpRules: readonly RuleDescription[] = [
@@ -63,4 +71,8 @@ export const gcpRules: readonly RuleDescription[] = [
   orgPolicyDefinesRules,
   orgPolicyNotEnforced,
   auditConfigCaptures,
+  publicIamMemberText,
+  auditConfigPresent,
+  serviceUsagePresent,
+  servicePerimeterPresent,
 ];

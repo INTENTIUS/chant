@@ -37,7 +37,7 @@ const HAND_WRITTEN: Record<string, { format: string[]; several: string[] }> = {
   },
   gcp: {
     format: ["WGC103", "WGC106", "WGC111", "WGC112", "WGC113", "WGC201", "WGC401", "WGC402", "WGC403"],
-    several: ["WGC102", "WGC301", "WGC302", "WGC303"],
+    several: [],
   },
 };
 
