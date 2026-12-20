@@ -267,13 +267,13 @@ describe("presets: recommended does not move, each set is recommended plus the s
     expect(sets.aws).toEqual(["TF200", "TF201", "TF202", "TF203", "TF204", "TF205", "TF206", "TF207", "TF208", "TF209"]);
   });
 
-  test("names joined with + are unioned, and an unknown part falls back to unfiltered", () => {
+  test("names joined with + are unioned, and an unknown part is an error that names it", () => {
     const both = resolvePresetIds(presets, "aws+gcp")!;
     expect(both.has("TF200")).toBe(true);
     expect(both.has("TF401")).toBe(true);
     expect(both.has("TF300")).toBe(false);
     expect(both.has("TF036")).toBe(true);
-    expect(resolvePresetIds(presets, "aws+nope")).toBeUndefined();
+    expect(() => resolvePresetIds(presets, "aws+nope")).toThrow(/unknown preset "nope"/);
   });
 });
 
