@@ -57,12 +57,14 @@ import { tf207 } from "./tf207";
 import { tf208 } from "./tf208";
 import { tf209 } from "./tf209";
 import { tf210 } from "./tf210";
+import { tf212 } from "./tf212";
 import { tf214 } from "./tf214";
 import { tf215 } from "./tf215";
 import { tf216 } from "./tf216";
 import { tf217 } from "./tf217";
 import { tf218 } from "./tf218";
 import { tf219 } from "./tf219";
+import { tf220 } from "./tf220";
 import { tf221 } from "./tf221";
 import { tf222 } from "./tf222";
 import { tf223 } from "./tf223";
@@ -140,12 +142,14 @@ export const postSynthChecks: PostSynthCheck[] = [
   tf208,
   tf209,
   tf210,
+  tf212,
   tf214,
   tf215,
   tf216,
   tf217,
   tf218,
   tf219,
+  tf220,
   tf221,
   tf222,
   tf223,

@@ -26,6 +26,21 @@ export const awsSetRules: readonly SetRule[] = [
     },
   },
   {
+    id: "TF212",
+    set: "aws",
+    description: "ECS container runs privileged",
+    level: "error",
+    ports: ["WAW047"],
+    catalog: {
+      tier: "merge-worthy",
+      category: "security",
+      title: "ECS container runs privileged",
+      remediation: "Remove `privileged = true` from the container definition and add only the Linux capabilities it needs.",
+      authority: [AWS_SEC],
+      relation: "equivalent",
+    },
+  },
+  {
     id: "TF214",
     set: "aws",
     description: "Cognito user pool client allows the implicit OAuth grant",
@@ -111,6 +126,20 @@ export const awsSetRules: readonly SetRule[] = [
       title: "Application Load Balancer does not write access logs",
       remediation: "Add `access_logs { bucket = ..., enabled = true }`; `enabled` defaults to `false`.",
       relation: "overlaps",
+    },
+  },
+  {
+    id: "TF220",
+    set: "aws",
+    description: "ECS container has no log configuration",
+    level: "warning",
+    ports: ["WAW048"],
+    catalog: {
+      tier: "report-only",
+      category: "best-practice",
+      title: "ECS container has no log configuration",
+      remediation: "Add a `logConfiguration` to the container definition, for example the `awslogs` driver with a log group.",
+      relation: "equivalent",
     },
   },
   {
