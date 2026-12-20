@@ -1,0 +1,70 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "azurerm_linux_virtual_machine.vm",
+      "mode": "managed",
+      "type": "azurerm_linux_virtual_machine",
+      "name": "vm",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "vm",
+          "size": "Standard_B2s",
+          "boot_diagnostics": [
+            {
+              "storage_account_uri": null
+            }
+          ]
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_virtual_machine.legacy",
+      "mode": "managed",
+      "type": "azurerm_virtual_machine",
+      "name": "legacy",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "legacy",
+          "vm_size": "Standard_B2s",
+          "storage_os_disk": [
+            {
+              "name": "os",
+              "managed_disk_type": "Premium_LRS"
+            }
+          ],
+          "boot_diagnostics": [
+            {
+              "enabled": true,
+              "storage_uri": "https://diagstore.blob.core.windows.net/"
+            }
+          ]
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

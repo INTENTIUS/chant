@@ -1,0 +1,74 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "azurerm_subscription_policy_assignment.assignment",
+      "mode": "managed",
+      "type": "azurerm_subscription_policy_assignment",
+      "name": "assignment",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "allowed-locations",
+          "policy_definition_id": "/providers/Microsoft.Authorization/policyDefinitions/e56962a6-4747-49cd-b67b-bf8b01975c4c",
+          "enforce": true
+        },
+        "after_unknown": {
+          "id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_resource_group_policy_assignment.default",
+      "mode": "managed",
+      "type": "azurerm_resource_group_policy_assignment",
+      "name": "default",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "allowed-locations",
+          "policy_definition_id": "/providers/Microsoft.Authorization/policyDefinitions/e56962a6-4747-49cd-b67b-bf8b01975c4c"
+        },
+        "after_unknown": {
+          "id": true,
+          "enforce": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "azurerm_resource_group_policy_assignment.default",
+          "mode": "managed",
+          "type": "azurerm_resource_group_policy_assignment",
+          "name": "default",
+          "provider_config_key": "azurerm",
+          "expressions": {
+            "name": {
+              "constant_value": "allowed-locations"
+            }
+          },
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

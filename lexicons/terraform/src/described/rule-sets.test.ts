@@ -332,6 +332,6 @@ describe("a policy file re-exports the sets and runs them in the sandbox", () =>
     expect(result.stderr).toBe("");
     expect(result.exitCode).toBe(0);
     expect(result.verdict?.denials.map((d) => `${d.rule} ${d.resource}`)).toEqual(["TF200 aws_db_instance.public"]);
-    expect(result.verdict?.warnings.map((d) => `${d.rule} ${d.resource}`)).toEqual(["TF401 google_sql_database_instance.db", "TF404 google_sql_database_instance.db"]);
+    expect(result.verdict?.warnings.map((d) => `${d.rule} ${d.resource}`)).toEqual(["TF401 google_sql_database_instance.db", "TF404 google_sql_database_instance.db", "TF408 google_sql_database_instance.db"]);
   }, 60_000);
 });

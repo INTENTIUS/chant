@@ -16,6 +16,10 @@ import {
   webAppHttpsOnly,
   webAppIdentity,
   webAppMinTls,
+  policyAssignmentEnforce,
+  sqlDatabaseTde,
+  vmUnmanagedOsDisk,
+  vmBootDiagnosticsTf,
 } from "@intentius/chant/rule-description/azure";
 import { terraformPlanRule } from "../described/plan";
 
@@ -27,3 +31,7 @@ export const TF304 = terraformPlanRule(webAppMinTls, "TF304");
 export const TF305 = terraformPlanRule(aksRbac, "TF305");
 export const TF306 = terraformPlanRule(aksNetworkPolicy, "TF306");
 export const TF307 = terraformPlanRule(containerRegistryAdmin, "TF307");
+export const TF308 = terraformPlanRule(policyAssignmentEnforce, "TF308");
+export const TF309 = terraformPlanRule(sqlDatabaseTde, "TF309");
+export const TF310 = terraformPlanRule(vmUnmanagedOsDisk, "TF310");
+export const TF311 = terraformPlanRule(vmBootDiagnosticsTf, "TF311");
