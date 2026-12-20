@@ -212,7 +212,7 @@ export interface TerraformCatalog {
   category: "security" | "correctness" | "best-practice" | "efficiency";
   title: string;
   remediation: string;
-  /** Sources that back the rule. The audit catalog shows them only on a `merge-worthy` `security` rule. */
+  /** Sources that back the rule. The audit catalog shows them whatever the rule's category and tier. */
   authority?: Array<{ name: string; url: string }>;
   /** How this rule relates to the rule it ports, for the lineage credit. */
   relation: "equivalent" | "overlaps" | "extends";
