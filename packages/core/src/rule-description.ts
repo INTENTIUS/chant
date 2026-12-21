@@ -106,10 +106,12 @@ export type ValueType = "string" | "number" | "boolean" | "null" | "list" | "map
  * the enclosing subject inside a relation). `some`, `every` and `none` read a
  * logical list attribute, a nested list or a relation, and evaluate `where`
  * over each element, whose own attribute names are the list's element names;
- * without `where` every element counts.
+ * without `where` every element counts. `count` compares the number of
+ * elements where `where` holds (every element without it) with `value` by `op`.
  */
 export type Condition =
   | { attr: string; op: Op; value?: unknown; to?: string }
+  | { count: string; where?: Condition; op: Op; value: unknown }
   | { all: Condition[] }
   | { any: Condition[] }
   | { not: Condition }
@@ -156,7 +158,8 @@ export interface SelfList {
  * - `refersTo`: the subject's attribute refers to the resource. With `unique`,
  *   only when it refers to that one name and no other.
  * - `refersFrom`: the resource's attribute refers to the subject; `"*"` is
- *   anywhere in the resource.
+ *   anywhere in the resource. A list of attributes reads the first one that is
+ *   set. With `unique`, only when it refers to the subject and no other name.
  * - `child`: the resource is an ARM child of the subject: its name is the
  *   subject's name, `/`, and more.
  * - `sameValue`: the subject's attribute and the resource's attribute are both
@@ -164,7 +167,7 @@ export interface SelfList {
  */
 export type Relation =
   | { refersTo: string; unique?: boolean }
-  | { refersFrom: string }
+  | { refersFrom: string | string[]; unique?: boolean }
   | { child: true }
   | { sameValue: [subjectAttr: string, relatedAttr: string] };
 
@@ -174,12 +177,19 @@ export type Relation =
  * outputs section as one entry of type `output`), less `exceptTypes`, related
  * by `by` (any of a list; every such resource when omitted), in document
  * order. An element reads its own `attrs`, and what it does not name from the
- * subject. Template faces only.
+ * subject. The subject is never its own relation, except by `refersTo`, where
+ * its own attribute names it. Template faces only.
+ *
+ * With `through`, the resources are reached from each resource of another
+ * relation of the subject, by `by: { refersTo }` read on that resource: in
+ * path order (that relation's order, then the order its attribute names
+ * them), each resource once.
  */
 export interface RelatedList {
   related: string[] | "*";
   exceptTypes?: string[];
   by?: Relation | Relation[];
+  through?: string;
   attrs: AttrMap;
   /** Paths read from the whole document (a manifest's `kind`, a resource's `Type`), not the format's usual root. */
   document?: boolean;
@@ -197,7 +207,19 @@ export interface LinesList {
   attrs: AttrMap;
 }
 
-export type AttrMap = Record<string, Path | ListPath | SelfList | RelatedList | LinesList>;
+/**
+ * The names an attribute refers to, as a list: of the subject, or `of` each
+ * resource of a relation. Each name once, in the order met, whether or not a
+ * resource has it (a CloudFormation parameter, a name nothing declares). An
+ * element's empty path is the name. Template faces only.
+ */
+export interface ReferencesList {
+  references: string;
+  of?: string;
+  attrs: AttrMap;
+}
+
+export type AttrMap = Record<string, Path | ListPath | SelfList | RelatedList | LinesList | ReferencesList>;
 
 /** How one resource type of a format holds the description's attributes. */
 export interface Shape {
@@ -242,6 +264,8 @@ export interface MessageArgs {
   present?(attr: string): boolean;
   /** The resources of a relation ({@link RelatedList}), in document order: each one's name, type and attribute values. Template faces only. */
   related?(list: string): Array<{ name: string; type: string; value(attr: string): unknown }>;
+  /** The related resource an `each` over a relation judges: its name and type. */
+  item?: { name: string; type: string };
 }
 
 interface FaceBase {
@@ -265,6 +289,16 @@ export interface TemplateFace extends FaceBase {
   output?: AttrMap;
   /** A template for the finding's entity, as a message's (`line:{index}`). Default: the resource's name; an output subject names none. */
   entity?: string;
+  /**
+   * Findings follow the order in which the resources of this relation (a
+   * `refersFrom` relation of the subject) name their subjects: the first such
+   * resource in document order, then the subject's place among the names its
+   * attribute refers to. A subject no resource names comes after, in document
+   * order. Set it on the description and on each part alike.
+   */
+  order?: string;
+  /** Read on the description's face: all findings of the description in an output, then all of each part in turn, rather than resource by resource. */
+  grouped?: boolean;
   /**
    * What an unknown verdict means. `"pass"`: no finding (an intrinsic is
    * skipped). `"fail"`: the same finding as a proved failure (an expression is
@@ -446,8 +480,10 @@ export interface Scope {
   list(attr: string): ListRead;
   /** Whether this scope names the attribute; a nested `each` reads the rest from the enclosing element. */
   has?(attr: string): boolean;
-  /** A related resource's name and type, for a message ({@link MessageArgs.related}). */
-  meta?: { name: string; type: string };
+  /** A related resource's name, type and place in the output, for a message ({@link MessageArgs.related}) and {@link TemplateFace.order}. */
+  meta?: { name: string; type: string; position?: number };
+  /** An attribute's value as written, expressions included, for a relation read on this scope. */
+  raw?(attr: string): unknown;
 }
 
 export type Truth = { state: "true" } | { state: "false" } | { state: "unknown"; why: string[]; tail?: string };
@@ -702,6 +738,7 @@ export function evaluate(cond: Condition, scope: Scope): Truth {
     if ("every" in cond) return both(each);
     return negate(either(each));
   }
+  if ("count" in cond) return countOf(cond, scope);
   const read = scope.read(cond.attr);
   if (read.kind === "unknown") {
     if (cond.op === "exists" && read.present) return TRUE;
@@ -723,6 +760,20 @@ export function evaluate(cond: Condition, scope: Scope): Truth {
     expected = other.kind === "value" ? other.value : undefined;
   }
   return applyOp(cond.op, read.kind === "value" ? read.value : undefined, expected) ? TRUE : FALSE;
+}
+
+/** A `count`: settled when every number the unknown elements allow gives the same answer. */
+function countOf(cond: { count: string; where?: Condition; op: Op; value: unknown }, scope: Scope): Truth {
+  const listed = scope.list(cond.count);
+  if (listed.kind === "unknown") return unknown([listed.why], listed.tail);
+  const where = cond.where;
+  const each = listed.elements.map((e) => (where ? evaluate(where, e) : TRUE));
+  const known = each.filter((t) => t.state === "true").length;
+  const open = each.filter((t) => t.state === "unknown");
+  const answers = new Set<boolean>();
+  for (let n = known; n <= known + open.length; n++) answers.add(applyOp(cond.op, n, cond.value));
+  if (answers.size === 1) return answers.has(true) ? TRUE : FALSE;
+  return unknown(open.flatMap((t) => (t.state === "unknown" ? t.why : [])), firstTail(open));
 }
 
 /** What one subject comes to. */
@@ -777,6 +828,7 @@ function enclosed(inner: Scope, outer: Scope): Scope {
     read: (attr) => at(attr).read(attr),
     list: (attr) => at(attr).list(attr),
     has: (attr) => inner.has?.(attr) !== false || outer.has?.(attr) === true,
+    raw: (attr) => at(attr).raw?.(attr),
     ...(inner.meta ? { meta: inner.meta } : {}),
   };
 }
@@ -876,6 +928,9 @@ export function jsonScope(
     has(attr) {
       return attr in shape.attrs;
     },
+    raw(attr) {
+      return rawPath(root, pathOf(shape.attrs, attr));
+    },
     read(attr) {
       const where = shape.attrs[attr];
       if (where === undefined) throw new Error(`rule description: no path for attribute "${attr}" on this shape`);
@@ -888,6 +943,7 @@ export function jsonScope(
       const where = shape.attrs[attr];
       if (where === undefined || typeof where === "string") throw new Error(`rule description: "${attr}" is not a list attribute on this shape`);
       if ("related" in where) return { kind: "elements", elements: related(where) };
+      if ("references" in where) return { kind: "elements", elements: references(where) };
       if ("lines" in where) {
         if (rel?.output.text === undefined) throw new Error(`rule description: "${attr}" lists lines, which only an output subject has`);
         return { kind: "elements", elements: rel.output.text.split("\n").map((line) => jsonScope(line, { attrs: where.attrs }, () => false)) };
@@ -909,33 +965,76 @@ export function jsonScope(
     const by = where.by === undefined ? [] : Array.isArray(where.by) ? where.by : [where.by];
     const mine = (attr: string) => rawPath(root, pathOf(shape.attrs, attr));
     const out: Scope[] = [];
-    for (const res of rel.output.resources) {
-      if (res === rel.subject) continue;
-      if (where.related !== "*" && !where.related.includes(res.type)) continue;
-      if (where.exceptTypes?.includes(res.type)) continue;
+    const element = (res: TemplateResource, position: number): Scope => {
+      const scope = jsonScope(
+        where.document ? (res.document ?? res.root) : res.root,
+        { attrs: where.attrs, expressionAsAbsent: where.expressionAsAbsent, expressionContainersAsAbsent: where.expressionContainersAsAbsent },
+        where.literal ? () => false : isExpression,
+        { ...rel, subject: res },
+      );
+      return { ...enclosed(scope, self), meta: { name: res.name, type: res.type, position } };
+    };
+    // The subject is no relation of its own, except where its own attribute names it.
+    const selfToo = by.length > 0 && where.through === undefined && by.every((r) => "refersTo" in r);
+    const typed = (res: TemplateResource) =>
+      (selfToo || res !== rel.subject) && (where.related === "*" || where.related.includes(res.type)) && !where.exceptTypes?.includes(res.type);
+    if (where.through !== undefined) {
+      const r = by[0];
+      if (!r || !("refersTo" in r)) throw new Error("rule description: a relation through another relates by refersTo");
+      const seen = new Set<TemplateResource>();
+      const via = self.list(where.through);
+      if (via.kind === "unknown") return out;
+      for (const hop of via.elements) {
+        const names = namesIn(rel.reader, hop.raw?.(r.refersTo));
+        if (r.unique && names.length !== 1) continue;
+        for (const name of names) {
+          rel.output.resources.forEach((res, position) => {
+            if (res.name !== name || res.type === OUTPUTS_TYPE || seen.has(res) || !typed(res)) return;
+            seen.add(res);
+            out.push(element(res, position));
+          });
+        }
+      }
+      return out;
+    }
+    rel.output.resources.forEach((res, position) => {
+      if (!typed(res)) return;
       const doc = res.document ?? res.root;
       const theirRoot = where.document ? doc : res.root;
       const theirs = (attr: string) => (attr === "*" ? doc : rawPath(theirRoot, pathOf(where.attrs, attr)));
+      const firstSet = (attrs: string | string[]) => {
+        for (const a of typeof attrs === "string" ? [attrs] : attrs) {
+          const v = theirs(a);
+          if (v !== undefined) return v;
+        }
+        return undefined;
+      };
       const holds = (r: Relation): boolean => {
         if (res.type === OUTPUTS_TYPE && !("sameValue" in r) && !("refersFrom" in r)) return false;
         if ("refersTo" in r) return rel.reader.refersTo(mine(r.refersTo), res, r.unique === true);
-        if ("refersFrom" in r) return rel.subject !== undefined && rel.reader.refersTo(theirs(r.refersFrom), rel.subject, false);
+        if ("refersFrom" in r) return rel.subject !== undefined && rel.reader.refersTo(firstSet(r.refersFrom), rel.subject, r.unique === true);
         if ("child" in r) return rel.subject !== undefined && rel.reader.child(res, rel.subject);
         const [a, b] = r.sameValue;
         const x = mine(a);
         const y = theirs(b);
         return x !== undefined && y !== undefined && deepEqual(x, y);
       };
-      if (by.length > 0 && !by.some(holds)) continue;
-      const scope = jsonScope(
-        theirRoot,
-        { attrs: where.attrs, expressionAsAbsent: where.expressionAsAbsent, expressionContainersAsAbsent: where.expressionContainersAsAbsent },
-        where.literal ? () => false : isExpression,
-        { ...rel, subject: res },
-      );
-      out.push({ ...enclosed(scope, self), meta: { name: res.name, type: res.type } });
-    }
+      if (by.length > 0 && !by.some(holds)) return;
+      out.push(element(res, position));
+    });
     return out;
+  };
+  /** The names an attribute refers to, each once, in the order met. */
+  const references = (where: ReferencesList): Scope[] => {
+    if (!rel) throw new Error("rule description: references are read only by a template face");
+    const values: unknown[] = [];
+    if (where.of === undefined) values.push(rawPath(root, pathOf(shape.attrs, where.references)));
+    else {
+      const of = self.list(where.of);
+      if (of.kind === "elements") for (const e of of.elements) values.push(e.raw?.(where.references));
+    }
+    const names = [...new Set(values.flatMap((v) => namesIn(rel.reader, v)))];
+    return names.map((name) => ({ ...jsonScope(name, { attrs: where.attrs }, () => false), meta: { name, type: "" } }));
   };
   return self;
 }
@@ -996,6 +1095,8 @@ export interface TemplateReader {
   refersTo(value: unknown, target: TemplateResource, unique: boolean): boolean;
   /** Whether `resource` is a child of `parent` (ARM). */
   child(resource: TemplateResource, parent: TemplateResource): boolean;
+  /** The names `value` refers to, each once, in the order met ({@link ReferencesList}, `through`, {@link TemplateFace.order}). A format without it reads none of those. */
+  references?(value: unknown): string[];
 }
 
 /** A finding a template face produces, before the lexicon names itself on it. */
@@ -1007,7 +1108,7 @@ export interface TemplateFinding {
   entity?: string;
 }
 
-const NO_REFERENCES = (): boolean => {
+const NO_REFERENCES = (): never => {
   throw new Error("rule description: this format does not resolve references");
 };
 
@@ -1029,24 +1130,61 @@ export function runTemplateFace(
  * Run a template face over each output in turn: its resources in document
  * order, each judged by the description and then by each part, then the
  * output itself by each rule that judges outputs ({@link TemplateFace.output}).
+ * {@link TemplateFace.grouped} and {@link TemplateFace.order} then reorder an
+ * output's findings, keeping that order among equals.
  */
 export function runTemplateOutputs(d: RuleDescription, face: TemplateFace, outputs: Iterable<TemplateOutput>, reader: TemplateReader): TemplateFinding[] {
   const out: TemplateFinding[] = [];
   const rules = [{ d, face }, ...(d.parts ?? []).map((p) => ({ d: p, face: partFace(p, face.id) }))];
   const byType = rules.map((r) => new Map(r.face.resources.map((s) => [s.type, s])));
   for (const output of outputs) {
-    for (const res of output.resources) {
-      if (res.subject === false) continue;
+    const found: Array<{ f: TemplateFinding; key: number[] }> = [];
+    output.resources.forEach((res, position) => {
+      if (res.subject === false) return;
       rules.forEach((r, i) => {
         const shape = byType[i]!.get(res.type);
-        if (shape) out.push(...judgeResource(r.d, r.face, shape, res, reader, output));
+        if (!shape) return;
+        const scope = jsonScope(res.root, shape, reader.isExpression, { output, subject: res, reader });
+        const order = r.face.order === undefined ? [] : orderKey(scope, shape, r.face.order, res, position, reader);
+        for (const f of judgeSubjects(r.d, r.face, scope, res.name, res.type, false)) found.push({ f, key: [face.grouped ? i : 0, ...order] });
       });
-    }
-    for (const r of rules) {
-      if (r.face.output) out.push(...judgeOutput(r.d, r.face, r.face.output, reader, output));
-    }
+    });
+    rules.forEach((r, i) => {
+      if (!r.face.output) return;
+      for (const f of judgeOutput(r.d, r.face, r.face.output, reader, output)) found.push({ f, key: [face.grouped ? i : 0] });
+    });
+    found.sort((a, b) => compareKeys(a.key, b.key));
+    out.push(...found.map((x) => x.f));
   }
   return out;
+}
+
+/** Where a subject's findings go under {@link TemplateFace.order}: the first resource of the relation that names it, then its place among that resource's names. */
+function orderKey(scope: Scope, shape: Shape, relation: string, res: TemplateResource, position: number, reader: TemplateReader): number[] {
+  const where = shape.attrs[relation];
+  const by = typeof where === "object" && "related" in where && !Array.isArray(where.by) ? where.by : undefined;
+  if (!by || !("refersFrom" in by)) throw new Error(`rule description: order names "${relation}", which is not a refersFrom relation`);
+  const listed = scope.list(relation);
+  const first = listed.kind === "elements" ? listed.elements[0] : undefined;
+  if (!first) return [Infinity, position];
+  const attrs = typeof by.refersFrom === "string" ? [by.refersFrom] : by.refersFrom;
+  const value = attrs.map((a) => (a === "*" ? undefined : first.raw?.(a))).find((v) => v !== undefined);
+  const at = namesIn(reader, value).indexOf(res.name);
+  return [first.meta?.position ?? Infinity, at < 0 ? Infinity : at];
+}
+
+function namesIn(reader: TemplateReader, value: unknown): string[] {
+  if (!reader.references) throw new Error("rule description: this format does not list the names a value refers to");
+  return reader.references(value);
+}
+
+function compareKeys(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
 }
 
 /** A part's template face for the rule id `id`. */
@@ -1054,11 +1192,6 @@ function partFace(p: RuleDescription, id: string): TemplateFace {
   const face = (["cloudformation", "arm", "kcc"] as const).map((f) => p.faces[f]).find((f) => f?.id === id);
   if (!face) throw new Error(`rule description ${p.key}: a part has no template face ${id}`);
   return face;
-}
-
-function judgeResource(d: RuleDescription, face: TemplateFace, shape: Shape, res: TemplateResource, reader: TemplateReader, output: TemplateOutput): TemplateFinding[] {
-  const scope = jsonScope(res.root, shape, reader.isExpression, { output, subject: res, reader });
-  return judgeSubjects(d, face, scope, res.name, res.type, false);
 }
 
 function judgeOutput(d: RuleDescription, face: TemplateFace, attrs: AttrMap, reader: TemplateReader, output: TemplateOutput): TemplateFinding[] {
@@ -1085,6 +1218,7 @@ function judgeSubjects(d: RuleDescription, face: TemplateFace, scope: Scope, nam
 function templateFinding(face: TemplateFace, name: string, scope: Scope, index: number | undefined, type: string | undefined, isOutput: boolean): TemplateFinding {
   const level = face.levels?.find((l) => evaluate(l.when, scope).state === "true")?.level ?? face.level;
   const args = messageArgs(name, scope, index, type);
+  if (scope.meta) args.item = { name: scope.meta.name, type: scope.meta.type };
   const entity = face.entity !== undefined ? renderMessage(face.entity, args) : isOutput ? undefined : name;
   return { checkId: face.id, severity: level, message: renderMessage(face.message, args), ...(entity !== undefined ? { entity } : {}) };
 }
@@ -1121,7 +1255,8 @@ function names(c: Condition, out: Set<string>, lists: Set<string>): void {
   else if ("not" in c) names(c.not, out, lists);
   else if ("some" in c || "every" in c || "none" in c) {
     lists.add("some" in c ? c.some : "every" in c ? c.every : c.none);
-  } else {
+  } else if ("count" in c) lists.add(c.count);
+  else {
     out.add(c.attr);
     if (c.to !== undefined) out.add(c.to);
   }
@@ -1132,13 +1267,13 @@ function comparesAttrs(c: Condition): boolean {
   if ("all" in c) return c.all.some(comparesAttrs);
   if ("any" in c) return c.any.some(comparesAttrs);
   if ("not" in c) return comparesAttrs(c.not);
-  if ("some" in c || "every" in c || "none" in c) return c.where !== undefined && comparesAttrs(c.where);
+  if ("some" in c || "every" in c || "none" in c || "count" in c) return c.where !== undefined && comparesAttrs(c.where);
   return c.to !== undefined;
 }
 
 /** Whether an attribute map holds a relation or lines, at any depth. */
 function relates(attrs: AttrMap): boolean {
-  return Object.values(attrs).some((p) => typeof p !== "string" && ("related" in p || "lines" in p || relates(p.attrs)));
+  return Object.values(attrs).some((p) => typeof p !== "string" && ("related" in p || "lines" in p || "references" in p || relates(p.attrs)));
 }
 
 /** Whether a description states relations: an output subject, a relation or lines, or an attribute compared with another. */
@@ -1162,6 +1297,17 @@ function validateRelations(d: RuleDescription, format: string, type: string, att
       if (!isOutput) throw new Error(`${where} lists lines, which only an output subject has`);
       continue;
     }
+    const relation = (n: string) => {
+      const r = attrs[n];
+      if (typeof r !== "object" || !("related" in r)) throw new Error(`${where} reads "${n}", which is not a relation`);
+      return r;
+    };
+    if ("references" in p) {
+      const on = p.of === undefined ? attrs : relation(p.of).attrs;
+      if (typeof on[p.references] !== "string") throw new Error(`${where} lists the references of "${p.references}", which has no path`);
+      if (isOutput && p.of === undefined) throw new Error(`${where} lists references of an output, which has no attributes`);
+      continue;
+    }
     if (!("related" in p)) continue;
     const by = p.by === undefined ? [] : Array.isArray(p.by) ? p.by : [p.by];
     if (isOutput && by.length > 0) throw new Error(`${where} relates resources to an output, which has no attributes to refer by`);
@@ -1171,10 +1317,20 @@ function validateRelations(d: RuleDescription, format: string, type: string, att
     const theirs = (a: string) => {
       if (typeof p.attrs[a] !== "string") throw new Error(`${where} relates by "${a}", which has no path on the related resource`);
     };
+    if (p.through !== undefined) {
+      const hop = relation(p.through);
+      const r = by[0];
+      if (by.length !== 1 || !r || !("refersTo" in r)) throw new Error(`${where} reaches through "${p.through}" by one refersTo`);
+      if (typeof hop.attrs[r.refersTo] !== "string") throw new Error(`${where} relates by "${r.refersTo}", which has no path on "${p.through}"`);
+      validateRelations(d, format, type, p.attrs, false);
+      continue;
+    }
     for (const r of by) {
       if ("refersTo" in r) mine(r.refersTo);
       else if ("refersFrom" in r) {
-        if (r.refersFrom !== "*") theirs(r.refersFrom);
+        const from = typeof r.refersFrom === "string" ? [r.refersFrom] : r.refersFrom;
+        if (from.length === 0 || (from.includes("*") && from.length > 1)) throw new Error(`${where} refers from "*" alone or from named attributes`);
+        for (const a of from) if (a !== "*") theirs(a);
       } else if ("sameValue" in r) {
         mine(r.sameValue[0]);
         theirs(r.sameValue[1]);
@@ -1219,6 +1375,12 @@ export function validate(d: RuleDescription): void {
     const shapes = output ? [{ type: "output", attrs: output }] : face.resources;
     for (const shape of shapes) {
       if (!own) validateRelations(d, format, shape.type, shape.attrs, output !== undefined);
+      const order = own ? undefined : (face as TemplateFace).order;
+      if (order !== undefined) {
+        const r = shape.attrs[order];
+        const ok = typeof r === "object" && "related" in r && r.by !== undefined && !Array.isArray(r.by) && "refersFrom" in r.by;
+        if (!ok || output) throw new Error(`rule description ${d.key}: ${format} ${shape.type} orders by "${order}", which is not a refersFrom relation of a resource`);
+      }
       let where: AttrMap = shape.attrs;
       for (const name of d.each === undefined ? [] : typeof d.each === "string" ? [d.each] : d.each) {
         const top = where[name];
