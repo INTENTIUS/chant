@@ -1,9 +1,9 @@
 /**
- * AZR029: Managed disk missing encryption
+ * AZR029: Managed disk not encrypted with a customer-managed key
  *
- * Warns when a managed disk resource does not have encryption
- * configured. Encryption at rest protects data on managed disks
- * against unauthorized access.
+ * Reports a managed disk whose encryption.type does not name a customer-managed
+ * key, or that names no disk encryption set. Report-only: platform-key
+ * encryption is valid.
  * The condition is the rule description `managedDiskEncryption` (packages/core/src/rule-description/
  * azure/managed-disk-encryption.ts), which also builds the Terraform rule of the azure set where there is one.
  */
@@ -14,6 +14,6 @@ import { armCheck } from "../described";
 
 export const azr029: PostSynthCheck = {
   id: "AZR029",
-  description: "Managed disk missing encryption — enable encryption to protect data at rest",
+  description: "Managed disk not encrypted with a customer-managed key — set encryption.type and diskEncryptionSetId",
   check: armCheck(managedDiskEncryption, "AZR029"),
 };

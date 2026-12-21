@@ -85,7 +85,7 @@ Shows a color-coded diff of what Azure will create, modify, or delete. Always ru
 | `chant build` (post-synth) | AZR026 | AKS missing network policy | Before deploy |
 | `chant build` (post-synth) | AZR027 | Container registry admin account enabled | Before deploy |
 | `chant build` (post-synth) | AZR028 | Network interface with no NSG on it or its subnet | Before deploy |
-| `chant build` (post-synth) | AZR029 | Disk missing encryption | Before deploy |
+| `chant build` (post-synth) | AZR029 | Managed disk without a customer-managed key | Before deploy |
 | `az deployment group validate` | — | Quota limits, naming conflicts, API version issues, invalid field values | Before deploy |
 | `az deployment group what-if` | — | Create/modify/delete preview of all resource changes | Before deploy |
 

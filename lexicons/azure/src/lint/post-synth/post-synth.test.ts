@@ -1075,9 +1075,9 @@ describe("AZR028: Network Interface Missing NSG", () => {
   });
 });
 
-// --- AZR029: Disk Missing Encryption ---
+// --- AZR029: Disk without a customer-managed key ---
 
-describe("AZR029: Disk Missing Encryption", () => {
+describe("AZR029: Disk without a customer-managed key", () => {
   test("warns when disk has no encryption", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
@@ -1102,7 +1102,7 @@ describe("AZR029: Disk Missing Encryption", () => {
     expect(diags[0].message).toContain("encryption");
   });
 
-  test("no diagnostic when encryption configured", () => {
+  test("no diagnostic when a customer key and a disk encryption set are configured", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -1115,7 +1115,7 @@ describe("AZR029: Disk Missing Encryption", () => {
           properties: {
             creationData: { createOption: "Empty" },
             diskSizeGB: 128,
-            encryption: { type: "EncryptionAtRestWithPlatformKey" },
+            encryption: { type: "EncryptionAtRestWithCustomerKey", diskEncryptionSetId: "[resourceId('Microsoft.Compute/diskEncryptionSets', 'des')]" },
           },
         },
       ],

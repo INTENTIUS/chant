@@ -4088,7 +4088,7 @@ the condition or it cannot be judged from one root:
 |---|---|
 | [`AZR015`](/chant/lint-rules/audit-rules/#azr015) | azurerm has no setting that turns storage encryption off; Azure always encrypts storage accounts. |
 | [`AZR016`](/chant/lint-rules/audit-rules/#azr016) | azurerm has no soft-delete switch; Azure always turns soft delete on for Key Vault. |
-| [`AZR029`](/chant/lint-rules/audit-rules/#azr029) | azurerm has no setting that turns managed disk encryption off; Azure always encrypts managed disks. |
+| [`AZR029`](/chant/lint-rules/audit-rules/#azr029) | AZR029 reads the ARM `encryption` object of a managed disk; the Terraform rules read no `azurerm_managed_disk`. |
 | [`AZR032`](/chant/lint-rules/audit-rules/#azr032) | A definition with no assignment in one root is usually assigned from another root or an initiative, so its absence proves nothing. |
 | [`AZR033`](/chant/lint-rules/audit-rules/#azr033) | azurerm has no resource for the tenant's subscription policy (`blockSubscriptionsLeavingTenant`). |
 | [`WGC204`](/chant/lint-rules/audit-rules/#wgc204) | `shielded_instance_config` is filled in by the API when left out, with vTPM and integrity monitoring on by default, so a missing block is not a weaker VM. |
