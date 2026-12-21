@@ -92,7 +92,7 @@ describe("auditCommand", () => {
     const result = await auditCommand({ path: repo, format: "stylish" });
     expect(result.success).toBe(true);
     const ids = new Set(result.findings.map((f) => f.checkId));
-    expect(ids).toContain("WAW018"); // S3 missing public access block (JSON template)
+    expect(ids).toContain("WAW018"); // S3 public access block leaves a setting off (JSON template)
     expect(ids).toContain("WAW021"); // RDS not encrypted (JSON template)
     expect(ids).toContain("WAW019"); // SG open SSH (YAML template — proves YAML works)
   });

@@ -33,6 +33,10 @@ describe("WAW031: EKS Addon Missing ServiceAccountRoleArn", () => {
     expect(diags[0].message).toContain("EbsCsi");
     expect(diags[0].message).toContain("aws-ebs-csi-driver");
     expect(diags[0].message).toContain("IRSA");
+    // #5692: AWS documents a fallback to the node IAM role, not a hang.
+    expect(diags[0].message).toBe(
+      'EKS Addon "EbsCsi" (aws-ebs-csi-driver) has no ServiceAccountRoleArn or Pod Identity association — it needs an IRSA role or a Pod Identity association for EBS API access to manage volumes. Without either, the addon runs with the node IAM role\'s permissions.',
+    );
     expect(diags[0].entity).toBe("EbsCsi");
     expect(diags[0].lexicon).toBe("aws");
   });

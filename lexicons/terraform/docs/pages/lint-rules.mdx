@@ -2745,7 +2745,7 @@ resource "aws_cognito_user_pool" "plain" {
 
 ## TF208: an ECR repository does not scan images on push
 
-An `aws_ecr_repository` whose `image_scanning_configuration.scan_on_push` is not `true`. Registry-level scanning is not read. Severity `error`, in
+An `aws_ecr_repository` whose `image_scanning_configuration.scan_on_push` is not `true`, unless an `aws_ecr_registry_scanning_configuration` in the same root, on the same `provider` and `region`, has a `SCAN_ON_PUSH` or `CONTINUOUS_SCAN` rule with filter `"*"`. A narrower filter does not count. A filter or `region` that is an expression is `Not determined`; over a plan, the scanning configuration's `region` must match the repository's, and a filter known only after apply denies as `Not determined`. Severity `error`, in
 the `aws` set. The port of WAW053.
 
 **Why it matters.** Pushed images are not scanned for known vulnerabilities.
@@ -2790,7 +2790,7 @@ An `aws_s3_bucket_public_access_block` or `aws_s3_account_public_access_block` w
 **The fix.** Set all four settings to `true`.
 
 **Prior art.** chant's
-[`WAW018`](/chant/lint-rules/audit-rules/#waw018) (overlaps).
+[`WAW018`](/chant/lint-rules/audit-rules/#waw018) (equivalent).
 
 ```hcl
 resource "aws_s3_bucket" "assets" {

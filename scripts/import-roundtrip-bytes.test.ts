@@ -52,7 +52,7 @@ describe("difference classes", () => {
 
 describe("measurement config", () => {
   test("builds with only the checks the inputs themselves trip turned off", () => {
-    expect(measurementConfig("aws")).toContain('lint: { rules: {"WAW049":"off","WAW021":"off","WAW039":"off","WAW042":"off"} }');
+    expect(measurementConfig("aws")).toContain('lint: { rules: {"WAW049":"off","WAW021":"off","WAW042":"off"} }');
     expect(measurementConfig("k8s")).toContain('lint: { rules: {"WK8005":"off"} }');
     expect(measurementConfig("aws")).not.toContain("WAW019");
     expect(measurementConfig("aws")).toContain("attribution: false");

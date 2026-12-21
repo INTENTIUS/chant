@@ -169,11 +169,11 @@ WAW030: API Gateway Deployment "MyDeployment" has no DependsOn on any Method
 WAW030: ScalableTarget "MyTarget" targets DynamoDB but has no DependsOn on any Table
 ```
 
-### WAW018 — S3 Bucket Missing Public Access Block
+### WAW018 — S3 Bucket Public Access Block Leaves a Setting Off
 
 **Severity:** error | **Category:** security
 
-Flags S3 buckets without a `PublicAccessBlockConfiguration`, and each of `BlockPublicAcls`, `BlockPublicPolicy`, `IgnorePublicAcls` and `RestrictPublicBuckets` that is not `true` inside one. A flag left out of the block is `false`. Set all four to `true`.
+Flags an S3 bucket whose `PublicAccessBlockConfiguration` has any of `BlockPublicAcls`, `BlockPublicPolicy`, `IgnorePublicAcls` and `RestrictPublicBuckets` not `true`, naming each in one finding. A flag left out of the block is `false`. A bucket with no block is not flagged: S3 blocks public access on every new bucket. Set all four to `true`.
 
 ### WAW019 — Security Group Unrestricted Ingress on Sensitive Ports
 
@@ -239,7 +239,7 @@ Flags EBS volumes without `Encrypted: true`. All EBS volumes should encrypt data
 
 **Severity:** warning | **Category:** correctness
 
-Flags EKS addons that require an IRSA role but have neither `ServiceAccountRoleArn` nor an EKS Pod Identity association: `PodIdentityAssociations` on the addon, or an `AWS::EKS::PodIdentityAssociation` in the template for the addon's service account on the same cluster. Without either, the addon pods can't authenticate to AWS APIs and the addon hangs in CREATING status. Known addons that require IRSA: `aws-ebs-csi-driver`, `aws-efs-csi-driver`, `adot`, `amazon-cloudwatch-observability`.
+Flags EKS addons that require an IRSA role but have neither `ServiceAccountRoleArn` nor an EKS Pod Identity association: `PodIdentityAssociations` on the addon, or an `AWS::EKS::PodIdentityAssociation` in the template for the addon's service account on the same cluster. Without either, the addon runs with the node IAM role's permissions. Known addons that require IRSA: `aws-ebs-csi-driver`, `aws-efs-csi-driver`, `adot`, `amazon-cloudwatch-observability`.
 
 ```
 WAW031: EKS Addon "EbsCsiAddon" (aws-ebs-csi-driver) has no ServiceAccountRoleArn or Pod Identity association — it needs an IRSA role or a Pod Identity association for EBS API access

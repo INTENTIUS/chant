@@ -212,14 +212,13 @@ async function chant(cwd: string, args: string[]): Promise<{ ok: boolean; out: s
  *
  *   WAW049  EC2 ingress open to 0.0.0.0/0 on port 80 (AutoScaling, ECS, ELB)
  *   WAW021  RDS instance without StorageEncrypted (RDS read replica)
- *   WAW039  RDS instance without a backup retention period (RDS read replica)
  *   WAW042  S3 bucket without a TLS-only bucket policy (S3_LambdaTrigger)
  *   WK8005  a literal value in a sensitive env var (mysql-statefulset)
  *
  * A normal build keeps them as errors.
  */
 export const WAIVED_CHECKS: Record<"aws" | "k8s", readonly string[]> = {
-  aws: ["WAW049", "WAW021", "WAW039", "WAW042"],
+  aws: ["WAW049", "WAW021", "WAW042"],
   k8s: ["WK8005"],
 };
 

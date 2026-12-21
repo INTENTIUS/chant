@@ -6,6 +6,72 @@
   },
   "resource_changes": [
     {
+      "address": "aws_ecr_registry_scanning_configuration.narrow",
+      "mode": "managed",
+      "type": "aws_ecr_registry_scanning_configuration",
+      "name": "narrow",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "region": "us-east-1",
+          "scan_type": "BASIC",
+          "rule": [
+            {
+              "scan_frequency": "SCAN_ON_PUSH",
+              "repository_filter": [
+                {
+                  "filter_type": "WILDCARD",
+                  "filter": "prod-*"
+                }
+              ]
+            }
+          ]
+        },
+        "after_unknown": {
+          "registry_id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "aws_ecr_registry_scanning_configuration.elsewhere",
+      "mode": "managed",
+      "type": "aws_ecr_registry_scanning_configuration",
+      "name": "elsewhere",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "region": "eu-west-1",
+          "scan_type": "BASIC",
+          "rule": [
+            {
+              "scan_frequency": "SCAN_ON_PUSH",
+              "repository_filter": [
+                {
+                  "filter_type": "WILDCARD",
+                  "filter": "*"
+                }
+              ]
+            }
+          ]
+        },
+        "after_unknown": {
+          "registry_id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
       "address": "aws_ecr_repository.plain",
       "mode": "managed",
       "type": "aws_ecr_repository",
@@ -18,6 +84,7 @@
         "before": null,
         "after": {
           "name": "plain",
+          "region": "us-east-1",
           "image_scanning_configuration": []
         },
         "after_unknown": {

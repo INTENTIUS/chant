@@ -1,9 +1,9 @@
 /**
  * WAW031: EKS Addon Missing ServiceAccountRoleArn
  *
- * Certain EKS addons require a ServiceAccountRoleArn (IRSA role) to function.
- * Without one, the addon pods can't authenticate to AWS APIs and the addon
- * hangs in CREATING status indefinitely.
+ * Certain EKS addons call AWS APIs and need an IAM role for their service
+ * account (IRSA, ServiceAccountRoleArn). Without one, the addon runs with the
+ * node IAM role's permissions (AWS::EKS::Addon, ServiceAccountRoleArn).
  *
  * Known addons that require IRSA:
  * - aws-ebs-csi-driver (needs EBS API access)

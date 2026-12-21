@@ -34,13 +34,6 @@ interface Row {
 
 const RULES: Row[] = [
   {
-    id: "TF210",
-    positive: ["error TF210/aws_s3_account_public_access_block.account", "error TF210/aws_s3_bucket_public_access_block.partial"],
-    notDetermined: ["info TF210/aws_s3_bucket_public_access_block.var"],
-    fail: ["aws_s3_bucket_public_access_block.partial"],
-    unknown: ["aws_s3_bucket_public_access_block.var"],
-  },
-  {
     id: "TF211",
     positive: ["error TF211/aws_s3_bucket.open", "error TF211/aws_s3_bucket.weak"],
     notDetermined: ["info TF211/aws_s3_bucket.passed", "info TF211/aws_s3_bucket.var"],

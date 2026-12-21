@@ -11,10 +11,18 @@
  * (#5680):
  * https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-ecr-repository.html
  * https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-scanning-filters.html
- * The Terraform face does not read `aws_ecr_registry_scanning_configuration`:
+ *
+ * The Terraform face states the same gate over an
+ * `aws_ecr_registry_scanning_configuration` (`rule.scan_frequency`,
+ * `rule.repository_filter.filter`). A registry's scanning configuration covers
+ * one account and Region, so the Terraform lexicon relates one to a
+ * repository of the same root on the same provider configuration and Region
+ * (#5692):
  * https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecr_repository#image_scanning_configuration
+ * https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecr_registry_scanning_configuration
  */
 import { describeRule, type Condition } from "../../rule-description";
+import { AWS_SEC } from "../authorities";
 
 /** A registry scanning rule that scans every repository on push or continuously. */
 const scansEveryRepository: Condition = {
@@ -29,7 +37,12 @@ const scansEveryRepository: Condition = {
     },
   },
 };
-import { AWS_SEC } from "../authorities";
+
+/** A registry's scanning rules, as each format writes them. */
+const RULES = {
+  cloudformation: { list: "Rules", attrs: { frequency: "ScanFrequency", filters: { list: "RepositoryFilters", attrs: { filter: "Filter" } } } },
+  terraform: { list: "rule", attrs: { frequency: "scan_frequency", filters: { list: "repository_filter", attrs: { filter: "filter" } } } },
+};
 
 export const ecrScanOnPush = describeRule({
   key: "aws/ecr-scan-on-push",
@@ -46,10 +59,7 @@ export const ecrScanOnPush = describeRule({
           type: "AWS::ECR::Repository",
           attrs: {
             scanOnPush: "ImageScanningConfiguration.ScanOnPush",
-            registryScanning: {
-              related: ["AWS::ECR::RegistryScanningConfiguration"],
-              attrs: { rules: { list: "Rules", attrs: { frequency: "ScanFrequency", filters: { list: "RepositoryFilters", attrs: { filter: "Filter" } } } } },
-            },
+            registryScanning: { related: ["AWS::ECR::RegistryScanningConfiguration"], attrs: { rules: RULES.cloudformation } },
           },
           when: { not: scansEveryRepository },
         },
@@ -61,12 +71,23 @@ export const ecrScanOnPush = describeRule({
       id: "TF208",
       description: "ECR repository does not scan images on push",
       level: "error",
-      resources: [{ type: "aws_ecr_repository", attrs: { scanOnPush: "image_scanning_configuration.scan_on_push" } }],
-      message: "does not set `image_scanning_configuration { scan_on_push = true }`, so pushed images are not scanned for vulnerabilities. Set it, or scan at the registry level.",
-      notDetermined: "TF208 does not evaluate expressions, so it cannot tell whether this repository scans on push.",
+      resources: [
+        {
+          type: "aws_ecr_repository",
+          attrs: {
+            scanOnPush: "image_scanning_configuration.scan_on_push",
+            registryScanning: { related: ["aws_ecr_registry_scanning_configuration"], attrs: { rules: RULES.terraform } },
+          },
+        },
+      ],
+      when: { not: scansEveryRepository },
+      message:
+        'does not set `image_scanning_configuration { scan_on_push = true }`, and no `aws_ecr_registry_scanning_configuration` for its Region scans every repository (filter `"*"`), so pushed images are not scanned for vulnerabilities. Set it, or scan at the registry level.',
+      notDetermined: "TF208 does not evaluate expressions, so it cannot tell whether this repository's images are scanned on push.",
       plan: {
-        message: "plans a repository without `image_scanning_configuration { scan_on_push = true }`, so pushed images are not scanned. Set it, or scan at the registry level.",
-        notDetermined: "so TF208 cannot tell whether the repository scans on push. Make the value known at plan time.",
+        message:
+          'plans a repository without `image_scanning_configuration { scan_on_push = true }`, and no `aws_ecr_registry_scanning_configuration` for its Region scans every repository (filter `"*"`), so pushed images are not scanned. Set it, or scan at the registry level.',
+        notDetermined: "so TF208 cannot tell whether the repository's images are scanned on push. Make the value known at plan time.",
       },
       set: "aws",
       catalog: {

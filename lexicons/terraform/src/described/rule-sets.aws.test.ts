@@ -1,6 +1,6 @@
 /**
- * The aws rule set rules TF202-TF209 (#5679), moved from WAW022, WAW027,
- * WAW039, WAW041, WAW045, WAW050, WAW053 and WAW064: each rule's source face
+ * The aws rule set rules TF202-TF210 (#5679), moved from WAW022, WAW027,
+ * WAW039, WAW041, WAW045, WAW050, WAW053, WAW064 and WAW018: each rule's source face
  * over its `.tf` fixtures and its plan face over its plan fixtures. The
  * registration checks (check, catalog entry, plan export, presets) are in
  * `rule-sets.test.ts`, which iterates every set rule.
@@ -12,6 +12,7 @@ import { checkPlan } from "@intentius/chant/plan-policy/testing";
 import type { PlanPolicy } from "@intentius/chant/plan-policy";
 import type { PostSynthCheck, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { loadFixture } from "../lint/post-synth/fixtures/load";
+import { blocksToEntities } from "../hcl/parse";
 import { postSynthChecks } from "../lint/post-synth";
 import { describedRules } from "../lint/rule-sets";
 import * as awsPlan from "../plan-rules/aws";
@@ -42,7 +43,21 @@ const RULES: Row[] = [
     unknown: ["aws_lb_listener.policy"],
   },
   { id: "TF207", positive: ["error TF207/aws_cognito_user_pool.off", "error TF207/aws_cognito_user_pool.plain"], notDetermined: ["info TF207/aws_cognito_user_pool.var"], fail: ["aws_cognito_user_pool.plain"], unknown: ["aws_cognito_user_pool.var"] },
-  { id: "TF208", positive: ["error TF208/aws_ecr_repository.off", "error TF208/aws_ecr_repository.plain"], notDetermined: ["info TF208/aws_ecr_repository.var"], fail: ["aws_ecr_repository.plain"], unknown: ["aws_ecr_repository.var"] },
+  {
+    id: "TF208",
+    positive: ["error TF208/aws_ecr_repository.off", "error TF208/aws_ecr_repository.plain"],
+    notDetermined: ["info TF208/aws_ecr_repository.filtered", "info TF208/aws_ecr_repository.var"],
+    fail: ["aws_ecr_repository.plain"],
+    unknown: ["aws_ecr_repository.var", "aws_ecr_repository.filtered"],
+  },
+  // Built from the description that also builds WAW018 (#5692).
+  {
+    id: "TF210",
+    positive: ["error TF210/aws_s3_account_public_access_block.account", "error TF210/aws_s3_bucket_public_access_block.partial"],
+    notDetermined: ["info TF210/aws_s3_bucket_public_access_block.var"],
+    fail: ["aws_s3_bucket_public_access_block.partial"],
+    unknown: ["aws_s3_bucket_public_access_block.var"],
+  },
   { id: "TF209", positive: ["warning TF209/aws_ec2_transit_gateway_route.drop"], notDetermined: ["info TF209/aws_ec2_transit_gateway_route.var"], fail: ["aws_ec2_transit_gateway_route.drop"], unknown: ["aws_ec2_transit_gateway_route.var"] },
 ];
 
@@ -99,5 +114,60 @@ describe.each(RULES)("$id over a plan", (row) => {
     expect(v[level()].map((f) => f.resource)).toEqual(row.unknown);
     expect(v[other()]).toEqual([]);
     for (const f of v[level()]) expect(f.message).toMatch(new RegExp(`^Not determined at plan time: ${f.resource.replace(/\./g, "\\.")}: .*is known only after apply`));
+  });
+});
+
+// #5692: as WAW053 does, TF208 accepts registry scanning that covers every repository on the repository's Region.
+describe("TF208 and registry scanning", () => {
+  async function inline(source: string) {
+    const entities = await blocksToEntities([{ name: "main.tf", source }], "T");
+    return { outputs: new Map(), entities, buildResult: { outputs: new Map(), entities, warnings: [], errors: [], sourceFileCount: 1 } };
+  }
+  const registry = (attrs: string, filter = '"*"') => `
+resource "aws_ecr_registry_scanning_configuration" "r" {
+  scan_type = "BASIC"
+${attrs}
+  rule {
+    scan_frequency = "SCAN_ON_PUSH"
+    repository_filter {
+      filter      = ${filter}
+      filter_type = "WILDCARD"
+    }
+  }
+}
+`;
+  const run = async (source: string) => checkOf("TF208").check(await inline(source)).map((d) => `${d.severity} ${d.message}`);
+
+  test("a configuration on another provider or Region does not cover the repository", async () => {
+    const repo = 'resource "aws_ecr_repository" "x" {\n  name = "x"\n}\n';
+    expect(await run(registry('  provider = aws.west') + repo)).toHaveLength(1);
+    expect(await run(registry('  region = "eu-west-1"') + repo)).toHaveLength(1);
+    expect(await run(registry('  region = "eu-west-1"') + 'resource "aws_ecr_repository" "x" {\n  name   = "x"\n  region = "eu-west-1"\n}\n')).toEqual([]);
+  });
+
+  test("a Region from a variable leaves a covering configuration not determined; a narrow one still fails", async () => {
+    const repo = 'resource "aws_ecr_repository" "x" {\n  name = "x"\n}\n';
+    const [covering] = await run(registry("  region = var.region") + repo);
+    expect(covering).toMatch(/^info Not determined: "aws_ecr_repository\.x" /);
+    const narrow = await run(registry("  region = var.region", '"prod-*"') + repo);
+    expect(narrow).toHaveLength(1);
+    expect(narrow[0]).toMatch(/^error "aws_ecr_repository\.x" does not set/);
+  });
+
+  test("a filter from a variable is not determined, and names the configuration", async () => {
+    const [d] = await run(registry("", "var.filter") + 'resource "aws_ecr_repository" "x" {\n  name = "x"\n}\n');
+    expect(d).toBe(
+      'info Not determined: "aws_ecr_repository.x" in aws_ecr_registry_scanning_configuration.r, `filter` is an expression (var.filter). TF208 does not evaluate expressions, so it cannot tell whether this repository\'s images are scanned on push.',
+    );
+  });
+
+  test("over a plan: a filter known only after apply denies, named; one on another Region does not cover", async () => {
+    const unknown = await checkPlan(planOf("TF208"), planFixture("TF208", "unknown"));
+    expect(unknown.denials.map((f) => f.message)).toContain(
+      "Not determined at plan time: aws_ecr_repository.filtered: in aws_ecr_registry_scanning_configuration.from_var, `rule[0].repository_filter[0].filter` is known only after apply, so TF208 cannot tell whether the repository's images are scanned on push. Make the value known at plan time.",
+    );
+    const fail = await checkPlan(planOf("TF208"), planFixture("TF208", "fail"));
+    expect(fail.denials).toHaveLength(1);
+    expect(fail.denials[0]!.message).toMatch(/^aws_ecr_repository\.plain plans a repository without/);
   });
 });

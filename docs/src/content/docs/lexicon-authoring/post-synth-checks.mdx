@@ -629,7 +629,7 @@ evaluator in `packages/core/src/rule-description.ts`.
 |---|---|
 | `when`, `require` | Conditions over named attributes. A resource fails when `when` holds and `require` does not. |
 | `each` | Optional. A list attribute whose elements are judged one by one; a message can use `{index}`. A list of names, such as `["containers", "environment"]`, judges the elements of a list inside each element of another. An inner element reads the attributes it does not name from the element around it, so a message can name the container. Template faces only. |
-| `parts` | Optional. Further descriptions judged on each resource after this one, under the same id, for a rule that reports more than one kind of finding: WAW018 reports a missing block, or else each flag of it that is `false`. Template faces only. |
+| `parts` | Optional. Further descriptions judged on each resource after this one, under the same id, for a rule that reports more than one kind of finding: WAW058 reports a trail that is not logging, and an organization trail in one Region. Template faces only. |
 | `types` | How a Terraform source value converts, such as `bool` for a `"true"` string. |
 | `output` (on a template face) | Optional. Judge each output as one subject instead of its resources. Its attributes are relations and `lines`; the finding names no entity unless the face's `entity` template gives one, such as `line:{index}`. |
 | `faces` | One entry per format with the rule's id, level and message, and the resource types and attribute paths in that format. |
@@ -710,7 +710,16 @@ The subject is never its own relation, except by `refersTo`. Further parts:
 `aws/tgw-route-table-wiring.ts` uses `grouped` and `references`.
 
 Relations are for template faces: a description that uses them, or `to`, and
-has a Terraform face fails at load.
+has a Terraform face fails at load. Two exceptions let one rule relate
+resources in both. A relation only a template shape's own `when` reads may
+sit beside a Terraform face, and a Terraform shape can carry a relation that
+only its face's `when` reads, with `related` (the types) and `attrs` alone.
+Which resources of those types relate is the Terraform lexicon's to say:
+`terraformSourceCheck` and `terraformPlanRule` take a `related` hook, and a
+face with a relation and no hook fails at load. WAW053 and TF208 both pass a
+repository when a registry scanning rule covers every repository; TF208's
+hook relates a scanning configuration on the same provider configuration and
+Region.
 
 A message is a string or a function of `MessageArgs`. A string replaces
 `{name}`, `{index}` and, in a template format, `{type}` (the resource type
@@ -746,7 +755,7 @@ Each rule file stays a short module that keeps its literal `id` and
 | ARM | `armCheck(d, id)` in `lexicons/azure/src/lint/described.ts` |
 | Config Connector | `configConnectorCheck(d, id)` in `lexicons/gcp/src/lint/described.ts` |
 | Terraform source | `terraformSourceCheck(d, id, hooks?)` in `lexicons/terraform/src/described/source.ts` |
-| Terraform plan | `terraformPlanRule(d, id)` in `lexicons/terraform/src/described/plan.ts` |
+| Terraform plan | `terraformPlanRule(d, id, hooks?)` in `lexicons/terraform/src/described/plan.ts` |
 
 A builder throws at load if the description has no face with that id, or if
 the face misses a path for an attribute a condition names.

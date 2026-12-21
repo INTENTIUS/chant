@@ -11,8 +11,9 @@
  * TF030 and TF036, which are in the `recommended` preset rather than a set,
  * stay in `@intentius/chant-lexicon-terraform/plan-rules`.
  */
-import { cognitoAdvancedSecurity, dynamodbPointInTimeRecovery, ecrScanOnPush, kmsKeyRotation, lambdaVpcConfig, listenerTlsPolicy, rdsBackupRetention, rdsProxyRequireTls, rdsPubliclyAccessible, tgwBlackholeRoute } from "@intentius/chant/rule-description/aws";
-import { albAccessLogsTerraform, cloudfrontWebAcl, lambdaDeprecatedRuntime, cloudtrailLogging, cognitoImplicitFlow, cognitoMfa, efsTransitEncryption, httpListenerRedirect, logGroupRetentionTerraform, rdsDeletionProtection, s3PublicAccessBlock } from "../described/aws";
+import { cognitoAdvancedSecurity, dynamodbPointInTimeRecovery, ecrScanOnPush, kmsKeyRotation, lambdaVpcConfig, listenerTlsPolicy, rdsBackupRetention, rdsProxyRequireTls, rdsPubliclyAccessible, s3PublicAccessBlock, tgwBlackholeRoute } from "@intentius/chant/rule-description/aws";
+import { albAccessLogsTerraform, cloudfrontWebAcl, lambdaDeprecatedRuntime, cloudtrailLogging, cognitoImplicitFlow, cognitoMfa, efsTransitEncryption, httpListenerRedirect, logGroupRetentionTerraform, rdsDeletionProtection } from "../described/aws";
+import { sameRegionInPlan } from "../described/aws-region";
 import { terraformPlanRule } from "../described/plan";
 
 export const TF200 = terraformPlanRule(rdsPubliclyAccessible, "TF200");
@@ -23,7 +24,8 @@ export const TF204 = terraformPlanRule(rdsBackupRetention, "TF204");
 export const TF205 = terraformPlanRule(rdsProxyRequireTls, "TF205");
 export const TF206 = terraformPlanRule(listenerTlsPolicy, "TF206");
 export const TF207 = terraformPlanRule(cognitoAdvancedSecurity, "TF207");
-export const TF208 = terraformPlanRule(ecrScanOnPush, "TF208");
+/** TF208 reads `aws_ecr_registry_scanning_configuration` on the repository's Region. */
+export const TF208 = terraformPlanRule(ecrScanOnPush, "TF208", { related: sameRegionInPlan });
 export const TF209 = terraformPlanRule(tgwBlackholeRoute, "TF209");
 export const TF210 = terraformPlanRule(s3PublicAccessBlock, "TF210");
 export const TF214 = terraformPlanRule(cognitoImplicitFlow, "TF214");

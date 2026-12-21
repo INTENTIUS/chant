@@ -22,6 +22,12 @@
  * hook given here can read a relation to another block (TF036's
  * `aws_ebs_encryption_by_default`).
  *
+ * Relations: a shape's relation (`{ related, attrs }`), which only the face's
+ * `when` reads, lists the blocks the `related` hook returns for the subject,
+ * each read through `attrs`. A block the hook says may relate counts only
+ * where it would change the answer, and then as unknown. A value read in a
+ * related block that is not determined names that block.
+ *
  * Values Terraform converts from text are converted as Terraform does, by
  * the description's `types`: `"true"` is a bool, `"5"` a number. A literal of
  * another type is not determined, not a finding.
@@ -59,6 +65,12 @@ export interface SourceHooks {
    * back to the shape's `absent` entry or default.
    */
   absent?(attr: string, block: TerraformBlock, ctx: PostSynthContext): Read | undefined;
+  /**
+   * The resource blocks of `types` a relation of the shape lists for `block`:
+   * those that relate, and `maybe` those that may (a Region from a variable).
+   * A description whose Terraform shape has a relation needs it.
+   */
+  related?(types: string[], block: TerraformBlock, ctx: PostSynthContext): { blocks: TerraformBlock[]; maybe?: TerraformBlock[] };
 }
 
 /** Expression roots that name an input or a computed value, not a managed object (as `flat-attributes.ts` reads them). */
@@ -170,7 +182,13 @@ function sourceScope(body: BlockBody, attrs: AttrMap, c: ScopeContext): Scope {
       const where = attrs[name];
       if (where === undefined || typeof where === "string") throw new Error(`rule description ${c.d.key}: "${name}" is not a list on ${c.shape.type}`);
       if ("self" in where) return { kind: "elements", elements: [sourceScope(body, where.attrs, { ...c, element: true })] };
-      if (!("list" in where)) throw new Error(`rule description ${c.d.key}: "${name}" is a relation, which only a template face reads`);
+      if ("related" in where && Array.isArray(where.related) && c.hooks?.related) {
+        const r = c.hooks.related(where.related, c.block, c.ctx);
+        const scope = (b: TerraformBlock) => labelled(sourceScope(b.body, where.attrs, { ...c, block: b, element: true }), b.address);
+        const elements = r.blocks.map(scope);
+        return r.maybe?.length ? { kind: "elements", elements, maybe: r.maybe.map(scope) } : { kind: "elements", elements };
+      }
+      if (!("list" in where)) throw new Error(`rule description ${c.d.key}: "${name}" is a relation, which the source face reads only with a related hook`);
       const w = walk(body, where.list);
       if (w.kind === "absent") return { kind: "elements", elements: [] };
       if (w.kind === "unknown") return { kind: "unknown", why: w.why };
@@ -190,6 +208,27 @@ function sourceScope(body: BlockBody, attrs: AttrMap, c: ScopeContext): Scope {
   };
 }
 
+/** A related block's scope: what it cannot settle names the block. */
+function labelled(scope: Scope, address: string): Scope {
+  return {
+    read(name) {
+      const r = scope.read(name);
+      return r.kind === "unknown" ? { ...r, why: `in ${address}, ${r.why}` } : r;
+    },
+    list(name) {
+      const l = scope.list(name);
+      if (l.kind === "unknown") return { ...l, why: `in ${address}, ${l.why}` };
+      const elements = l.elements.map((e) => labelled(e, address));
+      return l.maybe ? { kind: "elements", elements, maybe: l.maybe.map((e) => labelled(e, address)) } : { kind: "elements", elements };
+    },
+  };
+}
+
+/** Whether a shape has a relation. */
+export function hasRelation(attrs: AttrMap): boolean {
+  return Object.values(attrs).some((p) => typeof p !== "string" && "related" in p);
+}
+
 /** The type of a resource block, from its address. */
 function typeOf(block: TerraformBlock): string {
   return block.address.slice(0, block.address.indexOf("."));
@@ -202,6 +241,7 @@ function typeOf(block: TerraformBlock): string {
 export function terraformSourceCheck(d: RuleDescription, id: string, hooks?: SourceHooks): (ctx: PostSynthContext) => PostSynthDiagnostic[] {
   const face = terraformFaceOf(d, id);
   const byType = new Map(face.resources.map((s) => [s.type, s]));
+  if (face.resources.some((s) => hasRelation(s.attrs)) && !hooks?.related) throw new Error(`rule description ${d.key}: ${id} has a relation, so its source check needs a related hook`);
   return (ctx) => {
     const out: PostSynthDiagnostic[] = [];
     for (const block of blocksOfType(ctx, RESOURCE_TYPE)) {

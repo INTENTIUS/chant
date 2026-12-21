@@ -25,6 +25,12 @@
  * walked by index with its length taken from the raw plan, so a partly
  * unknown list still has its known elements judged.
  *
+ * A shape's relation (`{ related, attrs }`), which only the face's `when`
+ * reads, lists the resources the `related` hook returns for the subject, each
+ * read from its own `after` through `attrs`. A resource the hook says may
+ * relate counts only where it would change the answer, and then as unknown. A
+ * value known only after apply in a related resource names that resource.
+ *
  * Like `../plan-policy.ts`, this module imports only `@intentius/chant`
  * subpaths and that module, so a plan rule built from it bundles into the
  * sandboxed policy child.
@@ -143,7 +149,38 @@ export function configuredIn(expressions: Record<string, unknown> | undefined): 
   };
 }
 
-function planScope(r: ResourceChange, base: At, attrs: AttrMap, shape: TerraformShape, element: boolean, configured: Configured = () => undefined): Scope {
+/** Per-rule reading a description cannot state in a plan. */
+export interface PlanHooks {
+  /**
+   * The resources of `types` a relation of the shape lists for `r`: those
+   * that relate, and `maybe` those that may (a Region known only after apply).
+   * A description whose Terraform shape has a relation needs it.
+   */
+  related?(types: string[], r: ResourceChange, plan: TerraformPlan): { resources: ResourceChange[]; maybe?: ResourceChange[] };
+}
+
+interface Related {
+  plan: TerraformPlan;
+  hooks: PlanHooks | undefined;
+}
+
+/** A related resource's scope: what it cannot settle names the resource. */
+function labelled(scope: Scope, address: string): Scope {
+  return {
+    read(name) {
+      const r = scope.read(name);
+      return r.kind === "unknown" ? { ...r, why: `in ${address}, ${r.why}` } : r;
+    },
+    list(name) {
+      const l = scope.list(name);
+      if (l.kind === "unknown") return { ...l, why: `in ${address}, ${l.why}` };
+      const elements = l.elements.map((e) => labelled(e, address));
+      return l.maybe ? { kind: "elements", elements, maybe: l.maybe.map((e) => labelled(e, address)) } : { kind: "elements", elements };
+    },
+  };
+}
+
+function planScope(r: ResourceChange, base: At, attrs: AttrMap, shape: TerraformShape, element: boolean, configured: Configured = () => undefined, rel?: Related): Scope {
   // An unknown value: unset in the configuration (an optional, computed attribute) reads as absent; a reference to a managed object is present.
   const unsetComputed = (name: string, where: string): Read | undefined => {
     if (element) return undefined;
@@ -172,7 +209,13 @@ function planScope(r: ResourceChange, base: At, attrs: AttrMap, shape: Terraform
       const where = attrs[name];
       if (where === undefined || typeof where === "string") throw new Error(`rule description: "${name}" is not a list on ${shape.type}`);
       if ("self" in where) return { kind: "elements", elements: [planScope(r, base, where.attrs, shape, true)] };
-      if (!("list" in where)) throw new Error(`rule description: "${name}" is a relation, which only a template face reads`);
+      if ("related" in where && Array.isArray(where.related) && rel?.hooks?.related) {
+        const found = rel.hooks.related(where.related, r, rel.plan);
+        const scope = (x: ResourceChange) => labelled(planScope(x, { steps: [], ...rawChange(x) }, where.attrs, shape, true), x.address);
+        const elements = found.resources.map(scope);
+        return found.maybe?.length ? { kind: "elements", elements, maybe: found.maybe.map(scope) } : { kind: "elements", elements };
+      }
+      if (!("list" in where)) throw new Error(`rule description: "${name}" is a relation, which the plan face reads only with a related hook`);
       const w = walk(base, where.list);
       if (w.kind === "absent") return { kind: "elements", elements: [] };
       if (w.kind === "unknown") return { kind: "unknown", why: w.why };
@@ -197,17 +240,21 @@ function rawChange(r: ResourceChange): { after: unknown; unknown: unknown } {
 
 /**
  * The plan policy of `d`'s Terraform face, named by its id. `id` must be the
- * face's id; a mismatch throws at module load.
+ * face's id; a mismatch throws at module load. Hooks read what the
+ * description cannot state: which resources relate to the subject.
  */
-export function terraformPlanRule(d: RuleDescription, id: string): PlanPolicy<TerraformPlan> {
+export function terraformPlanRule(d: RuleDescription, id: string, hooks?: PlanHooks): PlanPolicy<TerraformPlan> {
   const face = terraformFaceOf(d, id);
   const level = face.level === "error" ? deny : warn;
+  if (face.resources.some((s) => Object.values(s.attrs).some((p) => typeof p !== "string" && "related" in p)) && !hooks?.related) {
+    throw new Error(`rule description ${d.key}: ${id} has a relation, so its plan rule needs a related hook`);
+  }
   return policy(face.id, (plan) => {
     const out: PlanFinding[] = [];
     for (const shape of face.resources) {
       for (const r of plan.resources(shape.type)) {
         const { after, unknown } = rawChange(r);
-        const scope = planScope(r, { steps: [], after, unknown }, shape.attrs, shape, false, configuredIn(configurationOf(plan, r)));
+        const scope = planScope(r, { steps: [], after, unknown }, shape.attrs, shape, false, configuredIn(configurationOf(plan, r)), { plan, hooks });
         const subjects = subjectsOf(d, scope);
         if (subjects.kind === "unknown") {
           out.push(level(`Not determined at plan time: ${r.address}: ${subjects.why}, ${face.plan.notDetermined}`, r));
