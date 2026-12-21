@@ -160,6 +160,31 @@ block by type and alias together, and the entity key for one is
 `provider.<type>` with the alias inside the body, so two aliased providers of
 the same type cannot be told apart from the reference.
 
+### Read the graph in a browser
+
+`@intentius/chant-lexicon-terraform/browser` reads roots in a browser page
+and imports no Node built-in. You pass in the file system and the HCL parser:
+
+```ts
+import { memoryFs, readTerraformGraph } from "@intentius/chant-lexicon-terraform/browser";
+
+const { entities, warnings, ir } = await readTerraformGraph({
+  fs: memoryFs({ "/repo/envs/prod/main.tf": source }),
+  hcl2json, // { parse, getReferencesInExpression }, as @cdktn/hcl2json exports them
+  projectRoot: "/repo",
+  roots: { prod: { dir: "./envs/prod" } },
+});
+```
+
+`fs` is any object with synchronous `existsSync`, `statSync`, `readdirSync`
+and `readFileSync(path, "utf-8")`. `memoryFs` builds one from files keyed by
+absolute path. Pass `binary`, `callModuleType`, `moduleRoot` and `detail`
+the same way you set them for `chant graph`.
+
+`ir` is what `chant graph --format ir` prints for those roots, without lint
+and state locations. `readTerraformRoots` returns just the entities and the
+warnings. The page has to load the parser itself.
+
 ## What the checks tell you
 
 `TF001` fires once per root whose `terraform` block declares neither a

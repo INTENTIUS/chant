@@ -41,11 +41,9 @@
 import type * as esbuild from "esbuild";
 import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { isBuiltin } from "node:module";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { admitFile, admitImport, refusalText } from "./bundle-admission";
 
-
-const CODE = new Set([".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx"]);
-const DATA = new Set([".json"]);
 
 /** Whether `path` is `dir` or inside it. Both absolute. */
 export function isInside(path: string, dir: string): boolean {
@@ -83,13 +81,6 @@ function chantPackageRoot(): string {
   }
 }
 
-/** The package name a bare specifier names: `a` for `a/b`, `@s/a` for `@s/a/b`. */
-function packageName(specifier: string): string | undefined {
-  const parts = specifier.split("/");
-  if (specifier.startsWith("@")) return parts.length >= 2 && parts[1] ? `${parts[0]}/${parts[1]}` : undefined;
-  return parts[0] || undefined;
-}
-
 /** The `node_modules/<name>` directory Node would load `name` from, walking up from `fromDir`. */
 function findPackageDir(name: string, fromDir: string): string | undefined {
   let dir = fromDir;
@@ -109,7 +100,18 @@ export interface BundleGuardOptions {
   bundleDir: string;
   /** What the refusal names: `"a plan policy"`, `"a lint.policies module"`. */
   what: string;
+  /**
+   * A directory to resolve `@intentius/chant` and `@intentius/chant-*` from
+   * when the walk up from the importing file finds no such package. Only
+   * those names, only as a fallback; a package found in the project wins.
+   * The package's real path is admitted like any installed package. A
+   * directory that does not hold the package is an error naming both.
+   */
+  resolveFrom?: string;
 }
+
+/** The package names `resolveFrom` serves. */
+const CHANT_PACKAGE = /^@intentius\/chant(-[a-z0-9-]+)?$/;
 
 /** The esbuild plugin that enforces the rule in this module's doc. Put it first. */
 export function bundleGuardPlugin(options: BundleGuardOptions): esbuild.Plugin {
@@ -119,17 +121,8 @@ export function bundleGuardPlugin(options: BundleGuardOptions): esbuild.Plugin {
   /** Installed package directories reached through a bare specifier, real paths. */
   const packages = new Set<string>();
 
-  const allowedReal = (real: string): boolean =>
-    roots.some((r) => isInside(real, r)) ||
-    isInside(real, chantRoot) ||
-    isInside(real, bundleDir) ||
-    [...packages].some((p) => isInside(real, p));
-
   const refusal = (path: string, importer: string | undefined, why: string): esbuild.Message => ({
-    text:
-      `${options.what} may not import ${JSON.stringify(path)}` +
-      (importer ? ` (from ${importer})` : "") +
-      `: ${why}. The bundle may read the policy directories, chant's own modules and installed packages only.`,
+    text: refusalText(options.what, path, importer, why),
   } as esbuild.Message);
 
   return {
@@ -139,19 +132,20 @@ export function bundleGuardPlugin(options: BundleGuardOptions): esbuild.Plugin {
       // note the package directory a bare specifier is installed in. esbuild
       // itself resolves; the file it settles on is judged when it is loaded.
       build.onResolve({ filter: /.*/ }, (args) => {
-        for (const [key, value] of Object.entries(args.with ?? {})) {
-          if (key !== "type" || value !== "json") {
-            return { errors: [refusal(args.path, args.importer, `the import attribute ${key}: ${JSON.stringify(value)} reads a file as data`)] };
-          }
-        }
-        if (args.kind === "entry-point") return undefined;
-        if (/^[A-Za-z][A-Za-z0-9+.-]+:/.test(args.path) && !args.path.startsWith("node:")) {
-          return { errors: [refusal(args.path, args.importer, "a URL import is not a file in the policy directory")] };
-        }
-        if (isBuiltin(args.path) || args.path.startsWith(".") || isAbsolute(args.path)) return undefined;
-        const name = packageName(args.path);
+        const verdict = admitImport(args.path, args.importer, { kind: args.kind, attributes: args.with, isBuiltin });
+        if (!verdict.admitted) return { errors: [refusal(args.path, args.importer, verdict.reason)] };
+        if (verdict.kind !== "package") return undefined;
+        const name = verdict.packageName;
         const found = name && args.resolveDir ? findPackageDir(name, args.resolveDir) : undefined;
-        if (found === undefined) return undefined;
+        if (found === undefined) {
+          if (!options.resolveFrom || !name || !CHANT_PACKAGE.test(name) || args.pluginData?.chantResolveFrom) return undefined;
+          const fallback = findPackageDir(name, options.resolveFrom);
+          if (fallback === undefined) {
+            return { errors: [{ text: `${options.what} imports ${JSON.stringify(args.path)}, and ${name} is not installed in ${options.resolveFrom} or above it` } as esbuild.Message] };
+          }
+          packages.add(realOrResolved(fallback));
+          return build.resolve(args.path, { kind: args.kind, importer: args.importer, resolveDir: options.resolveFrom, with: args.with, pluginData: { chantResolveFrom: true } });
+        }
         const pkgReal = realOrResolved(found);
         const holder = roots.find((r) => isInside(found, r));
         if (holder !== undefined && !isInside(pkgReal, holder)) {
@@ -164,16 +158,13 @@ export function bundleGuardPlugin(options: BundleGuardOptions): esbuild.Plugin {
       // Loading: the file esbuild resolved must be code or JSON, at a real
       // path inside a place the bundle may read.
       build.onLoad({ filter: /.*/ }, (args) => {
-        if (args.namespace !== "file") {
-          return { errors: [refusal(args.path, undefined, `it is in the ${args.namespace} namespace, not a file`)] };
-        }
         const real = realOrResolved(args.path);
-        const ext = extname(real).toLowerCase();
-        const json = DATA.has(ext) || args.with?.type === "json";
-        if (!CODE.has(ext) && !json) {
-          return { errors: [refusal(real, undefined, "it is not a code or JSON file, and any other file would be copied into the bundle as data")] };
-        }
-        if (!allowedReal(real)) return { errors: [refusal(real, undefined, "it is outside the places a bundle may read")] };
+        const verdict = admitFile(real, {
+          namespace: args.namespace,
+          importType: args.with?.type,
+          places: [...roots, chantRoot, bundleDir, ...packages],
+        });
+        if (!verdict.admitted) return { errors: [refusal(args.namespace !== "file" ? args.path : real, undefined, verdict.reason)] };
         return undefined;
       });
     },

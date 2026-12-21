@@ -16,6 +16,8 @@
  *   sandbox violation, a policy that throws or reads a value known only
  *   after apply, or input that is not a JSON object.
  */
+import { existsSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import type { PlanVerdict } from "../plan-policy";
 import { PolicyFilesError, resolvePolicyPaths, type PolicyFile } from "./files";
 
@@ -26,6 +28,8 @@ export interface PlanPolicyCommandInput {
   stdin: string;
   cwd?: string;
   timeoutMs?: number;
+  /** `--resolve-from <dir>`: where `@intentius/chant` and `@intentius/chant-*` resolve from when the policy's own folders hold none. */
+  resolveFrom?: string;
 }
 
 export interface PlanPolicyCommandResult {
@@ -36,7 +40,7 @@ export interface PlanPolicyCommandResult {
   verdict?: PlanVerdict;
 }
 
-export const PLAN_POLICY_USAGE = "chant plan policy <file-or-dir...> < plan.json";
+export const PLAN_POLICY_USAGE = "chant plan policy [--resolve-from <dir>] <file-or-dir...> < plan.json";
 
 function refuse(message: string): PlanPolicyCommandResult {
   return { exitCode: 1, stdout: "", stderr: `chant plan policy: ${message}\n` };
@@ -44,6 +48,13 @@ function refuse(message: string): PlanPolicyCommandResult {
 
 /** The whole command, without the process: what `../cli/handlers/plan-policy.ts` and the test helpers call. */
 export async function runPlanPolicyCommand(input: PlanPolicyCommandInput): Promise<PlanPolicyCommandResult> {
+  let resolveFrom: string | undefined;
+  if (input.resolveFrom !== undefined) {
+    resolveFrom = resolve(input.cwd ?? process.cwd(), input.resolveFrom);
+    if (!existsSync(resolveFrom) || !statSync(resolveFrom).isDirectory()) {
+      return refuse(`--resolve-from ${resolveFrom} is not a directory`);
+    }
+  }
   let files: PolicyFile[];
   try {
     files = resolvePolicyPaths(input.paths, input.cwd);
@@ -63,7 +74,7 @@ export async function runPlanPolicyCommand(input: PlanPolicyCommandInput): Promi
   let verdict: PlanVerdict;
   try {
     const { runPlanPoliciesSandboxed } = await import("./sandbox");
-    verdict = await runPlanPoliciesSandboxed({ files, plan, timeoutMs: input.timeoutMs });
+    verdict = await runPlanPoliciesSandboxed({ files, plan, timeoutMs: input.timeoutMs, resolveFrom });
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err));
   }

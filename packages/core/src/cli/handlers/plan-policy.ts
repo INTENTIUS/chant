@@ -23,7 +23,7 @@ export async function runPlanPolicy(ctx: CommandContext): Promise<number> {
     process.stderr.write(`chant plan policy: no plan on stdin\nusage: ${PLAN_POLICY_USAGE}\n`);
     return 1;
   }
-  const result = await runPlanPolicyCommand({ paths, stdin: await readStdin() });
+  const result = await runPlanPolicyCommand({ paths, resolveFrom: ctx.args.resolveFrom, stdin: await readStdin() });
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   return result.exitCode;

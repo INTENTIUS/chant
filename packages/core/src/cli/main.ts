@@ -546,9 +546,12 @@ Change sets:
                                           plan was recorded, and which applies.
                                           Exit 2 when stale. Read-only.
   plan policy <path...> Run TypeScript plan policies (files, or the files
-                        in a directory) over the plan JSON on stdin, in the
+                        [--resolve-from <dir>]  in a directory) over the plan JSON on stdin, in the
                         sandbox, and print {"denials":[],"warnings":[]}. Exit 0
                         when they ran, denying or not; 1 when they could not.
+                                          --resolve-from: where @intentius/chant*
+                                          packages resolve when the policy's
+                                          folders hold none.
 
 Ops:
   run <name>            Run an Op on the resolved runtime (--on; local by default)
