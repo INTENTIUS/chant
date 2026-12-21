@@ -8,13 +8,16 @@
  *
  * https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/virtual_machine#vhd_uri
  */
-import { describeRule } from "../../rule-description";
+import { describeRule, type Condition } from "../../rule-description";
 import { AZ_SEC } from "../authorities";
+
+/** The OS disk is managed unless a VHD is named (`vhd`). AZR023 (`vmManagedDisk`) reads the same condition from ARM. */
+export const MANAGED_OS_DISK: Condition = { not: { attr: "vhd", op: "is_not_empty" } };
 
 export const vmUnmanagedOsDisk = describeRule({
   key: "azure/vm-unmanaged-os-disk",
   cloud: "azure",
-  require: { not: { attr: "vhd", op: "is_not_empty" } },
+  require: MANAGED_OS_DISK,
   faces: {
     terraform: {
       id: "TF310",

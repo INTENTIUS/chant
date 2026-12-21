@@ -4,9 +4,7 @@
  * azurerm attaches a group through separate association resources, so the
  * rule is a join.
  *
- * AZR028 fires on a NIC without its own `networkSecurityGroup`, even when the
- * NIC's subnet has one. TF313 states the condition correctly: a NIC is
- * covered when an `azurerm_network_interface_security_group_association`
+ * As AZR028 does in ARM, TF313 reads the subnet too: a NIC is covered when an `azurerm_network_interface_security_group_association`
  * names it, or when every subnet of its `ip_configuration` blocks has an
  * `azurerm_subnet_network_security_group_association`. A subnet managed
  * elsewhere (a literal id, a data source, a variable) may have its group
@@ -39,7 +37,7 @@ export const NIC_NSG: SetRule = {
     remediation:
       "Associate a network security group with the NIC (`azurerm_network_interface_security_group_association`) or with its subnet (`azurerm_subnet_network_security_group_association`).",
     authority: [AZ_SEC],
-    relation: "extends",
+    relation: "equivalent",
   },
 };
 

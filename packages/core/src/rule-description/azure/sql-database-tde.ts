@@ -1,9 +1,9 @@
 /**
  * An Azure SQL database with Transparent Data Encryption turned off: TF309
- * (Terraform, azure set), a port of AZR019. AZR019 looks for a
- * `transparentDataEncryption` child resource by name; azurerm states TDE as
- * one attribute, `transparent_data_encryption_enabled` on
- * `azurerm_mssql_database`, default `true`, so only an explicit `false` fails.
+ * (Terraform, azure set), a port of AZR019. azurerm states TDE as one
+ * attribute, `transparent_data_encryption_enabled` on `azurerm_mssql_database`,
+ * default `true`, so only an explicit `false` fails, as AZR019 fails only a
+ * `transparentDataEncryption` child that is `Disabled`.
  *
  * https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/mssql_database#transparent_data_encryption_enabled
  */
@@ -35,7 +35,7 @@ export const sqlDatabaseTde = describeRule({
         title: "Azure SQL database with Transparent Data Encryption off",
         remediation: "Remove `transparent_data_encryption_enabled = false` from the `azurerm_mssql_database`.",
         authority: [AZ_SEC],
-        relation: "overlaps",
+        relation: "equivalent",
       },
     },
   },

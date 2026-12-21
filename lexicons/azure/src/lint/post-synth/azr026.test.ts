@@ -56,3 +56,17 @@ describe("AZR026: AKS Missing Network Policy", () => {
     expect(diags).toHaveLength(0);
   });
 });
+
+const T = { $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#", contentVersion: "1.0.0.0" };
+const run = (...resources: object[]) => azr026.check(makeCtx({ ...T, resources }));
+
+describe("AZR026 reads networkPolicy none, as TF306 does (#5681)", () => {
+  const cluster = (networkProfile: unknown) => ({ type: "Microsoft.ContainerService/managedClusters", apiVersion: "2024-01-01", name: "aks", properties: { networkProfile } });
+  test("none fails, in any case", () => {
+    expect(run(cluster({ networkPolicy: "none" }))).toHaveLength(1);
+    expect(run(cluster({ networkPolicy: "None" }))).toHaveLength(1);
+  });
+  test("cilium passes", () => {
+    expect(run(cluster({ networkPolicy: "cilium" }))).toHaveLength(0);
+  });
+});

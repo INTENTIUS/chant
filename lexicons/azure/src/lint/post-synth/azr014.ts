@@ -1,9 +1,9 @@
 /**
  * AZR014: Public Blob Access Enabled
  *
- * Warns when a Storage Account has allowBlobPublicAccess set to true
- * or when the property is missing (defaults to true in older API versions).
- * Public blob access can expose data to the internet.
+ * Warns when a Storage Account has allowBlobPublicAccess set to true. Unset,
+ * the property is read as false. Public blob access can expose data to the
+ * internet.
  * The condition is the rule description `storageAccountPublicBlobAccess` (packages/core/src/rule-description/
  * azure/storage-account-public-blob-access.ts), which also builds the Terraform rule of the azure set where there is one.
  */

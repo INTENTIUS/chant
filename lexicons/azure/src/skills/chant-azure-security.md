@@ -100,10 +100,11 @@ const disk = new Disk({
 ```
 
 ### SQL Server TDE
-Add Transparent Data Encryption (TDE) to SQL databases:
+Transparent Data Encryption (TDE) is on for every new Azure SQL database. A TDE
+resource that states it keeps it explicit; one with `state: "Disabled"` turns it off:
 
 ```ts
-// Add a TDE resource alongside the database
+// State TDE alongside the database
 const tde = new SqlTransparentDataEncryption({
   name: `${serverName}/${dbName}/current`,
   properties: {
@@ -115,7 +116,7 @@ const tde = new SqlTransparentDataEncryption({
 ## Network Security
 
 ### NSG on Network Interfaces
-Always associate an NSG with network interfaces to control traffic:
+Associate an NSG with each network interface, or with the subnet it uses, to control traffic:
 
 ```ts
 const nic = new NetworkInterface({
@@ -274,18 +275,18 @@ Use the secure composite variants which apply these patterns automatically:
 | Check | Description |
 |-------|-------------|
 | AZR014 | Public blob access enabled on storage account |
-| AZR015 | Missing encryption on storage account |
+| AZR015 | Storage account turns off encryption for a service |
 | AZR016 | Key Vault soft-delete not enabled |
 | AZR017 | Key Vault purge protection not enabled |
 | AZR018 | SQL Server missing auditing |
-| AZR019 | SQL Server missing TDE |
+| AZR019 | SQL database with TDE disabled |
 | AZR020 | App Service missing managed identity |
 | AZR021 | App Service missing HTTPS-only |
 | AZR022 | App Service missing minimum TLS 1.2 |
-| AZR023 | VM missing managed disk |
+| AZR023 | VM OS disk is an unmanaged VHD |
 | AZR024 | VM missing boot diagnostics |
 | AZR025 | AKS missing RBAC |
 | AZR026 | AKS missing network policy |
 | AZR027 | Container Registry admin enabled |
-| AZR028 | Network interface missing NSG |
+| AZR028 | Network interface no NSG covers |
 | AZR029 | Disk missing encryption |

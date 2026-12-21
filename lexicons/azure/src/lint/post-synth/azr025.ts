@@ -1,7 +1,7 @@
 /**
  * AZR025: AKS missing RBAC
  *
- * Warns when an AKS cluster does not have RBAC enabled.
+ * Warns when an AKS cluster sets enableRBAC to false (unset, it is true).
  * RBAC provides fine-grained access control for Kubernetes
  * resources within the cluster.
  * The condition is the rule description `aksRbac` (packages/core/src/rule-description/

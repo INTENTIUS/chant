@@ -1,7 +1,8 @@
 /**
  * AZR022: App Service missing minimum TLS 1.2
  *
- * Warns when a Web App does not enforce a minimum TLS version of 1.2.
+ * Warns when a Web App sets a minimum TLS version below 1.2 (unset, it is
+ * 1.2).
  * Older TLS versions (1.0, 1.1) have known vulnerabilities and should
  * not be used.
  * The condition is the rule description `webAppMinTls` (packages/core/src/rule-description/

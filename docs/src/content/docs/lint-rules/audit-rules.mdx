@@ -2144,9 +2144,9 @@ Set allowBlobPublicAccess to false.
 
 ### AZR015
 
-**Storage account missing encryption** (merge-worthy · guidance)
+**Storage account turns off encryption for a service** (merge-worthy · guidance)
 
-Enable encryption services for data at rest.
+Remove encryption.services.*.enabled: false; Azure Storage encrypts all data at rest.
 
 | | |
 |---|---|
@@ -2184,9 +2184,9 @@ Enable auditing for compliance and threat detection.
 
 ### AZR019
 
-**SQL database missing TDE** (merge-worthy · guidance)
+**SQL database with TDE disabled** (merge-worthy · guidance)
 
-Enable Transparent Data Encryption.
+Keep Transparent Data Encryption on (the default).
 
 | | |
 |---|---|
@@ -2227,7 +2227,7 @@ Set minTlsVersion to 1.2+.
 
 ### AZR023
 
-**VM not using a managed disk** (report-only · guidance)
+**VM OS disk is an unmanaged VHD** (report-only · guidance)
 
 Use a managed disk.
 
@@ -2274,9 +2274,9 @@ Disable the admin user; use Azure AD / service principals.
 
 ### AZR028
 
-**Network interface missing NSG** (report-only · guidance)
+**Network interface no NSG covers** (report-only · guidance)
 
-Associate an NSG to control traffic.
+Associate an NSG with the NIC or its subnet.
 
 ### AZR029
 
@@ -3669,7 +3669,7 @@ Remove `transparent_data_encryption_enabled = false` from the `azurerm_mssql_dat
 | | |
 |---|---|
 | Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
-| Prior art | [chant `AZR019`](https://intentius.io/chant/lint-rules/audit-rules/#azr019) (overlaps) |
+| Prior art | [chant `AZR019`](https://intentius.io/chant/lint-rules/audit-rules/#azr019) (equivalent) |
 
 ### TF310
 
@@ -3702,7 +3702,7 @@ Add an `azurerm_mssql_server_extended_auditing_policy` whose `server_id` is the 
 | | |
 |---|---|
 | Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
-| Prior art | [chant `AZR018`](https://intentius.io/chant/lint-rules/audit-rules/#azr018) (extends) |
+| Prior art | [chant `AZR018`](https://intentius.io/chant/lint-rules/audit-rules/#azr018) (equivalent) |
 
 ### TF313
 
@@ -3713,7 +3713,7 @@ Associate a network security group with the NIC (`azurerm_network_interface_secu
 | | |
 |---|---|
 | Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
-| Prior art | [chant `AZR028`](https://intentius.io/chant/lint-rules/audit-rules/#azr028) (extends) |
+| Prior art | [chant `AZR028`](https://intentius.io/chant/lint-rules/audit-rules/#azr028) (equivalent) |
 
 ### TF400
 

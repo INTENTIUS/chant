@@ -1,7 +1,8 @@
 /**
- * AZR023: VM missing managed disk
+ * AZR023: VM OS disk is an unmanaged VHD
  *
- * Warns when a Virtual Machine's OS disk does not use managed disks.
+ * Warns when a Virtual Machine's OS disk names a VHD (osDisk.vhd.uri). An OS
+ * disk with neither managedDisk nor vhd is created as a managed disk.
  * Managed disks provide better reliability, scalability, and
  * simplified management compared to unmanaged (VHD-based) disks.
  * The condition is the rule description `vmManagedDisk` (packages/core/src/rule-description/
@@ -14,6 +15,6 @@ import { armCheck } from "../described";
 
 export const azr023: PostSynthCheck = {
   id: "AZR023",
-  description: "VM missing managed disk — use managed disks for better reliability and management",
+  description: "VM OS disk is an unmanaged VHD — use a managed disk for better reliability and management",
   check: armCheck(vmManagedDisk, "AZR023"),
 };

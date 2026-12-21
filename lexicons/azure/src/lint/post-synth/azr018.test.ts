@@ -58,3 +58,28 @@ describe("AZR018: SQL Server Missing Auditing", () => {
     expect(diags).toHaveLength(0);
   });
 });
+
+const T = { $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#", contentVersion: "1.0.0.0" };
+const run = (...resources: object[]) => azr018.check(makeCtx({ ...T, resources }));
+
+describe("AZR018 reads the auditing state (#5681)", () => {
+  const server = (name = "sql") => ({ type: "Microsoft.Sql/servers", apiVersion: "2022-05-01-preview", name, properties: {} });
+  const audit = (name: string, properties: unknown) => ({ type: "Microsoft.Sql/servers/auditingSettings", apiVersion: "2022-05-01-preview", name, properties });
+  test("settings with state Disabled fail", () => {
+    const diags = run(server(), audit("sql/default", { state: "Disabled" }));
+    expect(diags).toHaveLength(1);
+    expect(diags[0].message).toContain("auditing enabled");
+  });
+  test("state is read in any case; another server's settings do not count", () => {
+    expect(run(server(), audit("sql/default", { state: "enabled" }))).toHaveLength(0);
+    expect(run(server(), audit("other/default", { state: "Enabled" }))).toHaveLength(1);
+  });
+  test("a name built by an expression makes no false finding", () => {
+    const named = server("[parameters('serverName')]");
+    expect(run(named, audit("[concat(parameters('serverName'), '/default')]", { state: "Enabled" }))).toHaveLength(0);
+    expect(run(server(), audit("[format('{0}/default', 'sql')]", { state: "Enabled" }))).toHaveLength(0);
+  });
+  test("an expression-named child that is Disabled settles nothing", () => {
+    expect(run(server(), audit("[format('{0}/default', 'sql')]", { state: "Disabled" }))).toHaveLength(1);
+  });
+});

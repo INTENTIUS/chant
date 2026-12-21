@@ -1,7 +1,7 @@
 /**
  * AZR020: App Service missing managed identity
  *
- * Warns when a Web App does not have a managed identity configured.
+ * Warns when a Web App has no managed identity: no identity type, or None.
  * Managed identity eliminates the need for credentials in code
  * and enables secure access to Azure services.
  * The condition is the rule description `webAppIdentity` (packages/core/src/rule-description/

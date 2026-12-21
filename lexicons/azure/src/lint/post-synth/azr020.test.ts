@@ -53,3 +53,18 @@ describe("AZR020: App Service Missing Managed Identity", () => {
     expect(diags).toHaveLength(0);
   });
 });
+
+const T = { $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#", contentVersion: "1.0.0.0" };
+const run = (...resources: object[]) => azr020.check(makeCtx({ ...T, resources }));
+
+describe("AZR020 reads identity type None, as TF302 does (#5681)", () => {
+  const site = (identity: unknown) => ({ type: "Microsoft.Web/sites", apiVersion: "2022-09-01", name: "app", identity, properties: {} });
+  test("None fails, in any case", () => {
+    expect(run(site({ type: "None" }))).toHaveLength(1);
+    expect(run(site({ type: "none" }))).toHaveLength(1);
+  });
+  test("UserAssigned and SystemAssigned, UserAssigned pass", () => {
+    expect(run(site({ type: "UserAssigned" }))).toHaveLength(0);
+    expect(run(site({ type: "SystemAssigned, UserAssigned" }))).toHaveLength(0);
+  });
+});

@@ -348,7 +348,7 @@ describe("AZR014: Public Blob Access Enabled", () => {
     expect(diags[0].message).toContain("allowBlobPublicAccess");
   });
 
-  test("warns when allowBlobPublicAccess is not set", () => {
+  test("no diagnostic when allowBlobPublicAccess is not set: it is read as false", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -364,7 +364,7 @@ describe("AZR014: Public Blob Access Enabled", () => {
     });
 
     const diags = azr014.check(ctx);
-    expect(diags).toHaveLength(1);
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic when allowBlobPublicAccess is false", () => {
@@ -409,7 +409,7 @@ describe("AZR014: Public Blob Access Enabled", () => {
 // --- AZR015: Missing Encryption on Storage Account ---
 
 describe("AZR015: Missing Encryption", () => {
-  test("warns when no encryption configured", () => {
+  test("no diagnostic when no encryption is configured: Azure Storage always encrypts", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -425,12 +425,10 @@ describe("AZR015: Missing Encryption", () => {
     });
 
     const diags = azr015.check(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("AZR015");
-    expect(diags[0].message).toContain("no encryption");
+    expect(diags).toHaveLength(0);
   });
 
-  test("warns when encryption services missing blob", () => {
+  test("no diagnostic when encryption services leave out blob", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -450,8 +448,7 @@ describe("AZR015: Missing Encryption", () => {
     });
 
     const diags = azr015.check(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].message).toContain("blob");
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic with full encryption", () => {
@@ -484,7 +481,7 @@ describe("AZR015: Missing Encryption", () => {
 // --- AZR016: Key Vault Soft Delete ---
 
 describe("AZR016: Key Vault Soft Delete", () => {
-  test("warns when soft delete is not enabled", () => {
+  test("no diagnostic when enableSoftDelete is not set: a new vault defaults to true", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -500,9 +497,7 @@ describe("AZR016: Key Vault Soft Delete", () => {
     });
 
     const diags = azr016.check(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("AZR016");
-    expect(diags[0].message).toContain("soft-delete");
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic when soft delete is enabled", () => {
@@ -622,7 +617,7 @@ describe("AZR018: SQL Server Missing Auditing", () => {
 // --- AZR019: SQL Server Missing TDE ---
 
 describe("AZR019: SQL Server Missing TDE", () => {
-  test("warns when no TDE settings exist for database", () => {
+  test("no diagnostic when a database has no TDE resource: TDE is on by default", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -638,9 +633,7 @@ describe("AZR019: SQL Server Missing TDE", () => {
     });
 
     const diags = azr019.check(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("AZR019");
-    expect(diags[0].message).toContain("TDE");
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic when TDE exists", () => {
@@ -761,7 +754,7 @@ describe("AZR021: App Service Missing HTTPS-Only", () => {
 // --- AZR022: App Service Missing Minimum TLS 1.2 ---
 
 describe("AZR022: App Service Missing Minimum TLS 1.2", () => {
-  test("warns when minTlsVersion is not set", () => {
+  test("no diagnostic when minTlsVersion is not set: the default is 1.2", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -777,9 +770,7 @@ describe("AZR022: App Service Missing Minimum TLS 1.2", () => {
     });
 
     const diags = azr022.check(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("AZR022");
-    expect(diags[0].message).toContain("TLS 1.2");
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic when minTlsVersion is 1.2", () => {
@@ -805,7 +796,7 @@ describe("AZR022: App Service Missing Minimum TLS 1.2", () => {
 // --- AZR023: VM Missing Managed Disk ---
 
 describe("AZR023: VM Missing Managed Disk", () => {
-  test("warns when OS disk has no managedDisk", () => {
+  test("no diagnostic when the OS disk names neither managedDisk nor vhd: it is created managed", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -825,9 +816,7 @@ describe("AZR023: VM Missing Managed Disk", () => {
     });
 
     const diags = azr023.check(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("AZR023");
-    expect(diags[0].message).toContain("managed disks");
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic when managedDisk is configured", () => {
@@ -908,7 +897,7 @@ describe("AZR024: VM Missing Boot Diagnostics", () => {
 // --- AZR025: AKS Missing RBAC ---
 
 describe("AZR025: AKS Missing RBAC", () => {
-  test("warns when RBAC not enabled", () => {
+  test("no diagnostic when enableRBAC is not set: RBAC is on by default", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -924,9 +913,7 @@ describe("AZR025: AKS Missing RBAC", () => {
     });
 
     const diags = azr025.check(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("AZR025");
-    expect(diags[0].message).toContain("RBAC");
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic when RBAC enabled", () => {
@@ -1044,7 +1031,7 @@ describe("AZR027: Container Registry Admin Enabled", () => {
 // --- AZR028: Network Interface Missing NSG ---
 
 describe("AZR028: Network Interface Missing NSG", () => {
-  test("warns when NIC has no NSG", () => {
+  test("no diagnostic when a NIC without an NSG names no subnet of the template", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -1062,9 +1049,7 @@ describe("AZR028: Network Interface Missing NSG", () => {
     });
 
     const diags = azr028.check(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("AZR028");
-    expect(diags[0].message).toContain("NSG");
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic when NSG is associated", () => {

@@ -93,3 +93,32 @@ describe("AZR032: policy definition assigned nowhere", () => {
     expect(azr032.check(ctx)).toHaveLength(1);
   });
 });
+
+const T = { $schema: SCHEMA, contentVersion: "1.0.0.0" };
+const run = (...resources: object[]) => azr032.check(makeCtx({ ...T, resources }));
+const assignment = (policyDefinitionId: string) => ({
+  type: "Microsoft.Authorization/policyAssignments",
+  apiVersion: "2023-04-01",
+  name: "a",
+  properties: { policyDefinitionId },
+});
+
+describe("AZR032 matches the definition's id, not its name as text (#5681)", () => {
+  test("an assignment of a policy set definition with the same name does not count", () => {
+    expect(run(definition("baseline"), assignment("[managementGroupResourceId('Microsoft.Authorization/policySetDefinitions', 'baseline')]"))).toHaveLength(1);
+  });
+  test("names and types compare without case", () => {
+    expect(run(definition("Deny-Classic"), assignment("/providers/microsoft.authorization/policydefinitions/deny-classic"))).toHaveLength(0);
+  });
+  test("a definition named by a parameter is assigned by an id over the same parameter", () => {
+    expect(run(definition("[parameters('definitionName')]"), assignment("[subscriptionResourceId('Microsoft.Authorization/policyDefinitions', parameters('definitionName'))]"))).toHaveLength(0);
+  });
+  test("an id the reader does not resolve is not judged", () => {
+    expect(run(definition("deny-classic"), assignment("[parameters('definitionId')]"))).toHaveLength(0);
+  });
+  test("an extensionResourceId with a literal scope counts", () => {
+    expect(
+      run(definition("deny-classic"), assignment("[extensionResourceId('/providers/Microsoft.Management/managementGroups/root', 'Microsoft.Authorization/policyDefinitions', 'deny-classic')]")),
+    ).toHaveLength(0);
+  });
+});

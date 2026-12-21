@@ -5,9 +5,9 @@
  * `azurerm_mssql_server_extended_auditing_policy`, that names its server in
  * `server_id`, so the rule is a join.
  *
- * AZR018 matches an `auditingSettings` child by name and never reads its
- * state. TF312 follows `server_id` to the server and reads `enabled`
- * (default `true`): a server whose only policies set `enabled = false` fails.
+ * TF312 follows `server_id` to the server and reads `enabled` (default
+ * `true`): a server whose only policies set `enabled = false` fails, as AZR018
+ * fails a server whose only `auditingSettings` children are `Disabled`.
  * The database-level `azurerm_mssql_database_extended_auditing_policy` is a
  * different scope and does not count, as it does not for AZR018.
  *
@@ -35,7 +35,7 @@ export const SQL_SERVER_AUDITING: SetRule = {
     title: "Azure SQL server without an auditing policy",
     remediation: "Add an `azurerm_mssql_server_extended_auditing_policy` whose `server_id` is the server's `id`, with `enabled` left at `true`.",
     authority: [AZ_SEC],
-    relation: "extends",
+    relation: "equivalent",
   },
 };
 
