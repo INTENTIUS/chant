@@ -40,3 +40,33 @@ These names still exist with the changes listed. Code that sets a dropped proper
 | `STS` | properties now required: `spec` |
 | `StatefulSet` | properties now required: `spec` |
 | `StorageVersionMigrationSpec` | resource type is now `io.k8s.api.storagemigration.v1.StorageVersionMigrationSpec`, was `io.k8s.api.storagemigration.v1beta1.StorageVersionMigrationSpec` |
+
+## 0.126.0 (spec v1.37.2 to v1.38.0)
+
+Upgraded on 2026-12-21.
+
+### Removed
+
+These names are gone from the lexicon and nothing replaces them. Code that imports one no longer builds until the import is taken out.
+
+| Name | Resource type |
+|---|---|
+| `SchedulingV1alpha3TopologyConstraint` | `io.k8s.api.scheduling.v1alpha3.TopologyConstraint` |
+
+### Changed
+
+These names still exist with the changes listed. Code that sets a dropped property or reads a dropped attribute no longer builds.
+
+| Name | Change |
+|---|---|
+| `BatchJob` | properties now required: `spec` |
+| `EventsEvent` | properties now required: `action`, `reason`, `reportingController`, `reportingInstance`, `type` |
+| `IngressClass` | properties now required: `spec` |
+| `Job` | properties now required: `spec` |
+| `StorageVersionMigration` | properties now required: `spec` |
+| `VolumeAttributesClass` | properties now required: `parameters` |
+| `WorkloadPodGroupDisruptionMode` | resource type is now `io.k8s.api.scheduling.v1.WorkloadPodGroupDisruptionMode`, was `io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupDisruptionMode` |
+| `WorkloadPodGroupGangSchedulingPolicy` | resource type is now `io.k8s.api.scheduling.v1.WorkloadPodGroupGangSchedulingPolicy`, was `io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupGangSchedulingPolicy` |
+| `WorkloadPodGroupResourceClaim` | resource type is now `io.k8s.api.scheduling.v1.WorkloadPodGroupResourceClaim`, was `io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupResourceClaim` |
+| `WorkloadPodGroupSchedulingConstraints` | resource type is now `io.k8s.api.scheduling.v1.WorkloadPodGroupSchedulingConstraints`, was `io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSchedulingConstraints` |
+| `WorkloadPodGroupSchedulingPolicy` | resource type is now `io.k8s.api.scheduling.v1.WorkloadPodGroupSchedulingPolicy`, was `io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSchedulingPolicy` |
