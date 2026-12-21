@@ -180,7 +180,13 @@ export type Relation =
  * by `by` (any of a list; every such resource when omitted), in document
  * order. An element reads its own `attrs`, and what it does not name from the
  * subject. The subject is never its own relation, except by `refersTo`, where
- * its own attribute names it. Template faces only.
+ * its own attribute names it.
+ *
+ * A Terraform shape can carry a relation that only its face's
+ * {@link TerraformFace.when} reads, with `related` (named types) and `attrs`
+ * alone: which resources of those types relate to the subject is the Terraform
+ * lexicon's to say, in the hook it passes the builder (an account setting of
+ * the same provider configuration and Region).
  *
  * With `through`, the resources are reached from each resource of another
  * relation of the subject, by `by: { refersTo }` read on that resource: in
@@ -408,7 +414,8 @@ export interface TerraformFace {
    * A gate this face adds to the description's `when`, over this face's
    * attribute names. For a condition Terraform states more exactly than the
    * template format does (a replica takes no backups of its own), so the
-   * template face keeps its behaviour.
+   * template face keeps its behaviour. It may read a relation of the shape
+   * ({@link RelatedList}), as a template shape's own `when` does.
    */
   when?: Condition;
   /**
@@ -451,8 +458,8 @@ export interface RuleDescription {
   };
   /**
    * Further findings of the same rule, for a rule that reports more than one
-   * kind of finding on a resource (a missing block, else each flag of it that
-   * is off). Each part is a description of its own whose template faces carry
+   * kind of finding on a resource (a trail that is not logging, and an
+   * organization trail in one Region). Each part is a description of its own whose template faces carry
    * this rule's ids; a template face judges each resource by this description,
    * then by each part in order. Template faces only.
    */
@@ -1470,8 +1477,18 @@ export function validate(d: RuleDescription): void {
       }
     }
   }
+  const descriptionReads = new Set<string>();
+  for (const c of [d.when, d.require]) if (c) names(c, descriptionReads, descriptionReads);
   for (const s of d.faces.terraform?.resources ?? []) {
     for (const [a, p] of Object.entries(s.attrs)) {
+      if (typeof p !== "string" && "related" in p) {
+        const where = `rule description ${d.key}: terraform ${s.type} "${a}"`;
+        const extra = Object.keys(p).filter((k) => k !== "related" && k !== "attrs");
+        if (p.related === "*" || extra.length > 0) throw new Error(`${where} is a relation, which in a Terraform shape names its types and attrs only`);
+        if (!tfLists.has(a) || descriptionReads.has(a)) throw new Error(`${where} is a relation, which in a Terraform shape only the face's when reads`);
+        if (relates(p.attrs)) throw new Error(`${where} relates further, which a Terraform shape cannot`);
+      }
+      if (typeof p !== "string" && ("lines" in p || "references" in p)) throw new Error(`rule description ${d.key}: terraform ${s.type} "${a}" lists lines or references, which only a template face reads`);
       const paths = typeof p === "string" ? [p] : [..."list" in p ? [p.list] : [], ...Object.values(p.attrs).filter((x): x is string => typeof x === "string")];
       if (paths.includes("")) throw new Error(`rule description ${d.key}: terraform ${s.type} gives "${a}" the empty path, which only a template face reads`);
     }
