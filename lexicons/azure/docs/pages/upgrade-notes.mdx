@@ -1,0 +1,133 @@
+---
+title: "Upgrade notes"
+description: "Names each upgrade of the azure lexicon removed, renamed or changed, and what to use after it"
+diataxis: reference
+---
+
+Each section is one upgrade of the azure lexicon that removed, renamed or changed a name you may import, headed by the package version it shipped in. The newest is last. An upgrade that only added names has no section.
+
+## 0.125.0 (spec a1a176c7a0969c020e972d3a97c3f3a331ca05e9 to cb1973c9871e83bbde092846e6cd9e8793d2aaf4)
+
+Upgraded on 2026-12-21.
+
+### Removed
+
+These names are gone from the lexicon and nothing replaces them. Code that imports one no longer builds until the import is taken out.
+
+| Name | Resource type |
+|---|---|
+| `CassandraKeyspaceGetProperties` | `Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces.CassandraKeyspaceGetProperties` |
+| `CassandraTableGetProperties` | `Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_tables.CassandraTableGetProperties` |
+| `CassandraViewGetProperties` | `Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_views.CassandraViewGetProperties` |
+| `ClientEncryptionKeyGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_clientEncryptionKeys.ClientEncryptionKeyGetProperties` |
+| `CognitiveServicesaccounts_AccountProperties` | `Microsoft.CognitiveServices/accounts.AccountProperties` |
+| `CognitiveServicesaccounts_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts.ManagedIdentityAuthTypeConnectionProperties` |
+| `CognitiveServicesaccounts_privateEndpointConnections_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_privateEndpointConnections.ManagedIdentityAuthTypeConnectionProperties` |
+| `CosmosDbAccount_DatabaseAccountGetProperties` | `Microsoft.DocumentDB/databaseAccounts.DatabaseAccountGetProperties` |
+| `CostControlProperties` | `Microsoft.CognitiveServices/accounts_costControls.CostControlProperties` |
+| `DatabaseAccountGetProperties` | `Microsoft.DocumentDB/databaseAccounts.DatabaseAccountGetProperties` |
+| `GraphResourceGetProperties` | `Microsoft.DocumentDB/databaseAccounts_graphs.GraphResourceGetProperties` |
+| `GremlinDatabaseGetProperties` | `Microsoft.DocumentDB/databaseAccounts_gremlinDatabases.GremlinDatabaseGetProperties` |
+| `GremlinGraphGetProperties` | `Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_graphs.GremlinGraphGetProperties` |
+| `MongoDBCollectionGetProperties` | `Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections.MongoDBCollectionGetProperties` |
+| `MongoDBDatabaseGetProperties` | `Microsoft.DocumentDB/databaseAccounts_mongodbDatabases.MongoDBDatabaseGetProperties` |
+| `NotebookWorkspaceProperties` | `Microsoft.DocumentDB/databaseAccounts_notebookWorkspaces.NotebookWorkspaceProperties` |
+| `ProfessionalServiceCreationPropertiesOrProfessionalServiceResourceProperties` | `Microsoft.ProfessionalService/resources.ProfessionalServiceCreationPropertiesOrProfessionalServiceResourceProperties` |
+| `ProfileProbingGatewayProperties` | `Microsoft.Network/privateTrafficManagerProfiles_probingGateways.ProfileProbingGatewayProperties` |
+| `SqlContainerGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers.SqlContainerGetProperties` |
+| `SqlDatabaseGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases.SqlDatabaseGetProperties` |
+| `SqlStoredProcedureGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_storedProcedures.SqlStoredProcedureGetProperties` |
+| `SqlTriggerGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_triggers.SqlTriggerGetProperties` |
+| `SqlUserDefinedFunctionGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_userDefinedFunctions.SqlUserDefinedFunctionGetProperties` |
+| `SubvolumeProperties` | `Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.SubvolumeProperties` |
+| `TableGetProperties` | `Microsoft.DocumentDB/databaseAccounts_tables.TableGetProperties` |
+| `TopologyMapProperties` | `Microsoft.Network/topologyMaps.TopologyMapProperties` |
+| `accounts_adapterDeployments_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_adapterDeployments.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_arcDeployments_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_arcDeployments.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_capabilityHosts_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_capabilityHosts.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_commitmentPlans_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_commitmentPlans.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_computes_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_computes.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_connections_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_connections.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_costControls_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_costControls.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_defenderForAISettings_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_defenderForAISettings.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_deployments_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_deployments.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_encryptionScopes_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_encryptionScopes.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_managedComputeDeployments_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_managedComputeDeployments.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_managedNetworks_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_managedNetworks.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_managedNetworks_outboundRules_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_managedNetworks_outboundRules.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_projects_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_projects.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_projects_applications_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_projects_applications.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_projects_applications_agentDeployments_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_projects_applications_agentDeployments.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_projects_capabilityHosts_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_projects_capabilityHosts.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_projects_connections_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_projects_connections.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_projects_workbenches_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_projects_workbenches.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_raiBindings_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_raiBindings.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_raiBlocklists_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_raiBlocklists.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_raiBlocklists_raiBlocklistItems_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_raiBlocklists_raiBlocklistItems.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_raiPolicies_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_raiPolicies.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_raiRegos_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_raiRegos.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_raiToolLabels_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_raiToolLabels.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_raitopics_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_raitopics.ManagedIdentityAuthTypeConnectionProperties` |
+| `accounts_testRaiExternalSafetyProvider_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/accounts_testRaiExternalSafetyProvider.ManagedIdentityAuthTypeConnectionProperties` |
+| `commitmentPlans_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/commitmentPlans.ManagedIdentityAuthTypeConnectionProperties` |
+| `commitmentPlans_accountAssociations_ManagedIdentityAuthTypeConnectionProperties` | `Microsoft.CognitiveServices/commitmentPlans_accountAssociations.ManagedIdentityAuthTypeConnectionProperties` |
+| `databaseAccounts_cassandraKeyspaces_CassandraKeyspaceGetProperties` | `Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces.CassandraKeyspaceGetProperties` |
+| `databaseAccounts_cassandraKeyspaces_tables_CassandraTableGetProperties` | `Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_tables.CassandraTableGetProperties` |
+| `databaseAccounts_cassandraKeyspaces_tables_throughputSettings_ThroughputSettingsGetProperties` | `Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_tables_throughputSettings.ThroughputSettingsGetProperties` |
+| `databaseAccounts_cassandraKeyspaces_throughputSettings_ThroughputSettingsGetProperties` | `Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_throughputSettings.ThroughputSettingsGetProperties` |
+| `databaseAccounts_cassandraKeyspaces_views_CassandraViewGetProperties` | `Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_views.CassandraViewGetProperties` |
+| `databaseAccounts_cassandraKeyspaces_views_throughputSettings_ThroughputSettingsGetProperties` | `Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_views_throughputSettings.ThroughputSettingsGetProperties` |
+| `databaseAccounts_graphs_GraphResourceGetProperties` | `Microsoft.DocumentDB/databaseAccounts_graphs.GraphResourceGetProperties` |
+| `databaseAccounts_gremlinDatabases_GremlinDatabaseGetProperties` | `Microsoft.DocumentDB/databaseAccounts_gremlinDatabases.GremlinDatabaseGetProperties` |
+| `databaseAccounts_gremlinDatabases_graphs_GremlinGraphGetProperties` | `Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_graphs.GremlinGraphGetProperties` |
+| `databaseAccounts_gremlinDatabases_graphs_throughputSettings_ThroughputSettingsGetProperties` | `Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_graphs_throughputSettings.ThroughputSettingsGetProperties` |
+| `databaseAccounts_gremlinDatabases_throughputSettings_ThroughputSettingsGetProperties` | `Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_throughputSettings.ThroughputSettingsGetProperties` |
+| `databaseAccounts_mongodbDatabases_MongoDBDatabaseGetProperties` | `Microsoft.DocumentDB/databaseAccounts_mongodbDatabases.MongoDBDatabaseGetProperties` |
+| `databaseAccounts_mongodbDatabases_collections_MongoDBCollectionGetProperties` | `Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections.MongoDBCollectionGetProperties` |
+| `databaseAccounts_mongodbDatabases_collections_throughputSettings_ThroughputSettingsGetProperties` | `Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections_throughputSettings.ThroughputSettingsGetProperties` |
+| `databaseAccounts_mongodbDatabases_throughputSettings_ThroughputSettingsGetProperties` | `Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_throughputSettings.ThroughputSettingsGetProperties` |
+| `databaseAccounts_notebookWorkspaces_NotebookWorkspaceProperties` | `Microsoft.DocumentDB/databaseAccounts_notebookWorkspaces.NotebookWorkspaceProperties` |
+| `databaseAccounts_sqlDatabases_SqlDatabaseGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases.SqlDatabaseGetProperties` |
+| `databaseAccounts_sqlDatabases_clientEncryptionKeys_ClientEncryptionKeyGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_clientEncryptionKeys.ClientEncryptionKeyGetProperties` |
+| `databaseAccounts_sqlDatabases_containers_SqlContainerGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers.SqlContainerGetProperties` |
+| `databaseAccounts_sqlDatabases_containers_storedProcedures_SqlStoredProcedureGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_storedProcedures.SqlStoredProcedureGetProperties` |
+| `databaseAccounts_sqlDatabases_containers_throughputSettings_ThroughputSettingsGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_throughputSettings.ThroughputSettingsGetProperties` |
+| `databaseAccounts_sqlDatabases_containers_triggers_SqlTriggerGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_triggers.SqlTriggerGetProperties` |
+| `databaseAccounts_sqlDatabases_containers_userDefinedFunctions_SqlUserDefinedFunctionGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_userDefinedFunctions.SqlUserDefinedFunctionGetProperties` |
+| `databaseAccounts_sqlDatabases_throughputSettings_ThroughputSettingsGetProperties` | `Microsoft.DocumentDB/databaseAccounts_sqlDatabases_throughputSettings.ThroughputSettingsGetProperties` |
+| `databaseAccounts_tables_TableGetProperties` | `Microsoft.DocumentDB/databaseAccounts_tables.TableGetProperties` |
+| `databaseAccounts_tables_throughputSettings_ThroughputSettingsGetProperties` | `Microsoft.DocumentDB/databaseAccounts_tables_throughputSettings.ThroughputSettingsGetProperties` |
+| `netAppAccounts_capacityPools_volumes_subvolumes` | `Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes` |
+| `netAppAccounts_capacityPools_volumes_subvolumes_ElasticEncryptionIdentity` | `Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.ElasticEncryptionIdentity` |
+| `netAppAccounts_capacityPools_volumes_subvolumes_EncryptionIdentity` | `Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.EncryptionIdentity` |
+| `netAppAccounts_capacityPools_volumes_subvolumes_ManagedServiceIdentity` | `Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.ManagedServiceIdentity` |
+| `netAppAccounts_capacityPools_volumes_subvolumes_ManagedServiceIdentityUserAssignedIdentities` | `Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.ManagedServiceIdentityUserAssignedIdentities` |
+| `netAppAccounts_capacityPools_volumes_subvolumes_SecretPasswordIdentity` | `Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.SecretPasswordIdentity` |
+| `netAppAccounts_capacityPools_volumes_subvolumes_SubvolumeProperties` | `Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.SubvolumeProperties` |
+| `netAppAccounts_capacityPools_volumes_subvolumes_UserAssignedIdentity` | `Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.UserAssignedIdentity` |
+| `privateAccesses` | `Microsoft.Chaos/privateAccesses` |
+| `privateAccesses_ManagedServiceIdentity` | `Microsoft.Chaos/privateAccesses.ManagedServiceIdentity` |
+| `privateAccesses_PrivateAccessProperties` | `Microsoft.Chaos/privateAccesses.PrivateAccessProperties` |
+| `privateAccesses_UserAssignedIdentity` | `Microsoft.Chaos/privateAccesses.UserAssignedIdentity` |
+| `privateTrafficManagerProfiles` | `Microsoft.Network/privateTrafficManagerProfiles` |
+| `privateTrafficManagerProfiles_ProfileProperties` | `Microsoft.Network/privateTrafficManagerProfiles.ProfileProperties` |
+| `privateTrafficManagerProfiles_endpoints` | `Microsoft.Network/privateTrafficManagerProfiles_endpoints` |
+| `privateTrafficManagerProfiles_endpoints_EndpointProperties` | `Microsoft.Network/privateTrafficManagerProfiles_endpoints.EndpointProperties` |
+| `privateTrafficManagerProfiles_healthPolicies` | `Microsoft.Network/privateTrafficManagerProfiles_healthPolicies` |
+| `privateTrafficManagerProfiles_probingGateways` | `Microsoft.Network/privateTrafficManagerProfiles_probingGateways` |
+| `privateTrafficManagerProfiles_probingGateways_ProfileProbingGatewayProperties` | `Microsoft.Network/privateTrafficManagerProfiles_probingGateways.ProfileProbingGatewayProperties` |
+| `resources_ProfessionalServiceCreationPropertiesOrProfessionalServiceResourceProperties` | `Microsoft.ProfessionalService/resources.ProfessionalServiceCreationPropertiesOrProfessionalServiceResourceProperties` |
+| `topologyMaps` | `Microsoft.Network/topologyMaps` |
+| `topologyMaps_TopologyMapProperties` | `Microsoft.Network/topologyMaps.TopologyMapProperties` |
+| `topologyMaps_sites` | `Microsoft.Network/topologyMaps_sites` |
+| `topologyMaps_sites_SiteProperties` | `Microsoft.Network/topologyMaps_sites.SiteProperties` |
+
+### Changed
+
+These names still exist with the changes listed. Code that sets a dropped property or reads a dropped attribute no longer builds.
+
+| Name | Change |
+|---|---|
+| `clusters_pools` | properties dropped: `tags`; no longer taggable |
+| `databaseAccounts_notebookWorkspaces` | properties dropped: `properties` |
+| `resources` | properties now required: `location` |
