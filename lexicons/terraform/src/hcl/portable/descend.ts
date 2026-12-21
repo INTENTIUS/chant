@@ -46,12 +46,10 @@
  * half a root parsed is more useful than none of it.
  */
 
-import { existsSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
 import type { Declarable } from "@intentius/chant/declarable";
 import type { Hcl2Json } from "@intentius/chant/terraform/hcl2json";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import { classifyModuleSource } from "../lint/post-synth/module-source";
+import { classifyModuleSource } from "../../lint/post-synth/module-source";
 import {
   MODULE_TYPE,
   parseTerraformRootDir,
@@ -59,6 +57,7 @@ import {
   type TerraformEntity,
   type TerraformRootModeOptions,
 } from "./parse";
+import type { ReaderHost, ReaderPath } from "./host";
 
 /** tflint's `--call-module-type`, with the same three states and the same default. */
 export type CallModuleType = "local" | "none" | "all";
@@ -125,9 +124,9 @@ export interface DescendResult {
 const DEFAULT_MAX_DEPTH = 8;
 
 /** Is `path` inside `boundary` (or the boundary itself)? */
-function isInside(boundary: string, path: string): boolean {
-  const rel = relative(boundary, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+function isInside(path: ReaderPath, boundary: string, target: string): boolean {
+  const rel = path.relative(boundary, target);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
 /** The `module` blocks of one scope, in `ctx.entities` order, with their sources read. */
@@ -184,6 +183,7 @@ function withMode(entity: Declarable, mode: { mode?: string; estate?: string }):
  * map it already has.
  */
 export async function descendModules(
+  host: ReaderHost,
   scope: Map<string, Declarable>,
   opts: DescendOptions,
 ): Promise<DescendResult> {
@@ -201,10 +201,10 @@ export async function descendModules(
   // `moduleRoot` (#2874) replaces both.
   const boundary =
     opts.moduleRoot !== undefined
-      ? resolve(opts.moduleRoot)
-      : isInside(opts.projectRoot, opts.dir)
-        ? resolve(opts.projectRoot)
-        : resolve(opts.dir);
+      ? host.path.resolve(opts.moduleRoot)
+      : isInside(host.path, opts.projectRoot, opts.dir)
+        ? host.path.resolve(opts.projectRoot)
+        : host.path.resolve(opts.dir);
 
   /** One scope's calls, with the chain that reached it and the paths already on that chain. */
   const walk = async (
@@ -223,8 +223,8 @@ export async function descendModules(
         continue;
       }
 
-      const target = resolve(dir, call.source);
-      if (!isInside(boundary, target)) {
+      const target = host.path.resolve(dir, call.source);
+      if (!isInside(host.path, boundary, target)) {
         warnings.push(
           `${where}: ${call.address} sources ${JSON.stringify(call.source)}, which resolves outside the project ` +
             `root (${target}). chant does not read modules from outside the project it was pointed at, so that ` +
@@ -239,7 +239,7 @@ export async function descendModules(
         );
         continue;
       }
-      if (!existsSync(target) || !statSync(target).isDirectory()) {
+      if (!host.fs.existsSync(target) || !host.fs.statSync(target).isDirectory()) {
         warnings.push(
           `${where}: ${call.address} sources ${JSON.stringify(call.source)}, but no directory exists at ${target}, ` +
             "so the module is not parsed.",
@@ -257,7 +257,7 @@ export async function descendModules(
       const chain = [...callers, call.address];
       let child: Map<string, Declarable>;
       try {
-        child = await parseTerraformRootDir(target, opts.root, opts.hcl2json, opts.modeOptions, chain);
+        child = await parseTerraformRootDir(host, target, opts.root, opts.hcl2json, opts.modeOptions, chain);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         warnings.push(`${where}: could not parse ${call.address} at ${target}, ${message}`);
@@ -281,6 +281,6 @@ export async function descendModules(
     }
   };
 
-  await walk(scope, opts.dir, [], [resolve(opts.dir)]);
+  await walk(scope, opts.dir, [], [host.path.resolve(opts.dir)]);
   return { entities, warnings };
 }

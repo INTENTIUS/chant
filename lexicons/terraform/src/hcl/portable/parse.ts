@@ -13,6 +13,9 @@
  *
  * Core owns the parser glue: `loadHcl2json()` lazy-loads `@cdktn/hcl2json`
  * (a ~1.8 MB wasm blob) and raises a one-line install hint when it is absent.
+ * This module reaches it only through the {@link ReaderHost} it is handed,
+ * as it reaches the file system: `../parse.ts` hands it Node's, and the
+ * browser entry hands it the caller's.
  * `parseTerraformDir()` next to it is NOT reused: it returns carve's `TfGraph`,
  * a scoring-and-excision shape with no room for the per-block bodies a
  * serializer and the post-synth checks read. The import path is the wildcard
@@ -20,16 +23,15 @@
  * changed in `packages/core/package.json` for this.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { loadHcl2json, type Hcl2Json } from "@intentius/chant/terraform/hcl2json";
+import type { Hcl2Json } from "@intentius/chant/terraform/hcl2json";
 import { DECLARABLE_MARKER, type Declarable } from "@intentius/chant/declarable";
 import type { EntityReference } from "@intentius/chant/graph-ir";
 import type { SuppressionDirective } from "@intentius/chant/lint/suppressions";
-import type { TerraformDeleteMode } from "../config";
-import { redactSensitiveBody, redactSensitiveSource } from "./redact";
-import { scanSuppressions, directivesFor, type FileScan } from "./suppressions";
+import type { TerraformDeleteMode } from "../../config";
+import { redactSensitiveBody, redactSensitiveSource } from "../redact";
+import { scanSuppressions, directivesFor, type FileScan } from "../suppressions";
 import { isJsonConfigFile, jsonConfigTree, listConfigFiles, selectConfigFiles } from "./files";
+import type { ReaderHost } from "./host";
 
 export {
   TERRAFORM_SUFFIXES,
@@ -436,8 +438,8 @@ export function splitBundleContent(content: string, fallbackName = "main.tf"): T
  * and `.tofu.json` for a tofu or choudoufu root, with `x.tofu` shadowing
  * `x.tf` (chant#4457). The shared lister is `./files.ts`'s `listConfigFiles`.
  */
-export function listTerraformFiles(dir: string, binary?: string): string[] {
-  return listConfigFiles(dir, binary);
+export function listTerraformFiles(host: ReaderHost, dir: string, binary?: string): string[] {
+  return listConfigFiles(host, dir, binary);
 }
 
 /** One file's tree in hcl2json's shape: hcl2json for HCL, {@link jsonConfigTree} for Terraform's JSON syntax. */
@@ -447,8 +449,8 @@ export async function parseFileTree(parser: Hcl2Json, file: TerraformFile): Prom
 }
 
 /** The Terragrunt config files directly under `dir` (`root.hcl`, `terragrunt.hcl`), in filename order like the audit's bundle. */
-export function listTerragruntFiles(dir: string): string[] {
-  return TERRAGRUNT_FILENAMES.filter((name) => existsSync(join(dir, name)));
+export function listTerragruntFiles(host: ReaderHost, dir: string): string[] {
+  return TERRAGRUNT_FILENAMES.filter((name) => host.fs.existsSync(host.path.join(dir, name)));
 }
 
 /**
@@ -457,10 +459,10 @@ export function listTerragruntFiles(dir: string): string[] {
  * `estate = "..."` attribute, no wrapper block) and is never a `.tf` file, so
  * it falls outside that glob and needs its own read.
  */
-export function readLiveSidecarFile(dir: string): TerraformFile | undefined {
-  const path = join(dir, LIVE_SIDECAR_FILENAME);
-  if (!existsSync(path)) return undefined;
-  return { name: LIVE_SIDECAR_FILENAME, source: readFileSync(path, "utf-8") };
+export function readLiveSidecarFile(host: ReaderHost, dir: string): TerraformFile | undefined {
+  const path = host.path.join(dir, LIVE_SIDECAR_FILENAME);
+  if (!host.fs.existsSync(path)) return undefined;
+  return { name: LIVE_SIDECAR_FILENAME, source: host.fs.readFileSync(path, "utf-8") };
 }
 
 function asArray(value: unknown): unknown[] {
@@ -537,6 +539,7 @@ export const LOCK_FILENAME = ".terraform.lock.hcl";
  * it in; nothing else should pass it.
  */
 export async function blocksToEntities(
+  host: Pick<ReaderHost, "hcl2json">,
   files: readonly TerraformFile[],
   root: string,
   hcl2json?: Hcl2Json,
@@ -544,7 +547,7 @@ export async function blocksToEntities(
   sidecar?: TerraformFile,
   callers: readonly string[] = [],
 ): Promise<Map<string, Declarable>> {
-  const parser = hcl2json ?? (await loadHcl2json());
+  const parser = hcl2json ?? (await host.hcl2json());
   const entities = new Map<string, Declarable>();
   const prefix = callers.length > 0 ? `${root}/${callers.join("/")}` : root;
 
@@ -722,6 +725,7 @@ function terragruntBlocks(
  * warning.
  */
 export async function parseTerraformRootDir(
+  host: ReaderHost,
   dir: string,
   root: string,
   hcl2json?: Hcl2Json,
@@ -729,18 +733,18 @@ export async function parseTerraformRootDir(
   callers: readonly string[] = [],
 ): Promise<Map<string, Declarable>> {
   // A child module is a Terraform module, never a Terragrunt unit (#3417).
-  const names = [...listTerraformFiles(dir, modeOptions?.binary), ...(callers.length === 0 ? listTerragruntFiles(dir) : [])];
+  const names = [...listTerraformFiles(host, dir, modeOptions?.binary), ...(callers.length === 0 ? listTerragruntFiles(host, dir) : [])];
   const files = names.map((name) => ({
     name,
-    source: readFileSync(join(dir, name), "utf-8"),
+    source: host.fs.readFileSync(host.path.join(dir, name), "utf-8"),
   }));
   // A child module gets no sidecar read: `estate.chdf.hcl` declares the
   // estate a ROOT runs against, and choudoufu reads it from the root's own
   // directory only. See `./descend.ts`.
-  const sidecar = callers.length === 0 ? readLiveSidecarFile(dir) : undefined;
+  const sidecar = callers.length === 0 ? readLiveSidecarFile(host, dir) : undefined;
   // Only the root's own directory carries a lock file that matters (#3190).
-  const opts = callers.length === 0 ? { ...modeOptions, lockFile: existsSync(join(dir, LOCK_FILENAME)) } : modeOptions;
-  return blocksToEntities(files, root, hcl2json, opts, sidecar, callers);
+  const opts = callers.length === 0 ? { ...modeOptions, lockFile: host.fs.existsSync(host.path.join(dir, LOCK_FILENAME)) } : modeOptions;
+  return blocksToEntities(host, files, root, hcl2json, opts, sidecar, callers);
 }
 
 /**
@@ -753,12 +757,13 @@ export async function parseTerraformRootDir(
  * the same way `parseTerraformRootDir`'s callers exercise it against files.
  */
 export async function parseTerraformRootContent(
+  host: Pick<ReaderHost, "hcl2json">,
   content: string,
   root: string,
   hcl2json?: Hcl2Json,
   modeOptions?: TerraformRootModeOptions,
 ): Promise<Map<string, Declarable>> {
-  return blocksToEntities(bundleFilesFor(splitBundleContent(content), modeOptions?.binary), root, hcl2json, modeOptions);
+  return blocksToEntities(host, bundleFilesFor(splitBundleContent(content), modeOptions?.binary), root, hcl2json, modeOptions);
 }
 
 /**

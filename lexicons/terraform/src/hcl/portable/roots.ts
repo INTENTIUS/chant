@@ -26,15 +26,14 @@
  * that has not been read yet.
  */
 
-import { existsSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
 import { isResourceDeclarable, type Declarable } from "@intentius/chant/declarable";
 import type { Hcl2Json } from "@intentius/chant/terraform/hcl2json";
-import type { TerraformRootConfig } from "../config";
+import type { TerraformRootConfig } from "../../config";
 import { LIVE_TYPE, parseTerraformRootDir } from "./parse";
 import { descendModules, resolveCallModuleType, type CallModuleType } from "./descend";
 import { resolveEntityReferences } from "./edges";
 import { resolveInstanceNodes } from "./instances";
+import type { ReaderHost } from "./host";
 
 export interface TerraformRootsResult {
   entities: Map<string, Declarable>;
@@ -74,6 +73,7 @@ export interface RenderTerraformRootsOptions {
  * next.
  */
 export async function renderTerraformRoots(
+  host: ReaderHost,
   opts: RenderTerraformRootsOptions,
 ): Promise<TerraformRootsResult> {
   const entities = new Map<string, Declarable>();
@@ -85,26 +85,26 @@ export async function renderTerraformRoots(
   if (callModuleType.warning) warnings.push(callModuleType.warning);
 
   for (const [name, root] of Object.entries(opts.roots)) {
-    const dir = isAbsolute(root.dir) ? root.dir : resolve(opts.projectRoot, root.dir);
+    const dir = host.path.isAbsolute(root.dir) ? root.dir : host.path.resolve(opts.projectRoot, root.dir);
 
-    if (!existsSync(dir)) {
+    if (!host.fs.existsSync(dir)) {
       warnings.push(`terraform.roots.${name}: directory not found at ${dir}, no entities contributed`);
       continue;
     }
 
     try {
       const modeOptions = { binary: opts.binary, workspace: root.workspace, delete: root.delete, configEstate: root.estate };
-      const parsed = await parseTerraformRootDir(dir, name, opts.hcl2json, modeOptions);
+      const parsed = await parseTerraformRootDir(host, dir, name, opts.hcl2json, modeOptions);
       for (const [key, entity] of parsed) entities.set(key, entity);
 
       // Local child modules, keyed `<root>/module.<name>/<address>` (#2112).
       // Their refusals are warnings on the root that called them, since the
       // call site is where a reader can act on one.
-      const descended = await descendModules(parsed, {
+      const descended = await descendModules(host, parsed, {
         dir,
         root: name,
         projectRoot: opts.projectRoot,
-        ...(opts.moduleRoot !== undefined ? { moduleRoot: isAbsolute(opts.moduleRoot) ? opts.moduleRoot : resolve(opts.projectRoot, opts.moduleRoot) } : {}),
+        ...(opts.moduleRoot !== undefined ? { moduleRoot: host.path.isAbsolute(opts.moduleRoot) ? opts.moduleRoot : host.path.resolve(opts.projectRoot, opts.moduleRoot) } : {}),
         callModuleType: callModuleType.effective,
         hcl2json: opts.hcl2json,
         modeOptions,
@@ -115,7 +115,7 @@ export async function renderTerraformRoots(
       // Instance nodes the root's variables let the declared graph count,
       // and those under expanded module calls (#4486). Needs the root and
       // every child scope parsed, so it runs once the descent has.
-      await resolveInstanceNodes(entities, name, { dir, ...(root.varFiles ? { varFiles: root.varFiles } : {}), hcl2json: opts.hcl2json });
+      await resolveInstanceNodes(host, entities, name, { dir, ...(root.varFiles ? { varFiles: root.varFiles } : {}), hcl2json: opts.hcl2json });
 
       // A `live` block or `estate.chdf.hcl` sidecar only takes effect under
       // choudoufu; under any other binary it parses fine but is inert, which
@@ -142,7 +142,7 @@ export async function renderTerraformRoots(
   // keys only all exist once the last descent has run (#2265). One pass over
   // the whole map, one expression cache, resolution still bounded to each
   // block's own module scope.
-  await resolveEntityReferences(entities, opts.hcl2json);
+  await resolveEntityReferences(host, entities, opts.hcl2json);
 
   return { entities, warnings };
 }

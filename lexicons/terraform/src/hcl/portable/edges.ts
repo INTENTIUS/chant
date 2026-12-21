@@ -86,9 +86,10 @@
 
 import { isResourceDeclarable, type Declarable } from "@intentius/chant/declarable";
 import type { EntityReference } from "@intentius/chant/graph-ir";
-import { loadHcl2json, type Hcl2Json } from "@intentius/chant/terraform/hcl2json";
+import type { Hcl2Json } from "@intentius/chant/terraform/hcl2json";
 import { refFromAccessor } from "@intentius/chant/terraform/graph";
 import { CHECK_TYPE, LOCALS_TYPE, scopeOfKey, type BlockBody, type TerraformEntity } from "./parse";
+import type { ReaderHost } from "./host";
 
 /** An identifier as Terraform's grammar allows it. Same as `./references.ts`. */
 const NAME = "[A-Za-z_][A-Za-z0-9_-]*";
@@ -308,6 +309,7 @@ function cmp(a: string, b: string): number {
  * unreferenced rather than failing a build over a diagram.
  */
 export async function resolveEntityReferences(
+  host: Pick<ReaderHost, "hcl2json">,
   entities: Map<string, Declarable>,
   hcl2json?: Hcl2Json,
 ): Promise<void> {
@@ -316,7 +318,7 @@ export async function resolveEntityReferences(
 
   let parser: Hcl2Json;
   try {
-    parser = hcl2json ?? (await loadHcl2json());
+    parser = hcl2json ?? (await host.hcl2json());
   } catch {
     return;
   }

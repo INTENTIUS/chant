@@ -15,8 +15,7 @@
  * the parser's dependencies.
  */
 
-import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import type { ReaderHost } from "./host";
 
 /** The configuration file suffixes Terraform reads. */
 export const TERRAFORM_SUFFIXES: readonly string[] = [".tf", ".tf.json"];
@@ -70,11 +69,11 @@ export function selectConfigFiles(names: Iterable<string>, binary?: string): str
  * scoping; directories named like a file are left out. Throws when `dir`
  * cannot be read.
  */
-export function listConfigFiles(dir: string, binary?: string): string[] {
-  const files = readdirSync(dir).filter((n) => {
+export function listConfigFiles(host: Pick<ReaderHost, "fs" | "path">, dir: string, binary?: string): string[] {
+  const files = host.fs.readdirSync(dir).filter((n) => {
     if (!isConfigFileFor(n, binary)) return false;
     try {
-      return statSync(join(dir, n)).isFile();
+      return host.fs.statSync(host.path.join(dir, n)).isFile();
     } catch {
       return false;
     }
@@ -83,9 +82,9 @@ export function listConfigFiles(dir: string, binary?: string): string[] {
 }
 
 /** {@link listConfigFiles}, empty when `dir` cannot be read. */
-export function listConfigFilesSafe(dir: string, binary?: string): string[] {
+export function listConfigFilesSafe(host: Pick<ReaderHost, "fs" | "path">, dir: string, binary?: string): string[] {
   try {
-    return listConfigFiles(dir, binary);
+    return listConfigFiles(host, dir, binary);
   } catch {
     return [];
   }

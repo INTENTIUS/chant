@@ -47,7 +47,7 @@ import {
   scopeOfKey,
   type BlockBody,
   type TerraformEntity,
-} from "./parse";
+} from "./portable/parse";
 
 /** A value the source does not determine, and the reference that stopped it. */
 export class Unknown {

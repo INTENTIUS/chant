@@ -46,12 +46,10 @@
  * `{ instances: {} }`, so the catalog reads nothing on it.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { isResourceDeclarable, type Declarable } from "@intentius/chant/declarable";
 import type { InstanceRollup, InstanceRollupCode } from "@intentius/chant/instance-nodes";
-import { loadHcl2json, type Hcl2Json } from "@intentius/chant/terraform/hcl2json";
-import { RootEvaluator, evaluateArguments, instanceKeyValue, isSetValue, isUnknown, type EvaluatedArguments } from "./evaluate";
+import type { Hcl2Json } from "@intentius/chant/terraform/hcl2json";
+import { RootEvaluator, evaluateArguments, instanceKeyValue, isSetValue, isUnknown, type EvaluatedArguments } from "../evaluate";
 import {
   DATA_TYPE,
   LOCALS_TYPE,
@@ -65,6 +63,7 @@ import {
   type TerraformEntity,
   type TerraformEvaluated,
 } from "./parse";
+import type { ReaderHost } from "./host";
 
 /** The most instance nodes one block gets; past it the block draws alone. */
 const MAX_INSTANCES = 256;
@@ -242,10 +241,10 @@ export function instanceKeysIn(body: BlockBody, vars: ScopeVars, locals: ScopeVa
 }
 
 /** A root's tfvars files, in the order a plan reads them, later over earlier. */
-function tfvarsFiles(dir: string, varFiles: readonly string[]): string[] {
+function tfvarsFiles(host: ReaderHost, dir: string, varFiles: readonly string[]): string[] {
   let names: string[] = [];
   try {
-    names = readdirSync(dir).filter((n) => statSync(join(dir, n)).isFile());
+    names = host.fs.readdirSync(dir).filter((n) => host.fs.statSync(host.path.join(dir, n)).isFile());
   } catch {
     return [...varFiles];
   }
@@ -257,13 +256,13 @@ function tfvarsFiles(dir: string, varFiles: readonly string[]): string[] {
 }
 
 /** The values a root's tfvars files set, by variable name. A file that cannot be read or parsed sets nothing. */
-async function rootTfvars(opts: ResolveInstancesOptions): Promise<Map<string, unknown>> {
+async function rootTfvars(host: ReaderHost, opts: ResolveInstancesOptions): Promise<Map<string, unknown>> {
   const out = new Map<string, unknown>();
   let parser: Hcl2Json | undefined = opts.hcl2json;
-  for (const file of tfvarsFiles(opts.dir, opts.varFiles ?? [])) {
+  for (const file of tfvarsFiles(host, opts.dir, opts.varFiles ?? [])) {
     let text: string;
     try {
-      text = readFileSync(resolve(opts.dir, file), "utf-8");
+      text = host.fs.readFileSync(host.path.resolve(opts.dir, file), "utf-8");
     } catch {
       continue;
     }
@@ -271,7 +270,7 @@ async function rootTfvars(opts: ResolveInstancesOptions): Promise<Map<string, un
     try {
       if (file.endsWith(".json")) tree = JSON.parse(text) as Record<string, unknown>;
       else {
-        parser ??= await loadHcl2json();
+        parser ??= await host.hcl2json();
         tree = (await parser.parse(file, text)) as Record<string, unknown>;
       }
     } catch {
@@ -296,6 +295,7 @@ function isSetType(body: BlockBody): boolean {
  * place (#4486). Entities of other roots in the map are left alone.
  */
 export async function resolveInstanceNodes(
+  host: ReaderHost,
   entities: Map<string, Declarable>,
   root: string,
   opts: ResolveInstancesOptions,
@@ -324,7 +324,7 @@ export async function resolveInstanceNodes(
     for (const [name, value] of Object.entries(bodyOf(e))) into.set(name, value);
   }
 
-  const tfvars = await rootTfvars(opts);
+  const tfvars = await rootTfvars(host, opts);
   const evaluator = new RootEvaluator(entities, root, tfvars);
   /** The full evaluator over a block-level read of a scope (#5117), where the narrow forms above give no keys. */
   const evaluateIn = (scope: string) => (raw: unknown): unknown => {
