@@ -76,6 +76,7 @@ export const configConnectorReader: TemplateReader = {
   child() {
     throw new Error("rule description: Config Connector has no child resources");
   },
+  references: (value) => [...referenceNames(value)],
 };
 
 /** The Config Connector check of `d`. `id` must be the face's id; a mismatch throws at module load. */
