@@ -33,7 +33,7 @@ describe("AZR014: Public Blob Access Enabled", () => {
     expect(diags[0].message).toContain("allowBlobPublicAccess");
   });
 
-  test("warns when allowBlobPublicAccess is not set", () => {
+  test("no diagnostic when allowBlobPublicAccess is not set: it is read as false", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -49,7 +49,7 @@ describe("AZR014: Public Blob Access Enabled", () => {
     });
 
     const diags = azr014.check(ctx);
-    expect(diags).toHaveLength(1);
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic when allowBlobPublicAccess is false", () => {
@@ -69,5 +69,22 @@ describe("AZR014: Public Blob Access Enabled", () => {
 
     const diags = azr014.check(ctx);
     expect(diags).toHaveLength(0);
+  });
+});
+
+const T = { $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#", contentVersion: "1.0.0.0" };
+const run = (...resources: object[]) => azr014.check(makeCtx({ ...T, resources }));
+
+describe("AZR014 judges as TF301 does (#5681)", () => {
+  const account = (properties: unknown) => ({ type: "Microsoft.Storage/storageAccounts", apiVersion: "2023-05-01", name: "st", properties });
+  test("no properties at all passes", () => {
+    expect(run({ type: "Microsoft.Storage/storageAccounts", apiVersion: "2023-05-01", name: "st" })).toHaveLength(0);
+  });
+  test("an expression is not judged", () => {
+    expect(run(account({ allowBlobPublicAccess: "[parameters('public')]" }))).toHaveLength(0);
+  });
+  test("true still fails, with the message naming it", () => {
+    const diags = run(account({ allowBlobPublicAccess: true }));
+    expect(diags.map((d) => d.message)).toEqual(['Storage account "st" has allowBlobPublicAccess set to true — disable public blob access']);
   });
 });

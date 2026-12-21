@@ -1,7 +1,7 @@
 /**
  * AZR026: AKS missing network policy
  *
- * Warns when an AKS cluster does not have a network policy configured.
+ * Warns when an AKS cluster has no network policy, or networkPolicy "none".
  * Network policies control pod-to-pod traffic and are essential for
  * microsegmentation and defense in depth.
  * The condition is the rule description `aksNetworkPolicy` (packages/core/src/rule-description/

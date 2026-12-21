@@ -3577,8 +3577,7 @@ at rest.
 **The fix.** Remove the line.
 
 **Prior art.** chant's
-[`AZR019`](/chant/lint-rules/audit-rules/#azr019) (overlaps: AZR019 looks for
-a `transparentDataEncryption` child resource and does not read its state).
+[`AZR019`](/chant/lint-rules/audit-rules/#azr019) (equivalent).
 
 ```hcl
 resource "azurerm_mssql_database" "warehouse" {
@@ -3665,8 +3664,7 @@ log.
 `server_id = azurerm_mssql_server.<name>.id`.
 
 **Prior art.** chant's
-[`AZR018`](/chant/lint-rules/audit-rules/#azr018) (extends: AZR018 does not
-read whether the auditing setting is on).
+[`AZR018`](/chant/lint-rules/audit-rules/#azr018) (equivalent).
 
 ```hcl
 resource "azurerm_mssql_server" "bare" {
@@ -3682,8 +3680,7 @@ resource "azurerm_mssql_server" "bare" {
 An `azurerm_network_interface` that no
 `azurerm_network_interface_security_group_association` names, on a subnet that
 no `azurerm_subnet_network_security_group_association` names. Severity
-`warning`, in the `azure` set. The port of AZR028, which fires even when the
-subnet has a group. A subnet managed outside the module (a literal id, a data
+`warning`, in the `azure` set. The port of AZR028. A subnet managed outside the module (a literal id, a data
 source, a variable) may have its group there, so such a NIC is `Not
 determined` on source and fails at `warning` over a plan unless a NIC
 association settles it.
@@ -3693,7 +3690,7 @@ association settles it.
 **The fix.** Associate a network security group with the NIC or its subnet.
 
 **Prior art.** chant's
-[`AZR028`](/chant/lint-rules/audit-rules/#azr028) (extends).
+[`AZR028`](/chant/lint-rules/audit-rules/#azr028) (equivalent).
 
 ```hcl
 resource "azurerm_subnet" "app" {

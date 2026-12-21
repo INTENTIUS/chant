@@ -1,8 +1,13 @@
 /**
  * An AKS cluster with no network policy: AZR026 (ARM) and TF306 (Terraform,
- * azure set). Any set value passes, as in the hand-written rule; an unset
- * value fails in both formats.
+ * azure set). An unset value or `none` (any case) fails in both formats; any
+ * other engine passes. azurerm accepts no `none`, so the Terraform face reads
+ * the same condition.
  *
+ * https://learn.microsoft.com/en-us/azure/templates/microsoft.containerservice/managedclusters
+ * (`networkPolicy`: `azure`, `calico`, `cilium`, `none`)
+ * https://learn.microsoft.com/en-us/azure/aks/use-network-policies
+ * (`--network-policy none` uninstalls the engine; policies are no longer enforced)
  * https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/kubernetes_cluster
  * (`network_profile.network_policy`: `calico`, `azure` or `cilium`).
  */
@@ -12,7 +17,7 @@ export const aksNetworkPolicy = describeRule({
   key: "azure/aks-network-policy",
   cloud: "azure",
   types: { networkPolicy: "string" },
-  require: { attr: "networkPolicy", op: "truthy" },
+  require: { all: [{ attr: "networkPolicy", op: "truthy" }, { attr: "networkPolicy", op: "not_equals_ignore_case", value: "none" }] },
   faces: {
     arm: {
       id: "AZR026",

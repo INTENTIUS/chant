@@ -81,6 +81,36 @@ describe("relations", () => {
     expect(subnet({ Cidr: "::/64", VpcId: { Ref: "V1" } })).toEqual([]);
   });
 
+  test("a resource the reader cannot place is one that may be there: it settles nothing the others do not", () => {
+    // A child named `?...` cannot be placed under any parent.
+    const unsure: TemplateReader = { ...reader, child: (res, parent) => (res.name.startsWith("?") ? undefined : res.name.startsWith(`${parent.name}/`)) };
+    const rule = (require: RuleDescription["require"]) =>
+      describeRule({
+        key: "test/maybe",
+        cloud: "aws",
+        require,
+        faces: { cloudformation: face({ resources: [{ type: "P", attrs: { kids: { related: ["K"], by: { child: true }, attrs: { on: "On" } } } }] }) },
+      });
+    const judge = (require: RuleDescription["require"], kids: Array<[string, unknown]>) => {
+      const d = rule(require);
+      const resources: Array<[string, string, unknown]> = [["P", "p", {}], ...kids.map(([n, r]): [string, string, unknown] => ["K", n, r])];
+      return runTemplateOutputs(d, d.faces.cloudformation!, [output(resources)], unsure).length;
+    };
+    const on = { attr: "on", op: "is_true" } as const;
+    // some: a placed match passes; an unplaced match leaves it open (unknown: pass); an unplaced non-match settles nothing.
+    expect(judge({ some: "kids", where: on }, [["p/a", { On: true }]])).toBe(0);
+    expect(judge({ some: "kids", where: on }, [["?b", { On: true }]])).toBe(0);
+    expect(judge({ some: "kids", where: on }, [["?b", { On: false }]])).toBe(1);
+    // none and every: an unplaced violation leaves it open, a placed one fails.
+    expect(judge({ none: "kids", where: on }, [["?b", { On: true }]])).toBe(0);
+    expect(judge({ none: "kids", where: on }, [["?b", { On: true }], ["p/a", { On: true }]])).toBe(1);
+    expect(judge({ every: "kids", where: on }, [["?b", { On: false }]])).toBe(0);
+    expect(judge({ every: "kids", where: on }, [["?b", { On: true }], ["p/a", { On: false }]])).toBe(1);
+    // count: an unplaced element is open unless its condition is false.
+    expect(judge({ count: "kids", where: on, op: "greater_than_or_equal", value: 1 }, [["?b", { On: true }]])).toBe(0);
+    expect(judge({ count: "kids", where: on, op: "greater_than_or_equal", value: 1 }, [["?b", { On: false }]])).toBe(1);
+  });
+
   test("child, sameValue, any of several relations, a related resource read as written", () => {
     const d = describeRule({
       key: "test/child-or-same",

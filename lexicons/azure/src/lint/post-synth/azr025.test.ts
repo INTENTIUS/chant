@@ -12,7 +12,7 @@ describe("AZR025: AKS Missing RBAC", () => {
     expect(azr025.description).toBeTruthy();
   });
 
-  test("warns when RBAC not enabled", () => {
+  test("no diagnostic when enableRBAC is not set: RBAC is on by default", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -28,9 +28,7 @@ describe("AZR025: AKS Missing RBAC", () => {
     });
 
     const diags = azr025.check(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("AZR025");
-    expect(diags[0].message).toContain("RBAC");
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic when RBAC enabled", () => {
@@ -50,5 +48,20 @@ describe("AZR025: AKS Missing RBAC", () => {
 
     const diags = azr025.check(ctx);
     expect(diags).toHaveLength(0);
+  });
+});
+
+const T = { $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#", contentVersion: "1.0.0.0" };
+const run = (...resources: object[]) => azr025.check(makeCtx({ ...T, resources }));
+
+describe("AZR025 reads the default, as TF305 does (#5681)", () => {
+  const cluster = (properties: unknown) => ({ type: "Microsoft.ContainerService/managedClusters", apiVersion: "2024-01-01", name: "aks", properties });
+  test("an explicit false fails", () => {
+    const diags = run(cluster({ enableRBAC: false }));
+    expect(diags).toHaveLength(1);
+    expect(diags[0].message).toContain("RBAC");
+  });
+  test("an expression still fails, as before", () => {
+    expect(run(cluster({ enableRBAC: "[parameters('rbac')]" }))).toHaveLength(1);
   });
 });

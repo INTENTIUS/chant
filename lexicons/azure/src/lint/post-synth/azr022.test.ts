@@ -12,7 +12,7 @@ describe("AZR022: App Service Missing Minimum TLS 1.2", () => {
     expect(azr022.description).toBeTruthy();
   });
 
-  test("warns when minTlsVersion is not set", () => {
+  test("no diagnostic when minTlsVersion is not set: the default is 1.2", () => {
     const ctx = makeCtx({
       $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
       contentVersion: "1.0.0.0",
@@ -28,9 +28,7 @@ describe("AZR022: App Service Missing Minimum TLS 1.2", () => {
     });
 
     const diags = azr022.check(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("AZR022");
-    expect(diags[0].message).toContain("TLS 1.2");
+    expect(diags).toHaveLength(0);
   });
 
   test("no diagnostic when minTlsVersion is 1.2", () => {
@@ -50,5 +48,23 @@ describe("AZR022: App Service Missing Minimum TLS 1.2", () => {
 
     const diags = azr022.check(ctx);
     expect(diags).toHaveLength(0);
+  });
+});
+
+const T = { $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#", contentVersion: "1.0.0.0" };
+const run = (...resources: object[]) => azr022.check(makeCtx({ ...T, resources }));
+
+describe("AZR022 reads the default, as TF304 does (#5681)", () => {
+  const site = (properties: unknown) => ({ type: "Microsoft.Web/sites", apiVersion: "2022-09-01", name: "app", properties });
+  test("no siteConfig passes", () => {
+    expect(run(site({}))).toHaveLength(0);
+  });
+  test("1.1 and 1.0 fail; 1.3 passes", () => {
+    expect(run(site({ siteConfig: { minTlsVersion: "1.1" } }))).toHaveLength(1);
+    expect(run(site({ siteConfig: { minTlsVersion: "1.0" } }))).toHaveLength(1);
+    expect(run(site({ siteConfig: { minTlsVersion: "1.3" } }))).toHaveLength(0);
+  });
+  test("an expression still fails, as before", () => {
+    expect(run(site({ siteConfig: { minTlsVersion: "[parameters('tls')]" } }))).toHaveLength(1);
   });
 });

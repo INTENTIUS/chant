@@ -1,8 +1,11 @@
 /**
  * An AKS cluster without Kubernetes RBAC: AZR025 (ARM) and TF305 (Terraform,
- * azure set). Anything but a literal `true` fails in ARM. azurerm's
- * `role_based_access_control_enabled` defaults to `true`, so absence passes
- * there.
+ * azure set). Kubernetes RBAC is on unless turned off: ARM's `enableRBAC` and
+ * azurerm's `role_based_access_control_enabled` both default to `true`, so
+ * absence passes; an explicit `false` fails, and in ARM an expression too.
+ *
+ * https://learn.microsoft.com/en-us/azure/aks/kubernetes-rbac-entra-id
+ * ("Kubernetes RBAC is enabled by default during AKS cluster creation.")
  *
  * https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/kubernetes_cluster
  */
@@ -18,9 +21,9 @@ export const aksRbac = describeRule({
       id: "AZR025",
       description: "AKS cluster missing RBAC — enable Kubernetes RBAC for access control",
       level: "warning",
-      resources: [{ type: "Microsoft.ContainerService/managedClusters", attrs: { rbac: "properties.enableRBAC" }, expressionContainersAsAbsent: true }],
+      resources: [{ type: "Microsoft.ContainerService/managedClusters", attrs: { rbac: "properties.enableRBAC" }, defaults: { rbac: true }, expressionContainersAsAbsent: true }],
       unknown: "fail",
-      message: 'AKS cluster "{name}" does not have RBAC enabled — set enableRBAC to true',
+      message: 'AKS cluster "{name}" does not have RBAC enabled — set enableRBAC to true, or remove it (the default is true)',
     },
     terraform: {
       id: "TF305",

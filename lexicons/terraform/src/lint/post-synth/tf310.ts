@@ -4,7 +4,7 @@
  * Built from the rule description `vmUnmanagedOsDisk` in
  * `@intentius/chant/rule-description/azure`, which also builds the plan rule
  * `TF310` in `@intentius/chant-lexicon-terraform/plan-rules/azure`. AZR023
- * stays as it is in its own lexicon. Off until a person turns the `azure`
+ * reads the same condition (`MANAGED_OS_DISK`) from ARM. Off until a person turns the `azure`
  * set on (`lint.presets.terraform: "azure"`).
  */
 

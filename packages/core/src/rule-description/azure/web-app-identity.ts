@@ -1,8 +1,12 @@
 /**
  * A web or function app with no managed identity: AZR020 (ARM) and TF302
- * (Terraform, azure set). The identity type must be set: no `identity`, or one
- * with no `type`, fails. `None` is a type, so it passes, as in the
- * hand-written rule.
+ * (Terraform, azure set). The identity type must be set and not `None`: no
+ * `identity`, one with no `type`, or `type: "None"` (any case) fails. azurerm
+ * accepts no `None`, so the Terraform face reads the same condition.
+ *
+ * https://learn.microsoft.com/en-us/azure/templates/microsoft.web/sites
+ * (`ManagedServiceIdentity.type`: `None`, `SystemAssigned`, `UserAssigned`,
+ * `SystemAssigned, UserAssigned`).
  *
  * Attributes: the `identity` block's `type` on the four azurerm app resources,
  * https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/linux_web_app
@@ -16,7 +20,7 @@ export const webAppIdentity = describeRule({
   key: "azure/web-app-identity",
   cloud: "azure",
   types: { identityType: "string" },
-  require: { attr: "identityType", op: "truthy" },
+  require: { all: [{ attr: "identityType", op: "truthy" }, { attr: "identityType", op: "not_equals_ignore_case", value: "None" }] },
   faces: {
     arm: {
       id: "AZR020",

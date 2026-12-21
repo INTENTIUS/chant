@@ -71,20 +71,20 @@ Shows a color-coded diff of what Azure will create, modify, or delete. Always ru
 | `chant build` (post-synth) | AZR012 | Deprecated API version | Before deploy |
 | `chant build` (post-synth) | AZR013 | Resource missing location field | Before deploy |
 | `chant build` (post-synth) | AZR014 | Public blob access enabled on storage | Before deploy |
-| `chant build` (post-synth) | AZR015 | Missing encryption (storage, disk, database) | Before deploy |
-| `chant build` (post-synth) | AZR016 | Key Vault missing soft delete | Before deploy |
+| `chant build` (post-synth) | AZR015 | Storage account turns off blob or file encryption | Before deploy |
+| `chant build` (post-synth) | AZR016 | Key Vault soft delete turned off | Before deploy |
 | `chant build` (post-synth) | AZR017 | Key Vault missing purge protection | Before deploy |
 | `chant build` (post-synth) | AZR018 | SQL Server missing auditing | Before deploy |
-| `chant build` (post-synth) | AZR019 | SQL Server missing TDE (transparent data encryption) | Before deploy |
+| `chant build` (post-synth) | AZR019 | SQL database with TDE (transparent data encryption) disabled | Before deploy |
 | `chant build` (post-synth) | AZR020 | App Service missing managed identity | Before deploy |
 | `chant build` (post-synth) | AZR021 | App Service missing HTTPS-only | Before deploy |
-| `chant build` (post-synth) | AZR022 | App Service missing minimum TLS 1.2 | Before deploy |
-| `chant build` (post-synth) | AZR023 | VM missing managed disk | Before deploy |
+| `chant build` (post-synth) | AZR022 | App Service minimum TLS below 1.2 | Before deploy |
+| `chant build` (post-synth) | AZR023 | VM OS disk is an unmanaged VHD | Before deploy |
 | `chant build` (post-synth) | AZR024 | VM missing boot diagnostics | Before deploy |
-| `chant build` (post-synth) | AZR025 | AKS missing RBAC | Before deploy |
+| `chant build` (post-synth) | AZR025 | AKS with RBAC turned off | Before deploy |
 | `chant build` (post-synth) | AZR026 | AKS missing network policy | Before deploy |
 | `chant build` (post-synth) | AZR027 | Container registry admin account enabled | Before deploy |
-| `chant build` (post-synth) | AZR028 | Network interface missing NSG association | Before deploy |
+| `chant build` (post-synth) | AZR028 | Network interface with no NSG on it or its subnet | Before deploy |
 | `chant build` (post-synth) | AZR029 | Disk missing encryption | Before deploy |
 | `az deployment group validate` | — | Quota limits, naming conflicts, API version issues, invalid field values | Before deploy |
 | `az deployment group what-if` | — | Create/modify/delete preview of all resource changes | Before deploy |

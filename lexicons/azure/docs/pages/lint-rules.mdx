@@ -47,51 +47,51 @@ These checks validate the generated ARM template JSON after synthesis.
 
 | ID | Description | Severity |
 |----|-------------|----------|
-| AZR014 | Public blob access enabled on storage account | warning |
-| AZR015 | Missing encryption on storage account | warning |
+| AZR014 | Public blob access enabled on storage account (`allowBlobPublicAccess: true`; unset is `false`) | warning |
+| AZR015 | Storage account sets blob or file encryption `enabled: false` (Azure Storage encryption cannot be disabled) | warning |
 
 ### Key Vault Security
 
 | ID | Description | Severity |
 |----|-------------|----------|
-| AZR016 | Key Vault soft-delete not enabled | warning |
+| AZR016 | Key Vault soft-delete turned off (`enableSoftDelete: false`; unset is `true`) | warning |
 | AZR017 | Key Vault purge protection not enabled | warning |
 
 ### SQL Security
 
 | ID | Description | Severity |
 |----|-------------|----------|
-| AZR018 | SQL Server missing auditing | warning |
-| AZR019 | SQL Server database missing TDE (Transparent Data Encryption) | warning |
+| AZR018 | SQL Server with no `auditingSettings` child whose `state` is `Enabled` | warning |
+| AZR019 | SQL database whose `transparentDataEncryption` child is `Disabled` (TDE is on by default) | warning |
 
 ### App Service Security
 
 | ID | Description | Severity |
 |----|-------------|----------|
-| AZR020 | App Service missing managed identity | warning |
+| AZR020 | App Service missing managed identity (no `identity.type`, or `None`) | warning |
 | AZR021 | App Service missing HTTPS-only | warning |
-| AZR022 | App Service missing minimum TLS 1.2 | warning |
+| AZR022 | App Service minimum TLS below 1.2 (unset is `1.2`) | warning |
 
 ### Compute Security
 
 | ID | Description | Severity |
 |----|-------------|----------|
-| AZR023 | VM missing managed disk | warning |
+| AZR023 | VM OS disk is an unmanaged VHD (`osDisk.vhd`) | warning |
 | AZR024 | VM missing boot diagnostics | warning |
 
 ### Kubernetes (AKS)
 
 | ID | Description | Severity |
 |----|-------------|----------|
-| AZR025 | AKS cluster missing RBAC | warning |
-| AZR026 | AKS cluster missing network policy | warning |
+| AZR025 | AKS cluster with Kubernetes RBAC turned off (`enableRBAC: false`; unset is `true`) | warning |
+| AZR026 | AKS cluster missing network policy (unset, or `none`) | warning |
 
 ### Container & Network
 
 | ID | Description | Severity |
 |----|-------------|----------|
 | AZR027 | Container Registry admin user enabled | warning |
-| AZR028 | Network interface missing NSG | warning |
+| AZR028 | Network interface with no NSG, in a subnet of the template that has none | warning |
 | AZR029 | Managed disk missing encryption | warning |
 
 ## Suppressing checks

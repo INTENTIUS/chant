@@ -678,9 +678,13 @@ is omitted:
 | `{ sameValue: [subjectAttr, relatedAttr] }` | both are set and equal as written |
 
 Each builder decides what "refers to" means: a `Ref` or `Fn::GetAtt` in
-CloudFormation, a text that names the resource in ARM (`'name'` inside
-`resourceId(...)`, a trailing `/name`, the name itself), a `{ name: ... }`
-mapping in Config Connector. A related resource reads its own `attrs`, and
+CloudFormation, a resource id of that type and name in ARM (a `resourceId(...)`
+call or one of its scoped forms, a literal `/.../providers/<type>/<name>`, the
+name itself; without case), a `{ name: ... }` mapping in Config Connector. A
+reader can also answer that it cannot tell, as the ARM reader does for an id
+built from `parameters(...)` or a resource named by an expression. That
+resource is then one that may be in the relation: `some`, `every`, `none` and
+`count` read it so that it settles nothing the other resources do not. A related resource reads its own `attrs`, and
 from the subject what it does not name, so a leaf can compare the two with
 `to`: `{ attr: "vpcCidr", op: "cidr_not_contains", to: "subnetCidr" }`.
 `cidr_contains` and `cidr_not_contains` hold only when both values are IPv4

@@ -1,7 +1,7 @@
 /**
  * AZR018: SQL Server missing auditing
  *
- * Warns when a SQL Server does not have auditing configured.
+ * Warns when a SQL Server has no auditingSettings child with state Enabled.
  * Azure SQL auditing tracks database events and writes them
  * to an audit log, helping meet compliance requirements.
  * The condition is the rule description `sqlServerAuditing`

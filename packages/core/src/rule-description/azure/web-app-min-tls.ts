@@ -1,8 +1,11 @@
 /**
  * A web or function app that allows TLS older than 1.2: AZR022 (ARM) and
- * TF304 (Terraform, azure set). The minimum must be `1.2` or `1.3`. In ARM an
- * unset or expression value fails; azurerm's `site_config.minimum_tls_version`
- * defaults to `1.2`, so absence passes there.
+ * TF304 (Terraform, azure set). The minimum must be `1.2` or `1.3`. Unset, it
+ * is `1.2` in both formats, so absence passes; in ARM an expression still
+ * fails.
+ *
+ * https://learn.microsoft.com/en-us/azure/app-service/overview-tls
+ * ("By default, the minimum is set to TLS 1.2.")
  *
  * https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/linux_web_app
  * (and `windows_web_app`, `linux_function_app`, `windows_function_app`).
@@ -22,7 +25,7 @@ export const webAppMinTls = describeRule({
       id: "AZR022",
       description: "App Service missing minimum TLS 1.2 — set minTlsVersion in siteConfig to enforce TLS 1.2+",
       level: "warning",
-      resources: [{ type: "Microsoft.Web/sites", attrs: { minTlsVersion: "properties.siteConfig.minTlsVersion" }, expressionContainersAsAbsent: true }],
+      resources: [{ type: "Microsoft.Web/sites", attrs: { minTlsVersion: "properties.siteConfig.minTlsVersion" }, defaults: { minTlsVersion: "1.2" }, expressionContainersAsAbsent: true }],
       unknown: "fail",
       message: 'App Service "{name}" does not enforce minimum TLS 1.2 — set siteConfig.minTlsVersion to "1.2"',
     },

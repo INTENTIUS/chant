@@ -1,9 +1,10 @@
 /**
- * AZR019: SQL Server missing Transparent Data Encryption (TDE)
+ * AZR019: SQL database with Transparent Data Encryption (TDE) disabled
  *
- * Warns when a SQL Server database does not have TDE configured.
- * TDE provides encryption at rest for the entire database, backups,
- * and transaction log files.
+ * Warns when a SQL database has a transparentDataEncryption child with state
+ * Disabled. TDE is on by default for new databases, so a database with no
+ * such child passes. TDE provides encryption at rest for the entire database,
+ * backups, and transaction log files.
  * The condition is the rule description `sqlDatabaseTdeResource`
  * (packages/core/src/rule-description/azure/sql-database-tde-resource.ts).
  */
@@ -14,6 +15,6 @@ import { armCheck } from "../described";
 
 export const azr019: PostSynthCheck = {
   id: "AZR019",
-  description: "SQL Server database missing TDE — enable Transparent Data Encryption to protect data at rest",
+  description: "SQL database with Transparent Data Encryption disabled — keep TDE on to protect data at rest",
   check: armCheck(sqlDatabaseTdeResource, "AZR019"),
 };

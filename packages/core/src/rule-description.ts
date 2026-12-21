@@ -151,9 +151,11 @@ export interface SelfList {
 /**
  * How a resource of the output is related to the subject. Each template
  * builder decides what "refers to" means in its format: a CloudFormation `Ref`
- * or `Fn::GetAtt` anywhere in the value; an ARM text that names the resource
- * (`'name'` inside `resourceId(...)`, a trailing `/name`, or the name itself);
- * a Config Connector `{ name: ... }` reference anywhere in the value.
+ * or `Fn::GetAtt` anywhere in the value; an ARM resource id of the resource's
+ * type and name (a `resourceId(...)` call, a literal id, or the name itself);
+ * a Config Connector `{ name: ... }` reference anywhere in the value. A reader
+ * that cannot tell leaves the resource as one that may be related
+ * ({@link ListRead}).
  *
  * - `refersTo`: the subject's attribute refers to the resource. With `unique`,
  *   only when it refers to that one name and no other.
@@ -480,8 +482,15 @@ export type Read =
    */
   | { kind: "unknown"; why: string; present?: boolean; tail?: string; excludes?: unknown[] };
 
-/** A list attribute as a format read it: its elements, or why they cannot be listed. */
-export type ListRead = { kind: "elements"; elements: Scope[] } | { kind: "unknown"; why: string; tail?: string };
+/**
+ * A list attribute as a format read it: its elements, or why they cannot be
+ * listed. `maybe` holds resources of a relation the format cannot place
+ * ({@link TemplateReader.refersTo} or {@link TemplateReader.child} answered
+ * `undefined`): `some`, `every`, `none` and `count` read each as an element
+ * that may or may not be there, so it settles nothing its condition does not
+ * settle without it. An `each` and a message read `elements` only.
+ */
+export type ListRead = { kind: "elements"; elements: Scope[]; maybe?: Scope[] } | { kind: "unknown"; why: string; tail?: string };
 
 /** The subject a condition is evaluated over: one resource, or one element of a list. */
 export interface Scope {
@@ -743,9 +752,12 @@ export function evaluate(cond: Condition, scope: Scope): Truth {
     if (listed.kind === "unknown") return unknown([listed.why], listed.tail);
     const where = cond.where;
     const each = listed.elements.map((e) => (where ? evaluate(where, e) : TRUE));
-    if ("some" in cond) return either(each);
-    if ("every" in cond) return both(each);
-    return negate(either(each));
+    const maybe = (listed.maybe ?? []).map((e) => (where ? evaluate(where, e) : TRUE));
+    // An element that may not be there counts only where it would change the answer, and then as unknown.
+    const may = (t: Truth, settles: Truth["state"]) => (t.state === settles ? unknown([MAYBE]) : t.state === "unknown" ? t : settles === "true" ? FALSE : TRUE);
+    if ("every" in cond) return both([...each, ...maybe.map((t) => may(t, "false"))]);
+    const some = either([...each, ...maybe.map((t) => may(t, "true"))]);
+    return "some" in cond ? some : negate(some);
   }
   if ("count" in cond) return countOf(cond, scope);
   const read = scope.read(cond.attr);
@@ -777,13 +789,18 @@ function countOf(cond: { count: string; where?: Condition; op: Op; value: unknow
   if (listed.kind === "unknown") return unknown([listed.why], listed.tail);
   const where = cond.where;
   const each = listed.elements.map((e) => (where ? evaluate(where, e) : TRUE));
+  // An element that may not be there is open unless its condition is false.
+  const maybe = (listed.maybe ?? []).map((e) => (where ? evaluate(where, e) : TRUE)).flatMap((t) => (t.state === "false" ? [] : [unknown(t.state === "unknown" ? t.why : [MAYBE])]));
   const known = each.filter((t) => t.state === "true").length;
-  const open = each.filter((t) => t.state === "unknown");
+  const open = [...each.filter((t) => t.state === "unknown"), ...maybe];
   const answers = new Set<boolean>();
   for (let n = known; n <= known + open.length; n++) answers.add(applyOp(cond.op, n, cond.value));
   if (answers.size === 1) return answers.has(true) ? TRUE : FALSE;
   return unknown(open.flatMap((t) => (t.state === "unknown" ? t.why : [])), firstTail(open));
 }
+
+/** Why an element that may not be in a relation leaves an answer open. */
+const MAYBE = "a reference the format cannot resolve may name a related resource";
 
 /** What one subject comes to. */
 export type Verdict = { state: "pass" } | { state: "fail" } | { state: "unknown"; why: string[]; tail?: string };
@@ -951,7 +968,10 @@ export function jsonScope(
     list(attr) {
       const where = shape.attrs[attr];
       if (where === undefined || typeof where === "string") throw new Error(`rule description: "${attr}" is not a list attribute on this shape`);
-      if ("related" in where) return { kind: "elements", elements: related(where) };
+      if ("related" in where) {
+        const { elements, maybe } = related(where);
+        return maybe.length > 0 ? { kind: "elements", elements, maybe } : { kind: "elements", elements };
+      }
       if ("references" in where) return { kind: "elements", elements: references(where) };
       if ("lines" in where) {
         if (rel?.output.text === undefined) throw new Error(`rule description: "${attr}" lists lines, which only an output subject has`);
@@ -968,12 +988,17 @@ export function jsonScope(
       return { kind: "elements", elements: items.map((item) => jsonScope(item, { attrs, expressionAsAbsent, expressionContainersAsAbsent }, inner)) };
     },
   };
-  /** The other resources of the output that `where` relates to this subject, each reading what it does not name from this scope. */
-  const related = (where: RelatedList): Scope[] => {
+  /**
+   * The other resources of the output that `where` relates to this subject,
+   * each reading what it does not name from this scope, and those the reader
+   * cannot place (`maybe`).
+   */
+  const related = (where: RelatedList): { elements: Scope[]; maybe: Scope[] } => {
     if (!rel) throw new Error("rule description: a relation is read only by a template face");
     const by = where.by === undefined ? [] : Array.isArray(where.by) ? where.by : [where.by];
     const mine = (attr: string) => rawPath(root, pathOf(shape.attrs, attr));
     const out: Scope[] = [];
+    const maybe: Scope[] = [];
     const element = (res: TemplateResource, position: number): Scope => {
       const scope = jsonScope(
         where.document ? (res.document ?? res.root) : res.root,
@@ -992,7 +1017,7 @@ export function jsonScope(
       if (!r || !("refersTo" in r)) throw new Error("rule description: a relation through another relates by refersTo");
       const seen = new Set<TemplateResource>();
       const via = self.list(where.through);
-      if (via.kind === "unknown") return out;
+      if (via.kind === "unknown") return { elements: out, maybe };
       for (const hop of via.elements) {
         const names = namesIn(rel.reader, hop.raw?.(r.refersTo));
         if (r.unique && names.length !== 1) continue;
@@ -1004,7 +1029,7 @@ export function jsonScope(
           });
         }
       }
-      return out;
+      return { elements: out, maybe };
     }
     rel.output.resources.forEach((res, position) => {
       if (!typed(res)) return;
@@ -1018,7 +1043,7 @@ export function jsonScope(
         }
         return undefined;
       };
-      const holds = (r: Relation): boolean => {
+      const holds = (r: Relation): boolean | undefined => {
         if (res.type === OUTPUTS_TYPE && !("sameValue" in r) && !("refersFrom" in r)) return false;
         if ("refersTo" in r) return rel.reader.refersTo(mine(r.refersTo), res, r.unique === true);
         if ("refersFrom" in r) return rel.subject !== undefined && rel.reader.refersTo(firstSet(r.refersFrom), rel.subject, r.unique === true);
@@ -1028,10 +1053,16 @@ export function jsonScope(
         const y = theirs(b);
         return x !== undefined && y !== undefined && deepEqual(x, y);
       };
-      if (by.length > 0 && !by.some(holds)) return;
+      if (by.length > 0) {
+        const held = by.map(holds);
+        if (!held.includes(true)) {
+          if (held.includes(undefined)) maybe.push(element(res, position));
+          return;
+        }
+      }
       out.push(element(res, position));
     });
-    return out;
+    return { elements: out, maybe };
   };
   /** The names an attribute refers to, each once, in the order met. */
   const references = (where: ReferencesList): Scope[] => {
@@ -1100,10 +1131,15 @@ export interface TemplateOutput {
 export interface TemplateReader {
   /** A value the format does not evaluate. */
   isExpression(v: unknown): boolean;
-  /** Whether `value` refers to `target` ({@link Relation}); with `unique`, to that one name and no other. */
-  refersTo(value: unknown, target: TemplateResource, unique: boolean): boolean;
-  /** Whether `resource` is a child of `parent` (ARM). */
-  child(resource: TemplateResource, parent: TemplateResource): boolean;
+  /**
+   * Whether `value` refers to `target` ({@link Relation}); with `unique`, to
+   * that one name and no other. `undefined`: the format cannot tell, such as
+   * an expression it does not resolve; the relation then lists `target` as
+   * one that may be there ({@link ListRead}).
+   */
+  refersTo(value: unknown, target: TemplateResource, unique: boolean): boolean | undefined;
+  /** Whether `resource` is a child of `parent` (ARM); `undefined` as for {@link refersTo}. */
+  child(resource: TemplateResource, parent: TemplateResource): boolean | undefined;
   /** The names `value` refers to, each once, in the order met ({@link ReferencesList}, `through`, {@link TemplateFace.order}). A format without it reads none of those. */
   references?(value: unknown): string[];
 }

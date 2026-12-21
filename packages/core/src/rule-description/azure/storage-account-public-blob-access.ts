@@ -1,9 +1,11 @@
 /**
  * A storage account that allows public blob access: AZR014 (ARM) and TF301
- * (Terraform, azure set). The ARM rule fails on an explicit `true` and on
- * absence (older API versions default to public); azurerm's
- * `allow_nested_items_to_be_public` defaults to `false`, so the Terraform
- * face fails only on an explicit `true`. Attribute and default:
+ * (Terraform, azure set). Only an explicit `true` fails in both formats: ARM's
+ * `allowBlobPublicAccess` is read as `false` when unset, and azurerm's
+ * `allow_nested_items_to_be_public` defaults to `false`.
+ *
+ * https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts
+ * ("The default interpretation is false for this property.")
  * https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/storage_account
  */
 import { describeRule } from "../../rule-description";
@@ -13,20 +15,22 @@ export const storageAccountPublicBlobAccess = describeRule({
   key: "azure/storage-account-public-blob-access",
   cloud: "azure",
   types: { publicBlobAccess: "bool" },
-  require: { not: { any: [{ attr: "publicBlobAccess", op: "equals", value: true }, { attr: "publicBlobAccess", op: "not_exists" }] } },
+  require: { attr: "publicBlobAccess", op: "not_equals", value: true },
   faces: {
     arm: {
       id: "AZR014",
       description: "Public blob access enabled on storage account — disable allowBlobPublicAccess to prevent public data exposure",
       level: "warning",
       resources: [
-        { type: "Microsoft.Storage/storageAccounts", attrs: { publicBlobAccess: "properties.allowBlobPublicAccess" }, expressionContainersAsAbsent: true },
+        {
+          type: "Microsoft.Storage/storageAccounts",
+          attrs: { publicBlobAccess: "properties.allowBlobPublicAccess" },
+          defaults: { publicBlobAccess: false },
+          expressionContainersAsAbsent: true,
+        },
       ],
       unknown: "pass",
-      message: (m) =>
-        m.value("publicBlobAccess") === true
-          ? `Storage account "${m.name}" has allowBlobPublicAccess set to true — disable public blob access`
-          : `Storage account "${m.name}" does not set allowBlobPublicAccess — explicitly set to false to prevent public access`,
+      message: 'Storage account "{name}" has allowBlobPublicAccess set to true — disable public blob access',
     },
     terraform: {
       id: "TF301",
