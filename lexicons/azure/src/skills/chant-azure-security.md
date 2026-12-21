@@ -87,17 +87,20 @@ const storage = new StorageAccount({
 ```
 
 ### Managed Disk Encryption
-Configure encryption on all managed disks:
+Azure encrypts every managed disk with a platform key. To hold the key yourself, encrypt the disk with a disk encryption set (AZR029, report-only):
 
 ```ts
 const disk = new Disk({
   properties: {
     encryption: {
-      type: "EncryptionAtRestWithPlatformKey",
+      type: "EncryptionAtRestWithCustomerKey",
+      diskEncryptionSetId: diskEncryptionSet.id,
     },
   },
 });
 ```
+
+`EncryptionAtRestWithPlatformAndCustomerKeys` adds a second layer with the platform key.
 
 ### SQL Server TDE
 Transparent Data Encryption (TDE) is on for every new Azure SQL database. A TDE
@@ -289,4 +292,4 @@ Use the secure composite variants which apply these patterns automatically:
 | AZR026 | AKS missing network policy |
 | AZR027 | Container Registry admin enabled |
 | AZR028 | Network interface no NSG covers |
-| AZR029 | Disk missing encryption |
+| AZR029 | Managed disk without a customer-managed key |

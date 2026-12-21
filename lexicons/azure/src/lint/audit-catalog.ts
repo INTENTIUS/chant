@@ -27,7 +27,7 @@ export const azureAuditCatalog: Record<string, RuleMeta> = {
   AZR026: auditRule("AZR026", "report-only", "guidance", "AKS cluster missing network policy", "Configure a networkPolicy.", { category: "best-practice" }),
   AZR027: auditRule("AZR027", "merge-worthy", "guidance", "Container Registry admin user enabled", "Disable the admin user; use Azure AD / service principals.", { authority: [AZ_SEC] }),
   AZR028: auditRule("AZR028", "report-only", "guidance", "Network interface no NSG covers", "Associate an NSG with the NIC or its subnet.", { category: "best-practice" }),
-  AZR029: auditRule("AZR029", "merge-worthy", "guidance", "Managed disk missing encryption", "Enable encryption for data at rest.", { authority: [AZ_SEC] }),
+  AZR029: auditRule("AZR029", "report-only", "guidance", "Managed disk not encrypted with a customer-managed key", "Set encryption.type to a customer-managed key and encryption.diskEncryptionSetId to a disk encryption set.", { authority: [AZ_SEC] }),
   AZR030: auditRule("AZR030", "merge-worthy", "guidance", "Resource at unsupported template scope", "Move the resource to a project deployed at a scope its schema supports.", { category: "correctness" }),
 
   // governance posture regressions.
