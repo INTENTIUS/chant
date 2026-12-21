@@ -3825,14 +3825,14 @@ resource "google_storage_bucket" "off" {
 
 ## TF404: a Cloud SQL instance has no automated backups
 
-A `google_sql_database_instance` whose `settings.backup_configuration.enabled` is not `true`. Severity `warning`, in the `gcp` set. The port of WGC108. A read replica (`master_instance_name` set) takes no backups of its own and is not judged; WGC108 flags it.
+A `google_sql_database_instance` whose `settings.backup_configuration.enabled` is not `true`. Severity `warning`, in the `gcp` set. The port of WGC108. A read replica (`master_instance_name` set) takes no backups of its own and is not judged; WGC108 skips one too (`masterInstanceRef` set).
 
 **Why it matters.** Without backups a lost or corrupted database cannot be restored.
 
 **The fix.** Set `settings.backup_configuration.enabled = true`.
 
 **Prior art.** chant's
-[`WGC108`](/chant/lint-rules/audit-rules/#wgc108) (equivalent, less read replicas).
+[`WGC108`](/chant/lint-rules/audit-rules/#wgc108) (equivalent).
 
 ```hcl
 resource "google_sql_database_instance" "unset" {
@@ -3860,14 +3860,14 @@ resource "google_sql_database_instance" "off" {
 
 ## TF405: a Compute firewall source range is 0.0.0.0/0
 
-An enabled ingress `google_compute_firewall` with `allow` blocks whose `source_ranges` lists `0.0.0.0/0`. Severity `warning`, in the `gcp` set. The port of WGC109, which also flags egress, deny and disabled rules. Ports are not read, and the firewall policy rule resources are not covered.
+An enabled ingress `google_compute_firewall` with `allow` blocks whose `source_ranges` lists `0.0.0.0/0`. Severity `warning`, in the `gcp` set. The port of WGC109, which judges the same rules. Egress, deny and disabled rules are not judged. Ports are not read, and the firewall policy rule resources are not covered.
 
 **Why it matters.** The rule admits traffic from the whole internet.
 
 **The fix.** Restrict `source_ranges` to the ranges that need access.
 
 **Prior art.** chant's
-[`WGC109`](/chant/lint-rules/audit-rules/#wgc109) (equivalent, for rules that admit traffic).
+[`WGC109`](/chant/lint-rules/audit-rules/#wgc109) (equivalent).
 
 ```hcl
 resource "google_compute_firewall" "open" {
@@ -3952,7 +3952,7 @@ A `google_storage_bucket` with no `encryption.default_kms_key_name`, or a
 `google_sql_database_instance` with no `encryption_key_name`. Severity
 `warning`, in the `gcp` set, and not in the merge-worthy tier: Google Cloud
 encrypts both at rest with Google-managed keys by default. The port of WGC101,
-which never reads SQL encryption.
+which judges the same condition on a Config Connector `StorageBucket` and `SQLInstance`.
 
 **Why it matters.** With a Google-managed key you cannot rotate, disable or
 audit the key yourself.
@@ -3960,7 +3960,7 @@ audit the key yourself.
 **The fix.** Set a Cloud KMS key where you need control over it.
 
 **Prior art.** chant's
-[`WGC101`](/chant/lint-rules/audit-rules/#wgc101) (overlaps).
+[`WGC101`](/chant/lint-rules/audit-rules/#wgc101) (equivalent).
 
 ```hcl
 resource "google_storage_bucket" "plain" {

@@ -66,7 +66,7 @@ Validates the manifests against the Kubernetes API server schema. Catches CRD ve
 | `chant lint` | WGC001 | Hardcoded project IDs | Every edit |
 | `chant lint` | WGC002 | Hardcoded regions | Every edit |
 | `chant lint` | WGC003 | Public IAM bindings (allUsers/allAuthenticatedUsers) | Every edit |
-| `chant build` (post-synth) | WGC101 | Missing encryption (CMEK or Google-managed) | Before apply |
+| `chant build` (post-synth) | WGC101 | No customer-managed key (CMEK) on a bucket or Cloud SQL instance | Before apply |
 | `chant build` (post-synth) | WGC102 | Public IAM bindings in synthesized output | Before apply |
 | `chant build` (post-synth) | WGC103 | Missing project annotation on resource | Before apply |
 | `chant build` (post-synth) | WGC104 | Missing uniform bucket-level access on GCS | Before apply |

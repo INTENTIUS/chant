@@ -308,7 +308,7 @@ metadata:
 spec:
   sourceRanges:
     - "0.0.0.0/0"
-  allowed:
+  allow:
     - protocol: tcp
       ports:
         - "80"
@@ -327,7 +327,7 @@ metadata:
 spec:
   sourceRanges:
     - "10.0.0.0/8"
-  allowed:
+  allow:
     - protocol: tcp
       ports:
         - "80"
@@ -722,7 +722,7 @@ kind: ComputeFirewall
 metadata:
   name: my-fw
 spec:
-  allowed:
+  allow:
     - protocol: tcp
   networkRef:
     name: my-network

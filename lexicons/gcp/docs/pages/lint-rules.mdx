@@ -24,11 +24,11 @@ Post-synth checks run against the serialized YAML after build.
 
 | Rule | Description |
 |------|-------------|
-| WGC101 | Missing encryption on StorageBucket or SQLInstance |
+| WGC101 | StorageBucket or SQLInstance without a customer-managed key |
 | WGC102 | Public IAM member detected in output |
 | WGC104 | Missing uniform bucket-level access |
 | WGC105 | Cloud SQL with public 0.0.0.0/0 in authorizedNetworks |
-| WGC109 | ComputeFirewall allowing all sources (0.0.0.0/0) |
+| WGC109 | Enabled ingress allow ComputeFirewall open to 0.0.0.0/0 |
 | WGC110 | KMS CryptoKey without rotation period |
 
 ### Best practices
@@ -38,11 +38,11 @@ Post-synth checks run against the serialized YAML after build.
 | WGC103 | Missing project annotation (uses namespace default) |
 | WGC106 | Missing deletion policy annotation |
 | WGC107 | StorageBucket without versioning |
-| WGC108 | SQLInstance without backup configuration |
+| WGC108 | SQLInstance without backup configuration (read replicas are not judged) |
 | WGC201 | Missing managed-by label |
 | WGC202 | GKE cluster without workload identity |
 | WGC203 | GKE node pool with overly broad cloud-platform OAuth scope |
-| WGC204 | ComputeInstance without shielded VM config |
+| WGC204 | ComputeInstance without shielded VM config, or with vTPM or integrity monitoring off |
 
 ### Correctness
 

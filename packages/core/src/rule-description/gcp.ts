@@ -17,7 +17,6 @@ import { nodePoolBroadScope } from "./gcp/node-pool-broad-scope";
 import { orgPolicyEnforced } from "./gcp/org-policy-enforced";
 import { orgPolicyHasRules } from "./gcp/org-policy-has-rules";
 import { auditConfigExemptions } from "./gcp/audit-config-exemptions";
-import { encryptionConfiguration } from "./gcp/encryption-configuration";
 import { nodePoolCloudPlatformScope } from "./gcp/node-pool-cloud-platform-scope";
 import { orgPolicyDefinesRules } from "./gcp/org-policy-defines-rules";
 import { orgPolicyNotEnforced } from "./gcp/org-policy-not-enforced";
@@ -41,7 +40,6 @@ export {
   orgPolicyEnforced,
   orgPolicyHasRules,
   auditConfigExemptions,
-  encryptionConfiguration,
   nodePoolCloudPlatformScope,
   orgPolicyDefinesRules,
   orgPolicyNotEnforced,
@@ -66,7 +64,6 @@ export const gcpRules: readonly RuleDescription[] = [
   orgPolicyEnforced,
   orgPolicyHasRules,
   auditConfigExemptions,
-  encryptionConfiguration,
   nodePoolCloudPlatformScope,
   orgPolicyDefinesRules,
   orgPolicyNotEnforced,
