@@ -47,7 +47,7 @@ With `--json` it prints a document that follows `plan-stale.schema.json`, a [rea
 ## plan policy
 
 ```
-chant plan policy <file-or-dir...> < plan.json
+chant plan policy [--resolve-from <dir>] <file-or-dir...> < plan.json
 ```
 
 This command reads a plan as JSON on stdin, runs the plan policies in the files it is given, and prints one JSON document on stdout. For Terraform, OpenTofu and choudoufu the plan is what `show -json <planfile>` prints. [Plan Policies in TypeScript](/chant/guide/plan-policies/) shows how to write the policies.
@@ -63,6 +63,7 @@ chant bundles each policy file before it runs it. A policy can import code (`.ts
 - the directory it was named by, or for a named file, the directory that holds it;
 - chant's own modules;
 - installed packages, named by package such as `@intentius/chant-lexicon-terraform/plan-policy` and found in a `node_modules` directory at or above the policy, as Node finds them. A `node_modules` link beside the policy directory works.
+- with `--resolve-from <dir>`, `@intentius/chant` and `@intentius/chant-*` packages found in a `node_modules` at or above `<dir>`, when none is found from the policy. A package found from the policy wins, no other package name is affected, and a `<dir>` that is not a directory or lacks the package is an error naming both.
 
 Any other import stops the command: a file anywhere else, a file that is not code or JSON (a `.txt`, a native `.node` addon), an import attribute other than `type: "json"` (such as `with { type: "text" }`), and a `data:` or `file:` URL. A package whose `main` or `exports` points outside its own directory is refused the same way. No `tsconfig.json` is read, so its `paths` and `extends` do not apply.
 

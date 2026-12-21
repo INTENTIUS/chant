@@ -54,11 +54,14 @@ export async function runPolicyCommand(opts: {
   plan: unknown;
   cwd?: string;
   timeoutMs?: number;
+  /** `--resolve-from <dir>`. */
+  resolveFrom?: string;
 }): Promise<PlanPolicyCommandResult> {
   return runPlanPolicyCommand({
     paths: typeof opts.policies === "string" ? [opts.policies] : opts.policies,
     stdin: typeof opts.plan === "string" ? opts.plan : JSON.stringify(opts.plan),
     cwd: opts.cwd,
     timeoutMs: opts.timeoutMs,
+    resolveFrom: opts.resolveFrom,
   });
 }

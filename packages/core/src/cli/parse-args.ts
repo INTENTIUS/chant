@@ -1366,6 +1366,11 @@ export function parseArgs(args: string[]): ParsedArgs {
       // `chant ci serve|run --setup-key --trust --principal <name>` (#4099): the runner's principal.
       result.ciPrincipal = args[++i];
       if (!result.ciPrincipal || result.ciPrincipal.startsWith("-")) throw new Error("--principal needs the runner's principal: --principal <name>");
+    } else if (arg === "--resolve-from" || arg.startsWith("--resolve-from=")) {
+      // `chant plan policy --resolve-from <dir>`
+      const value = arg === "--resolve-from" ? args[++i] : arg.slice("--resolve-from=".length);
+      if (!value || value.startsWith("-")) throw new Error("--resolve-from needs a directory: --resolve-from <dir>");
+      result.resolveFrom = value;
     } else if (arg === "--work") {
       // `chant run <op> --work <id>` (#2748)
       const value = args[++i];
