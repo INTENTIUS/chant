@@ -374,3 +374,32 @@ describe("a shape's own gate (#5680)", () => {
     ).toThrow(/only a template shape reads/);
   });
 });
+
+describe("a relation in a Terraform shape (#5692)", () => {
+  const tf = (attrs: Record<string, unknown>, when?: unknown) => ({
+    id: "TF999",
+    description: "d",
+    level: "warning" as const,
+    resources: [{ type: "t", attrs: attrs as never }],
+    message: "m",
+    notDetermined: "n",
+    plan: { message: "m", notDetermined: "n" },
+    ...(when ? { when: when as never } : {}),
+  });
+  const gate = { none: "registry", where: { attr: "all", op: "is_true" as const } };
+
+  test("the face's when may read one that names its types and attrs", () => {
+    expect(() =>
+      describeRule({ key: "test/tf-rel", cloud: "aws", require: { attr: "on", op: "is_true" }, faces: { terraform: tf({ on: "on", registry: { related: ["g"], attrs: { all: "all" } } }, gate) } }),
+    ).not.toThrow();
+  });
+
+  test("one with by, with every type, read by the condition, or relating further fails at load", () => {
+    const load = (key: string, attrs: Record<string, unknown>, when: unknown = gate, require: unknown = { attr: "on", op: "is_true" }) => () =>
+      describeRule({ key, cloud: "aws", require: require as never, faces: { terraform: tf(attrs, when) } });
+    expect(load("test/tf-by", { on: "on", id: "id", registry: { related: ["g"], by: { sameValue: ["id", "id"] }, attrs: { all: "all", id: "id" } } })).toThrow(/names its types and attrs only/);
+    expect(load("test/tf-star", { on: "on", registry: { related: "*", attrs: { all: "all" } } })).toThrow(/names its types and attrs only/);
+    expect(load("test/tf-require", { on: "on", registry: { related: ["g"], attrs: { all: "all" } } }, undefined, { all: [{ attr: "on", op: "is_true" }, { some: "registry" }] })).toThrow(/only the face's when reads/);
+    expect(load("test/tf-deeper", { on: "on", registry: { related: ["g"], attrs: { all: "all", more: { related: ["h"], attrs: {} } } } })).toThrow(/relates further/);
+  });
+});

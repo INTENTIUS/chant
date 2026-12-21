@@ -9,6 +9,9 @@
  * service account on the same cluster (#5680):
  * https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-eks-addon.html
  * https://docs.aws.amazon.com/eks/latest/userguide/add-ons-iam.html
+ * With neither, the add-on "uses the permissions assigned to the node IAM
+ * role" (`ServiceAccountRoleArn`, AWS::EKS::Addon), which the message says
+ * (#5692).
  * A standalone association counts only for an add-on whose service account is
  * fixed (below); ADOT's collectors name their own.
  */
@@ -74,7 +77,7 @@ export const eksAddonServiceAccountRole = describeRule({
       unknown: "pass",
       message: (m) => {
         const addon = m.value("addonName") as string;
-        return `EKS Addon "${m.name}" (${addon}) has no ServiceAccountRoleArn or Pod Identity association — it needs an IRSA role or a Pod Identity association for ${ADDONS_REQUIRING_IRSA[addon]}. Without it, the addon will hang in CREATING status.`;
+        return `EKS Addon "${m.name}" (${addon}) has no ServiceAccountRoleArn or Pod Identity association — it needs an IRSA role or a Pod Identity association for ${ADDONS_REQUIRING_IRSA[addon]}. Without either, the addon runs with the node IAM role's permissions.`;
       },
     },
   },

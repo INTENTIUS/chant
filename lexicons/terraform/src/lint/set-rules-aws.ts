@@ -11,21 +11,6 @@ import type { SetRule } from "./rule-sets";
 
 export const awsSetRules: readonly SetRule[] = [
   {
-    id: "TF210",
-    set: "aws",
-    description: "S3 public access block leaves a setting off",
-    level: "error",
-    ports: ["WAW018"],
-    catalog: {
-      tier: "merge-worthy",
-      category: "security",
-      title: "S3 public access block leaves a setting off",
-      remediation: "Set `block_public_acls`, `block_public_policy`, `ignore_public_acls` and `restrict_public_buckets` to `true`; an omitted setting is `false`.",
-      authority: [AWS_SEC],
-      relation: "overlaps",
-    },
-  },
-  {
     id: "TF211",
     set: "aws",
     description: "S3 bucket has no policy that denies requests without TLS",

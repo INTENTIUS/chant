@@ -18,11 +18,68 @@
         "before": null,
         "after": {
           "name": "on",
+          "region": "us-east-1",
           "image_scanning_configuration": [
             {
               "scan_on_push": true
             }
           ]
+        },
+        "after_unknown": {
+          "arn": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "aws_ecr_registry_scanning_configuration.all",
+      "mode": "managed",
+      "type": "aws_ecr_registry_scanning_configuration",
+      "name": "all",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "region": "us-east-1",
+          "scan_type": "ENHANCED",
+          "rule": [
+            {
+              "scan_frequency": "CONTINUOUS_SCAN",
+              "repository_filter": [
+                {
+                  "filter_type": "WILDCARD",
+                  "filter": "*"
+                }
+              ]
+            }
+          ]
+        },
+        "after_unknown": {
+          "registry_id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "aws_ecr_repository.registry",
+      "mode": "managed",
+      "type": "aws_ecr_repository",
+      "name": "registry",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "registry",
+          "region": "us-east-1",
+          "image_scanning_configuration": []
         },
         "after_unknown": {
           "arn": true

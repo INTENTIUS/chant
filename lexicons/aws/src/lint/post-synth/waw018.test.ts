@@ -6,13 +6,14 @@ function makeCtx(template: object) {
   return createPostSynthContext({ aws: template });
 }
 
-describe("WAW018: S3 Public Access Not Blocked", () => {
+describe("WAW018: S3 public access block leaves a setting off", () => {
   test("check metadata", () => {
     expect(waw018.id).toBe("WAW018");
     expect(waw018.description).toContain("public access");
   });
 
-  test("flags bucket missing PublicAccessBlockConfiguration", () => {
+  // #5692: S3 turns Block Public Access on for every new bucket, as TF210 has it for Terraform.
+  test("no diagnostic for a bucket without PublicAccessBlockConfiguration", () => {
     const ctx = makeCtx({
       Resources: {
         MyBucket: {
@@ -21,11 +22,7 @@ describe("WAW018: S3 Public Access Not Blocked", () => {
         },
       },
     });
-    const diags = checkS3PublicAccess(ctx);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].checkId).toBe("WAW018");
-    expect(diags[0].severity).toBe("error");
-    expect(diags[0].entity).toBe("MyBucket");
+    expect(checkS3PublicAccess(ctx)).toEqual([]);
   });
 
   test("flags bucket with a flag set to false", () => {
@@ -46,7 +43,10 @@ describe("WAW018: S3 Public Access Not Blocked", () => {
     });
     const diags = checkS3PublicAccess(ctx);
     expect(diags).toHaveLength(1);
-    expect(diags[0].message).toContain("BlockPublicPolicy");
+    expect(diags[0].checkId).toBe("WAW018");
+    expect(diags[0].severity).toBe("error");
+    expect(diags[0].entity).toBe("MyBucket");
+    expect(diags[0].message).toBe('S3 bucket "MyBucket" has a PublicAccessBlockConfiguration where BlockPublicPolicy is false — all public access should be blocked');
   });
 
   test("no diagnostic when all flags are true", () => {
@@ -103,11 +103,10 @@ describe("WAW018: S3 Public Access Not Blocked", () => {
         MyBucket: { Type: "AWS::S3::Bucket" },
       },
     });
-    const diags = checkS3PublicAccess(ctx);
-    expect(diags).toHaveLength(1);
+    expect(checkS3PublicAccess(ctx)).toEqual([]);
   });
   // #5680: PutPublicAccessBlock writes the whole configuration, so a flag left out of the block is false.
-  test("flags each flag left out of the block, in order", () => {
+  test("names each flag left out of the block, in order, in one finding", () => {
     const ctx = makeCtx({
       Resources: {
         MyBucket: {
@@ -118,8 +117,7 @@ describe("WAW018: S3 Public Access Not Blocked", () => {
     });
     const diags = checkS3PublicAccess(ctx);
     expect(diags.map((d) => d.message)).toEqual([
-      'S3 bucket "MyBucket" leaves BlockPublicPolicy out of PublicAccessBlockConfiguration, so it is false — all public access should be blocked',
-      'S3 bucket "MyBucket" leaves RestrictPublicBuckets out of PublicAccessBlockConfiguration, so it is false — all public access should be blocked',
+      'S3 bucket "MyBucket" has a PublicAccessBlockConfiguration where BlockPublicPolicy is left out, so false, RestrictPublicBuckets is left out, so false — all public access should be blocked',
     ]);
   });
 
@@ -136,12 +134,14 @@ describe("WAW018: S3 Public Access Not Blocked", () => {
     });
     const diags = checkS3PublicAccess(ctx);
     expect(diags).toHaveLength(1);
-    expect(diags[0].message).toContain("BlockPublicPolicy set to false");
+    expect(diags[0].message).toBe('S3 bucket "MyBucket" has a PublicAccessBlockConfiguration where BlockPublicPolicy is false — all public access should be blocked');
   });
 
-  test("a missing block is one finding, not one per flag", () => {
+  test("an empty block is one finding naming all four flags; no block is none", () => {
     const ctx = makeCtx({ Resources: { MyBucket: { Type: "AWS::S3::Bucket", Properties: { PublicAccessBlockConfiguration: {} } } } });
-    expect(checkS3PublicAccess(ctx)).toHaveLength(4);
-    expect(checkS3PublicAccess(makeCtx({ Resources: { B: { Type: "AWS::S3::Bucket", Properties: {} } } }))).toHaveLength(1);
+    const diags = checkS3PublicAccess(ctx);
+    expect(diags).toHaveLength(1);
+    for (const flag of ["BlockPublicAcls", "BlockPublicPolicy", "IgnorePublicAcls", "RestrictPublicBuckets"]) expect(diags[0].message).toContain(`${flag} is left out`);
+    expect(checkS3PublicAccess(makeCtx({ Resources: { B: { Type: "AWS::S3::Bucket", Properties: {} } } }))).toEqual([]);
   });
 });

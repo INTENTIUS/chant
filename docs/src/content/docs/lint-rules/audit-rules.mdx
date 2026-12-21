@@ -1595,14 +1595,14 @@ Add tags for cost allocation and compliance.
 
 ### WAW018
 
-**S3 bucket missing public access block** (merge-worthy · guidance)
+**S3 bucket public access block leaves a setting off** (merge-worthy · guidance)
 
-Add a PublicAccessBlockConfiguration with all four flags true; an omitted flag is false.
+Set all four PublicAccessBlockConfiguration flags to true; an omitted flag is false.
 
 | | |
 |---|---|
 | Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
-| Prior art | [AWS Guard Rules Registry `S3_BUCKET_LEVEL_PUBLIC_ACCESS_PROHIBITED`](https://github.com/aws-cloudformation/aws-guard-rules-registry/blob/main/rules/aws/amazon_s3/s3_bucket_level_public_access_prohibited.guard) (equivalent) · [Checkov `CKV_AWS_53`](https://www.checkov.io/5.Policy%20Index/cloudformation.html) (extends) · [Checkov `CKV_AWS_56`](https://www.checkov.io/5.Policy%20Index/cloudformation.html) (extends) |
+| Prior art | [AWS Guard Rules Registry `S3_BUCKET_LEVEL_PUBLIC_ACCESS_PROHIBITED`](https://github.com/aws-cloudformation/aws-guard-rules-registry/blob/main/rules/aws/amazon_s3/s3_bucket_level_public_access_prohibited.guard) (overlaps) · [Checkov `CKV_AWS_53`](https://www.checkov.io/5.Policy%20Index/cloudformation.html) (overlaps) · [Checkov `CKV_AWS_56`](https://www.checkov.io/5.Policy%20Index/cloudformation.html) (overlaps) |
 
 ### WAW019
 
@@ -3394,7 +3394,7 @@ Set `block_public_acls`, `block_public_policy`, `ignore_public_acls` and `restri
 | | |
 |---|---|
 | Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
-| Prior art | [chant `WAW018`](https://intentius.io/chant/lint-rules/audit-rules/#waw018) (overlaps) |
+| Prior art | [chant `WAW018`](https://intentius.io/chant/lint-rules/audit-rules/#waw018) (equivalent) |
 
 ### TF211
 

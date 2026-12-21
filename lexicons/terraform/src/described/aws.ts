@@ -17,53 +17,6 @@
  */
 import { describeRule, type MessageArgs } from "@intentius/chant/rule-description";
 
-const PUBLIC_ACCESS_FLAGS = {
-  blockPublicAcls: "block_public_acls",
-  blockPublicPolicy: "block_public_policy",
-  ignorePublicAcls: "ignore_public_acls",
-  restrictPublicBuckets: "restrict_public_buckets",
-} as const;
-
-const offFlags = (m: MessageArgs): string =>
-  Object.entries(PUBLIC_ACCESS_FLAGS)
-    .filter(([logical]) => m.value(logical) === false)
-    .map(([, name]) => `\`${name}\``)
-    .join(", ");
-
-/**
- * TF210, the port of WAW018. Each of the four flags defaults to `false` on
- * both resources, so an omitted flag is off ("Defaults to `false`.",
- * s3_bucket_public_access_block and s3_account_public_access_block). A
- * bucket with no `aws_s3_bucket_public_access_block` is not a finding: S3
- * turns Block Public Access on for every new bucket
- * (https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html,
- * https://aws.amazon.com/about-aws/whats-new/2022/12/amazon-s3-automatically-enable-block-public-access-disable-access-control-lists-buckets-april-2023/).
- */
-export const s3PublicAccessBlock = describeRule({
-  key: "aws/s3-public-access-block-terraform",
-  cloud: "aws",
-  types: { blockPublicAcls: "bool", blockPublicPolicy: "bool", ignorePublicAcls: "bool", restrictPublicBuckets: "bool" },
-  require: { all: Object.keys(PUBLIC_ACCESS_FLAGS).map((attr) => ({ attr, op: "equals" as const, value: true })) },
-  faces: {
-    terraform: {
-      id: "TF210",
-      description: "S3 public access block leaves a setting off",
-      level: "error",
-      resources: ["aws_s3_bucket_public_access_block", "aws_s3_account_public_access_block"].map((type) => ({
-        type,
-        attrs: { ...PUBLIC_ACCESS_FLAGS },
-        defaults: { blockPublicAcls: false, blockPublicPolicy: false, ignorePublicAcls: false, restrictPublicBuckets: false },
-      })),
-      message: (m) => `leaves ${offFlags(m)} off, so a public ACL or bucket policy can expose objects. Set all four settings to \`true\` (an omitted setting is \`false\`).`,
-      notDetermined: "TF210 does not evaluate expressions, so it cannot tell whether every public access setting is on.",
-      plan: {
-        message: (m) => `plans ${offFlags(m)} off, so a public ACL or bucket policy can expose objects. Set all four settings to \`true\`.`,
-        notDetermined: "so TF210 cannot tell whether every public access setting is on. Make the value known at plan time.",
-      },
-    },
-  },
-});
-
 /** TF214, the port of WAW051. `allowed_oauth_flows` (cognito_user_pool_client). */
 export const cognitoImplicitFlow = describeRule({
   key: "aws/cognito-implicit-flow-terraform",
