@@ -109,7 +109,18 @@ export interface BundleGuardOptions {
   bundleDir: string;
   /** What the refusal names: `"a plan policy"`, `"a lint.policies module"`. */
   what: string;
+  /**
+   * A directory to resolve `@intentius/chant` and `@intentius/chant-*` from
+   * when the walk up from the importing file finds no such package. Only
+   * those names, only as a fallback; a package found in the project wins.
+   * The package's real path is admitted like any installed package. A
+   * directory that does not hold the package is an error naming both.
+   */
+  resolveFrom?: string;
 }
+
+/** The package names `resolveFrom` serves. */
+const CHANT_PACKAGE = /^@intentius\/chant(-[a-z0-9-]+)?$/;
 
 /** The esbuild plugin that enforces the rule in this module's doc. Put it first. */
 export function bundleGuardPlugin(options: BundleGuardOptions): esbuild.Plugin {
@@ -151,7 +162,15 @@ export function bundleGuardPlugin(options: BundleGuardOptions): esbuild.Plugin {
         if (isBuiltin(args.path) || args.path.startsWith(".") || isAbsolute(args.path)) return undefined;
         const name = packageName(args.path);
         const found = name && args.resolveDir ? findPackageDir(name, args.resolveDir) : undefined;
-        if (found === undefined) return undefined;
+        if (found === undefined) {
+          if (!options.resolveFrom || !name || !CHANT_PACKAGE.test(name) || args.pluginData?.chantResolveFrom) return undefined;
+          const fallback = findPackageDir(name, options.resolveFrom);
+          if (fallback === undefined) {
+            return { errors: [{ text: `${options.what} imports ${JSON.stringify(args.path)}, and ${name} is not installed in ${options.resolveFrom} or above it` } as esbuild.Message] };
+          }
+          packages.add(realOrResolved(fallback));
+          return build.resolve(args.path, { kind: args.kind, importer: args.importer, resolveDir: options.resolveFrom, with: args.with, pluginData: { chantResolveFrom: true } });
+        }
         const pkgReal = realOrResolved(found);
         const holder = roots.find((r) => isInside(found, r));
         if (holder !== undefined && !isInside(pkgReal, holder)) {

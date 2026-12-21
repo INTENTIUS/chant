@@ -190,6 +190,8 @@ export interface SandboxedPlanPolicyRun {
   timeoutMs?: number;
   /** How many files run at once. Default {@link PLAN_POLICY_PARALLELISM}. */
   parallelism?: number;
+  /** A directory to resolve `@intentius/chant` and `@intentius/chant-*` from when the policy's own folders hold none. See `bundleGuardPlugin`. */
+  resolveFrom?: string;
 }
 
 /**
@@ -205,7 +207,7 @@ export async function runPlanPoliciesSandboxed(run: SandboxedPlanPolicyRun): Pro
   try {
     bundled = await bundleDrivers(
       files.map((f) => generatePlanPolicyDriverSource(f.file)),
-      { guard: { roots, what: "a plan policy" }, tsconfigRaw: {} },
+      { guard: { roots, what: "a plan policy", resolveFrom: run.resolveFrom }, tsconfigRaw: {} },
     );
   } catch (err) {
     throw new Error(bundleErrorMessage(err));

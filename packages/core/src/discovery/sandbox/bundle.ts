@@ -238,7 +238,7 @@ export interface BundleOptions {
    * refusal names. Unset, the bundle reads what esbuild resolves, as the
    * run-fallback and config bundles do.
    */
-  guard?: { roots: readonly string[]; what: string };
+  guard?: { roots: readonly string[]; what: string; resolveFrom?: string };
   /**
    * Replace every `tsconfig.json` esbuild would find with this one, so no
    * `paths`, `extends` or compiler setting is read from a file next to or
@@ -280,7 +280,7 @@ export async function bundleDrivers(driverSources: readonly string[], options: B
 
   const plugins: esbuild.Plugin[] = [chantCoreSourcePlugin(), plugin];
   if (options.guard) {
-    plugins.unshift(bundleGuardPlugin({ roots: options.guard.roots, what: options.guard.what, bundleDir }));
+    plugins.unshift(bundleGuardPlugin({ roots: options.guard.roots, what: options.guard.what, resolveFrom: options.guard.resolveFrom, bundleDir }));
   }
 
   const start = performance.now();

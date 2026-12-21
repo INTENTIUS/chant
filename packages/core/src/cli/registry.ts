@@ -1047,6 +1047,8 @@ export interface ParsedArgs {
   unit?: string;
   /** `chant workspace runs --decision <id>` (#3033): only the agent runs that carried out this decision. */
   decision?: string;
+  /** `chant plan policy --resolve-from <dir>`: where `@intentius/chant*` packages resolve from when the policy's folders hold none. */
+  resolveFrom?: string;
   /** `chant workspace work claim|renew|release <id> --holder <name>` (#2732): who holds, or releases, the work lease. */
   holder?: string;
   /** `chant run <op> --work <id>` (#2748): the work item an Op with a work lease runs under. `chant workspace check --changes --work <id>` (#2773): the work item in hand. */
