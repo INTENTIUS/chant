@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-24T22:56:54.500Z",
+  "generatedAt": "2026-12-21T13:52:32.276Z",
   "entries": {
     "APIGroup": {
       "kind": "resource",
@@ -621,6 +621,10 @@
       "kind": "property",
       "resourceType": "K8s::K3s::HelmChart.authSecret"
     },
+    "AuthorizationOptions": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.authorization.v1.AuthorizationOptions"
+    },
     "Autoscaler": {
       "kind": "property",
       "resourceType": "K8s::OpenTelemetry::OpenTelemetryCollector.autoscaler"
@@ -690,7 +694,7 @@
       "resourceType": "K8s::Batch::Job",
       "props": [
         "metadata:false",
-        "spec:false"
+        "spec:true"
       ]
     },
     "BearerTokenSecret": {
@@ -772,7 +776,7 @@
       "resourceType": "K8s::Storage::CSIDriver",
       "props": [
         "metadata:false",
-        "spec:true"
+        "spec:false"
       ]
     },
     "CSIDriverList": {
@@ -792,12 +796,16 @@
       "resourceType": "K8s::Storage::CSINode",
       "props": [
         "metadata:false",
-        "spec:true"
+        "spec:false"
       ]
     },
     "CSINodeDriver": {
       "kind": "interface",
       "resourceType": "io.k8s.api.storage.v1.CSINodeDriver"
+    },
+    "CSINodeDriverRegistration": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.storage.v1.CSINodeDriverRegistration"
     },
     "CSINodeList": {
       "kind": "resource",
@@ -947,6 +955,10 @@
     "Certificates": {
       "kind": "property",
       "resourceType": "K8s::Cnpg::Cluster.certificates"
+    },
+    "CgroupOptions": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.core.v1.CgroupOptions"
     },
     "Chain": {
       "kind": "property",
@@ -1582,6 +1594,22 @@
       "kind": "interface",
       "resourceType": "io.k8s.api.scheduling.v1beta1.CompositeGangSchedulingPolicy"
     },
+    "CompositePodGroup": {
+      "kind": "resource",
+      "resourceType": "K8s::Scheduling::CompositePodGroup",
+      "props": [
+        "metadata:false",
+        "spec:true"
+      ]
+    },
+    "CompositePodGroupList": {
+      "kind": "resource",
+      "resourceType": "K8s::Scheduling::CompositePodGroupList",
+      "props": [
+        "items:true",
+        "metadata:false"
+      ]
+    },
     "CompositePodGroupSchedulingConstraints": {
       "kind": "interface",
       "resourceType": "io.k8s.api.scheduling.v1beta1.CompositePodGroupSchedulingConstraints"
@@ -1589,6 +1617,10 @@
     "CompositePodGroupSchedulingPolicy": {
       "kind": "interface",
       "resourceType": "io.k8s.api.scheduling.v1beta1.CompositePodGroupSchedulingPolicy"
+    },
+    "CompositePodGroupSpec": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.scheduling.v1beta1.CompositePodGroupSpec"
     },
     "CompositePodGroupTemplate": {
       "kind": "interface",
@@ -1725,9 +1757,17 @@
       "kind": "interface",
       "resourceType": "io.k8s.api.resource.v1.Counter"
     },
+    "CounterRequirement": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.resource.v1.CounterRequirement"
+    },
     "CounterSet": {
       "kind": "interface",
       "resourceType": "io.k8s.api.resource.v1.CounterSet"
+    },
+    "CounterValueFrom": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.resource.v1.CounterValueFrom"
     },
     "CrdbCluster": {
       "kind": "resource",
@@ -1997,6 +2037,10 @@
         "items:true",
         "metadata:false"
       ]
+    },
+    "DeploymentSchedulingConfiguration": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.apps.v1.DeploymentSchedulingConfiguration"
     },
     "DeploymentSpec": {
       "kind": "interface",
@@ -2312,7 +2356,7 @@
       "kind": "resource",
       "resourceType": "K8s::Events::Event",
       "props": [
-        "action:false",
+        "action:true",
         "deprecatedCount:false",
         "deprecatedFirstTimestamp:false",
         "deprecatedLastTimestamp:false",
@@ -2320,13 +2364,13 @@
         "eventTime:true",
         "metadata:false",
         "note:false",
-        "reason:false",
+        "reason:true",
         "regarding:false",
         "related:false",
-        "reportingController:false",
-        "reportingInstance:false",
+        "reportingController:true",
+        "reportingInstance:true",
         "series:false",
-        "type:false"
+        "type:true"
       ]
     },
     "EventsEventList": {
@@ -2372,6 +2416,10 @@
     "Explainer": {
       "kind": "property",
       "resourceType": "K8s::KServe::InferenceService.explainer"
+    },
+    "ExtendedResourceRequest": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.resource.v1.ExtendedResourceRequest"
     },
     "ExternalCluster": {
       "kind": "property",
@@ -3622,7 +3670,7 @@
       "resourceType": "K8s::Networking::IngressClass",
       "props": [
         "metadata:false",
-        "spec:false"
+        "spec:true"
       ]
     },
     "IngressClassList": {
@@ -3866,7 +3914,7 @@
       "resourceType": "K8s::Batch::Job",
       "props": [
         "metadata:false",
-        "spec:false"
+        "spec:true"
       ]
     },
     "JobList": {
@@ -6809,10 +6857,6 @@
       "kind": "interface",
       "resourceType": "io.k8s.api.scheduling.v1beta1.TypedLocalObjectReference"
     },
-    "SchedulingV1alpha3TopologyConstraint": {
-      "kind": "interface",
-      "resourceType": "io.k8s.api.scheduling.v1alpha3.TopologyConstraint"
-    },
     "SchedulingV1beta1TopologyConstraint": {
       "kind": "interface",
       "resourceType": "io.k8s.api.scheduling.v1beta1.TopologyConstraint"
@@ -7015,6 +7059,14 @@
     "SecurityContext": {
       "kind": "property",
       "resourceType": "K8s::Core::SecurityContext"
+    },
+    "SecurityProfileOCI": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.core.v1.SecurityProfileOCI"
+    },
+    "SecurityProfileOCIBase": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.core.v1.SecurityProfileOCIBase"
     },
     "SelectableField": {
       "kind": "interface",
@@ -7395,7 +7447,7 @@
       "resourceType": "K8s::Storagemigration::StorageVersionMigration",
       "props": [
         "metadata:false",
-        "spec:false"
+        "spec:true"
       ]
     },
     "StorageVersionMigrationList": {
@@ -8039,7 +8091,7 @@
       "props": [
         "driverName:true",
         "metadata:false",
-        "parameters:false"
+        "parameters:true"
       ]
     },
     "VolumeAttributesClassList": {
@@ -8152,23 +8204,23 @@
     },
     "WorkloadPodGroupDisruptionMode": {
       "kind": "interface",
-      "resourceType": "io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupDisruptionMode"
+      "resourceType": "io.k8s.api.scheduling.v1.WorkloadPodGroupDisruptionMode"
     },
     "WorkloadPodGroupGangSchedulingPolicy": {
       "kind": "interface",
-      "resourceType": "io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupGangSchedulingPolicy"
+      "resourceType": "io.k8s.api.scheduling.v1.WorkloadPodGroupGangSchedulingPolicy"
     },
     "WorkloadPodGroupResourceClaim": {
       "kind": "interface",
-      "resourceType": "io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupResourceClaim"
+      "resourceType": "io.k8s.api.scheduling.v1.WorkloadPodGroupResourceClaim"
     },
     "WorkloadPodGroupSchedulingConstraints": {
       "kind": "interface",
-      "resourceType": "io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSchedulingConstraints"
+      "resourceType": "io.k8s.api.scheduling.v1.WorkloadPodGroupSchedulingConstraints"
     },
     "WorkloadPodGroupSchedulingPolicy": {
       "kind": "interface",
-      "resourceType": "io.k8s.api.scheduling.v1alpha3.WorkloadPodGroupSchedulingPolicy"
+      "resourceType": "io.k8s.api.scheduling.v1.WorkloadPodGroupSchedulingPolicy"
     },
     "WorkloadReference": {
       "kind": "interface",
@@ -8177,6 +8229,10 @@
     "WorkloadSpec": {
       "kind": "interface",
       "resourceType": "io.k8s.api.scheduling.v1beta1.WorkloadSpec"
+    },
+    "WorkloadTopologyConstraint": {
+      "kind": "interface",
+      "resourceType": "io.k8s.api.scheduling.v1.WorkloadTopologyConstraint"
     }
   }
 }
