@@ -163,13 +163,13 @@ Avoid overly permissive source ranges in firewall rules:
 // Bad — flagged by WGC109
 export const firewall = new ComputeFirewall({
   sourceRanges: ["0.0.0.0/0"],
-  allowed: [{ protocol: "tcp", ports: ["22"] }],
+  allow: [{ protocol: "tcp", ports: ["22"] }],
 });
 
 // Good: specific CIDR
 export const firewall = new ComputeFirewall({
   sourceRanges: ["10.0.0.0/8"],
-  allowed: [{ protocol: "tcp", ports: ["22"] }],
+  allow: [{ protocol: "tcp", ports: ["22"] }],
 });
 ```
 
@@ -255,15 +255,15 @@ export const bucket = new StorageBucket({
 
 | Check | Severity | Description |
 |-------|----------|-------------|
-| WGC101 | warning | StorageBucket or SQLInstance without encryption |
+| WGC101 | warning | StorageBucket or SQLInstance without a customer-managed key |
 | WGC102 | warning | Public IAM binding (allUsers/allAuthenticatedUsers) in output |
 | WGC103 | warning | Missing `cnrm.cloud.google.com/project-id` annotation |
 | WGC104 | warning | StorageBucket without uniformBucketLevelAccess |
 | WGC105 | warning | SQLInstance with 0.0.0.0/0 in authorizedNetworks |
 | WGC106 | info | Missing deletion policy annotation |
 | WGC107 | warning | StorageBucket without versioning |
-| WGC108 | warning | SQLInstance without backup configuration |
-| WGC109 | warning | ComputeFirewall with 0.0.0.0/0 source range |
+| WGC108 | warning | SQLInstance without backup configuration (read replicas are not judged) |
+| WGC109 | warning | Enabled ingress allow ComputeFirewall with a 0.0.0.0/0 source range |
 | WGC110 | warning | KMSCryptoKey without rotation period |
 | WGC111 | warning | Dangling resourceRef (referenced name not in output) |
 | WGC112 | error | Missing or invalid apiVersion |
@@ -271,7 +271,7 @@ export const bucket = new StorageBucket({
 | WGC201 | info | Missing managed-by label |
 | WGC202 | warning | GKE cluster without Workload Identity |
 | WGC203 | warning | Overly broad OAuth scope (cloud-platform) |
-| WGC204 | warning | ComputeInstance without shielded VM config |
+| WGC204 | info | ComputeInstance without shielded VM config, or with vTPM or integrity monitoring off |
 | WGC301 | info | No IAMAuditConfig in output |
 | WGC302 | info | No Service resource (API enablement) in output |
 | WGC303 | info | Missing VPC Service Controls |

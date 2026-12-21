@@ -1,10 +1,11 @@
 /**
  * A Cloud Storage bucket or Cloud SQL instance without a customer-managed
- * key: TF408 (Terraform, gcp set), a port of WGC101. WGC101 has its own
- * description (`encryption-configuration.ts`): it flags a bucket with no
- * `encryption` block and a SQL instance missing `ipConfiguration` or
- * `backupConfiguration`, and never reads SQL encryption. TF408 states the condition it names: the
- * resource names a Cloud KMS key.
+ * key: WGC101 (Config Connector) and TF408 (Terraform, gcp set), one condition:
+ * the resource names a Cloud KMS key. On Config Connector that is a
+ * `StorageBucket`'s `spec.encryption.kmsKeyRef` and a `SQLInstance`'s
+ * `spec.encryptionKMSCryptoKeyRef`. WGC101 used to ask a SQL instance for
+ * `settings.ipConfiguration` and `settings.backupConfiguration` and never read
+ * its encryption (#5682).
  *
  * Google Cloud encrypts both at rest with Google-managed keys by default, so
  * this is a warning outside the merge-worthy tier: a customer-managed key is
@@ -12,6 +13,8 @@
  * `encryption_key_name` is optional and computed, so a plan shows it unknown
  * when the configuration leaves it unset; the plan face reads that as unset.
  *
+ * https://cloud.google.com/config-connector/docs/reference/resource-docs/storage/storagebucket
+ * https://cloud.google.com/config-connector/docs/reference/resource-docs/sql/sqlinstance
  * https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket#default_kms_key_name
  * https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/sql_database_instance#encryption_key_name
  */
@@ -24,6 +27,20 @@ export const customerManagedEncryption = describeRule({
   types: { kmsKey: "string" },
   require: { attr: "kmsKey", op: "is_not_empty" },
   faces: {
+    kcc: {
+      id: "WGC101",
+      description: "StorageBucket or SQLInstance without encryption configuration",
+      level: "warning",
+      resources: [
+        { type: "StorageBucket", attrs: { kmsKey: "encryption.kmsKeyRef" } },
+        { type: "SQLInstance", attrs: { kmsKey: "encryptionKMSCryptoKeyRef" } },
+      ],
+      unknown: "pass",
+      message: (m) =>
+        m.type === "StorageBucket"
+          ? `StorageBucket "${m.name}" has no encryption configuration — consider adding spec.encryption.kmsKeyRef`
+          : `SQLInstance "${m.name}" names no customer-managed key — consider adding spec.encryptionKMSCryptoKeyRef`,
+    },
     terraform: {
       id: "TF408",
       description: "Cloud Storage bucket or Cloud SQL instance without a customer-managed key",
@@ -39,14 +56,13 @@ export const customerManagedEncryption = describeRule({
         notDetermined: "so TF408 cannot tell whether a customer-managed key is set. Make the value known at plan time.",
       },
       set: "gcp",
-      ports: ["WGC101"],
       catalog: {
         tier: "report-only",
         category: "security",
         title: "Cloud Storage bucket or Cloud SQL instance without a customer-managed key",
         remediation: "Set `encryption { default_kms_key_name = ... }` on the `google_storage_bucket`, or `encryption_key_name` on the `google_sql_database_instance`, to a Cloud KMS key.",
         authority: [GCP_SEC],
-        relation: "overlaps",
+        relation: "equivalent",
       },
     },
   },
