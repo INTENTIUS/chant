@@ -1,4 +1,6 @@
-import { relative, isAbsolute } from "node:path";
+// No Node import here or below: the IR is also built in a browser (the
+// Terraform lexicon's browser entry), whose bundle test holds that.
+import { relative, isAbsolute } from "./posix-path";
 import { AttrRef } from "./attrref";
 import { isAttrRefLike } from "./utils";
 import { type Declarable, isDeclarable } from "./declarable";
