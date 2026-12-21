@@ -97,6 +97,12 @@
       "import": "./dist/cli/*.js",
       "default": "./dist/cli/*.js"
     },
+    "./plan-policy/admission": {
+      "@intentius/chant-source": "./src/discovery/sandbox/bundle-admission.ts",
+      "types": "./dist/discovery/sandbox/bundle-admission.d.ts",
+      "import": "./dist/discovery/sandbox/bundle-admission.js",
+      "default": "./dist/discovery/sandbox/bundle-admission.js"
+    },
     "./op": {
       "@intentius/chant-source": "./src/op/index.ts",
       "types": "./dist/op/index.d.ts",
