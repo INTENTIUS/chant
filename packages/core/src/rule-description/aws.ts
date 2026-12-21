@@ -43,8 +43,11 @@ import { s3BucketTlsPolicy } from "./aws/s3-bucket-tls-policy";
 import { cloudtrailAuditTrail } from "./aws/cloudtrail-audit-trail";
 import { iamPolicyUnattached } from "./aws/iam-policy-unattached";
 import { subnetCidrInVpc } from "./aws/subnet-cidr-in-vpc";
+import { vpnGatewayRedundancy } from "./aws/vpn-gateway-redundancy";
+import { tgwRouteTableWiring } from "./aws/tgw-route-table-wiring";
+import { subnetDefaultRoute } from "./aws/subnet-default-route";
 
-export { albAccessLogs, albHttpRedirect, cloudfrontWebAcl, cloudtrailAuditTrail, cognitoAdvancedSecurity, cognitoImplicitGrant, cognitoMfaRequired, dynamodbPointInTimeRecovery, ebsVolumeEncrypted, ecrScanOnPush, ecrTagImmutability, ecsContainerPrivileged, ecsEfsTransitEncryption, ecsLogConfiguration, ecsPlaintextSecret, eksAddonServiceAccountRole, iamPolicyUnattached, iamWildcardAction, kmsKeyRotation, lambdaDeprecatedRuntime, lambdaVpcConfig, listenerTlsPolicy, logGroupRetention, rdsBackupRetention, rdsDeletionProtection, rdsProxyRequireTls, rdsPubliclyAccessible, rdsStorageEncrypted, s3BucketTlsPolicy, s3PublicAccessBlock, scpAttached, scpDeniesNothing, securityGroupBroadIngress, securityGroupSensitiveIngress, snsTopicEncrypted, sqsQueueEncrypted, subnetCidrInVpc, taggableResourceTags, tgwBlackholeRoute };
+export { albAccessLogs, albHttpRedirect, cloudfrontWebAcl, cloudtrailAuditTrail, cognitoAdvancedSecurity, cognitoImplicitGrant, cognitoMfaRequired, dynamodbPointInTimeRecovery, ebsVolumeEncrypted, ecrScanOnPush, ecrTagImmutability, ecsContainerPrivileged, ecsEfsTransitEncryption, ecsLogConfiguration, ecsPlaintextSecret, eksAddonServiceAccountRole, iamPolicyUnattached, iamWildcardAction, kmsKeyRotation, lambdaDeprecatedRuntime, lambdaVpcConfig, listenerTlsPolicy, logGroupRetention, rdsBackupRetention, rdsDeletionProtection, rdsProxyRequireTls, rdsPubliclyAccessible, rdsStorageEncrypted, s3BucketTlsPolicy, s3PublicAccessBlock, scpAttached, scpDeniesNothing, securityGroupBroadIngress, securityGroupSensitiveIngress, snsTopicEncrypted, sqsQueueEncrypted, subnetCidrInVpc, subnetDefaultRoute, taggableResourceTags, tgwBlackholeRoute, tgwRouteTableWiring, vpnGatewayRedundancy };
 
 /** The Lambda runtime table WAW011 reads; the aws lexicon's generator writes it into the lexicon too. */
 export { lambdaRuntimeStatus };
@@ -89,4 +92,7 @@ export const awsRules: readonly RuleDescription[] = [
   cloudtrailAuditTrail,
   iamPolicyUnattached,
   subnetCidrInVpc,
+  vpnGatewayRedundancy,
+  tgwRouteTableWiring,
+  subnetDefaultRoute,
 ];

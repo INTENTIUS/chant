@@ -13,23 +13,22 @@ import { postSynthChecks as gcp } from "../lexicons/gcp/src/lint/post-synth";
  * added here with its reason.
  *
  * - format: about the template format, chant or the application, not a cloud rule.
- * - several: relates several resources in a way a description's relations do
- *   not state without changing the output:
- *   - WAW059 follows consumers through instance profiles, scans them for
- *     foreign ARNs by service table and builds the suggested resource list.
- *   - WAW063 pairs every Deny with every Allow attached to a role, by action
- *     glob and resource, and names both policies in each finding.
- *   - WAW065 counts distinct attachment references, parameters included, and
- *     reports every route table before any attachment.
- *   - WAW066 reports subnets in association order, once per subnet and route
- *     table pair.
- *   - WAW067 reports NAT gateways in the order their subnets are associated.
- *   - WAW068 reports gateways in the order of their connections.
+ * - several: relates several resources in a way a description does not state
+ *   without changing the output or without a part made for that one rule:
+ *   - WAW059 follows a role's consumers through any number of instance
+ *     profiles, scans every string they hold for an ARN of the statement's
+ *     services, and prints the declared ARNs it would allow instead.
+ *   - WAW063 reports each pair of a Deny and an Allow action attached to a
+ *     role, gathered from three kinds of attachment, matched by glob and
+ *     resource, deduplicated, and names both policies.
+ *   - WAW067 keeps the last association of a subnet and the last default
+ *     route of a route table, keyed by the names they refer to, declared or
+ *     not, and orders gateways by those names.
  */
 const HAND_WRITTEN: Record<string, { format: string[]; several: string[] }> = {
   aws: {
     format: ["COR020", "EXT001", "WAW010", "WAW013", "WAW014", "WAW015", "WAW016", "WAW029", "WAW030", "WAW033", "WAW034", "WAW035", "WAW036", "WAW037", "WAW062", "WAW069", "WAW070", "WAW071"],
-    several: ["WAW059", "WAW063", "WAW065", "WAW066", "WAW067", "WAW068"],
+    several: ["WAW059", "WAW063", "WAW067"],
   },
   azure: {
     format: ["AZR010", "AZR011", "AZR012", "AZR013", "AZR030"],

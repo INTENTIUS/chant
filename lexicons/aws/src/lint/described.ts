@@ -60,6 +60,7 @@ export const cloudFormationReader: TemplateReader = {
   child() {
     throw new Error("rule description: CloudFormation has no child resources");
   },
+  references: (value) => [...findResourceRefs(value)],
 };
 
 /**
