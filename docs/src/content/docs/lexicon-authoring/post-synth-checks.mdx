@@ -764,6 +764,7 @@ A shape can also carry:
 | `defaults` | any shape | Replaces an absent attribute with the format's default, for every operator. |
 | `expressionAsAbsent` | any shape | Reads the listed attributes' expressions as absent rather than unknown. |
 | `expressionContainersAsAbsent` | any shape | Reads an expression met on the way to an attribute (`properties` itself) as absent; the attribute's own expression stays unknown. |
+| `when` | template shapes | A gate this resource type adds to the description's `when`, read on the resource over the shape's attributes: WAW039 exempts a DB instance that is a read replica or an Aurora member. A relation only this gate reads may sit beside a Terraform face. |
 | `jsonText` | template shapes | Paths that hold a JSON document as an object or as JSON text, such as an SCP's `Content`. Text there is parsed before the read goes on; text that does not parse reads as absent. Nothing inside parsed text is an expression. |
 | `absent` | Terraform | Attributes whose absence the source face cannot settle: `Not determined` with the entry's `why`. |
 | `blocks` | Terraform | Attributes that are nested blocks. A plan writes a missing block as `[]`; the plan face reads `[]` there as absent. Elsewhere `[]` is a value. |
