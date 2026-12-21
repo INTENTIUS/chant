@@ -673,7 +673,7 @@ is omitted:
 | `by` | Holds when |
 |---|---|
 | `{ refersTo: attr }` | the subject's attribute refers to the resource; with `unique`, to that one name only |
-| `{ refersFrom: attr }` | the resource's attribute refers to the subject; `"*"` is anywhere in it |
+| `{ refersFrom: attr }` | the resource's attribute refers to the subject; `"*"` is anywhere in it; a list of attributes reads the first one set; `unique` as above |
 | `{ child: true }` | the resource's name is the subject's name, `/` and more (ARM) |
 | `{ sameValue: [subjectAttr, relatedAttr] }` | both are set and equal as written |
 
@@ -690,6 +690,20 @@ included. `some` without `where` asks only that there is one. A message
 function reads `related(list)`: each resource's name, type and values.
 `packages/core/src/rule-description/aws/subnet-cidr-in-vpc.ts` is an example;
 `gcp/public-iam-member-text.ts` judges the lines of an output.
+
+The subject is never its own relation, except by `refersTo`. Further parts:
+
+| Part | Does |
+|---|---|
+| `through: relation` | reaches resources from each resource of another relation, by one `refersTo` read on it, in path order, each once |
+| `{ references: attr, of?: relation, attrs }` | lists the names the attribute refers to, of the subject or of each resource of a relation, each once in the order met, a parameter or an undeclared name included |
+| `{ count: list, where?, op, value }` | compares the number of elements where `where` holds |
+| `order: relation` on a face | findings follow the first resource of that `refersFrom` relation that names the subject, then the subject's place among its names; a subject none names comes last |
+| `grouped: true` on a face | all the description's findings in an output, then each part's |
+| `item` in `MessageArgs` | the related resource an `each` over a relation judges |
+
+`aws/subnet-default-route.ts` uses them all but `grouped`;
+`aws/tgw-route-table-wiring.ts` uses `grouped` and `references`.
 
 Relations are for template faces: a description that uses them, or `to`, and
 has a Terraform face fails at load.
