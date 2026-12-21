@@ -11,6 +11,9 @@
  * - adot (needs CloudWatch/X-Ray access)
  * - amazon-cloudwatch-observability (needs CloudWatch access)
  *
+ * An EKS Pod Identity association, on the add-on or as an
+ * AWS::EKS::PodIdentityAssociation for its service account, satisfies it too.
+ *
  * The condition is the rule description `eksAddonServiceAccountRole`
  * (packages/core/src/rule-description/aws/eks-addon-service-account-role.ts).
  */

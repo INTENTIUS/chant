@@ -1,7 +1,8 @@
 /**
  * WAW054: ECR Tag Mutability Not Immutable
  *
- * Flags ECR repositories without ImageTagMutability: IMMUTABLE — mutable tags
+ * Flags ECR repositories without ImageTagMutability: IMMUTABLE, or
+ * IMMUTABLE_WITH_EXCLUSION with no filter of only `*` — mutable tags
  * let a previously deployed/scanned/signed tag (e.g. "prod") silently point at
  * different image content later.
  *

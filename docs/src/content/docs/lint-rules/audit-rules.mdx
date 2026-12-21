@@ -1597,7 +1597,7 @@ Add tags for cost allocation and compliance.
 
 **S3 bucket missing public access block** (merge-worthy · guidance)
 
-Add a PublicAccessBlockConfiguration blocking all public access.
+Add a PublicAccessBlockConfiguration with all four flags true; an omitted flag is false.
 
 | | |
 |---|---|
@@ -1680,9 +1680,9 @@ Set KmsMasterKeyId for encryption at rest.
 
 ### WAW026
 
-**SQS queue not encrypted** (merge-worthy · guidance)
+**SQS queue turns encryption off** (merge-worthy · guidance)
 
-Enable SqsManagedSseEnabled or set KmsMasterKeyId.
+Remove SqsManagedSseEnabled: false (SSE-SQS is the default), or set KmsMasterKeyId.
 
 | | |
 |---|---|
@@ -1730,13 +1730,13 @@ Add the DependsOn the pattern requires.
 
 **EKS Addon missing ServiceAccountRoleArn** (report-only · guidance)
 
-Set ServiceAccountRoleArn (IRSA) for addons that need it.
+Set ServiceAccountRoleArn (IRSA) or a Pod Identity association for addons that need it.
 
 ### WAW032
 
 **EFS transit encryption disabled on Fargate** (merge-worthy · guidance)
 
-Enable transit encryption for the EFS volume.
+Set TransitEncryption: ENABLED on the EFS volume; an omitted value is DISABLED.
 
 | | |
 |---|---|
@@ -1788,7 +1788,7 @@ Set PubliclyAccessible: false and reach the database through the VPC.
 
 **RDS automated backups disabled** (merge-worthy · guidance)
 
-Set a positive BackupRetentionPeriod.
+Remove BackupRetentionPeriod: 0 or set 1 to 35 days (the default is 1).
 
 | | |
 |---|---|
@@ -1930,7 +1930,7 @@ Set MfaConfiguration: ON on the full/production tier.
 
 **ECR repository does not scan images on push** (merge-worthy · guidance)
 
-Set ImageScanningConfiguration.ScanOnPush: true.
+Set ImageScanningConfiguration.ScanOnPush: true, or add a registry scanning rule that covers every repository.
 
 | | |
 |---|---|
@@ -1941,7 +1941,7 @@ Set ImageScanningConfiguration.ScanOnPush: true.
 
 **ECR repository allows mutable image tags** (merge-worthy · guidance)
 
-Set ImageTagMutability: IMMUTABLE.
+Set ImageTagMutability: IMMUTABLE, or IMMUTABLE_WITH_EXCLUSION with filters for the few tags that must move.
 
 | | |
 |---|---|
@@ -3191,7 +3191,7 @@ Remove `sqs_managed_sse_enabled = false` (new queues are encrypted with SSE-SQS 
 | | |
 |---|---|
 | Authority | [Amazon SQS Developer Guide: Encryption at rest in Amazon SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-server-side-encryption.html) |
-| Prior art | [chant `WAW026`](https://intentius.io/chant/lint-rules/audit-rules/#waw026) (overlaps) · [tfsec `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/tfsec/blob/master/docs/checks/aws/sqs/enable-queue-encryption/index.md) (overlaps) · [trivy-checks `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/trivy-checks/blob/main/checks/cloud/aws/sqs/enable_queue_encryption.rego) (overlaps) · [Checkov `CKV_AWS_27`](https://github.com/bridgecrewio/checkov/blob/main/checkov/terraform/checks/resource/aws/SQSQueueEncryption.py) (overlaps) · [KICS `6e8849c1-3aa7-40e3-9063-b85ee300f29f`](https://docs.kics.io/latest/queries/terraform-queries/aws/6e8849c1-3aa7-40e3-9063-b85ee300f29f/) (overlaps) |
+| Prior art | [chant `WAW026`](https://intentius.io/chant/lint-rules/audit-rules/#waw026) (equivalent) · [tfsec `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/tfsec/blob/master/docs/checks/aws/sqs/enable-queue-encryption/index.md) (overlaps) · [trivy-checks `aws-sqs-enable-queue-encryption`](https://github.com/aquasecurity/trivy-checks/blob/main/checks/cloud/aws/sqs/enable_queue_encryption.rego) (overlaps) · [Checkov `CKV_AWS_27`](https://github.com/bridgecrewio/checkov/blob/main/checkov/terraform/checks/resource/aws/SQSQueueEncryption.py) (overlaps) · [KICS `6e8849c1-3aa7-40e3-9063-b85ee300f29f`](https://docs.kics.io/latest/queries/terraform-queries/aws/6e8849c1-3aa7-40e3-9063-b85ee300f29f/) (overlaps) |
 
 ### TF036
 
@@ -3449,7 +3449,7 @@ Set `transit_encryption = "ENABLED"` in the volume's `efs_volume_configuration`;
 | | |
 |---|---|
 | Authority | [AWS — Security Pillar (Well-Architected)](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html) |
-| Prior art | [chant `WAW032`](https://intentius.io/chant/lint-rules/audit-rules/#waw032) (extends) |
+| Prior art | [chant `WAW032`](https://intentius.io/chant/lint-rules/audit-rules/#waw032) (equivalent) |
 
 ### TF216
 
@@ -3491,7 +3491,7 @@ Add `access_logs \{ bucket = ..., enabled = true }`; `enabled` defaults to `fals
 
 | | |
 |---|---|
-| Prior art | [chant `WAW024`](https://intentius.io/chant/lint-rules/audit-rules/#waw024) (overlaps) |
+| Prior art | [chant `WAW024`](https://intentius.io/chant/lint-rules/audit-rules/#waw024) (equivalent) |
 
 ### TF220
 

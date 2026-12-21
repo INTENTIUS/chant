@@ -1,7 +1,8 @@
 /**
  * WAW022: Lambda Not in VPC
  *
- * Flags Lambda functions without VpcConfig.
+ * Flags Lambda functions whose VpcConfig names no subnets (absent, `{}`, or
+ * an empty `SubnetIds`).
  *
  * The condition is the rule description `lambdaVpcConfig`
  * (packages/core/src/rule-description/aws/lambda-vpc-config.ts).
