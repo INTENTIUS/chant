@@ -2280,14 +2280,14 @@ Associate an NSG with the NIC or its subnet.
 
 ### AZR029
 
-**Managed disk missing encryption** (merge-worthy · guidance)
+**Managed disk not encrypted with a customer-managed key** (report-only · guidance)
 
-Enable encryption for data at rest.
+Set encryption.type to a customer-managed key and encryption.diskEncryptionSetId to a disk encryption set.
 
 | | |
 |---|---|
 | Authority | [Microsoft Cloud Security Benchmark](https://learn.microsoft.com/en-us/security/benchmark/azure/) |
-| Prior art | [Checkov `CKV_AZURE_2`](https://www.checkov.io/5.Policy%20Index/arm.html) (equivalent) · [KICS `Azure Managed Disk Without Encryption`](https://docs.kics.io/latest/queries/azureresourcemanager-queries/azure/350f3955-b5be-436f-afaa-3d2be2fa6cdd/) (equivalent) · [PSRule for Azure `Azure.VM.ADE`](https://azure.github.io/PSRule.Rules.Azure/en/rules/Azure.VM.ADE/) (overlaps) |
+| Prior art | [Checkov `CKV_AZURE_2`](https://www.checkov.io/5.Policy%20Index/arm.html) (overlaps) · [Checkov `CKV_AZURE_93`](https://www.checkov.io/5.Policy%20Index/arm.html) (overlaps) · [KICS `Azure Managed Disk Without Encryption`](https://docs.kics.io/latest/queries/azureresourcemanager-queries/azure/350f3955-b5be-436f-afaa-3d2be2fa6cdd/) (overlaps) · [PSRule for Azure `Azure.VM.ADE`](https://azure.github.io/PSRule.Rules.Azure/en/rules/Azure.VM.ADE/) (overlaps) |
 
 ### AZR030
 
@@ -4329,7 +4329,7 @@ This is credit rather than authority, and it never changes a rule's tier or cate
 
 | Tool | Kind | Licence | Credits |
 |---|---|---|---|
-| [Checkov](https://www.checkov.io/) | scanner | Apache-2.0 | 93 |
+| [Checkov](https://www.checkov.io/) | scanner | Apache-2.0 | 94 |
 | [KICS](https://docs.kics.io/) | scanner | Apache-2.0 | 56 |
 | [chant](https://intentius.io/chant/lint-rules/audit-rules/) | chant | Apache-2.0 | 55 |
 | [zizmor](https://docs.zizmor.sh/) | scanner | MIT | 38 |
