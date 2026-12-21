@@ -1827,7 +1827,8 @@ That is the hazard. A WAW rule reads a template chant synthesized, where an
 absent property is false. A Terraform configuration someone else wrote is
 three-valued: an attribute is present, absent and insecure, or absent and set
 by a provider or AWS default the configuration never mentions. The probe found
-that WAW026, bridged, reports every correctly encrypted SQS queue.
+that WAW026, bridged as it then stood, reported every correctly encrypted SQS
+queue.
 
 So each rule below answers, for its own resource, what absence means, cited to
 the provider schema and docs (`hashicorp/aws` v6.67.0) and to the AWS default.
@@ -2031,9 +2032,9 @@ checkov's
 and KICS's
 [SQS With SSE Disabled](https://docs.kics.io/latest/queries/terraform-queries/aws/6e8849c1-3aa7-40e3-9063-b85ee300f29f/)
 overlap: all four report a queue that sets neither attribute, which TF035
-reads as encrypted. So does chant's
-[`WAW026`](/chant/lint-rules/audit-rules/#waw026) (overlaps), the
-CloudFormation counterpart.
+reads as encrypted. chant's
+[`WAW026`](/chant/lint-rules/audit-rules/#waw026) (equivalent), the
+CloudFormation counterpart, reads it as TF035 does.
 
 ```hcl
 resource "aws_sqs_queue" "notify_internal_tasks_queue" {
@@ -2972,7 +2973,7 @@ A `volume` of an `aws_ecs_task_definition` with an `efs_volume_configuration` wh
 **The fix.** Set `transit_encryption = "ENABLED"`.
 
 **Prior art.** chant's
-[`WAW032`](/chant/lint-rules/audit-rules/#waw032) (extends).
+[`WAW032`](/chant/lint-rules/audit-rules/#waw032) (equivalent).
 
 ```hcl
 resource "aws_ecs_task_definition" "app" {
@@ -3113,7 +3114,7 @@ An `aws_lb` or `aws_alb` of type `application` (the default) whose `access_logs.
 **The fix.** Add `access_logs { bucket = ..., enabled = true }`.
 
 **Prior art.** chant's
-[`WAW024`](/chant/lint-rules/audit-rules/#waw024) (overlaps).
+[`WAW024`](/chant/lint-rules/audit-rules/#waw024) (equivalent).
 
 ```hcl
 resource "aws_lb" "plain" {

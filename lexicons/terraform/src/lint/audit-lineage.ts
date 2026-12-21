@@ -552,8 +552,9 @@ export const terraformAuditLineage: Record<string, Lineage[]> = {
     // told not to, and the provider reads `sqs_managed_sse_enabled` as
     // optional and computed, so an unset value is encrypted: TF035 fires on an
     // explicit `false` with no KMS key, which is the condition that holds in
-    // Terraform. WAW026 also fires on absence. No separate set rule.
-    chantRuleLineage("WAW026", "overlaps"),
+    // Terraform. WAW026 judges the same condition in CloudFormation (#5680).
+    // No separate set rule.
+    chantRuleLineage("WAW026", "equivalent"),
     { tool: "tfsec", rule: "aws-sqs-enable-queue-encryption", url: "https://github.com/aquasecurity/tfsec/blob/master/docs/checks/aws/sqs/enable-queue-encryption/index.md", relation: "overlaps" },
     { tool: "trivy-checks", rule: "aws-sqs-enable-queue-encryption", url: "https://github.com/aquasecurity/trivy-checks/blob/main/checks/cloud/aws/sqs/enable_queue_encryption.rego", relation: "overlaps" },
     { tool: "checkov", rule: "CKV_AWS_27", url: "https://github.com/bridgecrewio/checkov/blob/main/checkov/terraform/checks/resource/aws/SQSQueueEncryption.py", relation: "overlaps" },

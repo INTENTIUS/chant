@@ -2,12 +2,16 @@
  * An RDS instance or cluster with automated backups off: WAW039
  * (CloudFormation) and TF204 (Terraform, aws set).
  *
- * CloudFormation fires on an unset or zero `BackupRetentionPeriod` on both
- * types. Terraform's face covers `aws_rds_cluster` only: its default is 1 day,
- * so only an explicit `0` fails. An `aws_db_instance` defaults to 0 whether it
- * is a standalone instance, a read replica or an Aurora member (which takes
- * its retention from the cluster), so the attribute alone cannot tell a
- * missing backup from a replica.
+ * Both faces fail only an explicit `0`: an unset `BackupRetentionPeriod` is 1
+ * day on `AWS::RDS::DBInstance` and `AWS::RDS::DBCluster` alike, and on
+ * `aws_rds_cluster`. A DB instance that is a read replica
+ * (`SourceDBInstanceIdentifier`, `SourceDBClusterIdentifier`) or an Aurora
+ * member (`DBClusterIdentifier`) is not judged: replicas take no backups and a
+ * member's retention is the cluster's (#5680):
+ * https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-rds-dbinstance.html
+ * https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-rds-dbcluster.html
+ * Terraform's face covers `aws_rds_cluster` only; TF225, in the terraform
+ * lexicon, judges `aws_db_instance` with its own replica gate.
  * https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/rds_cluster#backup_retention_period
  */
 import { describeRule } from "../../rule-description";
@@ -17,18 +21,23 @@ export const rdsBackupRetention = describeRule({
   key: "aws/rds-backup-retention",
   cloud: "aws",
   types: { retention: "number" },
-  require: { all: [{ attr: "retention", op: "exists" }, { attr: "retention", op: "not_equals", value: 0 }] },
+  require: { attr: "retention", op: "not_within", value: [0, "0"] },
   faces: {
     cloudformation: {
       id: "WAW039",
       description: "RDS instance or cluster has automated backups disabled — set a positive BackupRetentionPeriod",
       level: "error",
       resources: [
-        { type: "AWS::RDS::DBInstance", attrs: { retention: "BackupRetentionPeriod" } },
-        { type: "AWS::RDS::DBCluster", attrs: { retention: "BackupRetentionPeriod" } },
+        {
+          type: "AWS::RDS::DBInstance",
+          attrs: { retention: "BackupRetentionPeriod", replicaOf: "SourceDBInstanceIdentifier", replicaOfCluster: "SourceDBClusterIdentifier", cluster: "DBClusterIdentifier" },
+          defaults: { retention: 1 },
+          when: { all: ["replicaOf", "replicaOfCluster", "cluster"].map((attr) => ({ attr, op: "not_exists" as const })) },
+        },
+        { type: "AWS::RDS::DBCluster", attrs: { retention: "BackupRetentionPeriod" }, defaults: { retention: 1 } },
       ],
       unknown: "pass",
-      message: 'RDS resource "{name}" ({type}) does not have a positive BackupRetentionPeriod — automated backups are disabled',
+      message: 'RDS resource "{name}" ({type}) sets BackupRetentionPeriod to 0 — automated backups are disabled',
     },
     terraform: {
       id: "TF204",

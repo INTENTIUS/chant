@@ -3,10 +3,11 @@
  * epic #2284).
  *
  * The Terraform counterpart of the aws lexicon's WAW026, and the case that
- * shows why the five flat rules could not be bridged. WAW026 reports a queue
- * with neither `SqsManagedSseEnabled: true` nor `KmsMasterKeyId`. Bridged onto
- * HCL, that reports every correctly encrypted queue in an estate
- * (docs/design/waw-hcl-fidelity-probe.md).
+ * showed why the five flat rules could not be bridged. WAW026 then reported a
+ * queue with neither `SqsManagedSseEnabled: true` nor `KmsMasterKeyId`; bridged
+ * onto HCL, that reported every correctly encrypted queue in an estate
+ * (docs/design/waw-hcl-fidelity-probe.md). WAW026 now judges the condition
+ * below (#5680).
  *
  * Absence is secure for this resource, and the rule does not report it.
  * `sqs_managed_sse_enabled` is optional and computed (provider

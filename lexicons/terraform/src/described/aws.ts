@@ -90,8 +90,7 @@ const volumeName = (m: MessageArgs): string => (typeof m.value("name") === "stri
 /**
  * TF215, the port of WAW032. `volume.efs_volume_configuration.transit_encryption`
  * (ecs_task_definition): "If this parameter is omitted, the default value of
- * `DISABLED` is used." WAW032 flags only a literal `DISABLED`; here an
- * omitted value is off too.
+ * `DISABLED` is used." WAW032 judges the same in CloudFormation.
  */
 export const efsTransitEncryption = describeRule({
   key: "aws/efs-transit-encryption-terraform",
@@ -207,8 +206,8 @@ export const httpListenerRedirect = describeRule({
 /**
  * TF219, the port of WAW024. `load_balancer_type` (lb): "The default value is
  * `application`." `access_logs.enabled`: "Defaults to `false`, even when
- * `bucket` is specified." WAW024 also flags Network and Gateway Load
- * Balancers; this rule judges Application Load Balancers only.
+ * `bucket` is specified." Like WAW024, this rule judges Application Load
+ * Balancers only.
  */
 export const albAccessLogsTerraform = describeRule({
   key: "aws/alb-access-logs-terraform",

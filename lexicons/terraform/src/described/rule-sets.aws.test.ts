@@ -30,7 +30,7 @@ interface Row {
 }
 
 const RULES: Row[] = [
-  { id: "TF202", positive: ["warning TF202/aws_lambda_function.plain"], notDetermined: ["info TF202/aws_lambda_function.var"], fail: ["aws_lambda_function.plain"], unknown: ["aws_lambda_function.var"] },
+  { id: "TF202", positive: ["warning TF202/aws_lambda_function.detached", "warning TF202/aws_lambda_function.plain"], notDetermined: ["info TF202/aws_lambda_function.var"], fail: ["aws_lambda_function.plain"], unknown: ["aws_lambda_function.var"] },
   { id: "TF203", positive: ["warning TF203/aws_dynamodb_table.off", "warning TF203/aws_dynamodb_table.unset"], notDetermined: ["info TF203/aws_dynamodb_table.var"], fail: ["aws_dynamodb_table.unset"], unknown: ["aws_dynamodb_table.var"] },
   { id: "TF204", positive: ["error TF204/aws_rds_cluster.off"], notDetermined: ["info TF204/aws_rds_cluster.var"], fail: ["aws_rds_cluster.off"], unknown: ["aws_rds_cluster.var"] },
   { id: "TF205", positive: ["error TF205/aws_db_proxy.off", "error TF205/aws_db_proxy.unset"], notDetermined: ["info TF205/aws_db_proxy.var"], fail: ["aws_db_proxy.off"], unknown: ["aws_db_proxy.var"] },

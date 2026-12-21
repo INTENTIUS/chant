@@ -46,4 +46,37 @@ describe("WAW054: ECR Tag Mutability Not Immutable", () => {
     const ctx = makeCtx({ Resources: { MyBucket: { Type: "AWS::S3::Bucket", Properties: {} } } });
     expect(checkEcrTagImmutability(ctx)).toHaveLength(0);
   });
+  // #5680: IMMUTABLE_WITH_EXCLUSION keeps only the filtered tags mutable.
+  test("no diagnostic for IMMUTABLE_WITH_EXCLUSION with a named exclusion", () => {
+    const ctx = makeCtx({
+      Resources: {
+        Repo: {
+          Type: "AWS::ECR::Repository",
+          Properties: {
+            ImageTagMutability: "IMMUTABLE_WITH_EXCLUSION",
+            ImageTagMutabilityExclusionFilters: [{ ImageTagMutabilityExclusionFilterType: "WILDCARD", ImageTagMutabilityExclusionFilterValue: "latest" }],
+          },
+        },
+      },
+    });
+    expect(checkEcrTagImmutability(ctx)).toHaveLength(0);
+  });
+
+  test("flags IMMUTABLE_WITH_EXCLUSION whose filter matches every tag, and MUTABLE_WITH_EXCLUSION", () => {
+    const ctx = makeCtx({
+      Resources: {
+        Star: {
+          Type: "AWS::ECR::Repository",
+          Properties: {
+            ImageTagMutability: "IMMUTABLE_WITH_EXCLUSION",
+            ImageTagMutabilityExclusionFilters: [{ ImageTagMutabilityExclusionFilterType: "WILDCARD", ImageTagMutabilityExclusionFilterValue: "*" }],
+          },
+        },
+        Mutable: { Type: "AWS::ECR::Repository", Properties: { ImageTagMutability: "MUTABLE_WITH_EXCLUSION" } },
+      },
+    });
+    const diags = checkEcrTagImmutability(ctx);
+    expect(diags.map((d) => d.entity)).toEqual(["Star", "Mutable"]);
+    expect(diags[0].message).toContain("matches every tag");
+  });
 });

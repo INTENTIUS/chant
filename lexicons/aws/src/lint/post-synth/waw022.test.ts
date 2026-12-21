@@ -51,4 +51,18 @@ describe("WAW022: Lambda Not in VPC", () => {
     const diags = checkLambdaVpc(ctx);
     expect(diags).toHaveLength(0);
   });
+  // #5680: a function is attached to a VPC only when its configuration names subnets.
+  test("flags an empty VpcConfig and an empty SubnetIds", () => {
+    const fn = (props: object) => checkLambdaVpc(makeCtx({ Resources: { Fn: { Type: "AWS::Lambda::Function", Properties: props } } }));
+    expect(fn({ VpcConfig: {} })).toHaveLength(1);
+    expect(fn({ VpcConfig: { SubnetIds: [], SecurityGroupIds: [] } })).toHaveLength(1);
+    expect(fn({ VpcConfig: { SecurityGroupIds: ["sg-1"] } })[0]?.message).toContain("no VpcConfig.SubnetIds");
+  });
+
+  test("no diagnostic for intrinsic subnets or an intrinsic VpcConfig", () => {
+    const fn = (props: object) => checkLambdaVpc(makeCtx({ Resources: { Fn: { Type: "AWS::Lambda::Function", Properties: props } } }));
+    expect(fn({ VpcConfig: { SubnetIds: { Ref: "Subnets" } } })).toHaveLength(0);
+    expect(fn({ VpcConfig: { SubnetIds: [{ Ref: "SubnetA" }] } })).toHaveLength(0);
+    expect(fn({ VpcConfig: { "Fn::If": ["InVpc", { SubnetIds: ["s"] }, { Ref: "AWS::NoValue" }] } })).toHaveLength(0);
+  });
 });

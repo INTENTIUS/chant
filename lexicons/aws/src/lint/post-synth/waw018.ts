@@ -1,7 +1,8 @@
 /**
  * WAW018: S3 Public Access Not Blocked
  *
- * Flags S3 buckets missing PublicAccessBlockConfiguration or with any flag set to false.
+ * Flags S3 buckets missing PublicAccessBlockConfiguration, or with any of its
+ * four flags false or left out (an omitted flag is false).
  *
  * The condition is the rule description `s3PublicAccessBlock`
  * (packages/core/src/rule-description/aws/s3-public-access-block.ts).

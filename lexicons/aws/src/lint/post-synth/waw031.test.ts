@@ -270,4 +270,48 @@ describe("WAW031: EKS Addon Missing ServiceAccountRoleArn", () => {
     const diags = checkAddonMissingRole(ctx);
     expect(diags).toHaveLength(0);
   });
+  // #5680: EKS Pod Identity gives an add-on its credentials as IRSA does.
+  test("no diagnostic for an add-on with PodIdentityAssociations", () => {
+    const ctx = makeCtx({
+      Resources: {
+        EbsCsi: {
+          Type: "AWS::EKS::Addon",
+          Properties: {
+            AddonName: "aws-ebs-csi-driver",
+            ClusterName: "my-cluster",
+            PodIdentityAssociations: [{ RoleArn: { "Fn::GetAtt": ["EbsRole", "Arn"] }, ServiceAccount: "ebs-csi-controller-sa" }],
+          },
+        },
+      },
+    });
+    expect(checkAddonMissingRole(ctx)).toHaveLength(0);
+  });
+
+  test("no diagnostic for an add-on whose service account has a PodIdentityAssociation on the same cluster", () => {
+    const ctx = makeCtx({
+      Resources: {
+        Cluster: { Type: "AWS::EKS::Cluster", Properties: {} },
+        EbsCsi: { Type: "AWS::EKS::Addon", Properties: { AddonName: "aws-ebs-csi-driver", ClusterName: { Ref: "Cluster" } } },
+        EbsAssociation: {
+          Type: "AWS::EKS::PodIdentityAssociation",
+          Properties: { ClusterName: { Ref: "Cluster" }, Namespace: "kube-system", ServiceAccount: "ebs-csi-controller-sa", RoleArn: "arn:aws:iam::123456789012:role/ebs" },
+        },
+      },
+    });
+    expect(checkAddonMissingRole(ctx)).toHaveLength(0);
+  });
+
+  test("flags an add-on when the association is for another service account or another cluster", () => {
+    const ctx = makeCtx({
+      Resources: {
+        EbsCsi: { Type: "AWS::EKS::Addon", Properties: { AddonName: "aws-ebs-csi-driver", ClusterName: "a" } },
+        EfsCsi: { Type: "AWS::EKS::Addon", Properties: { AddonName: "aws-efs-csi-driver", ClusterName: "a" } },
+        Other: { Type: "AWS::EKS::PodIdentityAssociation", Properties: { ClusterName: "a", Namespace: "kube-system", ServiceAccount: "efs-csi-controller-sa" } },
+        OtherCluster: { Type: "AWS::EKS::PodIdentityAssociation", Properties: { ClusterName: "b", Namespace: "kube-system", ServiceAccount: "ebs-csi-controller-sa" } },
+      },
+    });
+    const diags = checkAddonMissingRole(ctx);
+    expect(diags.map((d) => d.entity)).toEqual(["EbsCsi"]);
+    expect(diags[0].message).toContain("Pod Identity");
+  });
 });

@@ -56,4 +56,34 @@ describe("WAW053: ECR Image Scanning Disabled", () => {
     const ctx = makeCtx({ Resources: { MyBucket: { Type: "AWS::S3::Bucket", Properties: {} } } });
     expect(checkEcrScanOnPush(ctx)).toHaveLength(0);
   });
+  // #5680: registry-level scanning replaces the repository setting.
+  test("no diagnostic when a registry scanning rule with the filter * scans on push or continuously", () => {
+    for (const frequency of ["SCAN_ON_PUSH", "CONTINUOUS_SCAN"]) {
+      const ctx = makeCtx({
+        Resources: {
+          Repo: { Type: "AWS::ECR::Repository", Properties: {} },
+          Scanning: {
+            Type: "AWS::ECR::RegistryScanningConfiguration",
+            Properties: { ScanType: "ENHANCED", Rules: [{ ScanFrequency: frequency, RepositoryFilters: [{ Filter: "*", FilterType: "WILDCARD" }] }] },
+          },
+        },
+      });
+      expect(checkEcrScanOnPush(ctx)).toHaveLength(0);
+    }
+  });
+
+  test("flags a repository when the registry rule's filter is narrower than *", () => {
+    const ctx = makeCtx({
+      Resources: {
+        Repo: { Type: "AWS::ECR::Repository", Properties: { RepositoryName: "app" } },
+        Scanning: {
+          Type: "AWS::ECR::RegistryScanningConfiguration",
+          Properties: { ScanType: "BASIC", Rules: [{ ScanFrequency: "SCAN_ON_PUSH", RepositoryFilters: [{ Filter: "prod-*", FilterType: "WILDCARD" }] }] },
+        },
+      },
+    });
+    const diags = checkEcrScanOnPush(ctx);
+    expect(diags).toHaveLength(1);
+    expect(diags[0].message).toContain("no registry scanning rule");
+  });
 });
