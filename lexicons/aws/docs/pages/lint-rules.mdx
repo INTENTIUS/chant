@@ -173,7 +173,7 @@ WAW030: ScalableTarget "MyTarget" targets DynamoDB but has no DependsOn on any T
 
 **Severity:** error | **Category:** security
 
-Flags S3 buckets without a `PublicAccessBlockConfiguration`. Without an explicit public access block, the bucket may be publicly accessible. Always set `BlockPublicAcls`, `BlockPublicPolicy`, `IgnorePublicAcls`, and `RestrictPublicBuckets` to `true`.
+Flags S3 buckets without a `PublicAccessBlockConfiguration`, and each of `BlockPublicAcls`, `BlockPublicPolicy`, `IgnorePublicAcls` and `RestrictPublicBuckets` that is not `true` inside one. A flag left out of the block is `false`. Set all four to `true`.
 
 ### WAW019 — Security Group Unrestricted Ingress on Sensitive Ports
 
@@ -197,7 +197,7 @@ Flags RDS instances without `StorageEncrypted: true`. All RDS instances should e
 
 **Severity:** warning | **Category:** security
 
-Flags Lambda functions without a `VpcConfig`. Functions that access internal resources (databases, caches, internal APIs) should run inside a VPC. Functions that only call public APIs can safely skip VPC configuration.
+Flags Lambda functions whose `VpcConfig` names no subnets: no `VpcConfig`, `VpcConfig: {}`, or an empty `SubnetIds`. Functions that access internal resources (databases, caches, internal APIs) should run inside a VPC. Functions that only call public APIs can safely skip VPC configuration.
 
 ### WAW023 — CloudFront Without WAF
 
@@ -209,7 +209,7 @@ Flags CloudFront distributions without a `WebACLId`. Attaching a WAF web ACL pro
 
 **Severity:** warning | **Category:** best practice
 
-Flags Application Load Balancers without access logging enabled. Enable `access_logs.s3.enabled` to capture request logs for debugging and compliance.
+Flags Application Load Balancers (`Type` unset or `application`) without access logging enabled. Network and Gateway Load Balancers are not judged. Enable `access_logs.s3.enabled` to capture request logs for debugging and compliance.
 
 ### WAW025 — SNS Topic Not Encrypted
 
@@ -221,7 +221,7 @@ Flags SNS topics without `KmsMasterKeyId`. Encrypting topics at rest protects se
 
 **Severity:** warning | **Category:** security
 
-Flags SQS queues without `KmsMasterKeyId` or `SqsManagedSseEnabled`. Encrypting queues at rest protects sensitive message payloads.
+Flags SQS queues that set `SqsManagedSseEnabled: false` with no `KmsMasterKeyId`, which stores messages unencrypted. A queue that sets neither is encrypted with SSE-SQS by default and passes.
 
 ### WAW027 — DynamoDB Missing Point-in-Time Recovery
 
@@ -239,10 +239,10 @@ Flags EBS volumes without `Encrypted: true`. All EBS volumes should encrypt data
 
 **Severity:** warning | **Category:** correctness
 
-Flags EKS addons that require an IRSA role but don't have `ServiceAccountRoleArn` set. Without an IRSA role, the addon pods can't authenticate to AWS APIs and the addon hangs in CREATING status. Known addons that require IRSA: `aws-ebs-csi-driver`, `aws-efs-csi-driver`, `adot`, `amazon-cloudwatch-observability`.
+Flags EKS addons that require an IRSA role but have neither `ServiceAccountRoleArn` nor an EKS Pod Identity association: `PodIdentityAssociations` on the addon, or an `AWS::EKS::PodIdentityAssociation` in the template for the addon's service account on the same cluster. Without either, the addon pods can't authenticate to AWS APIs and the addon hangs in CREATING status. Known addons that require IRSA: `aws-ebs-csi-driver`, `aws-efs-csi-driver`, `adot`, `amazon-cloudwatch-observability`.
 
 ```
-WAW031: EKS Addon "EbsCsiAddon" (aws-ebs-csi-driver) has no ServiceAccountRoleArn — it needs an IRSA role for EBS API access
+WAW031: EKS Addon "EbsCsiAddon" (aws-ebs-csi-driver) has no ServiceAccountRoleArn or Pod Identity association — it needs an IRSA role or a Pod Identity association for EBS API access
 ```
 
 ## Running lint

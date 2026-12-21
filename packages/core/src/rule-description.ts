@@ -248,6 +248,15 @@ export interface Shape {
    * data, never expressions. Read by the template faces.
    */
   jsonText?: Path[];
+  /**
+   * A gate this resource type adds to the description's `when`, read on the
+   * resource (before `each`) over this shape's attribute names. For an
+   * exemption only one type has (a read replica among DB instances, a
+   * registry scanning rule beside a repository). Template shapes only; a
+   * relation this gate alone reads does not count as the description's, so a
+   * description with a Terraform face can carry one.
+   */
+  when?: Condition;
 }
 
 /** What a finding says. A template replaces `{name}` (the entity's name), `{type}` (its resource type, in a template format) and `{index}` (1-based element number). */
@@ -1182,7 +1191,7 @@ export function runTemplateOutputs(d: RuleDescription, face: TemplateFace, outpu
         if (!shape) return;
         const scope = jsonScope(res.root, shape, reader.isExpression, { output, subject: res, reader });
         const order = r.face.order === undefined ? [] : orderKey(scope, shape, r.face.order, res, position, reader);
-        for (const f of judgeSubjects(r.d, r.face, scope, res.name, res.type, false)) found.push({ f, key: [face.grouped ? i : 0, ...order] });
+        for (const f of judgeSubjects(r.d, r.face, scope, res.name, res.type, false, shape.when)) found.push({ f, key: [face.grouped ? i : 0, ...order] });
       });
     });
     rules.forEach((r, i) => {
@@ -1235,15 +1244,19 @@ function judgeOutput(d: RuleDescription, face: TemplateFace, attrs: AttrMap, rea
   return judgeSubjects(d, face, scope, output.name, undefined, true);
 }
 
-function judgeSubjects(d: RuleDescription, face: TemplateFace, scope: Scope, name: string, type: string | undefined, isOutput: boolean): TemplateFinding[] {
+function judgeSubjects(d: RuleDescription, face: TemplateFace, scope: Scope, name: string, type: string | undefined, isOutput: boolean, shapeWhen?: Condition): TemplateFinding[] {
   const out: TemplateFinding[] = [];
+  // A shape's gate is read on the resource; a gate that is false exempts it, an unknown one leaves each verdict at most unknown.
+  const gate = shapeWhen ? evaluate(shapeWhen, scope) : TRUE;
+  if (gate.state === "false") return out;
   const subjects = subjectsOf(d, scope);
   if (subjects.kind === "unknown") {
     if (face.unknown === "fail") out.push(templateFinding(face, name, scope, undefined, type, isOutput));
     return out;
   }
   for (const s of subjects.subjects) {
-    const v = s.unknown ? { state: "unknown" as const } : judge(d, s.scope);
+    const judged = s.unknown ? { state: "unknown" as const } : judge(d, s.scope);
+    const v = judged.state === "fail" && gate.state === "unknown" ? { state: "unknown" as const } : judged;
     if (v.state === "fail" || (v.state === "unknown" && face.unknown === "fail")) {
       out.push(templateFinding(face, name, s.scope, s.index, type, isOutput));
     }
@@ -1319,9 +1332,21 @@ function usesRelations(d: RuleDescription): boolean {
   for (const f of ["cloudformation", "arm", "kcc"] as const) {
     const face = d.faces[f];
     if (!face) continue;
-    if (face.output || face.resources.some((s) => relates(s.attrs))) return true;
+    if (face.output || face.resources.some((s) => relates(sharedAttrs(d, s)))) return true;
   }
   return (d.parts ?? []).some(usesRelations);
+}
+
+/** A shape's attributes less those only its own gate ({@link Shape.when}) reads, which no other face sees. */
+function sharedAttrs(d: RuleDescription, s: Shape): AttrMap {
+  if (!s.when) return s.attrs;
+  const gate = new Set<string>();
+  names(s.when, gate, gate);
+  const shared = new Set<string>();
+  const levels = (["cloudformation", "arm", "kcc"] as const).flatMap((f) => (d.faces[f]?.levels ?? []).map((l) => l.when));
+  for (const c of [d.when, d.require, ...levels]) if (c) names(c, shared, shared);
+  for (const e of d.each === undefined ? [] : typeof d.each === "string" ? [d.each] : d.each) shared.add(e);
+  return Object.fromEntries(Object.entries(s.attrs).filter(([a]) => !gate.has(a) || shared.has(a)));
 }
 
 /** Check the relations and lines of one template shape: each relation names attributes that have paths, and lines belong to an output. */
@@ -1411,6 +1436,18 @@ export function validate(d: RuleDescription): void {
     const shapes = output ? [{ type: "output", attrs: output }] : face.resources;
     for (const shape of shapes) {
       if (!own) validateRelations(d, format, shape.type, shape.attrs, output !== undefined);
+      const gate = (shape as Shape).when;
+      if (gate && own) throw new Error(`rule description ${d.key}: terraform ${shape.type} has a when, which only a template shape reads; use the face's when`);
+      if (gate) {
+        const gs = new Set<string>();
+        const gl = new Set<string>();
+        names(gate, gs, gl);
+        for (const a of gs) if (typeof shape.attrs[a] !== "string") throw new Error(`rule description ${d.key}: ${format} ${shape.type} has no path for "${a}"`);
+        for (const l of gl) {
+          const p = shape.attrs[l];
+          if (p === undefined || typeof p === "string") throw new Error(`rule description ${d.key}: ${format} ${shape.type} has no list path for "${l}"`);
+        }
+      }
       const order = own ? undefined : (face as TemplateFace).order;
       if (order !== undefined) {
         const r = shape.attrs[order];

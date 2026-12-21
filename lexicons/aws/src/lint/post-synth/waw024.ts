@@ -1,7 +1,8 @@
 /**
  * WAW024: ALB Without Access Logging
  *
- * Flags Application Load Balancers without access logging enabled.
+ * Flags Application Load Balancers (`Type` unset or `application`) without
+ * access logging enabled. Network and Gateway Load Balancers are not judged.
  *
  * The condition is the rule description `albAccessLogs`
  * (packages/core/src/rule-description/aws/alb-access-logs.ts).

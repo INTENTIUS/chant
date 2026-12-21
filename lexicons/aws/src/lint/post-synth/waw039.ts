@@ -1,9 +1,9 @@
 /**
  * WAW039: RDS Backup Retention Not Set
  *
- * Flags RDS instances and clusters without a positive BackupRetentionPeriod —
- * a retention of 0 (or an unset property on a resource that otherwise pins
- * every other property explicitly) disables automated backups entirely.
+ * Flags RDS instances and clusters with BackupRetentionPeriod: 0, which
+ * disables automated backups. An unset value is 1 day. Read replicas and
+ * Aurora cluster members are not judged.
  *
  * The condition is the rule description `rdsBackupRetention`
  * (packages/core/src/rule-description/aws/rds-backup-retention.ts).

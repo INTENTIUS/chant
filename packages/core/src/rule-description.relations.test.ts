@@ -292,3 +292,85 @@ describe("validation", () => {
     ).toThrow(/relates by "id", which has no path on the related resource/);
   });
 });
+
+describe("a shape's own gate (#5680)", () => {
+  const tf = {
+    id: "TF999",
+    description: "d",
+    level: "warning" as const,
+    resources: [{ type: "t", attrs: { on: "on" } }],
+    message: "m",
+    notDetermined: "n",
+    plan: { message: "m", notDetermined: "n" },
+  };
+
+  test("exempts the resources of its type where it is false; others are judged as before; unknown passes under unknown: pass", () => {
+    const d = describeRule({
+      key: "test/shape-gate",
+      cloud: "aws",
+      require: { attr: "on", op: "is_true" },
+      faces: {
+        cloudformation: face({
+          resources: [
+            { type: "I", attrs: { on: "On", replicaOf: "Source" }, when: { attr: "replicaOf", op: "not_exists" } },
+            { type: "C", attrs: { on: "On" } },
+          ],
+        }),
+      },
+    });
+    const found = run(d, [
+      output([
+        ["I", "standalone", {}],
+        ["I", "replica", { Source: "db" }],
+        ["I", "unknownReplica", { Source: { Ref: "P" } }],
+        ["C", "cluster", {}],
+      ]),
+    ]);
+    expect(found.map((f) => f.entity)).toEqual(["standalone", "cluster"]);
+  });
+
+  test("an unknown gate reports under unknown: fail; a false one does not", () => {
+    const d = describeRule({
+      key: "test/shape-gate-fail",
+      cloud: "aws",
+      require: { attr: "on", op: "is_true" },
+      faces: { cloudformation: face({ unknown: "fail", resources: [{ type: "I", attrs: { on: "On", kind: "Kind" }, when: { attr: "kind", op: "equals", value: "a" } }] }) },
+    });
+    const found = run(d, [output([["I", "a", { Kind: "a" }], ["I", "b", { Kind: "b" }], ["I", "u", { Kind: { Ref: "P" } }], ["I", "ok", { Kind: { Ref: "P" }, On: true }]])]);
+    expect(found.map((f) => f.entity)).toEqual(["a", "u"]);
+  });
+
+  test("a relation only the gate reads may sit beside a Terraform face; one the condition reads may not", () => {
+    const d = describeRule({
+      key: "test/shape-gate-relation",
+      cloud: "aws",
+      require: { attr: "on", op: "is_true" },
+      faces: {
+        cloudformation: face({ resources: [{ type: "R", attrs: { on: "On", registry: { related: ["G"], attrs: { all: "All" } } }, when: { none: "registry", where: { attr: "all", op: "is_true" } } }] }),
+        terraform: tf,
+      },
+    });
+    expect(run(d, [output([["R", "r", {}]])]).map((f) => f.entity)).toEqual(["r"]);
+    expect(run(d, [output([["R", "r", {}], ["G", "g", { All: true }]])])).toEqual([]);
+    expect(() =>
+      describeRule({
+        key: "test/shape-gate-shared-relation",
+        cloud: "aws",
+        require: { all: [{ attr: "on", op: "is_true" }, { some: "registry" }] },
+        faces: {
+          cloudformation: face({ resources: [{ type: "R", attrs: { on: "On", registry: { related: ["G"], attrs: {} } }, when: { none: "registry" } }] }),
+          terraform: { ...tf, resources: [{ type: "t", attrs: { on: "on", registry: { list: "r", attrs: {} } } }] },
+        },
+      }),
+    ).toThrow(/relations are for template faces/);
+  });
+
+  test("names attributes with paths on its shape; a Terraform shape has none", () => {
+    expect(() =>
+      describeRule({ key: "test/g1", cloud: "aws", require: { attr: "on", op: "is_true" }, faces: { cloudformation: face({ resources: [{ type: "I", attrs: { on: "On" }, when: { attr: "x", op: "exists" } }] }) } }),
+    ).toThrow(/I has no path for "x"/);
+    expect(() =>
+      describeRule({ key: "test/g2", cloud: "aws", require: { attr: "on", op: "is_true" }, faces: { terraform: { ...tf, resources: [{ type: "t", attrs: { on: "on" }, when: { attr: "on", op: "exists" } }] } } }),
+    ).toThrow(/only a template shape reads/);
+  });
+});

@@ -61,4 +61,21 @@ describe("WAW024: ALB Without Access Logging", () => {
     const diags = checkAlbAccessLogs(ctx);
     expect(diags).toHaveLength(1);
   });
+  // #5680: Type defaults to application; Network and Gateway Load Balancers are not judged.
+  test("flags a load balancer with no Type (an Application Load Balancer)", () => {
+    const ctx = makeCtx({ Resources: { Lb: { Type: "AWS::ElasticLoadBalancingV2::LoadBalancer", Properties: {} } } });
+    const diags = checkAlbAccessLogs(ctx);
+    expect(diags).toHaveLength(1);
+    expect(diags[0].message).toContain('Application Load Balancer "Lb"');
+  });
+
+  test("no diagnostic for a Network or Gateway Load Balancer", () => {
+    const ctx = makeCtx({
+      Resources: {
+        Nlb: { Type: "AWS::ElasticLoadBalancingV2::LoadBalancer", Properties: { Type: "network" } },
+        Gwlb: { Type: "AWS::ElasticLoadBalancingV2::LoadBalancer", Properties: { Type: "gateway" } },
+      },
+    });
+    expect(checkAlbAccessLogs(ctx)).toHaveLength(0);
+  });
 });

@@ -40,4 +40,14 @@ describe("WAW055: CloudWatch Logs Retention Not Set", () => {
     const ctx = makeCtx({ Resources: { MyBucket: { Type: "AWS::S3::Bucket", Properties: {} } } });
     expect(checkLogsRetention(ctx)).toHaveLength(0);
   });
+  // #5680: a DELIVERY log group's retention is fixed at two days.
+  test("no diagnostic for a DELIVERY log group; other classes are still judged", () => {
+    const ctx = makeCtx({
+      Resources: {
+        Delivery: { Type: "AWS::Logs::LogGroup", Properties: { LogGroupClass: "DELIVERY" } },
+        Standard: { Type: "AWS::Logs::LogGroup", Properties: { LogGroupClass: "STANDARD" } },
+      },
+    });
+    expect(checkLogsRetention(ctx).map((d) => d.entity)).toEqual(["Standard"]);
+  });
 });

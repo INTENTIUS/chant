@@ -1,16 +1,26 @@
 /**
- * An EFS volume of an ECS task definition with transit encryption turned
- * off: WAW032 (CloudFormation). Only a literal `DISABLED` fails. The message
- * names the volume as the hand-written check did, `[object Object]` for an
- * intrinsic name included (#5680).
+ * An EFS volume of an ECS task definition without transit encryption: WAW032
+ * (CloudFormation). "If this parameter is omitted, the default value of
+ * `DISABLED` is used", so a volume with an `EFSVolumeConfiguration` passes
+ * only with `TransitEncryption: ENABLED`, as TF215 judges it in Terraform
+ * (#5680):
+ * https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-ecs-taskdefinition-efsvolumeconfiguration.html
+ * The message names a volume by its name, or by its place in `Volumes` when
+ * the name is not a literal string.
  */
-import { describeRule } from "../../rule-description";
+import { describeRule, type MessageArgs } from "../../rule-description";
+
+const volumeName = (m: MessageArgs): string => {
+  const name = m.value("name");
+  return typeof name === "string" ? `"${name}"` : `${m.index}`;
+};
 
 export const ecsEfsTransitEncryption = describeRule({
   key: "aws/ecs-efs-transit-encryption",
   cloud: "aws",
   each: "volumes",
-  require: { attr: "transitEncryption", op: "not_equals", value: "DISABLED" },
+  when: { attr: "efs", op: "is_not_empty" },
+  require: { attr: "transitEncryption", op: "equals", value: "ENABLED" },
   faces: {
     cloudformation: {
       id: "WAW032",
@@ -19,16 +29,17 @@ export const ecsEfsTransitEncryption = describeRule({
       resources: [
         {
           type: "AWS::ECS::TaskDefinition",
-          attrs: { volumes: { list: "Volumes", attrs: { transitEncryption: "EFSVolumeConfiguration.TransitEncryption", name: "Name" } } },
+          attrs: {
+            volumes: {
+              list: "Volumes",
+              attrs: { efs: "EFSVolumeConfiguration", transitEncryption: "EFSVolumeConfiguration.TransitEncryption", name: "Name" },
+            },
+          },
         },
       ],
       unknown: "pass",
-      message: (m) => {
-        // A value prints as itself (null as "unnamed"); an intrinsic, set but not a value, prints as an object does.
-        const value = m.value("name");
-        const name = value !== undefined ? (value ?? "unnamed") : m.present?.("name") ? String({}) : "unnamed";
-        return `EFS volume "${name}" in task "${m.name}" has transit encryption disabled — set TransitEncryption: ENABLED to protect data in transit`;
-      },
+      message: (m) =>
+        `EFS volume ${volumeName(m)} in task "${m.name}" has transit encryption disabled${m.present?.("transitEncryption") ? "" : " (an omitted TransitEncryption is DISABLED)"} — set TransitEncryption: ENABLED to protect data in transit`,
     },
   },
 });

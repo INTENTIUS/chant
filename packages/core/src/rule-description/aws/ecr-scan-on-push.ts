@@ -1,11 +1,34 @@
 /**
  * An ECR repository that does not scan images on push: WAW053
- * (CloudFormation) and TF208 (Terraform, aws set). Registry-level scanning
- * (`aws_ecr_registry_scanning_configuration`) can scan without this setting;
- * the rule does not read it:
+ * (CloudFormation) and TF208 (Terraform, aws set).
+ *
+ * The repository setting "is being deprecated, in favor of specifying the
+ * image scanning configuration at the registry level". In CloudFormation a
+ * repository is not judged when the same template has an
+ * `AWS::ECR::RegistryScanningConfiguration` with a scan-on-push or continuous
+ * rule whose filter is `*`, which matches every repository; a narrower filter
+ * is not matched against the repository's name, so it does not exempt
+ * (#5680):
+ * https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-ecr-repository.html
+ * https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-scanning-filters.html
+ * The Terraform face does not read `aws_ecr_registry_scanning_configuration`:
  * https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecr_repository#image_scanning_configuration
  */
-import { describeRule } from "../../rule-description";
+import { describeRule, type Condition } from "../../rule-description";
+
+/** A registry scanning rule that scans every repository on push or continuously. */
+const scansEveryRepository: Condition = {
+  some: "registryScanning",
+  where: {
+    some: "rules",
+    where: {
+      all: [
+        { attr: "frequency", op: "within", value: ["SCAN_ON_PUSH", "CONTINUOUS_SCAN"] },
+        { some: "filters", where: { attr: "filter", op: "equals", value: "*" } },
+      ],
+    },
+  },
+};
 import { AWS_SEC } from "../authorities";
 
 export const ecrScanOnPush = describeRule({
@@ -18,9 +41,21 @@ export const ecrScanOnPush = describeRule({
       id: "WAW053",
       description: "ECR repository does not scan images on push",
       level: "error",
-      resources: [{ type: "AWS::ECR::Repository", attrs: { scanOnPush: "ImageScanningConfiguration.ScanOnPush" } }],
+      resources: [
+        {
+          type: "AWS::ECR::Repository",
+          attrs: {
+            scanOnPush: "ImageScanningConfiguration.ScanOnPush",
+            registryScanning: {
+              related: ["AWS::ECR::RegistryScanningConfiguration"],
+              attrs: { rules: { list: "Rules", attrs: { frequency: "ScanFrequency", filters: { list: "RepositoryFilters", attrs: { filter: "Filter" } } } } },
+            },
+          },
+          when: { not: scansEveryRepository },
+        },
+      ],
       unknown: "pass",
-      message: 'ECR repository "{name}" does not have ImageScanningConfiguration.ScanOnPush: true — pushed images aren\'t scanned for vulnerabilities',
+      message: 'ECR repository "{name}" does not have ImageScanningConfiguration.ScanOnPush: true, and no registry scanning rule in the template covers every repository — pushed images aren\'t scanned for vulnerabilities',
     },
     terraform: {
       id: "TF208",

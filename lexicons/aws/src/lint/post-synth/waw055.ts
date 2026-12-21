@@ -3,7 +3,8 @@
  *
  * Flags Logs::LogGroup resources without RetentionInDays — an unset
  * retention means "Never expire," which is rarely the intended cost/
- * compliance posture.
+ * compliance posture. A DELIVERY log group, whose retention is fixed, is not
+ * judged.
  *
  * The condition is the rule description `logGroupRetention`
  * (packages/core/src/rule-description/aws/log-group-retention.ts).

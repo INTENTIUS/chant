@@ -27,16 +27,42 @@ describe("WAW039: RDS Backup Retention Not Set", () => {
     expect(diags[0].severity).toBe("error");
   });
 
-  test("flags DBCluster missing BackupRetentionPeriod", () => {
+  // #5680: an unset BackupRetentionPeriod is 1 day on both types.
+  test("no diagnostic for an unset BackupRetentionPeriod (the default is 1)", () => {
     const ctx = makeCtx({
       Resources: {
         MyCluster: {
           Type: "AWS::RDS::DBCluster",
           Properties: { Engine: "aurora-mysql" },
         },
+        MyDB: { Type: "AWS::RDS::DBInstance", Properties: { DBInstanceClass: "db.t3.micro" } },
       },
     });
-    expect(checkRdsBackupRetention(ctx)).toHaveLength(1);
+    expect(checkRdsBackupRetention(ctx)).toHaveLength(0);
+  });
+
+  test("flags DBCluster with BackupRetentionPeriod: 0, and \"0\" as a string", () => {
+    const ctx = makeCtx({
+      Resources: {
+        MyCluster: { Type: "AWS::RDS::DBCluster", Properties: { Engine: "aurora-mysql", BackupRetentionPeriod: 0 } },
+        MyDB: { Type: "AWS::RDS::DBInstance", Properties: { BackupRetentionPeriod: "0" } },
+      },
+    });
+    const diags = checkRdsBackupRetention(ctx);
+    expect(diags.map((d) => d.entity)).toEqual(["MyCluster", "MyDB"]);
+    expect(diags[0].message).toContain("AWS::RDS::DBCluster");
+  });
+
+  test("no diagnostic for a read replica or an Aurora member with retention 0; a standalone instance is still judged", () => {
+    const ctx = makeCtx({
+      Resources: {
+        Replica: { Type: "AWS::RDS::DBInstance", Properties: { SourceDBInstanceIdentifier: { Ref: "Primary" }, BackupRetentionPeriod: 0 } },
+        ClusterReplica: { Type: "AWS::RDS::DBInstance", Properties: { SourceDBClusterIdentifier: "multi-az", BackupRetentionPeriod: 0 } },
+        Member: { Type: "AWS::RDS::DBInstance", Properties: { DBClusterIdentifier: { Ref: "Cluster" }, Engine: "aurora-postgresql", BackupRetentionPeriod: 0 } },
+        Standalone: { Type: "AWS::RDS::DBInstance", Properties: { BackupRetentionPeriod: 0 } },
+      },
+    });
+    expect(checkRdsBackupRetention(ctx).map((d) => d.entity)).toEqual(["Standalone"]);
   });
 
   test("no diagnostic with a positive BackupRetentionPeriod", () => {

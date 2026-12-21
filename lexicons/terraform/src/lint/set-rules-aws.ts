@@ -97,7 +97,7 @@ export const awsSetRules: readonly SetRule[] = [
       title: "ECS task definition mounts EFS without transit encryption",
       remediation: 'Set `transit_encryption = "ENABLED"` in the volume\'s `efs_volume_configuration`; an omitted value is `DISABLED`.',
       authority: [AWS_SEC],
-      relation: "extends",
+      relation: "equivalent",
     },
   },
   {
@@ -155,7 +155,7 @@ export const awsSetRules: readonly SetRule[] = [
       category: "best-practice",
       title: "Application Load Balancer does not write access logs",
       remediation: "Add `access_logs { bucket = ..., enabled = true }`; `enabled` defaults to `false`.",
-      relation: "overlaps",
+      relation: "equivalent",
     },
   },
   {
