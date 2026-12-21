@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-22T23:21:14.908Z",
+  "generatedAt": "2026-12-21T13:54:57.334Z",
   "entries": {
     "ADCCatalogProperties": {
       "kind": "property",
@@ -133,6 +133,10 @@
       "kind": "property",
       "resourceType": "Microsoft.VideoIndexer/accounts.AccountPropertiesForPutRequest"
     },
+    "AccountPropertiesOrAccountPropertiesRead": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts.AccountPropertiesOrAccountPropertiesRead"
+    },
     "Accounts": {
       "kind": "resource",
       "resourceType": "Microsoft.EngagementFabric/Accounts",
@@ -249,6 +253,14 @@
     "AgentConnectorProperties": {
       "kind": "property",
       "resourceType": "Microsoft.App/agents_connectors.AgentConnectorProperties"
+    },
+    "AgentFabricMembershipProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.AgentFabricMembershipProperties"
+    },
+    "AgentFabricProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics.AgentFabricProperties"
     },
     "AgentSpaceConnectorProperties": {
       "kind": "property",
@@ -484,9 +496,21 @@
       ],
       "taggable": true
     },
+    "Akssnapshots_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/snapshots.AgentFabricMembershipSku"
+    },
     "Akssnapshots_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/snapshots.AgentPoolNetworkProfile"
+    },
+    "Akssnapshots_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/snapshots.CloudShellNetworkProfile"
+    },
+    "Akssnapshots_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/snapshots.CloudShellStorageProfile"
     },
     "Akssnapshots_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -560,6 +584,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/snapshots.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "Akssnapshots_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/snapshots.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "Akssnapshots_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/snapshots.ManagedClusterStorageProfileFileCSIDriver"
@@ -568,9 +596,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/snapshots.ManagedClusterStorageProfileSnapshotController"
     },
+    "Akssnapshots_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/snapshots.ManagedIdentityCredential"
+    },
     "Akssnapshots_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/snapshots.ManagedServiceIdentity"
+    },
+    "Akssnapshots_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/snapshots.ManagedServiceIdentityUserAssignedIdentities"
     },
     "Akssnapshots_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -1273,6 +1309,7 @@
         "id"
       ],
       "props": [
+        "identity:false",
         "location:true",
         "name:true",
         "properties:true",
@@ -1364,6 +1401,10 @@
     "AssociationContractProperties": {
       "kind": "property",
       "resourceType": "Microsoft.ApiManagement/service_gateways_apis.AssociationContractProperties"
+    },
+    "AttachedAksClusterProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.AttachedAksClusterProperties"
     },
     "AttachedDataNetworkPropertiesFormat": {
       "kind": "property",
@@ -2559,9 +2600,9 @@
       "kind": "property",
       "resourceType": "Microsoft.Compute/capacityReservationGroups_capacityReservations.CapacityReservationProperties"
     },
-    "CassandraKeyspaceGetProperties": {
+    "CassandraKeyspaceCreateUpdatePropertiesOrCassandraKeyspaceGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces.CassandraKeyspaceGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces.CassandraKeyspaceCreateUpdatePropertiesOrCassandraKeyspaceGetProperties"
     },
     "CassandraRoleAssignmentResourceProperties": {
       "kind": "property",
@@ -2571,13 +2612,13 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraRoleDefinitions.CassandraRoleDefinitionResourceProperties"
     },
-    "CassandraTableGetProperties": {
+    "CassandraTableCreateUpdatePropertiesOrCassandraTableGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_tables.CassandraTableGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_tables.CassandraTableCreateUpdatePropertiesOrCassandraTableGetProperties"
     },
-    "CassandraViewGetProperties": {
+    "CassandraViewCreateUpdatePropertiesOrCassandraViewGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_views.CassandraViewGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_views.CassandraViewCreateUpdatePropertiesOrCassandraViewGetProperties"
     },
     "CdnProfile": {
       "kind": "resource",
@@ -2672,6 +2713,10 @@
       "kind": "property",
       "resourceType": "Microsoft.Chaos/workspaces.ManagedServiceIdentity"
     },
+    "Chaosworkspaces_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.Chaos/workspaces.ManagedServiceIdentityUserAssignedIdentities"
+    },
     "Chaosworkspaces_UserAssignedIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.Chaos/workspaces.UserAssignedIdentity"
@@ -2699,6 +2744,10 @@
       "kind": "property",
       "resourceType": "Microsoft.Chaos/workspaces_connections.ManagedServiceIdentity"
     },
+    "Chaosworkspaces_connections_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.Chaos/workspaces_connections.ManagedServiceIdentityUserAssignedIdentities"
+    },
     "Chaosworkspaces_connections_UserAssignedIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.Chaos/workspaces_connections.UserAssignedIdentity"
@@ -2723,9 +2772,9 @@
       "kind": "property",
       "resourceType": "Microsoft.ApiManagement/service_clientApplications_productLinks.ClientApplicationProductLinkContractProperties"
     },
-    "ClientEncryptionKeyGetProperties": {
+    "ClientEncryptionKeyCreateUpdatePropertiesOrClientEncryptionKeyGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_clientEncryptionKeys.ClientEncryptionKeyGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_clientEncryptionKeys.ClientEncryptionKeyCreateUpdatePropertiesOrClientEncryptionKeyGetProperties"
     },
     "ClientGroupProperties": {
       "kind": "property",
@@ -2786,6 +2835,10 @@
     "CloudWatchAlarmProperties": {
       "kind": "property",
       "resourceType": "Microsoft.AwsConnector/cloudWatchAlarms.CloudWatchAlarmProperties"
+    },
+    "ClusterAssociationProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics_clusterAssociations.ClusterAssociationProperties"
     },
     "ClusterBaseProperties": {
       "kind": "property",
@@ -2849,9 +2902,9 @@
       ],
       "taggable": true
     },
-    "CognitiveServicesaccounts_AccountProperties": {
+    "CognitiveServicesaccounts_AccountPropertiesOrAccountPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts.AccountProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts.AccountPropertiesOrAccountPropertiesRead"
     },
     "CognitiveServicesaccounts_ArcDeploymentSku": {
       "kind": "property",
@@ -2873,9 +2926,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts.IdentityUserAssignedIdentities"
     },
-    "CognitiveServicesaccounts_ManagedIdentityAuthTypeConnectionProperties": {
+    "CognitiveServicesaccounts_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "CognitiveServicesaccounts_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -2921,9 +2974,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_privateEndpointConnections.IdentityUserAssignedIdentities"
     },
-    "CognitiveServicesaccounts_privateEndpointConnections_ManagedIdentityAuthTypeConnectionProperties": {
+    "CognitiveServicesaccounts_privateEndpointConnections_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_privateEndpointConnections.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_privateEndpointConnections.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "CognitiveServicesaccounts_privateEndpointConnections_PrivateEndpointConnectionProperties": {
       "kind": "property",
@@ -3579,9 +3632,9 @@
       ],
       "taggable": true
     },
-    "CosmosDbAccount_DatabaseAccountGetProperties": {
+    "CosmosDbAccount_DatabaseAccountCreateUpdatePropertiesOrDatabaseAccountGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts.DatabaseAccountGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts.DatabaseAccountCreateUpdatePropertiesOrDatabaseAccountGetProperties"
     },
     "CosmosDbAccount_ManagedCassandraManagedServiceIdentity": {
       "kind": "property",
@@ -3653,10 +3706,6 @@
     "Cosmosfleets_fleetspaces_ManagedServiceIdentityUserAssignedIdentities": {
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/fleets_fleetspaces.ManagedServiceIdentityUserAssignedIdentities"
-    },
-    "CostControlProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_costControls.CostControlProperties"
     },
     "CostManagementbudgets": {
       "kind": "resource",
@@ -4687,9 +4736,9 @@
       "kind": "property",
       "resourceType": "Microsoft.NetworkAnalytics/dataProducts_dataTypes.DataTypeProperties"
     },
-    "DatabaseAccountGetProperties": {
+    "DatabaseAccountCreateUpdatePropertiesOrDatabaseAccountGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts.DatabaseAccountGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts.DatabaseAccountCreateUpdatePropertiesOrDatabaseAccountGetProperties"
     },
     "DatabaseBlobAuditingPolicyProperties": {
       "kind": "property",
@@ -5867,6 +5916,10 @@
     "EdgeMachineVolumeProperties": {
       "kind": "property",
       "resourceType": "Microsoft.AzureStackHCI/edgeMachines_volumes.EdgeMachineVolumeProperties"
+    },
+    "EdgeRegistryProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.EdgeRegistryProperties"
     },
     "EdgeSiteProperties": {
       "kind": "property",
@@ -7297,9 +7350,9 @@
       "kind": "property",
       "resourceType": "Microsoft.ResourceGraph/queries.GraphQueryProperties"
     },
-    "GraphResourceGetProperties": {
+    "GraphResourceCreateUpdatePropertiesOrGraphResourceGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_graphs.GraphResourceGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_graphs.GraphResourceCreateUpdatePropertiesOrGraphResourceGetProperties"
     },
     "GraphServicesaccounts": {
       "kind": "resource",
@@ -7319,13 +7372,13 @@
       "kind": "property",
       "resourceType": "Microsoft.GraphServices/accounts.AccountResourceProperties"
     },
-    "GremlinDatabaseGetProperties": {
+    "GremlinDatabaseCreateUpdatePropertiesOrGremlinDatabaseGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases.GremlinDatabaseGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases.GremlinDatabaseCreateUpdatePropertiesOrGremlinDatabaseGetProperties"
     },
-    "GremlinGraphGetProperties": {
+    "GremlinGraphCreateUpdatePropertiesOrGremlinGraphGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_graphs.GremlinGraphGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_graphs.GremlinGraphCreateUpdatePropertiesOrGremlinGraphGetProperties"
     },
     "GremlinRoleAssignmentResourceProperties": {
       "kind": "property",
@@ -8848,6 +8901,7 @@
         "vaultUri"
       ],
       "props": [
+        "identity:false",
         "location:true",
         "name:true",
         "properties:true",
@@ -10133,9 +10187,21 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedclustersnapshots.ManagedClusterSnapshotProperties"
     },
+    "ManagedCluster_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters.AgentFabricMembershipSku"
+    },
     "ManagedCluster_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters.AgentPoolNetworkProfile"
+    },
+    "ManagedCluster_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters.CloudShellNetworkProfile"
+    },
+    "ManagedCluster_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters.CloudShellStorageProfile"
     },
     "ManagedCluster_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -10221,6 +10287,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "ManagedCluster_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "ManagedCluster_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters.ManagedClusterStorageProfileFileCSIDriver"
@@ -10229,9 +10299,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters.ManagedClusterStorageProfileSnapshotController"
     },
+    "ManagedCluster_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters.ManagedIdentityCredential"
+    },
     "ManagedCluster_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters.ManagedServiceIdentity"
+    },
+    "ManagedCluster_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters.ManagedServiceIdentityUserAssignedIdentities"
     },
     "ManagedCluster_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -10526,6 +10604,10 @@
       "kind": "property",
       "resourceType": "Microsoft.IoTOperations/instances_mcpAuthorizationPolicies.McpAuthorizationPolicyProperties"
     },
+    "McpGatewayProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.McpGatewayProperties"
+    },
     "McpServerConnectionProperties": {
       "kind": "property",
       "resourceType": "Microsoft.IoTOperations/instances_mcpServerConnections.McpServerConnectionProperties"
@@ -10534,9 +10616,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ManufacturingPlatform/manufacturingDataServices.MdsResourceProperties"
     },
+    "MemberProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics_members.MemberProperties"
+    },
     "MeshMembershipProperties": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.MeshMembershipProperties"
+    },
+    "MessagingTransferFlowProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.AzureDataTransfer/messagingTransferFlows.MessagingTransferFlowProperties"
     },
     "MetadataSchemaProperties": {
       "kind": "property",
@@ -10602,13 +10692,13 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/mongoClusters.MongoClusterProperties"
     },
-    "MongoDBCollectionGetProperties": {
+    "MongoDBCollectionCreateUpdatePropertiesOrMongoDBCollectionGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections.MongoDBCollectionGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections.MongoDBCollectionCreateUpdatePropertiesOrMongoDBCollectionGetProperties"
     },
-    "MongoDBDatabaseGetProperties": {
+    "MongoDBDatabaseCreateUpdatePropertiesOrMongoDBDatabaseGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases.MongoDBDatabaseGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases.MongoDBDatabaseCreateUpdatePropertiesOrMongoDBDatabaseGetProperties"
     },
     "MongoMIRoleAssignmentResourceProperties": {
       "kind": "property",
@@ -10625,6 +10715,10 @@
     "MongoUserDefinitionResource": {
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbUserDefinitions.MongoUserDefinitionResource"
+    },
+    "MonitorTagRuleProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.Confluent/organizations_monitors_tagRules.MonitorTagRuleProperties"
     },
     "Monitoraccounts": {
       "kind": "resource",
@@ -11786,10 +11880,6 @@
       "kind": "property",
       "resourceType": "Microsoft.ServiceFabric/managedClusters_nodeTypes.NodeTypeProperties"
     },
-    "NotebookWorkspaceProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_notebookWorkspaces.NotebookWorkspaceProperties"
-    },
     "NotificationChannelProperties": {
       "kind": "property",
       "resourceType": "Microsoft.DevTestLab/labs_notificationchannels.NotificationChannelProperties"
@@ -12174,6 +12264,10 @@
       "kind": "property",
       "resourceType": "Microsoft.HorizonDb/parameterGroups.ParameterGroupProperties"
     },
+    "PartitionProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups_partitions.PartitionProperties"
+    },
     "PartnerConfigurationProperties": {
       "kind": "property",
       "resourceType": "Microsoft.EventGrid/partnerConfigurations.PartnerConfigurationProperties"
@@ -12337,6 +12431,10 @@
     "PolicyExemption_PolicyExemptionProperties": {
       "kind": "property",
       "resourceType": "Microsoft.Authorization/policyExemptions.PolicyExemptionProperties"
+    },
+    "PolicyGroupProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/policyGroups.PolicyGroupProperties"
     },
     "PolicyModelProperties": {
       "kind": "property",
@@ -12549,13 +12647,9 @@
       "kind": "property",
       "resourceType": "Microsoft.AzureSphere/catalogs_products.ProductProperties"
     },
-    "ProfessionalServiceCreationPropertiesOrProfessionalServiceResourceProperties": {
+    "ProfessionalServiceResourceProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.ProfessionalService/resources.ProfessionalServiceCreationPropertiesOrProfessionalServiceResourceProperties"
-    },
-    "ProfileProbingGatewayProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.Network/privateTrafficManagerProfiles_probingGateways.ProfileProbingGatewayProperties"
+      "resourceType": "Microsoft.ProfessionalService/resources.ProfessionalServiceResourceProperties"
     },
     "ProfileTypeDefinition": {
       "kind": "property",
@@ -13610,6 +13704,10 @@
       "kind": "property",
       "resourceType": "Microsoft.Automation/automationAccounts_runbooks.RunbookCreateOrUpdatePropertiesOrRunbookProperties"
     },
+    "RunbookProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.Migrate/migrateProjects_runbooks.RunbookProperties"
+    },
     "RuntimeEnvironmentProperties": {
       "kind": "property",
       "resourceType": "Microsoft.Automation/automationAccounts_runtimeEnvironments.RuntimeEnvironmentProperties"
@@ -13681,6 +13779,28 @@
     "SQLAdminInstanceProperties": {
       "kind": "property",
       "resourceType": "Microsoft.GcpConnector/sqlAdminInstances.SQLAdminInstanceProperties"
+    },
+    "SaaSresources": {
+      "kind": "resource",
+      "resourceType": "Microsoft.SaaS/resources",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "location:true",
+        "name:true",
+        "properties:true",
+        "tags:false"
+      ],
+      "taggable": true
+    },
+    "SaaSresources_SaasResourceProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.SaaS/resources.SaasResourceProperties"
+    },
+    "SaasResourceProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.SaaS/resources.SaasResourceProperties"
     },
     "SageMakerAppProperties": {
       "kind": "property",
@@ -15981,9 +16101,9 @@
       "kind": "property",
       "resourceType": "Microsoft.Migrate/assessmentProjects_groups_sqlAssessments.SqlAssessmentV2Properties"
     },
-    "SqlContainerGetProperties": {
+    "SqlContainerCreateUpdatePropertiesOrSqlContainerGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers.SqlContainerGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers.SqlContainerCreateUpdatePropertiesOrSqlContainerGetProperties"
     },
     "SqlDatabase": {
       "kind": "resource",
@@ -16006,9 +16126,9 @@
       ],
       "taggable": true
     },
-    "SqlDatabaseGetProperties": {
+    "SqlDatabaseCreateUpdatePropertiesOrSqlDatabaseGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases.SqlDatabaseGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases.SqlDatabaseCreateUpdatePropertiesOrSqlDatabaseGetProperties"
     },
     "SqlDatabase_DataSyncParticipantIdentity": {
       "kind": "property",
@@ -16282,17 +16402,17 @@
       "kind": "property",
       "resourceType": "Microsoft.Sql/servers_databases.Sku"
     },
-    "SqlStoredProcedureGetProperties": {
+    "SqlStoredProcedureCreateUpdatePropertiesOrSqlStoredProcedureGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_storedProcedures.SqlStoredProcedureGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_storedProcedures.SqlStoredProcedureCreateUpdatePropertiesOrSqlStoredProcedureGetProperties"
     },
-    "SqlTriggerGetProperties": {
+    "SqlTriggerCreateUpdatePropertiesOrSqlTriggerGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_triggers.SqlTriggerGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_triggers.SqlTriggerCreateUpdatePropertiesOrSqlTriggerGetProperties"
     },
-    "SqlUserDefinedFunctionGetProperties": {
+    "SqlUserDefinedFunctionCreateUpdatePropertiesOrSqlUserDefinedFunctionGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_userDefinedFunctions.SqlUserDefinedFunctionGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_userDefinedFunctions.SqlUserDefinedFunctionCreateUpdatePropertiesOrSqlUserDefinedFunctionGetProperties"
     },
     "SqlVirtualMachineGroupProperties": {
       "kind": "property",
@@ -16834,6 +16954,10 @@
       "kind": "property",
       "resourceType": "Microsoft.StorageTasks/storageTasks.UserAssignedIdentity"
     },
+    "StorageTransferFlowProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.AzureDataTransfer/storageTransferFlows.StorageTransferFlowProperties"
+    },
     "StreamingJobProperties": {
       "kind": "property",
       "resourceType": "Microsoft.StreamAnalytics/streamingjobs.StreamingJobProperties"
@@ -16984,10 +17108,6 @@
       "kind": "property",
       "resourceType": "Microsoft.EventGrid/namespaces_topics_eventSubscriptions.SubscriptionProperties"
     },
-    "SubvolumeProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.SubvolumeProperties"
-    },
     "SummaryLogsProperties": {
       "kind": "property",
       "resourceType": "Microsoft.OperationalInsights/workspaces_summaryLogs.SummaryLogsProperties"
@@ -17123,9 +17243,9 @@
       "kind": "property",
       "resourceType": "Microsoft.EventGrid/systemTopics.SystemTopicProperties"
     },
-    "TableGetProperties": {
+    "TableCreateUpdatePropertiesOrTableGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_tables.TableGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_tables.TableCreateUpdatePropertiesOrTableGetProperties"
     },
     "TableRoleAssignmentResourceProperties": {
       "kind": "property",
@@ -17198,10 +17318,6 @@
     "TopicSpaceProperties": {
       "kind": "property",
       "resourceType": "Microsoft.EventGrid/namespaces_topicSpaces.TopicSpaceProperties"
-    },
-    "TopologyMapProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.Network/topologyMaps.TopologyMapProperties"
     },
     "TraceAssociation": {
       "kind": "property",
@@ -18248,6 +18364,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ApiManagement/service_workspaces.WorkspaceContractProperties"
     },
+    "ZkpRollupProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups.ZkpRollupProperties"
+    },
     "ZoneProperties": {
       "kind": "property",
       "resourceType": "Microsoft.Network/dnsZones.ZoneProperties"
@@ -18437,9 +18557,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_adapterDeployments.IdentityUserAssignedIdentities"
     },
-    "accounts_adapterDeployments_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_adapterDeployments_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_adapterDeployments.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_adapterDeployments.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_adapterDeployments_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -18489,9 +18609,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_arcDeployments.IdentityUserAssignedIdentities"
     },
-    "accounts_arcDeployments_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_arcDeployments_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_arcDeployments.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_arcDeployments.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_arcDeployments_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -18504,6 +18624,57 @@
     "accounts_arcDeployments_UserAssignedIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_arcDeployments.UserAssignedIdentity"
+    },
+    "accounts_attachedAksClusters": {
+      "kind": "resource",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "name:true",
+        "properties:true"
+      ]
+    },
+    "accounts_attachedAksClusters_ArcDeploymentSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.ArcDeploymentSku"
+    },
+    "accounts_attachedAksClusters_AssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.AssignedIdentity"
+    },
+    "accounts_attachedAksClusters_AttachedAksClusterProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.AttachedAksClusterProperties"
+    },
+    "accounts_attachedAksClusters_ConnectionManagedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.ConnectionManagedIdentity"
+    },
+    "accounts_attachedAksClusters_Identity": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.Identity"
+    },
+    "accounts_attachedAksClusters_IdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.IdentityUserAssignedIdentities"
+    },
+    "accounts_attachedAksClusters_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
+    },
+    "accounts_attachedAksClusters_RaiEgressManagedIdentityRef": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.RaiEgressManagedIdentityRef"
+    },
+    "accounts_attachedAksClusters_Sku": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.Sku"
+    },
+    "accounts_attachedAksClusters_UserAssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_attachedAksClusters.UserAssignedIdentity"
     },
     "accounts_capabilityHosts": {
       "kind": "resource",
@@ -18540,9 +18711,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_capabilityHosts.IdentityUserAssignedIdentities"
     },
-    "accounts_capabilityHosts_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_capabilityHosts_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_capabilityHosts.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_capabilityHosts.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_capabilityHosts_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -18596,9 +18767,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_commitmentPlans.IdentityUserAssignedIdentities"
     },
-    "accounts_commitmentPlans_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_commitmentPlans_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_commitmentPlans.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_commitmentPlans.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_commitmentPlans_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -18660,9 +18831,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_computes.IdentityUserAssignedIdentities"
     },
-    "accounts_computes_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_computes_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_computes.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_computes.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_computes_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -18707,9 +18878,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_connections.IdentityUserAssignedIdentities"
     },
-    "accounts_connections_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_connections_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_connections.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_connections.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_connections_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -18758,9 +18929,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_costControls.IdentityUserAssignedIdentities"
     },
-    "accounts_costControls_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_costControls_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_costControls.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_costControls.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_costControls_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -18864,9 +19035,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_defenderForAISettings.IdentityUserAssignedIdentities"
     },
-    "accounts_defenderForAISettings_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_defenderForAISettings_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_defenderForAISettings.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_defenderForAISettings.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_defenderForAISettings_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -18918,9 +19089,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_deployments.IdentityUserAssignedIdentities"
     },
-    "accounts_deployments_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_deployments_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_deployments.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_deployments.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_deployments_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -18971,9 +19142,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_encryptionScopes.IdentityUserAssignedIdentities"
     },
-    "accounts_encryptionScopes_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_encryptionScopes_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_encryptionScopes.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_encryptionScopes.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_encryptionScopes_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -19107,9 +19278,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_managedComputeDeployments.ManagedComputeDeploymentProperties"
     },
-    "accounts_managedComputeDeployments_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_managedComputeDeployments_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_managedComputeDeployments.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_managedComputeDeployments.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_managedComputeDeployments_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -19155,9 +19326,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_managedNetworks.IdentityUserAssignedIdentities"
     },
-    "accounts_managedNetworks_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_managedNetworks_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_managedNetworks.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_managedNetworks.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_managedNetworks_ManagedNetworkSettingsProperties": {
       "kind": "property",
@@ -19206,9 +19377,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_managedNetworks_outboundRules.IdentityUserAssignedIdentities"
     },
-    "accounts_managedNetworks_outboundRules_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_managedNetworks_outboundRules_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_managedNetworks_outboundRules.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_managedNetworks_outboundRules.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_managedNetworks_outboundRules_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -19367,9 +19538,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_projects.IdentityUserAssignedIdentities"
     },
-    "accounts_projects_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_projects_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_projects.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_projects_ProjectProperties": {
       "kind": "property",
@@ -19423,9 +19594,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_projects_applications.IdentityUserAssignedIdentities"
     },
-    "accounts_projects_applications_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_projects_applications_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_projects_applications.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_applications.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_projects_applications_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -19470,9 +19641,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_projects_applications_agentDeployments.IdentityUserAssignedIdentities"
     },
-    "accounts_projects_applications_agentDeployments_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_projects_applications_agentDeployments_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_projects_applications_agentDeployments.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_applications_agentDeployments.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_projects_applications_agentDeployments_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -19517,9 +19688,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_projects_capabilityHosts.IdentityUserAssignedIdentities"
     },
-    "accounts_projects_capabilityHosts_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_projects_capabilityHosts_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_projects_capabilityHosts.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_capabilityHosts.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_projects_capabilityHosts_ProjectCapabilityHostProperties": {
       "kind": "property",
@@ -19568,9 +19739,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_projects_connections.IdentityUserAssignedIdentities"
     },
-    "accounts_projects_connections_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_projects_connections_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_projects_connections.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_connections.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_projects_connections_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -19583,6 +19754,57 @@
     "accounts_projects_connections_UserAssignedIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_projects_connections.UserAssignedIdentity"
+    },
+    "accounts_projects_costControls": {
+      "kind": "resource",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "name:true",
+        "properties:true"
+      ]
+    },
+    "accounts_projects_costControls_ArcDeploymentSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls.ArcDeploymentSku"
+    },
+    "accounts_projects_costControls_AssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls.AssignedIdentity"
+    },
+    "accounts_projects_costControls_ConnectionManagedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls.ConnectionManagedIdentity"
+    },
+    "accounts_projects_costControls_CostControlProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls.CostControlProperties"
+    },
+    "accounts_projects_costControls_Identity": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls.Identity"
+    },
+    "accounts_projects_costControls_IdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls.IdentityUserAssignedIdentities"
+    },
+    "accounts_projects_costControls_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
+    },
+    "accounts_projects_costControls_RaiEgressManagedIdentityRef": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls.RaiEgressManagedIdentityRef"
+    },
+    "accounts_projects_costControls_Sku": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls.Sku"
+    },
+    "accounts_projects_costControls_UserAssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_costControls.UserAssignedIdentity"
     },
     "accounts_projects_workbenches": {
       "kind": "resource",
@@ -19616,9 +19838,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_projects_workbenches.IdentityUserAssignedIdentities"
     },
-    "accounts_projects_workbenches_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_projects_workbenches_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_projects_workbenches.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_projects_workbenches.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_projects_workbenches_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -19669,9 +19891,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_raiBindings.IdentityUserAssignedIdentities"
     },
-    "accounts_raiBindings_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_raiBindings_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_raiBindings.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_raiBindings.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_raiBindings_RaiBindingProperties": {
       "kind": "property",
@@ -19723,9 +19945,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_raiBlocklists.IdentityUserAssignedIdentities"
     },
-    "accounts_raiBlocklists_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_raiBlocklists_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_raiBlocklists.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_raiBlocklists.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_raiBlocklists_RaiBlocklistProperties": {
       "kind": "property",
@@ -19776,9 +19998,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_raiBlocklists_raiBlocklistItems.IdentityUserAssignedIdentities"
     },
-    "accounts_raiBlocklists_raiBlocklistItems_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_raiBlocklists_raiBlocklistItems_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_raiBlocklists_raiBlocklistItems.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_raiBlocklists_raiBlocklistItems.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_raiBlocklists_raiBlocklistItems_RaiBlocklistItemProperties": {
       "kind": "property",
@@ -19829,9 +20051,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_raiPolicies.IdentityUserAssignedIdentities"
     },
-    "accounts_raiPolicies_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_raiPolicies_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_raiPolicies.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_raiPolicies.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_raiPolicies_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -19882,9 +20104,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_raiRegos.IdentityUserAssignedIdentities"
     },
-    "accounts_raiRegos_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_raiRegos_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_raiRegos.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_raiRegos.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_raiRegos_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -19935,9 +20157,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_raiToolLabels.IdentityUserAssignedIdentities"
     },
-    "accounts_raiToolLabels_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_raiToolLabels_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_raiToolLabels.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_raiToolLabels.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_raiToolLabels_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -19988,9 +20210,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_raitopics.IdentityUserAssignedIdentities"
     },
-    "accounts_raitopics_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_raitopics_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_raitopics.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_raitopics.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_raitopics_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -20205,9 +20427,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/accounts_testRaiExternalSafetyProvider.IdentityUserAssignedIdentities"
     },
-    "accounts_testRaiExternalSafetyProvider_ManagedIdentityAuthTypeConnectionProperties": {
+    "accounts_testRaiExternalSafetyProvider_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/accounts_testRaiExternalSafetyProvider.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/accounts_testRaiExternalSafetyProvider.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "accounts_testRaiExternalSafetyProvider_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -20446,6 +20668,86 @@
     "addresses_UserAssignedIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.EdgeOrder/addresses.UserAssignedIdentity"
+    },
+    "agentFabrics": {
+      "kind": "resource",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "identity:false",
+        "location:true",
+        "name:true",
+        "properties:true",
+        "resources:false",
+        "tags:false"
+      ],
+      "taggable": true
+    },
+    "agentFabrics_AgentFabricProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics.AgentFabricProperties"
+    },
+    "agentFabrics_AgentIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics.AgentIdentity"
+    },
+    "agentFabrics_SystemAssignedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics.SystemAssignedServiceIdentity"
+    },
+    "agentFabrics_clusterAssociations": {
+      "kind": "resource",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics_clusterAssociations",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "location:true",
+        "name:true",
+        "properties:true",
+        "tags:false"
+      ],
+      "taggable": true
+    },
+    "agentFabrics_clusterAssociations_AgentIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics_clusterAssociations.AgentIdentity"
+    },
+    "agentFabrics_clusterAssociations_ClusterAssociationProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics_clusterAssociations.ClusterAssociationProperties"
+    },
+    "agentFabrics_clusterAssociations_SystemAssignedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics_clusterAssociations.SystemAssignedServiceIdentity"
+    },
+    "agentFabrics_members": {
+      "kind": "resource",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics_members",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "location:true",
+        "name:true",
+        "properties:true",
+        "tags:false"
+      ],
+      "taggable": true
+    },
+    "agentFabrics_members_AgentIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics_members.AgentIdentity"
+    },
+    "agentFabrics_members_MemberProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics_members.MemberProperties"
+    },
+    "agentFabrics_members_SystemAssignedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/agentFabrics_members.SystemAssignedServiceIdentity"
     },
     "agentSpaces": {
       "kind": "resource",
@@ -20739,9 +21041,109 @@
         "properties:true"
       ]
     },
+    "aiManagers_customAIModels_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.AgentFabricMembershipSku"
+    },
+    "aiManagers_customAIModels_AgentPoolNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.AgentPoolNetworkProfile"
+    },
+    "aiManagers_customAIModels_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.CloudShellNetworkProfile"
+    },
+    "aiManagers_customAIModels_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.CloudShellStorageProfile"
+    },
+    "aiManagers_customAIModels_ContainerServiceNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ContainerServiceNetworkProfile"
+    },
+    "aiManagers_customAIModels_ContainerServiceNetworkProfileKubeProxyConfig": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ContainerServiceNetworkProfileKubeProxyConfig"
+    },
+    "aiManagers_customAIModels_ContainerServiceNetworkProfileKubeProxyConfigIpvsConfig": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ContainerServiceNetworkProfileKubeProxyConfigIpvsConfig"
+    },
     "aiManagers_customAIModels_CustomAIModelProperties": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.CustomAIModelProperties"
+    },
+    "aiManagers_customAIModels_IdentityBindingManagedIdentityProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.IdentityBindingManagedIdentityProfile"
+    },
+    "aiManagers_customAIModels_IdentityBindingProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.IdentityBindingProperties"
+    },
+    "aiManagers_customAIModels_ManagedClusterIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterIdentity"
+    },
+    "aiManagers_customAIModels_ManagedClusterIdentityDelegatedResources": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterIdentityDelegatedResources"
+    },
+    "aiManagers_customAIModels_ManagedClusterIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterIdentityUserAssignedIdentities"
+    },
+    "aiManagers_customAIModels_ManagedClusterPodIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterPodIdentity"
+    },
+    "aiManagers_customAIModels_ManagedClusterPodIdentityException": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterPodIdentityException"
+    },
+    "aiManagers_customAIModels_ManagedClusterPodIdentityExceptionPodLabels": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterPodIdentityExceptionPodLabels"
+    },
+    "aiManagers_customAIModels_ManagedClusterPodIdentityProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterPodIdentityProfile"
+    },
+    "aiManagers_customAIModels_ManagedClusterPropertiesIdentityProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterPropertiesIdentityProfile"
+    },
+    "aiManagers_customAIModels_ManagedClusterSecurityProfileDefenderSecurityGatingIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterSecurityProfileDefenderSecurityGatingIdentity"
+    },
+    "aiManagers_customAIModels_ManagedClusterSecurityProfileWorkloadIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterSecurityProfileWorkloadIdentity"
+    },
+    "aiManagers_customAIModels_ManagedClusterStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterStorageProfile"
+    },
+    "aiManagers_customAIModels_ManagedClusterStorageProfileBlobCSIDriver": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterStorageProfileBlobCSIDriver"
+    },
+    "aiManagers_customAIModels_ManagedClusterStorageProfileDiskCSIDriver": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterStorageProfileDiskCSIDriver"
+    },
+    "aiManagers_customAIModels_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
+    "aiManagers_customAIModels_ManagedClusterStorageProfileFileCSIDriver": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterStorageProfileFileCSIDriver"
+    },
+    "aiManagers_customAIModels_ManagedClusterStorageProfileSnapshotController": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedClusterStorageProfileSnapshotController"
     },
     "aiManagers_customAIModels_ManagedIdentityCredential": {
       "kind": "property",
@@ -20754,6 +21156,10 @@
     "aiManagers_customAIModels_ManagedServiceIdentityUserAssignedIdentities": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedServiceIdentityUserAssignedIdentities"
+    },
+    "aiManagers_customAIModels_ManagedServiceIdentityUserAssignedIdentitiesValue": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/aiManagers_customAIModels.ManagedServiceIdentityUserAssignedIdentitiesValue"
     },
     "aiManagers_customAIModels_UserAssignedIdentity": {
       "kind": "property",
@@ -24210,6 +24616,14 @@
       "kind": "property",
       "resourceType": "Microsoft.Batch/batchAccounts.UserIdentity"
     },
+    "batchAccounts_VirtualMachineSkuProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.Batch/batchAccounts.VirtualMachineSkuProfile"
+    },
+    "batchAccounts_VirtualMachineSkuProfileVmSize": {
+      "kind": "property",
+      "resourceType": "Microsoft.Batch/batchAccounts.VirtualMachineSkuProfileVmSize"
+    },
     "batchAccounts_applications": {
       "kind": "resource",
       "resourceType": "Microsoft.Batch/batchAccounts_applications",
@@ -24260,6 +24674,14 @@
       "kind": "property",
       "resourceType": "Microsoft.Batch/batchAccounts_applications.UserIdentity"
     },
+    "batchAccounts_applications_VirtualMachineSkuProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.Batch/batchAccounts_applications.VirtualMachineSkuProfile"
+    },
+    "batchAccounts_applications_VirtualMachineSkuProfileVmSize": {
+      "kind": "property",
+      "resourceType": "Microsoft.Batch/batchAccounts_applications.VirtualMachineSkuProfileVmSize"
+    },
     "batchAccounts_applications_versions": {
       "kind": "resource",
       "resourceType": "Microsoft.Batch/batchAccounts_applications_versions",
@@ -24308,6 +24730,14 @@
     "batchAccounts_applications_versions_UserIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.Batch/batchAccounts_applications_versions.UserIdentity"
+    },
+    "batchAccounts_applications_versions_VirtualMachineSkuProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.Batch/batchAccounts_applications_versions.VirtualMachineSkuProfile"
+    },
+    "batchAccounts_applications_versions_VirtualMachineSkuProfileVmSize": {
+      "kind": "property",
+      "resourceType": "Microsoft.Batch/batchAccounts_applications_versions.VirtualMachineSkuProfileVmSize"
     },
     "batchAccounts_pools": {
       "kind": "resource",
@@ -24358,6 +24788,14 @@
     "batchAccounts_pools_UserIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.Batch/batchAccounts_pools.UserIdentity"
+    },
+    "batchAccounts_pools_VirtualMachineSkuProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.Batch/batchAccounts_pools.VirtualMachineSkuProfile"
+    },
+    "batchAccounts_pools_VirtualMachineSkuProfileVmSize": {
+      "kind": "property",
+      "resourceType": "Microsoft.Batch/batchAccounts_pools.VirtualMachineSkuProfileVmSize"
     },
     "bgpPeers": {
       "kind": "resource",
@@ -26781,10 +27219,8 @@
       "props": [
         "name:true",
         "properties:true",
-        "resources:false",
-        "tags:false"
-      ],
-      "taggable": true
+        "resources:false"
+      ]
     },
     "clusters_pools_ChangeDataCaptureIdentityAssignmentProperties": {
       "kind": "property",
@@ -27264,9 +27700,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/commitmentPlans.IdentityUserAssignedIdentities"
     },
-    "commitmentPlans_ManagedIdentityAuthTypeConnectionProperties": {
+    "commitmentPlans_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/commitmentPlans.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/commitmentPlans.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "commitmentPlans_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -27317,9 +27753,9 @@
       "kind": "property",
       "resourceType": "Microsoft.CognitiveServices/commitmentPlans_accountAssociations.IdentityUserAssignedIdentities"
     },
-    "commitmentPlans_accountAssociations_ManagedIdentityAuthTypeConnectionProperties": {
+    "commitmentPlans_accountAssociations_ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead": {
       "kind": "property",
-      "resourceType": "Microsoft.CognitiveServices/commitmentPlans_accountAssociations.ManagedIdentityAuthTypeConnectionProperties"
+      "resourceType": "Microsoft.CognitiveServices/commitmentPlans_accountAssociations.ManagedIdentityAuthTypeConnectionPropertiesOrManagedIdentityAuthTypeConnectionPropertiesRead"
     },
     "commitmentPlans_accountAssociations_RaiEgressManagedIdentityRef": {
       "kind": "property",
@@ -29854,9 +30290,9 @@
       ],
       "taggable": true
     },
-    "databaseAccounts_cassandraKeyspaces_CassandraKeyspaceGetProperties": {
+    "databaseAccounts_cassandraKeyspaces_CassandraKeyspaceCreateUpdatePropertiesOrCassandraKeyspaceGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces.CassandraKeyspaceGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces.CassandraKeyspaceCreateUpdatePropertiesOrCassandraKeyspaceGetProperties"
     },
     "databaseAccounts_cassandraKeyspaces_ManagedCassandraManagedServiceIdentity": {
       "kind": "property",
@@ -29886,9 +30322,9 @@
       ],
       "taggable": true
     },
-    "databaseAccounts_cassandraKeyspaces_tables_CassandraTableGetProperties": {
+    "databaseAccounts_cassandraKeyspaces_tables_CassandraTableCreateUpdatePropertiesOrCassandraTableGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_tables.CassandraTableGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_tables.CassandraTableCreateUpdatePropertiesOrCassandraTableGetProperties"
     },
     "databaseAccounts_cassandraKeyspaces_tables_ManagedCassandraManagedServiceIdentity": {
       "kind": "property",
@@ -29929,9 +30365,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_tables_throughputSettings.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_cassandraKeyspaces_tables_throughputSettings_ThroughputSettingsGetProperties": {
+    "databaseAccounts_cassandraKeyspaces_tables_throughputSettings_ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_tables_throughputSettings.ThroughputSettingsGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_tables_throughputSettings.ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties"
     },
     "databaseAccounts_cassandraKeyspaces_throughputSettings": {
       "kind": "resource",
@@ -29960,9 +30396,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_throughputSettings.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_cassandraKeyspaces_throughputSettings_ThroughputSettingsGetProperties": {
+    "databaseAccounts_cassandraKeyspaces_throughputSettings_ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_throughputSettings.ThroughputSettingsGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_throughputSettings.ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties"
     },
     "databaseAccounts_cassandraKeyspaces_views": {
       "kind": "resource",
@@ -29980,9 +30416,9 @@
       ],
       "taggable": true
     },
-    "databaseAccounts_cassandraKeyspaces_views_CassandraViewGetProperties": {
+    "databaseAccounts_cassandraKeyspaces_views_CassandraViewCreateUpdatePropertiesOrCassandraViewGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_views.CassandraViewGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_views.CassandraViewCreateUpdatePropertiesOrCassandraViewGetProperties"
     },
     "databaseAccounts_cassandraKeyspaces_views_ManagedCassandraManagedServiceIdentity": {
       "kind": "property",
@@ -30023,9 +30459,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_views_throughputSettings.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_cassandraKeyspaces_views_throughputSettings_ThroughputSettingsGetProperties": {
+    "databaseAccounts_cassandraKeyspaces_views_throughputSettings_ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_views_throughputSettings.ThroughputSettingsGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_cassandraKeyspaces_views_throughputSettings.ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties"
     },
     "databaseAccounts_cassandraRoleAssignments": {
       "kind": "resource",
@@ -30177,9 +30613,9 @@
       ],
       "taggable": true
     },
-    "databaseAccounts_graphs_GraphResourceGetProperties": {
+    "databaseAccounts_graphs_GraphResourceCreateUpdatePropertiesOrGraphResourceGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_graphs.GraphResourceGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_graphs.GraphResourceCreateUpdatePropertiesOrGraphResourceGetProperties"
     },
     "databaseAccounts_graphs_ManagedCassandraManagedServiceIdentity": {
       "kind": "property",
@@ -30209,9 +30645,9 @@
       ],
       "taggable": true
     },
-    "databaseAccounts_gremlinDatabases_GremlinDatabaseGetProperties": {
+    "databaseAccounts_gremlinDatabases_GremlinDatabaseCreateUpdatePropertiesOrGremlinDatabaseGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases.GremlinDatabaseGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases.GremlinDatabaseCreateUpdatePropertiesOrGremlinDatabaseGetProperties"
     },
     "databaseAccounts_gremlinDatabases_ManagedCassandraManagedServiceIdentity": {
       "kind": "property",
@@ -30241,9 +30677,9 @@
       ],
       "taggable": true
     },
-    "databaseAccounts_gremlinDatabases_graphs_GremlinGraphGetProperties": {
+    "databaseAccounts_gremlinDatabases_graphs_GremlinGraphCreateUpdatePropertiesOrGremlinGraphGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_graphs.GremlinGraphGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_graphs.GremlinGraphCreateUpdatePropertiesOrGremlinGraphGetProperties"
     },
     "databaseAccounts_gremlinDatabases_graphs_ManagedCassandraManagedServiceIdentity": {
       "kind": "property",
@@ -30284,9 +30720,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_graphs_throughputSettings.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_gremlinDatabases_graphs_throughputSettings_ThroughputSettingsGetProperties": {
+    "databaseAccounts_gremlinDatabases_graphs_throughputSettings_ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_graphs_throughputSettings.ThroughputSettingsGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_graphs_throughputSettings.ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties"
     },
     "databaseAccounts_gremlinDatabases_throughputSettings": {
       "kind": "resource",
@@ -30315,9 +30751,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_throughputSettings.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_gremlinDatabases_throughputSettings_ThroughputSettingsGetProperties": {
+    "databaseAccounts_gremlinDatabases_throughputSettings_ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_throughputSettings.ThroughputSettingsGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_gremlinDatabases_throughputSettings.ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties"
     },
     "databaseAccounts_gremlinRoleAssignments": {
       "kind": "resource",
@@ -30455,9 +30891,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_mongodbDatabases_MongoDBDatabaseGetProperties": {
+    "databaseAccounts_mongodbDatabases_MongoDBDatabaseCreateUpdatePropertiesOrMongoDBDatabaseGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases.MongoDBDatabaseGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases.MongoDBDatabaseCreateUpdatePropertiesOrMongoDBDatabaseGetProperties"
     },
     "databaseAccounts_mongodbDatabases_collections": {
       "kind": "resource",
@@ -30487,9 +30923,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_mongodbDatabases_collections_MongoDBCollectionGetProperties": {
+    "databaseAccounts_mongodbDatabases_collections_MongoDBCollectionCreateUpdatePropertiesOrMongoDBCollectionGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections.MongoDBCollectionGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections.MongoDBCollectionCreateUpdatePropertiesOrMongoDBCollectionGetProperties"
     },
     "databaseAccounts_mongodbDatabases_collections_throughputSettings": {
       "kind": "resource",
@@ -30518,9 +30954,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections_throughputSettings.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_mongodbDatabases_collections_throughputSettings_ThroughputSettingsGetProperties": {
+    "databaseAccounts_mongodbDatabases_collections_throughputSettings_ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections_throughputSettings.ThroughputSettingsGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_collections_throughputSettings.ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties"
     },
     "databaseAccounts_mongodbDatabases_throughputSettings": {
       "kind": "resource",
@@ -30549,9 +30985,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_throughputSettings.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_mongodbDatabases_throughputSettings_ThroughputSettingsGetProperties": {
+    "databaseAccounts_mongodbDatabases_throughputSettings_ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_throughputSettings.ThroughputSettingsGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_mongodbDatabases_throughputSettings.ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties"
     },
     "databaseAccounts_mongodbRoleDefinitions": {
       "kind": "resource",
@@ -30614,8 +31050,7 @@
         "id"
       ],
       "props": [
-        "name:true",
-        "properties:true"
+        "name:true"
       ]
     },
     "databaseAccounts_notebookWorkspaces_ManagedCassandraManagedServiceIdentity": {
@@ -30629,10 +31064,6 @@
     "databaseAccounts_notebookWorkspaces_ManagedServiceIdentityUserAssignedIdentities": {
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_notebookWorkspaces.ManagedServiceIdentityUserAssignedIdentities"
-    },
-    "databaseAccounts_notebookWorkspaces_NotebookWorkspaceProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_notebookWorkspaces.NotebookWorkspaceProperties"
     },
     "databaseAccounts_privateEndpointConnections": {
       "kind": "resource",
@@ -30712,9 +31143,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_sqlDatabases_SqlDatabaseGetProperties": {
+    "databaseAccounts_sqlDatabases_SqlDatabaseCreateUpdatePropertiesOrSqlDatabaseGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases.SqlDatabaseGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases.SqlDatabaseCreateUpdatePropertiesOrSqlDatabaseGetProperties"
     },
     "databaseAccounts_sqlDatabases_clientEncryptionKeys": {
       "kind": "resource",
@@ -30727,9 +31158,9 @@
         "properties:true"
       ]
     },
-    "databaseAccounts_sqlDatabases_clientEncryptionKeys_ClientEncryptionKeyGetProperties": {
+    "databaseAccounts_sqlDatabases_clientEncryptionKeys_ClientEncryptionKeyCreateUpdatePropertiesOrClientEncryptionKeyGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_clientEncryptionKeys.ClientEncryptionKeyGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_clientEncryptionKeys.ClientEncryptionKeyCreateUpdatePropertiesOrClientEncryptionKeyGetProperties"
     },
     "databaseAccounts_sqlDatabases_clientEncryptionKeys_ManagedCassandraManagedServiceIdentity": {
       "kind": "property",
@@ -30771,9 +31202,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_sqlDatabases_containers_SqlContainerGetProperties": {
+    "databaseAccounts_sqlDatabases_containers_SqlContainerCreateUpdatePropertiesOrSqlContainerGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers.SqlContainerGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers.SqlContainerCreateUpdatePropertiesOrSqlContainerGetProperties"
     },
     "databaseAccounts_sqlDatabases_containers_storedProcedures": {
       "kind": "resource",
@@ -30802,9 +31233,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_storedProcedures.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_sqlDatabases_containers_storedProcedures_SqlStoredProcedureGetProperties": {
+    "databaseAccounts_sqlDatabases_containers_storedProcedures_SqlStoredProcedureCreateUpdatePropertiesOrSqlStoredProcedureGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_storedProcedures.SqlStoredProcedureGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_storedProcedures.SqlStoredProcedureCreateUpdatePropertiesOrSqlStoredProcedureGetProperties"
     },
     "databaseAccounts_sqlDatabases_containers_throughputSettings": {
       "kind": "resource",
@@ -30833,9 +31264,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_throughputSettings.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_sqlDatabases_containers_throughputSettings_ThroughputSettingsGetProperties": {
+    "databaseAccounts_sqlDatabases_containers_throughputSettings_ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_throughputSettings.ThroughputSettingsGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_throughputSettings.ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties"
     },
     "databaseAccounts_sqlDatabases_containers_triggers": {
       "kind": "resource",
@@ -30864,9 +31295,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_triggers.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_sqlDatabases_containers_triggers_SqlTriggerGetProperties": {
+    "databaseAccounts_sqlDatabases_containers_triggers_SqlTriggerCreateUpdatePropertiesOrSqlTriggerGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_triggers.SqlTriggerGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_triggers.SqlTriggerCreateUpdatePropertiesOrSqlTriggerGetProperties"
     },
     "databaseAccounts_sqlDatabases_containers_userDefinedFunctions": {
       "kind": "resource",
@@ -30895,9 +31326,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_userDefinedFunctions.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_sqlDatabases_containers_userDefinedFunctions_SqlUserDefinedFunctionGetProperties": {
+    "databaseAccounts_sqlDatabases_containers_userDefinedFunctions_SqlUserDefinedFunctionCreateUpdatePropertiesOrSqlUserDefinedFunctionGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_userDefinedFunctions.SqlUserDefinedFunctionGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_containers_userDefinedFunctions.SqlUserDefinedFunctionCreateUpdatePropertiesOrSqlUserDefinedFunctionGetProperties"
     },
     "databaseAccounts_sqlDatabases_throughputSettings": {
       "kind": "resource",
@@ -30926,9 +31357,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_throughputSettings.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_sqlDatabases_throughputSettings_ThroughputSettingsGetProperties": {
+    "databaseAccounts_sqlDatabases_throughputSettings_ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_throughputSettings.ThroughputSettingsGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_sqlDatabases_throughputSettings.ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties"
     },
     "databaseAccounts_sqlRoleAssignments": {
       "kind": "resource",
@@ -31066,9 +31497,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_tables.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_tables_TableGetProperties": {
+    "databaseAccounts_tables_TableCreateUpdatePropertiesOrTableGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_tables.TableGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_tables.TableCreateUpdatePropertiesOrTableGetProperties"
     },
     "databaseAccounts_tables_throughputSettings": {
       "kind": "resource",
@@ -31097,9 +31528,9 @@
       "kind": "property",
       "resourceType": "Microsoft.DocumentDB/databaseAccounts_tables_throughputSettings.ManagedServiceIdentityUserAssignedIdentities"
     },
-    "databaseAccounts_tables_throughputSettings_ThroughputSettingsGetProperties": {
+    "databaseAccounts_tables_throughputSettings_ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.DocumentDB/databaseAccounts_tables_throughputSettings.ThroughputSettingsGetProperties"
+      "resourceType": "Microsoft.DocumentDB/databaseAccounts_tables_throughputSettings.ThroughputSettingsUpdatePropertiesOrThroughputSettingsGetProperties"
     },
     "databaseMigrationServiceReplicationInstances": {
       "kind": "resource",
@@ -37382,6 +37813,10 @@
     "experiments_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.Chaos/experiments.ManagedServiceIdentity"
+    },
+    "experiments_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.Chaos/experiments.ManagedServiceIdentityUserAssignedIdentities"
     },
     "experiments_UserAssignedIdentity": {
       "kind": "property",
@@ -45056,6 +45491,62 @@
       "kind": "property",
       "resourceType": "Microsoft.IoTOperationsDataProcessor/instances_datasets.ExtendedLocation"
     },
+    "instances_edgeRegistries": {
+      "kind": "resource",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "extendedLocation:false",
+        "name:true",
+        "properties:true"
+      ]
+    },
+    "instances_edgeRegistries_DataflowEndpointAuthenticationSystemAssignedManagedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.DataflowEndpointAuthenticationSystemAssignedManagedIdentity"
+    },
+    "instances_edgeRegistries_DataflowEndpointAuthenticationUserAssignedManagedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.DataflowEndpointAuthenticationUserAssignedManagedIdentity"
+    },
+    "instances_edgeRegistries_EdgeRegistryProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.EdgeRegistryProperties"
+    },
+    "instances_edgeRegistries_ExtendedLocation": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.ExtendedLocation"
+    },
+    "instances_edgeRegistries_InstanceSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.InstanceSku"
+    },
+    "instances_edgeRegistries_ManagedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.ManagedServiceIdentity"
+    },
+    "instances_edgeRegistries_RegistryEndpointSystemAssignedIdentityAuthentication": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.RegistryEndpointSystemAssignedIdentityAuthentication"
+    },
+    "instances_edgeRegistries_RegistryEndpointSystemAssignedManagedIdentitySettings": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.RegistryEndpointSystemAssignedManagedIdentitySettings"
+    },
+    "instances_edgeRegistries_RegistryEndpointUserAssignedIdentityAuthentication": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.RegistryEndpointUserAssignedIdentityAuthentication"
+    },
+    "instances_edgeRegistries_RegistryEndpointUserAssignedManagedIdentitySettings": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.RegistryEndpointUserAssignedManagedIdentitySettings"
+    },
+    "instances_edgeRegistries_UserAssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_edgeRegistries.UserAssignedIdentity"
+    },
     "instances_mcpAuthorizationPolicies": {
       "kind": "resource",
       "resourceType": "Microsoft.IoTOperations/instances_mcpAuthorizationPolicies",
@@ -45111,6 +45602,62 @@
     "instances_mcpAuthorizationPolicies_UserAssignedIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.IoTOperations/instances_mcpAuthorizationPolicies.UserAssignedIdentity"
+    },
+    "instances_mcpGateways": {
+      "kind": "resource",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "extendedLocation:false",
+        "name:true",
+        "properties:true"
+      ]
+    },
+    "instances_mcpGateways_DataflowEndpointAuthenticationSystemAssignedManagedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.DataflowEndpointAuthenticationSystemAssignedManagedIdentity"
+    },
+    "instances_mcpGateways_DataflowEndpointAuthenticationUserAssignedManagedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.DataflowEndpointAuthenticationUserAssignedManagedIdentity"
+    },
+    "instances_mcpGateways_ExtendedLocation": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.ExtendedLocation"
+    },
+    "instances_mcpGateways_InstanceSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.InstanceSku"
+    },
+    "instances_mcpGateways_ManagedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.ManagedServiceIdentity"
+    },
+    "instances_mcpGateways_McpGatewayProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.McpGatewayProperties"
+    },
+    "instances_mcpGateways_RegistryEndpointSystemAssignedIdentityAuthentication": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.RegistryEndpointSystemAssignedIdentityAuthentication"
+    },
+    "instances_mcpGateways_RegistryEndpointSystemAssignedManagedIdentitySettings": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.RegistryEndpointSystemAssignedManagedIdentitySettings"
+    },
+    "instances_mcpGateways_RegistryEndpointUserAssignedIdentityAuthentication": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.RegistryEndpointUserAssignedIdentityAuthentication"
+    },
+    "instances_mcpGateways_RegistryEndpointUserAssignedManagedIdentitySettings": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.RegistryEndpointUserAssignedManagedIdentitySettings"
+    },
+    "instances_mcpGateways_UserAssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.IoTOperations/instances_mcpGateways.UserAssignedIdentity"
     },
     "instances_mcpServerConnections": {
       "kind": "resource",
@@ -49031,9 +49578,21 @@
       ],
       "taggable": true
     },
+    "maintenanceWindows_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/maintenanceWindows.AgentFabricMembershipSku"
+    },
     "maintenanceWindows_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/maintenanceWindows.AgentPoolNetworkProfile"
+    },
+    "maintenanceWindows_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/maintenanceWindows.CloudShellNetworkProfile"
+    },
+    "maintenanceWindows_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/maintenanceWindows.CloudShellStorageProfile"
     },
     "maintenanceWindows_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -49111,6 +49670,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/maintenanceWindows.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "maintenanceWindows_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/maintenanceWindows.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "maintenanceWindows_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/maintenanceWindows.ManagedClusterStorageProfileFileCSIDriver"
@@ -49119,9 +49682,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/maintenanceWindows.ManagedClusterStorageProfileSnapshotController"
     },
+    "maintenanceWindows_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/maintenanceWindows.ManagedIdentityCredential"
+    },
     "maintenanceWindows_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/maintenanceWindows.ManagedServiceIdentity"
+    },
+    "maintenanceWindows_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/maintenanceWindows.ManagedServiceIdentityUserAssignedIdentities"
     },
     "maintenanceWindows_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -49187,6 +49758,143 @@
       "kind": "property",
       "resourceType": "Microsoft.ServiceFabric/managedClusters.VmManagedIdentity"
     },
+    "managedClusters_agentFabricMemberships": {
+      "kind": "resource",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "managedBy:true",
+        "name:true",
+        "properties:true",
+        "sku:true"
+      ]
+    },
+    "managedClusters_agentFabricMemberships_AgentFabricMembershipProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.AgentFabricMembershipProperties"
+    },
+    "managedClusters_agentFabricMemberships_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.AgentFabricMembershipSku"
+    },
+    "managedClusters_agentFabricMemberships_AgentPoolNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.AgentPoolNetworkProfile"
+    },
+    "managedClusters_agentFabricMemberships_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.CloudShellNetworkProfile"
+    },
+    "managedClusters_agentFabricMemberships_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.CloudShellStorageProfile"
+    },
+    "managedClusters_agentFabricMemberships_ContainerServiceNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ContainerServiceNetworkProfile"
+    },
+    "managedClusters_agentFabricMemberships_ContainerServiceNetworkProfileKubeProxyConfig": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ContainerServiceNetworkProfileKubeProxyConfig"
+    },
+    "managedClusters_agentFabricMemberships_ContainerServiceNetworkProfileKubeProxyConfigIpvsConfig": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ContainerServiceNetworkProfileKubeProxyConfigIpvsConfig"
+    },
+    "managedClusters_agentFabricMemberships_IdentityBindingManagedIdentityProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.IdentityBindingManagedIdentityProfile"
+    },
+    "managedClusters_agentFabricMemberships_IdentityBindingProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.IdentityBindingProperties"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterIdentity"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterIdentityDelegatedResources": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterIdentityDelegatedResources"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterIdentityUserAssignedIdentities"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterPodIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterPodIdentity"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterPodIdentityException": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterPodIdentityException"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterPodIdentityExceptionPodLabels": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterPodIdentityExceptionPodLabels"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterPodIdentityProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterPodIdentityProfile"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterPropertiesIdentityProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterPropertiesIdentityProfile"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterSecurityProfileDefenderSecurityGatingIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterSecurityProfileDefenderSecurityGatingIdentity"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterSecurityProfileWorkloadIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterSecurityProfileWorkloadIdentity"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterStorageProfile"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterStorageProfileBlobCSIDriver": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterStorageProfileBlobCSIDriver"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterStorageProfileDiskCSIDriver": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterStorageProfileDiskCSIDriver"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterStorageProfileFileCSIDriver": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterStorageProfileFileCSIDriver"
+    },
+    "managedClusters_agentFabricMemberships_ManagedClusterStorageProfileSnapshotController": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedClusterStorageProfileSnapshotController"
+    },
+    "managedClusters_agentFabricMemberships_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedIdentityCredential"
+    },
+    "managedClusters_agentFabricMemberships_ManagedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedServiceIdentity"
+    },
+    "managedClusters_agentFabricMemberships_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedServiceIdentityUserAssignedIdentities"
+    },
+    "managedClusters_agentFabricMemberships_ManagedServiceIdentityUserAssignedIdentitiesValue": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.ManagedServiceIdentityUserAssignedIdentitiesValue"
+    },
+    "managedClusters_agentFabricMemberships_UserAssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentFabricMemberships.UserAssignedIdentity"
+    },
     "managedClusters_agentPools": {
       "kind": "resource",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools",
@@ -49199,9 +49907,21 @@
         "resources:false"
       ]
     },
+    "managedClusters_agentPools_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.AgentFabricMembershipSku"
+    },
     "managedClusters_agentPools_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.AgentPoolNetworkProfile"
+    },
+    "managedClusters_agentPools_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.CloudShellNetworkProfile"
+    },
+    "managedClusters_agentPools_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.CloudShellStorageProfile"
     },
     "managedClusters_agentPools_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -49279,6 +49999,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_agentPools_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_agentPools_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.ManagedClusterStorageProfileFileCSIDriver"
@@ -49287,9 +50011,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_agentPools_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.ManagedIdentityCredential"
+    },
     "managedClusters_agentPools_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.ManagedServiceIdentity"
+    },
+    "managedClusters_agentPools_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_agentPools_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -49311,9 +50043,21 @@
         "zones:false"
       ]
     },
+    "managedClusters_agentPools_machines_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.AgentFabricMembershipSku"
+    },
     "managedClusters_agentPools_machines_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.AgentPoolNetworkProfile"
+    },
+    "managedClusters_agentPools_machines_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.CloudShellNetworkProfile"
+    },
+    "managedClusters_agentPools_machines_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.CloudShellStorageProfile"
     },
     "managedClusters_agentPools_machines_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -49391,6 +50135,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_agentPools_machines_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_agentPools_machines_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.ManagedClusterStorageProfileFileCSIDriver"
@@ -49399,9 +50147,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_agentPools_machines_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.ManagedIdentityCredential"
+    },
     "managedClusters_agentPools_machines_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.ManagedServiceIdentity"
+    },
+    "managedClusters_agentPools_machines_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_agentPools_machines.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_agentPools_machines_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -49422,6 +50178,10 @@
         "properties:true"
       ]
     },
+    "managedClusters_alertConfigurations_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.AgentFabricMembershipSku"
+    },
     "managedClusters_alertConfigurations_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.AgentPoolNetworkProfile"
@@ -49429,6 +50189,14 @@
     "managedClusters_alertConfigurations_AlertConfigurationProperties": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.AlertConfigurationProperties"
+    },
+    "managedClusters_alertConfigurations_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.CloudShellNetworkProfile"
+    },
+    "managedClusters_alertConfigurations_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.CloudShellStorageProfile"
     },
     "managedClusters_alertConfigurations_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -49502,6 +50270,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_alertConfigurations_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_alertConfigurations_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.ManagedClusterStorageProfileFileCSIDriver"
@@ -49510,9 +50282,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_alertConfigurations_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.ManagedIdentityCredential"
+    },
     "managedClusters_alertConfigurations_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.ManagedServiceIdentity"
+    },
+    "managedClusters_alertConfigurations_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_alertConfigurations.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_alertConfigurations_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -49744,13 +50524,26 @@
         "id"
       ],
       "props": [
+        "managedBy:false",
         "name:true",
         "properties:true"
       ]
     },
+    "managedClusters_identityBindings_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.AgentFabricMembershipSku"
+    },
     "managedClusters_identityBindings_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.AgentPoolNetworkProfile"
+    },
+    "managedClusters_identityBindings_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.CloudShellNetworkProfile"
+    },
+    "managedClusters_identityBindings_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.CloudShellStorageProfile"
     },
     "managedClusters_identityBindings_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -49824,6 +50617,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_identityBindings_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_identityBindings_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.ManagedClusterStorageProfileFileCSIDriver"
@@ -49832,9 +50629,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_identityBindings_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.ManagedIdentityCredential"
+    },
     "managedClusters_identityBindings_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.ManagedServiceIdentity"
+    },
+    "managedClusters_identityBindings_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_identityBindings.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_identityBindings_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -49855,9 +50660,21 @@
         "properties:true"
       ]
     },
+    "managedClusters_jwtAuthenticators_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.AgentFabricMembershipSku"
+    },
     "managedClusters_jwtAuthenticators_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.AgentPoolNetworkProfile"
+    },
+    "managedClusters_jwtAuthenticators_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.CloudShellNetworkProfile"
+    },
+    "managedClusters_jwtAuthenticators_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.CloudShellStorageProfile"
     },
     "managedClusters_jwtAuthenticators_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -49935,6 +50752,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_jwtAuthenticators_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_jwtAuthenticators_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.ManagedClusterStorageProfileFileCSIDriver"
@@ -49943,9 +50764,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_jwtAuthenticators_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.ManagedIdentityCredential"
+    },
     "managedClusters_jwtAuthenticators_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.ManagedServiceIdentity"
+    },
+    "managedClusters_jwtAuthenticators_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_jwtAuthenticators.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_jwtAuthenticators_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -49966,9 +50795,21 @@
         "properties:true"
       ]
     },
+    "managedClusters_loadBalancers_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.AgentFabricMembershipSku"
+    },
     "managedClusters_loadBalancers_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.AgentPoolNetworkProfile"
+    },
+    "managedClusters_loadBalancers_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.CloudShellNetworkProfile"
+    },
+    "managedClusters_loadBalancers_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.CloudShellStorageProfile"
     },
     "managedClusters_loadBalancers_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -50046,6 +50887,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_loadBalancers_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_loadBalancers_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.ManagedClusterStorageProfileFileCSIDriver"
@@ -50054,9 +50899,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_loadBalancers_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.ManagedIdentityCredential"
+    },
     "managedClusters_loadBalancers_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.ManagedServiceIdentity"
+    },
+    "managedClusters_loadBalancers_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_loadBalancers.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_loadBalancers_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -50077,9 +50930,21 @@
         "properties:true"
       ]
     },
+    "managedClusters_maintenanceConfigurations_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.AgentFabricMembershipSku"
+    },
     "managedClusters_maintenanceConfigurations_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.AgentPoolNetworkProfile"
+    },
+    "managedClusters_maintenanceConfigurations_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.CloudShellNetworkProfile"
+    },
+    "managedClusters_maintenanceConfigurations_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.CloudShellStorageProfile"
     },
     "managedClusters_maintenanceConfigurations_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -50157,6 +51022,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_maintenanceConfigurations_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_maintenanceConfigurations_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.ManagedClusterStorageProfileFileCSIDriver"
@@ -50165,9 +51034,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_maintenanceConfigurations_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.ManagedIdentityCredential"
+    },
     "managedClusters_maintenanceConfigurations_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.ManagedServiceIdentity"
+    },
+    "managedClusters_maintenanceConfigurations_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_maintenanceConfigurations.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_maintenanceConfigurations_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -50191,9 +51068,21 @@
       ],
       "taggable": true
     },
+    "managedClusters_managedNamespaces_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.AgentFabricMembershipSku"
+    },
     "managedClusters_managedNamespaces_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.AgentPoolNetworkProfile"
+    },
+    "managedClusters_managedNamespaces_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.CloudShellNetworkProfile"
+    },
+    "managedClusters_managedNamespaces_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.CloudShellStorageProfile"
     },
     "managedClusters_managedNamespaces_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -50267,6 +51156,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_managedNamespaces_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_managedNamespaces_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.ManagedClusterStorageProfileFileCSIDriver"
@@ -50275,9 +51168,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_managedNamespaces_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.ManagedIdentityCredential"
+    },
     "managedClusters_managedNamespaces_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.ManagedServiceIdentity"
+    },
+    "managedClusters_managedNamespaces_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_managedNamespaces.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_managedNamespaces_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -50303,9 +51204,21 @@
         "properties:true"
       ]
     },
+    "managedClusters_meshMemberships_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.AgentFabricMembershipSku"
+    },
     "managedClusters_meshMemberships_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.AgentPoolNetworkProfile"
+    },
+    "managedClusters_meshMemberships_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.CloudShellNetworkProfile"
+    },
+    "managedClusters_meshMemberships_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.CloudShellStorageProfile"
     },
     "managedClusters_meshMemberships_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -50379,6 +51292,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_meshMemberships_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_meshMemberships_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.ManagedClusterStorageProfileFileCSIDriver"
@@ -50387,9 +51304,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_meshMemberships_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.ManagedIdentityCredential"
+    },
     "managedClusters_meshMemberships_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.ManagedServiceIdentity"
+    },
+    "managedClusters_meshMemberships_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_meshMemberships.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_meshMemberships_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -50468,9 +51393,21 @@
         "properties:true"
       ]
     },
+    "managedClusters_privateEndpointConnections_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.AgentFabricMembershipSku"
+    },
     "managedClusters_privateEndpointConnections_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.AgentPoolNetworkProfile"
+    },
+    "managedClusters_privateEndpointConnections_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.CloudShellNetworkProfile"
+    },
+    "managedClusters_privateEndpointConnections_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.CloudShellStorageProfile"
     },
     "managedClusters_privateEndpointConnections_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -50544,6 +51481,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_privateEndpointConnections_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_privateEndpointConnections_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.ManagedClusterStorageProfileFileCSIDriver"
@@ -50552,9 +51493,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_privateEndpointConnections_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.ManagedIdentityCredential"
+    },
     "managedClusters_privateEndpointConnections_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.ManagedServiceIdentity"
+    },
+    "managedClusters_privateEndpointConnections_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_privateEndpointConnections.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_privateEndpointConnections_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -50579,9 +51528,21 @@
         "properties:true"
       ]
     },
+    "managedClusters_trustedAccessRoleBindings_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.AgentFabricMembershipSku"
+    },
     "managedClusters_trustedAccessRoleBindings_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.AgentPoolNetworkProfile"
+    },
+    "managedClusters_trustedAccessRoleBindings_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.CloudShellNetworkProfile"
+    },
+    "managedClusters_trustedAccessRoleBindings_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.CloudShellStorageProfile"
     },
     "managedClusters_trustedAccessRoleBindings_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -50655,6 +51616,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedClusters_trustedAccessRoleBindings_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedClusters_trustedAccessRoleBindings_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.ManagedClusterStorageProfileFileCSIDriver"
@@ -50663,9 +51628,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedClusters_trustedAccessRoleBindings_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.ManagedIdentityCredential"
+    },
     "managedClusters_trustedAccessRoleBindings_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.ManagedServiceIdentity"
+    },
+    "managedClusters_trustedAccessRoleBindings_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedClusters_trustedAccessRoleBindings.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedClusters_trustedAccessRoleBindings_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -53266,9 +54239,21 @@
       ],
       "taggable": true
     },
+    "managedclustersnapshots_AgentFabricMembershipSku": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedclustersnapshots.AgentFabricMembershipSku"
+    },
     "managedclustersnapshots_AgentPoolNetworkProfile": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedclustersnapshots.AgentPoolNetworkProfile"
+    },
+    "managedclustersnapshots_CloudShellNetworkProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedclustersnapshots.CloudShellNetworkProfile"
+    },
+    "managedclustersnapshots_CloudShellStorageProfile": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedclustersnapshots.CloudShellStorageProfile"
     },
     "managedclustersnapshots_ContainerServiceNetworkProfile": {
       "kind": "property",
@@ -53346,6 +54331,10 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedclustersnapshots.ManagedClusterStorageProfileDiskCSIDriver"
     },
+    "managedclustersnapshots_ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedclustersnapshots.ManagedClusterStorageProfileDiskCSIDriverQuickAttachDetach"
+    },
     "managedclustersnapshots_ManagedClusterStorageProfileFileCSIDriver": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedclustersnapshots.ManagedClusterStorageProfileFileCSIDriver"
@@ -53354,9 +54343,17 @@
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedclustersnapshots.ManagedClusterStorageProfileSnapshotController"
     },
+    "managedclustersnapshots_ManagedIdentityCredential": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedclustersnapshots.ManagedIdentityCredential"
+    },
     "managedclustersnapshots_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/managedclustersnapshots.ManagedServiceIdentity"
+    },
+    "managedclustersnapshots_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.ContainerService/managedclustersnapshots.ManagedServiceIdentityUserAssignedIdentities"
     },
     "managedclustersnapshots_ManagedServiceIdentityUserAssignedIdentitiesValue": {
       "kind": "property",
@@ -53609,6 +54606,37 @@
       "kind": "property",
       "resourceType": "Microsoft.OffAzure/masterSites_webAppSites_discoverySiteDataSources.DiscoverySiteDataSourceProperties"
     },
+    "messagingTransferFlows": {
+      "kind": "resource",
+      "resourceType": "Microsoft.AzureDataTransfer/messagingTransferFlows",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "identity:false",
+        "location:true",
+        "name:true",
+        "properties:true",
+        "tags:false"
+      ],
+      "taggable": true
+    },
+    "messagingTransferFlows_ManagedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.AzureDataTransfer/messagingTransferFlows.ManagedServiceIdentity"
+    },
+    "messagingTransferFlows_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.AzureDataTransfer/messagingTransferFlows.ManagedServiceIdentityUserAssignedIdentities"
+    },
+    "messagingTransferFlows_MessagingTransferFlowProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.AzureDataTransfer/messagingTransferFlows.MessagingTransferFlowProperties"
+    },
+    "messagingTransferFlows_UserAssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.AzureDataTransfer/messagingTransferFlows.UserAssignedIdentity"
+    },
     "migrateProjects_migrationEntities": {
       "kind": "resource",
       "resourceType": "Microsoft.Migrate/migrateProjects_migrationEntities",
@@ -53638,6 +54666,21 @@
     "migrateProjects_migrationEntityGroups_MigrationEntityGroupProperties": {
       "kind": "property",
       "resourceType": "Microsoft.Migrate/migrateProjects_migrationEntityGroups.MigrationEntityGroupProperties"
+    },
+    "migrateProjects_runbooks": {
+      "kind": "resource",
+      "resourceType": "Microsoft.Migrate/migrateProjects_runbooks",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "name:true",
+        "properties:true"
+      ]
+    },
+    "migrateProjects_runbooks_RunbookProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.Migrate/migrateProjects_runbooks.RunbookProperties"
     },
     "migrateProjects_tasks": {
       "kind": "resource",
@@ -56375,45 +57418,6 @@
     "netAppAccounts_capacityPools_volumes_snapshots_UserAssignedIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.NetApp/netAppAccounts_capacityPools_volumes_snapshots.UserAssignedIdentity"
-    },
-    "netAppAccounts_capacityPools_volumes_subvolumes": {
-      "kind": "resource",
-      "resourceType": "Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes",
-      "attrs": [
-        "id"
-      ],
-      "props": [
-        "name:true",
-        "properties:true"
-      ]
-    },
-    "netAppAccounts_capacityPools_volumes_subvolumes_ElasticEncryptionIdentity": {
-      "kind": "property",
-      "resourceType": "Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.ElasticEncryptionIdentity"
-    },
-    "netAppAccounts_capacityPools_volumes_subvolumes_EncryptionIdentity": {
-      "kind": "property",
-      "resourceType": "Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.EncryptionIdentity"
-    },
-    "netAppAccounts_capacityPools_volumes_subvolumes_ManagedServiceIdentity": {
-      "kind": "property",
-      "resourceType": "Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.ManagedServiceIdentity"
-    },
-    "netAppAccounts_capacityPools_volumes_subvolumes_ManagedServiceIdentityUserAssignedIdentities": {
-      "kind": "property",
-      "resourceType": "Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.ManagedServiceIdentityUserAssignedIdentities"
-    },
-    "netAppAccounts_capacityPools_volumes_subvolumes_SecretPasswordIdentity": {
-      "kind": "property",
-      "resourceType": "Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.SecretPasswordIdentity"
-    },
-    "netAppAccounts_capacityPools_volumes_subvolumes_SubvolumeProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.SubvolumeProperties"
-    },
-    "netAppAccounts_capacityPools_volumes_subvolumes_UserAssignedIdentity": {
-      "kind": "property",
-      "resourceType": "Microsoft.NetApp/netAppAccounts_capacityPools_volumes_subvolumes.UserAssignedIdentity"
     },
     "netAppAccounts_capacityPools_volumes_volumeQuotaRules": {
       "kind": "resource",
@@ -62730,6 +63734,40 @@
       "kind": "property",
       "resourceType": "Microsoft.Confluent/organizations_environments_networkGateways_accessPoints.AccessPointProperties"
     },
+    "organizations_monitors": {
+      "kind": "resource",
+      "resourceType": "Microsoft.Confluent/organizations_monitors",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "location:true",
+        "name:true",
+        "properties:true",
+        "resources:false",
+        "tags:false"
+      ],
+      "taggable": true
+    },
+    "organizations_monitors_MonitorProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.Confluent/organizations_monitors.MonitorProperties"
+    },
+    "organizations_monitors_tagRules": {
+      "kind": "resource",
+      "resourceType": "Microsoft.Confluent/organizations_monitors_tagRules",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "name:true",
+        "properties:true"
+      ]
+    },
+    "organizations_monitors_tagRules_MonitorTagRuleProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.Confluent/organizations_monitors_tagRules.MonitorTagRuleProperties"
+    },
     "p2svpnGateways": {
       "kind": "resource",
       "resourceType": "Microsoft.Network/p2svpnGateways",
@@ -63980,6 +65018,32 @@
       "kind": "property",
       "resourceType": "Microsoft.Authorization/policyDefinitions_versions.PolicyDefinitionVersionProperties"
     },
+    "policyGroups": {
+      "kind": "resource",
+      "resourceType": "Microsoft.NetworkSecurity/policyGroups",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "location:true",
+        "name:true",
+        "properties:true",
+        "tags:false"
+      ],
+      "taggable": true
+    },
+    "policyGroups_AgentIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/policyGroups.AgentIdentity"
+    },
+    "policyGroups_PolicyGroupProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/policyGroups.PolicyGroupProperties"
+    },
+    "policyGroups_SystemAssignedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.NetworkSecurity/policyGroups.SystemAssignedServiceIdentity"
+    },
     "policySetDefinitions_versions": {
       "kind": "resource",
       "resourceType": "Microsoft.Authorization/policySetDefinitions_versions",
@@ -64102,32 +65166,6 @@
     "preparedImageSpecifications_PreparedImageSpecificationProperties": {
       "kind": "property",
       "resourceType": "Microsoft.ContainerService/preparedImageSpecifications.PreparedImageSpecificationProperties"
-    },
-    "privateAccesses": {
-      "kind": "resource",
-      "resourceType": "Microsoft.Chaos/privateAccesses",
-      "attrs": [
-        "id"
-      ],
-      "props": [
-        "location:true",
-        "name:true",
-        "properties:true",
-        "tags:false"
-      ],
-      "taggable": true
-    },
-    "privateAccesses_ManagedServiceIdentity": {
-      "kind": "property",
-      "resourceType": "Microsoft.Chaos/privateAccesses.ManagedServiceIdentity"
-    },
-    "privateAccesses_PrivateAccessProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.Chaos/privateAccesses.PrivateAccessProperties"
-    },
-    "privateAccesses_UserAssignedIdentity": {
-      "kind": "property",
-      "resourceType": "Microsoft.Chaos/privateAccesses.UserAssignedIdentity"
     },
     "privateClouds_addons": {
       "kind": "resource",
@@ -65386,65 +66424,6 @@
     "privateLinkServices_privateEndpointConnections_networkVirtualAppliances_inboundSecurityRules_childResource": {
       "kind": "property",
       "resourceType": "Microsoft.Network/privateLinkServices_privateEndpointConnections.networkVirtualAppliances_inboundSecurityRules_childResource"
-    },
-    "privateTrafficManagerProfiles": {
-      "kind": "resource",
-      "resourceType": "Microsoft.Network/privateTrafficManagerProfiles",
-      "attrs": [
-        "id"
-      ],
-      "props": [
-        "location:true",
-        "name:true",
-        "properties:true",
-        "resources:false",
-        "tags:false"
-      ],
-      "taggable": true
-    },
-    "privateTrafficManagerProfiles_ProfileProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.Network/privateTrafficManagerProfiles.ProfileProperties"
-    },
-    "privateTrafficManagerProfiles_endpoints": {
-      "kind": "resource",
-      "resourceType": "Microsoft.Network/privateTrafficManagerProfiles_endpoints",
-      "attrs": [
-        "id"
-      ],
-      "props": [
-        "name:true",
-        "properties:true"
-      ]
-    },
-    "privateTrafficManagerProfiles_endpoints_EndpointProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.Network/privateTrafficManagerProfiles_endpoints.EndpointProperties"
-    },
-    "privateTrafficManagerProfiles_healthPolicies": {
-      "kind": "resource",
-      "resourceType": "Microsoft.Network/privateTrafficManagerProfiles_healthPolicies",
-      "attrs": [
-        "id"
-      ],
-      "props": [
-        "kind:true"
-      ]
-    },
-    "privateTrafficManagerProfiles_probingGateways": {
-      "kind": "resource",
-      "resourceType": "Microsoft.Network/privateTrafficManagerProfiles_probingGateways",
-      "attrs": [
-        "id"
-      ],
-      "props": [
-        "name:true",
-        "properties:true"
-      ]
-    },
-    "privateTrafficManagerProfiles_probingGateways_ProfileProbingGatewayProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.Network/privateTrafficManagerProfiles_probingGateways.ProfileProbingGatewayProperties"
     },
     "profiles_afdEndpoints": {
       "kind": "resource",
@@ -69724,16 +70703,16 @@
         "id"
       ],
       "props": [
-        "location:false",
+        "location:true",
         "name:true",
         "properties:true",
         "tags:false"
       ],
       "taggable": true
     },
-    "resources_ProfessionalServiceCreationPropertiesOrProfessionalServiceResourceProperties": {
+    "resources_ProfessionalServiceResourceProperties": {
       "kind": "property",
-      "resourceType": "Microsoft.ProfessionalService/resources.ProfessionalServiceCreationPropertiesOrProfessionalServiceResourceProperties"
+      "resourceType": "Microsoft.ProfessionalService/resources.ProfessionalServiceResourceProperties"
     },
     "restorePointCollections": {
       "kind": "resource",
@@ -87794,6 +88773,37 @@
       "kind": "property",
       "resourceType": "Microsoft.StorageSync/storageSyncServices_syncGroups_serverEndpoints.UserAssignedIdentity"
     },
+    "storageTransferFlows": {
+      "kind": "resource",
+      "resourceType": "Microsoft.AzureDataTransfer/storageTransferFlows",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "identity:false",
+        "location:true",
+        "name:true",
+        "properties:true",
+        "tags:false"
+      ],
+      "taggable": true
+    },
+    "storageTransferFlows_ManagedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.AzureDataTransfer/storageTransferFlows.ManagedServiceIdentity"
+    },
+    "storageTransferFlows_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.AzureDataTransfer/storageTransferFlows.ManagedServiceIdentityUserAssignedIdentities"
+    },
+    "storageTransferFlows_StorageTransferFlowProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.AzureDataTransfer/storageTransferFlows.StorageTransferFlowProperties"
+    },
+    "storageTransferFlows_UserAssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.AzureDataTransfer/storageTransferFlows.UserAssignedIdentity"
+    },
     "streamingjobs": {
       "kind": "resource",
       "resourceType": "Microsoft.StreamAnalytics/streamingjobs",
@@ -88712,40 +89722,6 @@
     "topics_privateEndpointConnections_UserIdentityProperties": {
       "kind": "property",
       "resourceType": "Microsoft.EventGrid/topics_privateEndpointConnections.UserIdentityProperties"
-    },
-    "topologyMaps": {
-      "kind": "resource",
-      "resourceType": "Microsoft.Network/topologyMaps",
-      "attrs": [
-        "id"
-      ],
-      "props": [
-        "location:true",
-        "name:true",
-        "properties:true",
-        "resources:false",
-        "tags:false"
-      ],
-      "taggable": true
-    },
-    "topologyMaps_TopologyMapProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.Network/topologyMaps.TopologyMapProperties"
-    },
-    "topologyMaps_sites": {
-      "kind": "resource",
-      "resourceType": "Microsoft.Network/topologyMaps_sites",
-      "attrs": [
-        "id"
-      ],
-      "props": [
-        "name:true",
-        "properties:true"
-      ]
-    },
-    "topologyMaps_sites_SiteProperties": {
-      "kind": "property",
-      "resourceType": "Microsoft.Network/topologyMaps_sites.SiteProperties"
     },
     "traceAssociations": {
       "kind": "resource",
@@ -99111,6 +100087,10 @@
       "kind": "property",
       "resourceType": "Microsoft.Chaos/workspaces_scenarios.ManagedServiceIdentity"
     },
+    "workspaces_scenarios_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.Chaos/workspaces_scenarios.ManagedServiceIdentityUserAssignedIdentities"
+    },
     "workspaces_scenarios_ScenarioProperties": {
       "kind": "property",
       "resourceType": "Microsoft.Chaos/workspaces_scenarios.ScenarioProperties"
@@ -99133,6 +100113,10 @@
     "workspaces_scenarios_configurations_ManagedServiceIdentity": {
       "kind": "property",
       "resourceType": "Microsoft.Chaos/workspaces_scenarios_configurations.ManagedServiceIdentity"
+    },
+    "workspaces_scenarios_configurations_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.Chaos/workspaces_scenarios_configurations.ManagedServiceIdentityUserAssignedIdentities"
     },
     "workspaces_scenarios_configurations_ScenarioConfigurationProperties": {
       "kind": "property",
@@ -100224,6 +101208,68 @@
     "workspaces_vulnerabilityAssessments_workspaces_managedIdentitySqlControlSettings_childResource": {
       "kind": "property",
       "resourceType": "Microsoft.Synapse/workspaces_vulnerabilityAssessments.workspaces_managedIdentitySqlControlSettings_childResource"
+    },
+    "zkpRollups": {
+      "kind": "resource",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "identity:false",
+        "location:true",
+        "name:true",
+        "properties:true",
+        "resources:false",
+        "tags:false"
+      ],
+      "taggable": true
+    },
+    "zkpRollups_ManagedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups.ManagedServiceIdentity"
+    },
+    "zkpRollups_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups.ManagedServiceIdentityUserAssignedIdentities"
+    },
+    "zkpRollups_UserAssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups.UserAssignedIdentity"
+    },
+    "zkpRollups_ZkpRollupProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups.ZkpRollupProperties"
+    },
+    "zkpRollups_partitions": {
+      "kind": "resource",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups_partitions",
+      "attrs": [
+        "id"
+      ],
+      "props": [
+        "location:true",
+        "name:true",
+        "properties:true",
+        "tags:false"
+      ],
+      "taggable": true
+    },
+    "zkpRollups_partitions_ManagedServiceIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups_partitions.ManagedServiceIdentity"
+    },
+    "zkpRollups_partitions_ManagedServiceIdentityUserAssignedIdentities": {
+      "kind": "property",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups_partitions.ManagedServiceIdentityUserAssignedIdentities"
+    },
+    "zkpRollups_partitions_PartitionProperties": {
+      "kind": "property",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups_partitions.PartitionProperties"
+    },
+    "zkpRollups_partitions_UserAssignedIdentity": {
+      "kind": "property",
+      "resourceType": "Microsoft.DigitalAssets/zkpRollups_partitions.UserAssignedIdentity"
     }
   }
 }
