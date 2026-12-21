@@ -38,4 +38,24 @@ spec:
     const diags = wgc108.check(makeCtx(yaml));
     expect(diags).toHaveLength(0);
   });
+
+  const sql = (spec: string) => `apiVersion: sql.cnrm.cloud.google.com/v1beta1
+kind: SQLInstance
+metadata:
+  name: replica
+spec:
+  databaseVersion: POSTGRES_15
+${spec}  settings:
+    tier: db-f1-micro
+`;
+
+  test("a read replica (masterInstanceRef) is not flagged: it takes no backups of its own", () => {
+    expect(wgc108.check(makeCtx(sql("  masterInstanceRef:\n    name: primary\n")))).toHaveLength(0);
+    expect(wgc108.check(makeCtx(sql("  masterInstanceRef:\n    external: projects/p/instances/primary\n")))).toHaveLength(0);
+  });
+
+  test("a primary with backups disabled is still flagged", () => {
+    const yaml = sql("").replace("    tier: db-f1-micro\n", "    tier: db-f1-micro\n    backupConfiguration:\n      enabled: false\n");
+    expect(wgc108.check(makeCtx(yaml)).map((d) => d.entity)).toEqual(["replica"]);
+  });
 });
