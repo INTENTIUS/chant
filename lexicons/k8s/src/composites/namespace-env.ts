@@ -5,7 +5,7 @@
  * resource guardrails and network isolation.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Namespace, ResourceQuota, LimitRange, NetworkPolicy } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

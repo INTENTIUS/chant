@@ -10,6 +10,7 @@ import type { LexiconPlugin, IntrinsicDef, InitTemplateSet } from "@intentius/ch
 import { detectTemplate } from "./detect";
 import type { LintRule } from "@intentius/chant/lint/rule";
 import { postSynthChecks as postSynthCheckList } from "./lint/post-synth";
+import { dockerLintPresets } from "./lint/presets";
 import { dockerAuditCatalog } from "./lint/audit-catalog";
 import { createSkillsLoader, createDiffTool, createCatalogResource } from "@intentius/chant/lexicon-plugin-helpers";
 import { join, dirname } from "path";
@@ -20,9 +21,6 @@ import { perKindOrderRule } from "./lint/rules/per-kind-order";
 import { dockerCompletions } from "./lsp/completions";
 import { dockerHover } from "./lsp/hover";
 import { DockerTemplateParser, DockerTemplateGenerator } from "./import/adapter";
-
-/** Post-synth checks a build reports only when the project turns them on. */
-const OPT_IN_CHECKS = new Set(["DKRD021"]);
 
 export const dockerPlugin: LexiconPlugin = {
   name: "docker",
@@ -51,8 +49,7 @@ export const dockerPlugin: LexiconPlugin = {
    * naming it in `lint.rules` (`{ DKRD021: "warning" }`).
    */
   lintPresets() {
-    const all = postSynthCheckList.map((c) => c.id);
-    return { recommended: all.filter((id) => !OPT_IN_CHECKS.has(id)), all };
+    return dockerLintPresets();
   },
 
   intrinsics(): IntrinsicDef[] {

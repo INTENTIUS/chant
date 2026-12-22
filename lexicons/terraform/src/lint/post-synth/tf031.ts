@@ -56,7 +56,7 @@ import type {
   PostSynthContext,
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
-import { DATA_TYPE, RESOURCE_TYPE, scopeOfKey, type BlockBody } from "../../hcl/parse";
+import { DATA_TYPE, RESOURCE_TYPE, scopeOfKey, type BlockBody } from "../../hcl/portable/parse";
 import { attr } from "../../hcl/value";
 import { hasUnknownKeys, isUnknown, readJsonencode } from "../../hcl/jsonencode";
 import { blocksOfType, nestedBodies, type TerraformBlock } from "./blocks";

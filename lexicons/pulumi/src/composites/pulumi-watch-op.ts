@@ -34,7 +34,8 @@
  * });
  * ```
  */
-import { Op, phase, OpResource } from "@intentius/chant/op";
+import { Op, phase } from "@intentius/chant/op/builders";
+import { OpResource } from "@intentius/chant/op/resource";
 import { pulumiDrift, pulumiPreview } from "../op/builders";
 import type { PulumiMemberEngine } from "../run";
 

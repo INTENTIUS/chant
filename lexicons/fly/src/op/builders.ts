@@ -26,7 +26,8 @@
  * `@intentius/chant/op` directly.
  */
 
-import { activity, type NamedActivityStep, type WithStepRefs } from "@intentius/chant/op";
+import { activity, type NamedActivityStep } from "@intentius/chant/op/builders";
+import type { WithStepRefs } from "@intentius/chant/op/step-output-ref";
 import type { ActivityStep } from "@intentius/chant/op";
 import type { SpriteCreateArgs, SpriteExecArgs, SpriteCheckpointArgs, SpriteRestoreArgs, ListCheckpointsArgs, SpriteDestroyArgs, SpriteDeleteArgs, SpriteUrlArgs } from "./activities/sprites";
 import type { SpriteWriteFileArgs, SpriteReadFileArgs, SpriteListDirArgs, SpriteRemoveArgs } from "./activities/sprite-fs";

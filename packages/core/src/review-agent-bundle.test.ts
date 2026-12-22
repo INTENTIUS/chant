@@ -29,6 +29,8 @@ describe("the review-agent bundle", () => {
       "packages/core/src/op/activities/reconcile.ts",
       "packages/core/src/op/activities/review-agent.ts",
       "packages/core/src/pr-forge.ts",
+      // Reading a git remote's URL, split out of gh-host and forge-pull-request: no imports.
+      "packages/core/src/remote-url.ts",
     ]);
     // #5325 adds the review's questions and answers to the same modules: about 3 KiB, no new import.
     expect(result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0)).toBeLessThan(100 * 1024);

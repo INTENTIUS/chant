@@ -33,7 +33,7 @@ import type {
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
 import { interpolationOnlyLine } from "@intentius/chant/audit/proof";
-import type { TerraformEntity } from "../../hcl/parse";
+import type { TerraformEntity } from "../../hcl/portable/parse";
 
 export const tf016: PostSynthCheck = {
   id: "TF016",

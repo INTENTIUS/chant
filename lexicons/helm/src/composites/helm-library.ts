@@ -4,7 +4,7 @@
  * Produces a Helm library chart with only Chart.yaml and _helpers.tpl.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Chart, Values } from "../resources";
 
 export interface HelmLibraryProps {

@@ -5,7 +5,7 @@
  * their own.
  */
 
-import { auditRule, type RuleMeta } from "@intentius/chant/audit/catalog";
+import { auditRule, type RuleMeta } from "@intentius/chant/audit/catalog-core";
 
 export const postgresPostSynthAuditEntries: Record<string, RuleMeta> = {
   SQLPG101: auditRule("SQLPG101", "merge-worthy", "guidance", "A table declares no primary key", "Add a primary key, or a UNIQUE constraint over NOT NULL columns.", { category: "best-practice" }),

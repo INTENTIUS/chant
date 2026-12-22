@@ -34,13 +34,9 @@
  * exactly as before, opting in only if the import is changed.
  */
 
-import {
-  activity,
-  takeProfileAndId,
-  type ActivityStep,
-  type NamedActivityStep,
-  type WithStepRefs,
-} from "@intentius/chant/op";
+import { activity, takeProfileAndId, type NamedActivityStep } from "@intentius/chant/op/builders";
+import type { ActivityStep } from "@intentius/chant/op/types";
+import type { WithStepRefs } from "@intentius/chant/op/step-output";
 import type { KubectlApplyArgs } from "./activities/kubectl";
 import type { WaitForReadyArgs } from "./activities/wait-for-ready";
 import type { EnsureSecretActivityArgs } from "./activities/ensure-secret";

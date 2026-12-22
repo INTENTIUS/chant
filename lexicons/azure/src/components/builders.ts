@@ -5,7 +5,7 @@
  * `publishImage` is core's verb; azure contributes only the ACR login, chosen
  * by the registry host or `$env.publish.backend`.
  */
-import { step } from "@intentius/chant/components";
+import { step } from "@intentius/chant/components/builders";
 import type { ArmDeployInput } from "./arm-deploy";
 import type { WaitForDeploymentInput, WaitContainerAppInput } from "./wait-azure";
 

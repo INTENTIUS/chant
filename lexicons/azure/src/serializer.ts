@@ -11,16 +11,18 @@
  */
 
 import { armType } from "./arm-type";
+import { armAttrExpression, armResourceId, armResourceName, entityNamed, toArmValue } from "./arm-value";
 import type { Declarable, CoreParameter } from "@intentius/chant/declarable";
 import { isPropertyDeclarable, isResourceDeclarable } from "@intentius/chant/declarable";
 import type { Serializer, SerializerResult, SerializeContext } from "@intentius/chant/serializer";
 import { ownershipEntries, type OwnershipMarker } from "@intentius/chant/ownership";
 import { AZURE_TAG_OWNERSHIP_KEYS } from "./ownership";
 import type { LexiconOutput } from "@intentius/chant/lexicon-output";
-import { walkValue, type SerializerVisitor } from "@intentius/chant/serializer-walker";
 import { isChildProject, type ChildProjectInstance } from "@intentius/chant/child-project";
-import { existsSync, readFileSync } from "fs";
-import { dirname, join } from "path";
+import type * as Fs from "node:fs";
+import { isNodeUnavailable, nodeBuiltin } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
+import { join } from "@intentius/chant/posix-path";
 import { moduleSourceDir } from "@intentius/chant/module-source";
 import { isStackOutput, type StackOutput } from "@intentius/chant/stack-output";
 import { isAttrRefLike } from "@intentius/chant/utils";
@@ -29,6 +31,8 @@ import { isDefaultTags, type TagEntry } from "./default-tags";
 import { loadTaggableResources } from "./taggable";
 import { findArmResourceRefs } from "./lint/post-synth/arm-refs";
 import { isDeploymentScope, resolveTemplateScope, TEMPLATE_SCHEMAS, type DeployScope } from "./deploy-scopes";
+
+export { armAttrExpression, armResourceName, toArmValue } from "./arm-value";
 
 /** Check if a declarable is a CoreParameter */
 function isCoreParameter(entity: Declarable): entity is CoreParameter {
@@ -98,12 +102,14 @@ export function apiVersionRegistryCandidates(dir: string = resolveDir()): string
   ];
 }
 
-export function loadApiVersions(candidates: string[] = apiVersionRegistryCandidates()): Map<string, string> {
-  const map = new Map<string, string>();
+type ApiVersionRegistry = Record<string, { resourceType: string; apiVersion?: string }>;
+
+function readRegistry(candidates: string[]): ApiVersionRegistry {
+  const fs = nodeBuiltin<typeof Fs>("node:fs");
   let content: string | undefined;
   for (const candidate of candidates) {
-    if (!existsSync(candidate)) continue;
-    content = readFileSync(candidate, "utf-8");
+    if (!fs.existsSync(candidate)) continue;
+    content = fs.readFileSync(candidate, "utf-8");
     break;
   }
   if (content === undefined) {
@@ -112,7 +118,19 @@ export function loadApiVersions(candidates: string[] = apiVersionRegistryCandida
         "Run `npm run generate` (dev) or reinstall the package (dist/meta.json).",
     );
   }
-  const data = JSON.parse(content) as Record<string, { resourceType: string; apiVersion?: string }>;
+  return JSON.parse(content) as ApiVersionRegistry;
+}
+
+/** The registry's apiVersions, from the first of `candidates` that exists (the packaged ones by default), or in a page from the data it was handed. */
+export function loadApiVersions(candidates?: string[]): Map<string, string> {
+  const map = new Map<string, string>();
+  let data: ApiVersionRegistry;
+  try {
+    data = readRegistry(candidates ?? apiVersionRegistryCandidates());
+  } catch (err) {
+    if (!isNodeUnavailable(err)) throw err;
+    data = readPackagedJson<ApiVersionRegistry>("azure/lexicon-azure.json", import.meta.url, "generated/lexicon-azure.json");
+  }
   for (const entry of Object.values(data)) {
     if (entry.apiVersion && entry.resourceType) {
       map.set(entry.resourceType, entry.apiVersion);
@@ -172,68 +190,6 @@ export function getApiVersion(resourceType: string): string {
 }
 
 /**
- * The ARM name of a chant export, as the arguments an ARM function takes
- * (#4183). A resource's `name` prop is its ARM name, and the export name is
- * used only when it has none. A literal name is quoted, one argument per
- * segment of a child's `parent/child` name; a bracket expression such as
- * `[parameters('n')]` is passed unwrapped.
- */
-function armNameArgs(entity: Declarable | undefined, exportName: string): { args: string; literal: string | null } {
-  const props = entity && isResourceDeclarable(entity) && typeof entity.props === "object" && entity.props !== null
-    ? entity.props as Record<string, unknown>
-    : undefined;
-  const name = typeof props?.name === "string" ? props.name : exportName;
-  if (name.startsWith("[") && name.endsWith("]")) return { args: name.slice(1, -1), literal: null };
-  return { args: name.split("/").map((seg) => `'${seg}'`).join(", "), literal: name };
-}
-
-function entityNamed(entityNames: Map<Declarable, string>, name: string): Declarable | undefined {
-  return [...entityNames.entries()].find(([, n]) => n === name)?.[0];
-}
-
-/** `resourceId(...)` for an export: the type and its ARM name. */
-function armResourceId(entityNames: Map<Declarable, string>, name: string): string {
-  const entity = entityNamed(entityNames, name);
-  const { args } = armNameArgs(entity, name);
-  return entity ? `resourceId('${armType(entity.entityType)}', ${args})` : `resourceId(${args})`;
-}
-
-/**
- * An attribute of an export. `id` is `resourceId()`, since `reference()`
- * returns the resource's properties and they have no `id`; anything else
- * reads `reference()` by the ARM name.
- */
-export function armAttrExpression(entityNames: Map<Declarable, string>, name: string, attr: string): string {
-  if (attr === "id") return `[${armResourceId(entityNames, name)}]`;
-  const { args, literal } = armNameArgs(entityNamed(entityNames, name), name);
-  const target = literal !== null && !literal.includes("/") ? args : armResourceId(entityNames, name);
-  return `[reference(${target}).${attr}]`;
-}
-
-/**
- * ARM-specific visitor for the generic serializer walker.
- */
-function armVisitor(entityNames: Map<Declarable, string>): SerializerVisitor {
-  return {
-    attrRef: (name, attr) => armAttrExpression(entityNames, name, attr),
-    resourceRef: (name) => `[${armResourceId(entityNames, name)}]`,
-    propertyDeclarable: (entity, walk) => {
-      if (!isResourceDeclarable(entity) || typeof entity.props !== "object" || entity.props === null) {
-        return undefined;
-      }
-      const props = entity.props as Record<string, unknown>;
-      const armProps: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(props)) {
-        if (value !== undefined) {
-          armProps[key] = walk(value);
-        }
-      }
-      return Object.keys(armProps).length > 0 ? armProps : undefined;
-    },
-  };
-}
-
-/**
  * Convert a value to ARM-compatible JSON using the generic walker.
  */
 /** An ARM output for a literal, or for an azure intrinsic's `[...]` expression. */
@@ -258,24 +214,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
-}
-
-/** A prop value as the template writes it: references become bracket expressions. */
-export function toArmValue(value: unknown, entityNames: Map<Declarable, string>): unknown {
-  return walkValue(value, entityNames, armVisitor(entityNames));
-}
-
-/**
- * The name a resource takes in the template: its `name` prop, or the entity
- * key when it sets none. `findArmResourceRefs` reports references by this
- * name, so the dependsOn inference below and the graph edges
- * (./graph-edges.ts) both resolve a reference through it.
- */
-export function armResourceName(entity: Declarable, key: string, entityNames: Map<Declarable, string>): unknown {
-  const props = isResourceDeclarable(entity) && typeof entity.props === "object" && entity.props !== null
-    ? entity.props as Record<string, unknown>
-    : undefined;
-  return props?.name !== undefined ? toArmValue(props.name, entityNames) : key;
 }
 
 /**

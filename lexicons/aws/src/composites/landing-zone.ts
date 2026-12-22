@@ -18,7 +18,7 @@
  * ("r-...") to GovernanceFoundation.
  */
 
-import { Composite } from "@intentius/chant";
+import { Composite } from "@intentius/chant/composite";
 import {
   Organization,
   OrganizationalUnit,

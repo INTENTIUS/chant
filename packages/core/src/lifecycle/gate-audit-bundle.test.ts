@@ -40,6 +40,7 @@ describe("the gate audit bundle", () => {
       "packages/core/src/intrinsic.ts",
       "packages/core/src/lifecycle/gate-audit.ts",
       "packages/core/src/lifecycle/plan-digest.ts",
+      "packages/core/src/sha256.ts",
     ]);
     const bytes = result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0);
     expect(bytes).toBeLessThan(BUDGET_BYTES);

@@ -54,7 +54,7 @@ import type {
   PostSynthContext,
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
-import { RESOURCE_TYPE } from "../../hcl/parse";
+import { RESOURCE_TYPE } from "../../hcl/portable/parse";
 import { attr } from "../../hcl/value";
 import { isUnknown, readJsonencode } from "../../hcl/jsonencode";
 import { secretShapedAssignment } from "../secret-shape";

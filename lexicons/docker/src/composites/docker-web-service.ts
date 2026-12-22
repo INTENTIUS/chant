@@ -9,7 +9,7 @@
  * for the instance.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Service } from "../generated/index";
 
 export interface DockerWebServiceProps {

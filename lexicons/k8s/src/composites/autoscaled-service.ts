@@ -6,7 +6,7 @@
  * PDB selectors match pod labels, and resource requests are set.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Deployment, Service, HorizontalPodAutoscaler, PodDisruptionBudget } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 import type { ContainerSecurityContext } from "./security-context";

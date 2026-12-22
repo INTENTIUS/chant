@@ -57,6 +57,7 @@ describe("the point-decision bundle", () => {
       "packages/core/src/op/gate-point.ts",
       "packages/core/src/op/gate-run-locator.ts",
       "packages/core/src/point-decision.ts",
+      "packages/core/src/sha256.ts",
     ]);
     const bytes = result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0);
     expect(bytes).toBeLessThan(24 * 1024);

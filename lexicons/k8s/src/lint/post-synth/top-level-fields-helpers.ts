@@ -5,8 +5,8 @@
  * schemas. Excluded from check auto-discovery by the "helper" filename filter.
  */
 
-import { createRequire } from "module";
-import { moduleSourceUrl } from "@intentius/chant/module-source";
+import { isNodeUnavailable } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
 import type { K8sManifest } from "./k8s-helpers";
 
 interface LexiconEntry {
@@ -24,22 +24,23 @@ let cachedRegistry: Map<string, string[]> | null = null;
  */
 export function getTopLevelFieldsRegistry(): Map<string, string[]> {
   if (cachedRegistry) return cachedRegistry;
-  cachedRegistry = new Map();
+  const registry = new Map<string, string[]>();
   try {
-    // Built lazily: `createRequire` throws where import.meta.url is undefined
-    // (bundled Workers), and there the registry is simply empty.
-    const require = createRequire(moduleSourceUrl(import.meta.url));
-    const lexicon = require("../../generated/lexicon-k8s.json") as Record<string, LexiconEntry>;
+    // Read on first use, so importing this module needs no file.
+    const lexicon = readPackagedJson<Record<string, LexiconEntry>>("k8s/lexicon-k8s.json", import.meta.url, "../../generated/lexicon-k8s.json");
     for (const entry of Object.values(lexicon)) {
       if (entry.kind === "resource" && entry.apiVersion && entry.gvkKind && entry.topLevelFields) {
         const key = `${entry.apiVersion}/${entry.gvkKind}`;
-        if (!cachedRegistry.has(key)) cachedRegistry.set(key, entry.topLevelFields);
+        if (!registry.has(key)) registry.set(key, entry.topLevelFields);
       }
     }
-  } catch {
+  } catch (err) {
+    // In a page with no data the rule is reported as not run.
+    if (isNodeUnavailable(err)) throw err;
     // Lexicon JSON not yet generated: empty registry, the check passes.
   }
-  return cachedRegistry;
+  cachedRegistry = registry;
+  return registry;
 }
 
 /** Test seam: replace the registry (pass `null` to reload from the lexicon JSON). */

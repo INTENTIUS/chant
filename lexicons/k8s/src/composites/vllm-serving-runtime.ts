@@ -13,7 +13,7 @@
  * `vllm serve`.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   ServingRuntime,
   ClusterServingRuntime,

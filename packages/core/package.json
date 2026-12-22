@@ -79,6 +79,24 @@
       "import": "./dist/workspace/factory-rules.js",
       "default": "./dist/workspace/factory-rules.js"
     },
+    "./browser-project": {
+      "@intentius/chant-source": "./src/browser-project/index.ts",
+      "types": "./dist/browser-project/index.d.ts",
+      "import": "./dist/browser-project/index.js",
+      "default": "./dist/browser-project/index.js"
+    },
+    "./audit/browser": {
+      "@intentius/chant-source": "./src/audit/browser.ts",
+      "types": "./dist/audit/browser.d.ts",
+      "import": "./dist/audit/browser.js",
+      "default": "./dist/audit/browser.js"
+    },
+    "./workspace/browser": {
+      "@intentius/chant-source": "./src/workspace/browser.ts",
+      "types": "./dist/workspace/browser.d.ts",
+      "import": "./dist/workspace/browser.js",
+      "default": "./dist/workspace/browser.js"
+    },
     "./workspace/conformance": {
       "@intentius/chant-source": "./src/workspace/conformance/index.ts",
       "types": "./dist/workspace/conformance/index.d.ts",

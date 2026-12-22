@@ -22,6 +22,7 @@ import {
   type RuntimeIndexEntry,
   type RuntimeIndexPropertyEntry,
 } from "@intentius/chant/codegen/generate-runtime-index";
+import { gitlabLintData } from "./lint-data";
 
 export type { GenerateResult };
 
@@ -90,6 +91,7 @@ export function writeGeneratedFiles(result: GenerateResult, baseDir: string): vo
     baseDir,
     files: {
       "lexicon-gitlab.json": result.lexiconJSON,
+      "lint-data.json": gitlabLintData(result.lexiconJSON),
       "index.d.ts": result.typesDTS,
       "index.ts": result.indexTS,
       "runtime.ts": `/**\n * Runtime factory constructors — re-exported from core.\n */\nexport { createResource, createProperty } from "@intentius/chant/runtime";\n`,

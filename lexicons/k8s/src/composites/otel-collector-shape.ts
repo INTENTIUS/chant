@@ -12,14 +12,9 @@
  */
 
 import type { Declarable } from "@intentius/chant/declarable";
-import {
-  buildCollectorConfig,
-  canonicalTypeOf,
-  collectorEndpoints,
-  collectorYaml,
-  COLLECTOR_CONFIG_PATH,
-  type BuiltCollector,
-} from "@intentius/chant-lexicon-otel";
+import { buildCollectorConfig, collectorYaml, type BuiltCollector } from "@intentius/chant-lexicon-otel/collector";
+import { canonicalTypeOf } from "@intentius/chant-lexicon-otel/model";
+import { collectorEndpoints, COLLECTOR_CONFIG_PATH } from "@intentius/chant-lexicon-otel/platform";
 
 /**
  * Annotation keys the collector composites write on their ConfigMap and

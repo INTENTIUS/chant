@@ -10,8 +10,8 @@
  * For a presentable/branded report, see `renderHtml` (report-html.ts).
  */
 
-import type { AuditFinding } from "./core";
-import { lineageLabel, ruleDocUrl, type RuleMeta } from "./catalog";
+import type { AuditFinding } from "./audit-files";
+import { lineageLabel, ruleDocUrl, type RuleMeta } from "./catalog-core";
 import type { ProveOptions } from "./proof";
 import { buildReportModel, type EnrichedFinding, type GuidanceCluster, type QuickWinFile } from "./report-model";
 

@@ -27,7 +27,7 @@ import type {
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import { PROVIDER_TYPE, type BlockBody, type TerraformEntity } from "../../hcl/parse";
+import { PROVIDER_TYPE, type BlockBody, type TerraformEntity } from "../../hcl/portable/parse";
 import { isChildScoped } from "./scope";
 
 /** Everything in a provider body that is not the `alias` slot declaration. */

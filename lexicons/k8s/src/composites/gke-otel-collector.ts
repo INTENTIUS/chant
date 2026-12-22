@@ -9,16 +9,12 @@
  * it is checked the way any declared collector config is.
  */
 
-import { Composite } from "@intentius/chant";
-import {
-  OtlpReceiver,
-  BatchProcessor,
-  ResourceDetectionProcessor,
-  GoogleCloudExporter,
-  Pipeline,
-  buildCollectorConfig,
-  collectorYaml,
-} from "@intentius/chant-lexicon-otel";
+import { Composite } from "@intentius/chant/composite";
+import { OtlpReceiver } from "@intentius/chant-lexicon-otel/components/receivers";
+import { BatchProcessor, ResourceDetectionProcessor } from "@intentius/chant-lexicon-otel/components/processors";
+import { GoogleCloudExporter } from "@intentius/chant-lexicon-otel/components/exporters";
+import { Pipeline } from "@intentius/chant-lexicon-otel/pipeline";
+import { buildCollectorConfig, collectorYaml } from "@intentius/chant-lexicon-otel/collector";
 import { collectorAgentResources, type CollectorAgentResources } from "./otel-collector-agent";
 import { agentClusterRules } from "./otel-collector-rbac";
 import { collectorNodeAccess } from "./otel-collector-node";

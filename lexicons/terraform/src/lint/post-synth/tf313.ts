@@ -16,7 +16,7 @@
  */
 
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { scopeOfKey } from "../../hcl/parse";
+import { scopeOfKey } from "../../hcl/portable/parse";
 import { coverOf, NIC, NIC_ASSOC, NIC_NSG, SUBNET, SUBNET_ASSOC, type SubnetCover } from "../../hand-written/nic-nsg";
 import { nestedBodies } from "./blocks";
 import { resourcesOfType } from "./flat-attributes";

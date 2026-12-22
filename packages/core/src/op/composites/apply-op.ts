@@ -70,11 +70,12 @@
  */
 
 import { Op, phase, activity, gate } from "../builders";
-import { stepOutput } from "../step-output-ref";
+import { stepOutput } from "../step-output";
 import { gateName } from "../gate-name";
 import type { OpResource } from "../resource";
 import type { GateStep, StepDefinition } from "../types";
-import { defaultOutput, hasNativeRollback, type ApplyTarget, type DeleteMode } from "../activities/apply";
+import type { ApplyTarget, DeleteMode } from "../activities/apply";
+import { defaultOutput, hasNativeRollback } from "../activities/apply-target";
 
 export interface ApplyOpConfig {
   /** Op name (kebab-case). */

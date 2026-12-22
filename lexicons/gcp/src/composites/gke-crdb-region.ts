@@ -6,7 +6,7 @@
  * Workload Identity IAM bindings for both ExternalDNS and CockroachDB pods.
  */
 
-import { Composite } from "@intentius/chant";
+import { Composite } from "@intentius/chant/composite";
 import { GkeCluster } from "./gke-cluster";
 import { DNSManagedZone, GCPServiceAccount, IAMPolicyMember } from "../generated";
 

@@ -25,7 +25,7 @@
  * about it.
  */
 
-import { auditRule, type RuleMeta, applyLineage } from "@intentius/chant/audit/catalog";
+import { auditRule, type RuleMeta, applyLineage } from "@intentius/chant/audit/catalog-core";
 import { cedarAuditLineage } from "./audit-lineage";
 
 export const cedarAuditCatalog: Record<string, RuleMeta> = {

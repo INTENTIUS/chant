@@ -5,7 +5,7 @@
  * `./work-lease-run.ts`.
  */
 
-import { isStepOutputRef } from "./step-output-ref";
+import { isStepOutputRef } from "./step-output";
 import { parseDuration } from "./duration";
 import { WORK_ITEM_ID_PATTERN, workItemIdProblem } from "../lifecycle/work-item-id";
 import { WORK_LEASE_STEP_ID, type OpConfig, type PhaseDefinition } from "./types";

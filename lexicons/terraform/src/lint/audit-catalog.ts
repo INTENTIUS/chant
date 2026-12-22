@@ -8,8 +8,8 @@
  * never emitted output, so `yamlBased` is false for all of them. Prior-art
  * lineage lives in ./audit-lineage.ts.
  */
-import type { Authority, RuleMeta } from "@intentius/chant/audit/catalog";
-import { applyLineage } from "@intentius/chant/audit/catalog";
+import type { Authority, RuleMeta } from "@intentius/chant/audit/catalog-core";
+import { applyLineage } from "@intentius/chant/audit/catalog-core";
 import { terraformAuditLineage } from "./audit-lineage";
 
 const HASHICORP_STYLE_VARIABLES: Authority = {

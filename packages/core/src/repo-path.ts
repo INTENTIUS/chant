@@ -19,12 +19,16 @@
  * into `elsewhere`, for a caller that wants a path read only when a remote
  * says the repository is the workspace's own.
  *
- * Reading the remote runs `git`, once per directory.
+ * Reading the remote runs `git`, once per directory. A caller with no Node
+ * hands over the checkout ({@link checkoutIn}) and a file system instead; the
+ * Node built-ins are reached only when a call needs them.
  */
-import { execFileSync } from "node:child_process";
-import { statSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
-import { remoteHost, remoteRepoPath } from "./forge-remote";
+import type * as ChildProcess from "node:child_process";
+import type * as Fs from "node:fs";
+import { nodeBuiltin } from "./node-builtin";
+import { dirname, isAbsolute, join, relative, resolve } from "./posix-path";
+import type { ReadOnlyFs } from "./read-host";
+import { remoteHost, remoteRepoPath } from "./remote-url";
 
 /** The checkout a directory is in. */
 export interface RepoTree {
@@ -37,6 +41,7 @@ export interface RepoTree {
 const trees = new Map<string, RepoTree>();
 
 function git(cwd: string, args: string[]): string | undefined {
+  const { execFileSync } = nodeBuiltin<typeof ChildProcess>("node:child_process");
   try {
     return execFileSync("git", args, { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
   } catch {
@@ -54,6 +59,23 @@ export function repoTreeOf(dir: string): RepoTree {
   if (tree.origin === undefined) delete tree.origin;
   trees.set(abs, tree);
   return tree;
+}
+
+/**
+ * The checkout `dir` is in, read from the `.git` directory `fs` holds, with no
+ * `git` to ask. Undefined when `fs` holds none: a folder a page was handed may
+ * have been read without it, so that does not say there is no checkout. A
+ * remote rewritten by `url.<base>.insteadOf` reads as it is written.
+ */
+export function checkoutIn(fs: ReadOnlyFs, dir: string): RepoTree | undefined {
+  for (let root = resolve(dir); ; root = dirname(root)) {
+    const config = join(root, ".git", "config");
+    if (fs.existsSync(config)) {
+      const origin = /^\[remote "origin"\][^[]*?^\s*url\s*=\s*(\S+)/m.exec(fs.readFileSync(config, "utf-8"))?.[1];
+      return { root, ...(origin ? { origin } : {}) };
+    }
+    if (dirname(root) === root) return undefined;
+  }
 }
 
 /** Whether two repository URLs name the same repository: the same host and path, whatever the scheme, user, case or `.git` suffix. */
@@ -77,6 +99,10 @@ export interface ResolveRepoPathOptions {
   type?: "dir" | "file";
   /** Treat a tree with no `origin` remote as another repository. Default false. */
   requireOrigin?: boolean;
+  /** The checkout `dir` is in, when the caller knows it. Default: `git` is asked. */
+  tree?: RepoTree;
+  /** Where the path is looked for. Default `node:fs`. */
+  fs?: ReadOnlyFs;
 }
 
 /**
@@ -84,17 +110,18 @@ export interface ResolveRepoPathOptions {
  * repository `repoURL`. See the module comment for the three answers.
  */
 export function resolveRepoPath(dir: string, repoURL: string | undefined, path: string, opts: ResolveRepoPathOptions = {}): RepoPathResolution {
-  const tree = repoTreeOf(dir);
+  const tree = opts.tree ?? repoTreeOf(dir);
   if (tree.origin === undefined ? opts.requireOrigin : repoURL !== undefined && repoURL !== "" && !sameRepository(tree.origin, repoURL)) {
     return { status: "elsewhere", path };
   }
   // A path in a repository is relative to its root, with or without a leading slash.
   const full = resolve(tree.root, path.replace(/^\/+/, ""));
   const rel = relative(tree.root, full);
-  if (isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) return { status: "missing", path };
-  const shown = rel === "" ? "." : rel.split(sep).join("/");
+  if (isAbsolute(rel) || rel === ".." || rel.startsWith("../")) return { status: "missing", path };
+  const shown = rel === "" ? "." : rel;
+  const fs = opts.fs ?? nodeBuiltin<typeof Fs>("node:fs");
   try {
-    const stat = statSync(full);
+    const stat = fs.statSync(full);
     const ok = (opts.type ?? "dir") === "dir" ? stat.isDirectory() : stat.isFile();
     return { status: ok ? "found" : "missing", path: shown };
   } catch {

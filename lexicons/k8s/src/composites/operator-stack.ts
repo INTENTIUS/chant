@@ -72,8 +72,8 @@
  * the same type `classifyOpVerbClass` itself takes.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
-import { classifyOpVerbClass } from "@intentius/chant/op";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
+import { classifyOpVerbClass } from "@intentius/chant/op/op-verb-class";
 import type { OpConfig, OpVerbClass } from "@intentius/chant/op";
 import { Namespace, CronJob, ServiceAccount, Role, RoleBinding } from "../generated";
 import type { MemberDefaults } from "./member-defaults";

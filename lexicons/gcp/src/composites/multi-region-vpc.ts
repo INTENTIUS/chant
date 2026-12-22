@@ -6,7 +6,7 @@
  * A single allow-internal firewall rule covers all region CIDRs.
  */
 
-import { Composite } from "@intentius/chant";
+import { Composite } from "@intentius/chant/composite";
 import { VPCNetwork, Subnetwork, Router, RouterNAT, Firewall } from "../generated";
 
 export interface MultiRegionVpcRegion {

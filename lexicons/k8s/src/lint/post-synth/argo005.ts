@@ -24,17 +24,19 @@
  * remote repo legitimately reference paths that don't exist locally. Helm chart
  * sources (`source.chart`) and pathless sources are skipped.
  */
-import { existsSync, statSync } from "fs";
-import { isAbsolute, resolve } from "path";
+import type * as Fs from "node:fs";
+import type { ReadOnlyFs } from "@intentius/chant/read-host";
+import { nodeBuiltin, NodeUnavailableError } from "@intentius/chant/node-builtin";
+import { resolve } from "@intentius/chant/posix-path";
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { resolveRepoPath } from "@intentius/chant/repo-path";
 import { allManifests, manifestsOfKind } from "./argo-helpers";
 import { nameOf } from "./k8s-helpers";
 
-function dirExists(base: string, path: string): boolean {
+function dirExists(fs: Pick<ReadOnlyFs, "existsSync" | "statSync">, base: string, path: string): boolean {
   try {
-    const full = isAbsolute(path) ? path : resolve(base, path);
-    return existsSync(full) && statSync(full).isDirectory();
+    const full = resolve(base, path);
+    return fs.existsSync(full) && fs.statSync(full).isDirectory();
   } catch {
     return false;
   }
@@ -63,11 +65,13 @@ export const argo005: PostSynthCheck = {
       if (ctx.audit) {
         // No tree on disk (a remote fetch): nothing to resolve against.
         if (ctx.audit.root === undefined) continue;
+        // A folder read without git: its path in the checkout and its remote are unknown.
+        if (ctx.fs && !ctx.audit.tree) throw new NodeUnavailableError("the checkout this folder is in, with its origin remote");
         const repoURL = typeof source.repoURL === "string" ? source.repoURL : undefined;
-        const found = resolveRepoPath(ctx.audit.root, repoURL, path);
+        const found = resolveRepoPath(ctx.audit.root, repoURL, path, { fs: ctx.fs, tree: ctx.audit.tree });
         if (found.status !== "missing") continue;
         where = found.path === path ? "in the audited repository" : `in the audited repository (looked for "${found.path}" from its root)`;
-      } else if (dirExists(ctx.projectDir ?? process.cwd(), path)) {
+      } else if (dirExists(ctx.fs ?? nodeBuiltin<typeof Fs>("node:fs"), ctx.projectDir ?? process.cwd(), path)) {
         continue;
       }
 

@@ -7,11 +7,13 @@
 
 import { readFileSync } from "node:fs";
 import type { Keyed } from "../../core/diff";
-import { previouslyIn } from "../../core/normalize";
 import type { LivePgObject } from "../live/catalog";
 import { liveProps } from "./deep";
 import { canonicalPgObject, type CanonicalPgObject } from "./normalize";
+import { renameHints } from "./rename-hints";
 import { identValue } from "../parser";
+
+export { renameHints } from "./rename-hints";
 
 /** A canonical object with what the diff needs besides: rename hints, how an index is created, a view's outputs. */
 export interface PgDiffObject extends CanonicalPgObject {
@@ -33,22 +35,6 @@ export interface PgDiffObject extends CanonicalPgObject {
 }
 
 export type PgSchemaObject = Keyed<PgDiffObject>;
-
-/** The rename hints in a statement: the object's (a comment before the CREATE) and each column's (a comment on its line). */
-export function renameHints(ddl: string): { previously?: string; columns: Record<string, string> } {
-  const lines = ddl.split("\n");
-  const createAt = lines.findIndex((l) => /\bCREATE\b/i.test(l.replace(/--.*$/, "")));
-  const before = lines.slice(0, Math.max(createAt, 0)).map((l) => l.trim()).filter((l) => l.startsWith("--"));
-  const columns: Record<string, string> = {};
-  for (const line of lines.slice(createAt + 1)) {
-    const m = /^\s*("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)\b.*?(--.*)$/.exec(line);
-    if (!m) continue;
-    const prev = previouslyIn([m[2]!]);
-    if (prev) columns[identValue(m[1]!)] = identValue(prev);
-  }
-  const prev = previouslyIn(before);
-  return { ...(prev ? { previously: prev } : {}), columns };
-}
 
 /** One object, from its type and statements, in the diff's form. */
 export function diffObject(type: string, ddl: string, defaultSchema: string): PgDiffObject {

@@ -5,7 +5,7 @@
  * soft delete, purge protection, and RBAC-ready access policies.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { KeyVault } from "../generated";
 
 export interface KeyVaultSecureProps {

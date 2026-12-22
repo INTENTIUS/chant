@@ -13,7 +13,7 @@
  * `k8s_leader_elector` extension.
  */
 
-import { mergeDefaults } from "@intentius/chant";
+import { mergeDefaults } from "@intentius/chant/composite";
 import type { CollectorConfig } from "@intentius/chant-lexicon-otel";
 import { canonicalTypeOf, type ComponentKind } from "@intentius/chant-lexicon-otel/model";
 import { Role, RoleBinding } from "../generated";

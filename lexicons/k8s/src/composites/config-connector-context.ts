@@ -5,7 +5,7 @@
  * Config Connector to manage GCP resources in a specific namespace.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Deployment } from "../generated";
 
 export interface ConfigConnectorContextProps {

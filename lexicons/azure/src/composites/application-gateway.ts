@@ -5,7 +5,7 @@
  * and TLS 1.2 policy.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   PublicIPAddress,
   ApplicationGateway as ApplicationGatewayResource,

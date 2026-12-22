@@ -62,7 +62,7 @@ import {
   TERRAGRUNT_GENERATE_TYPE,
   TERRAGRUNT_REMOTE_STATE_TYPE,
   type BlockBody,
-} from "../../hcl/parse";
+} from "../../hcl/portable/parse";
 import { isRootScoped } from "./scope";
 import { resolveRecordStore, type ResolvedRecordStore } from "./record-store";
 
@@ -173,7 +173,8 @@ function message(root: string, store: ResolvedRecordStore): string {
 }
 
 /**
- * TF046 against an explicit environment. `tf046.check` passes `process.env`;
+ * TF046 against an explicit environment. `tf046.check` passes `process.env`,
+ * and an empty one in a page, which is not a CI run;
  * tests pass their own.
  */
 export function checkLocalRecordStore(ctx: PostSynthContext, env: Env): PostSynthDiagnostic[] {
@@ -199,6 +200,6 @@ export const tf046: PostSynthCheck = {
   description: "Live root resolves to the local record store in a CI run",
 
   check(ctx: PostSynthContext): PostSynthDiagnostic[] {
-    return checkLocalRecordStore(ctx, process.env);
+    return checkLocalRecordStore(ctx, globalThis.process?.env ?? {});
   },
 };

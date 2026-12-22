@@ -38,10 +38,10 @@
  * tools take it from a driver or URL the directory does not hold.
  */
 
-import { createHash } from "node:crypto";
+import { sha256Hex } from "../sha256";
 import type { KindLinkRead, KindReadGap, KindReadMigration, KindReaderInput } from "./kind-link-readers";
 import type { FieldValue } from "./kinds";
-import { joinPath, type WorkspaceTree } from "./tree";
+import { joinPath, type WorkspaceTree } from "./tree-path";
 
 /** The dialects a migration directory's `dialect` field names. */
 export const MIGRATION_DIALECTS = ["postgres", "clickhouse"] as const;
@@ -210,14 +210,7 @@ export interface ReplaySnapshot {
 
 /** A digest of the migration files in order, so a snapshot can tell the files changed. `extra` are files beside them that change what runs, such as Flyway's configuration. */
 export function migrationDigest(read: (file: string) => string, files: readonly string[]): string {
-  const h = createHash("sha256");
-  for (const f of files) {
-    h.update(f);
-    h.update("\0");
-    h.update(read(f));
-    h.update("\0");
-  }
-  return `sha256:${h.digest("hex")}`;
+  return `sha256:${sha256Hex(files.map((f) => `${f}\0${read(f)}\0`).join(""))}`;
 }
 
 /** The files a replay of `migrations` depends on, in order. */

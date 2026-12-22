@@ -6,19 +6,14 @@ import type { Declarable } from "@intentius/chant/declarable";
 import { createSkillsLoader } from "@intentius/chant/lexicon-plugin-helpers";
 import { terraformSerializer } from "./serializer";
 import { rules } from "./lint/rules";
-import { postSynthChecks } from "./lint/post-synth";
-import { checkovChecks } from "./checkov/checks";
-import { withCallersChain } from "./lint/post-synth/scope";
-import { terraformAuditCatalog } from "./lint/audit-catalog";
-import { ruleSetIds, terraformRuleSetCatalog } from "./lint/rule-sets";
+import { looksLikeTerraform, terraformChecks, terraformFullCatalog, terraformLintPresets } from "./lint/lexicon-checks";
 import { completions } from "./lsp/completions";
 import { hover } from "./lsp/hover";
 import { ownRoots, terraformConfigSchema, type TerraformConfig } from "./config";
 import { renderTerraformRoots } from "./hcl/roots";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { auditRootName, LOCK_FILENAME, parseTerraformRootContent, RESOURCE_TYPE } from "./hcl/parse";
-import { descendModules } from "./hcl/descend";
+import { nodeHost } from "./hcl/node-host";
+import { auditTerraformEntities } from "./hcl/portable/audit";
+import { RESOURCE_TYPE } from "./hcl/parse";
 import { TERRAFORM_STATE_OWNERSHIP_KEYS } from "./state-ownership";
 import { terraformCommands } from "./commands";
 import { terraformCapabilityPack } from "./capabilities/adapter";
@@ -32,43 +27,6 @@ const loadSkills = createSkillsLoader(import.meta.url, [
       "Read an existing Terraform root module into chant's build and audit, and drive it with the init/plan/apply Ops",
   },
 ]);
-
-/**
- * The only top-level names Terraform's JSON syntax admits
- * (developer.hashicorp.com/terraform/language/syntax/json). Used as a
- * whole-document test in `detectTemplate`: a `.tf.json` file has these keys
- * and nothing else.
- */
-const TF_JSON_BLOCK_TYPES = new Set([
-  "terraform",
-  "provider",
-  "variable",
-  "output",
-  "locals",
-  "module",
-  "resource",
-  "data",
-  "moved",
-  "import",
-  "check",
-  "removed",
-]);
-
-/**
- * Whether raw text is HCL a Terraform root or module is written in. One
- * top-level block header is enough, and every one of these headers is
- * Terraform's own: `terraform {`, and the labelled `resource`/`data`
- * (two labels), `provider`/`module`/`variable`/`output` (one label). `locals`
- * is left out on purpose, since it is the one block a non-Terraform HCL
- * dialect is also likely to carry.
- */
-function looksLikeHcl(text: string): boolean {
-  return (
-    /^[ \t]*terraform[ \t]*\{/m.test(text) ||
-    /^[ \t]*(resource|data)[ \t]+"[^"]+"[ \t]+"[^"]+"[ \t]*\{/m.test(text) ||
-    /^[ \t]*(provider|module|variable|output)[ \t]+"[^"]+"[ \t]*\{/m.test(text)
-  );
-}
 
 /**
  * terraform lexicon plugin.
@@ -280,7 +238,7 @@ export const terraformPlugin: LexiconPlugin = {
    * the converted Checkov rules (`./checkov/checks.ts`), join it.
    */
   postSynthChecks() {
-    return withCallersChain([...postSynthChecks, ...checkovChecks]);
+    return terraformChecks();
   },
 
   /**
@@ -288,7 +246,7 @@ export const terraformPlugin: LexiconPlugin = {
    * from their rule descriptions (`./lint/rule-sets.ts`, #5679).
    */
   auditCatalog() {
-    return { ...terraformAuditCatalog, ...terraformRuleSetCatalog };
+    return terraformFullCatalog();
   },
 
   /**
@@ -301,14 +259,7 @@ export const terraformPlugin: LexiconPlugin = {
    * its catalog entry ships, with no second list to fall out of sync.
    */
   lintPresets() {
-    const ids = Object.keys(terraformAuditCatalog);
-    const recommended = ids.filter((id) => terraformAuditCatalog[id].tier === "merge-worthy");
-    // The rule sets (#5679): `aws`, `azure`, `gcp` and `checkov` are each
-    // `recommended` plus the set, and `"aws+gcp"` joins presets. The sets'
-    // rules are not in `terraformAuditCatalog`, so `recommended` and `all` do
-    // not change when a set grows.
-    const sets = Object.fromEntries(Object.entries(ruleSetIds()).map(([set, members]) => [set, [...recommended, ...members]]));
-    return { recommended, all: ids, ...sets };
+    return terraformLintPresets();
   },
 
   /**
@@ -349,33 +300,7 @@ export const terraformPlugin: LexiconPlugin = {
    * and reports the directories it could not read (#5083).
    */
   async auditEntities(content: string, input?: AuditEntitiesInput): Promise<Map<string, Declarable>> {
-    try {
-      const root = auditRootName(input?.path);
-      // A local audit knows the root's directory, so it can say whether the
-      // lock file is beside the `.tf` files (TF040); a fetched one cannot.
-      const lockFile = input?.dir !== undefined ? existsSync(join(input.dir, LOCK_FILENAME)) : undefined;
-      // An audit has no `terraform.binary` to follow (chant#4457). A root
-      // that carries a `.tofu` file is written for OpenTofu, so it is read
-      // as a tofu root; any other is read as terraform, the config default.
-      const binary = /^# file: .*\.tofu(\.json)?\s*$/m.test(content) ? "tofu" : undefined;
-      const modeOptions = {
-        ...(binary !== undefined ? { binary } : {}),
-        ...(lockFile !== undefined ? { lockFile } : {}),
-      };
-      const entities = await parseTerraformRootContent(content, root, undefined, Object.keys(modeOptions).length > 0 ? modeOptions : undefined);
-      if (input?.dir === undefined) return entities;
-      const { entities: children } = await descendModules(entities, {
-        dir: input.dir,
-        root,
-        projectRoot: input.baseDir ?? input.dir,
-        ...(binary !== undefined ? { modeOptions: { binary } } : {}),
-      });
-      for (const [key, entity] of children) entities.set(key, entity);
-      return entities;
-    } catch (err) {
-      if (typeof (err as { parserPackage?: unknown } | null)?.parserPackage === "string") throw err;
-      return new Map();
-    }
+    return auditTerraformEntities(nodeHost, content, input);
   },
 
   /**
@@ -405,7 +330,7 @@ export const terraformPlugin: LexiconPlugin = {
    * matters for HCL. Anything else reads as false.
    *
    * The object form is exact rather than heuristic: Terraform's JSON syntax
-   * admits only the top-level names in {@link TF_JSON_BLOCK_TYPES}, so a
+   * admits only the top-level names in `TF_JSON_BLOCK_TYPES`, so a
    * document is `.tf.json` when every key is one of them and at least one is
    * present. That refuses a Kubernetes manifest, a CloudFormation template and
    * a Compose file without having to name any of them.
@@ -417,10 +342,7 @@ export const terraformPlugin: LexiconPlugin = {
    * one file at a time.
    */
   detectTemplate(data: unknown) {
-    if (typeof data === "string") return looksLikeHcl(data);
-    if (typeof data !== "object" || data === null || Array.isArray(data)) return false;
-    const keys = Object.keys(data as Record<string, unknown>);
-    return keys.length > 0 && keys.every((k) => TF_JSON_BLOCK_TYPES.has(k));
+    return looksLikeTerraform(data);
   },
 
   completionProvider(ctx: CompletionContext) {

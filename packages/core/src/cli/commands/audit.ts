@@ -6,18 +6,18 @@
  */
 
 import { LintConfigShapeError } from "../../lint/config-shape";
-import { existsSync, readFileSync, statSync, writeFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
-import { auditFiles, describeSkip, type AuditSkip, type AuditInput, type AuditFinding, type ChecksProvider, type SuppressionStats } from "../../audit/core";
-import { AUDIT_LEXICONS, classifyFiles, loadAuditPlugins, unclaimedFiles, walkCandidates, type CandidateWalk, type DetectPlugin, type RepoFile, type UnclaimedFile } from "../../audit/discover";
-import { unknownPresetMessage, unknownPresetNames } from "../../lint/config";
+import { auditFiles, describeSkip, type AuditSkip, type AuditFinding, type ChecksProvider, type SuppressionStats } from "../../audit/core";
+import { AUDIT_LEXICONS, loadAuditPlugins, walkCandidates, type DetectPlugin, type RepoFile, type UnclaimedFile } from "../../audit/discover";
 import { RULE_CATALOG, resolveAuditCatalog, type RuleMeta } from "../../audit/catalog";
 import { findingIdentities, IDENTITY_FINGERPRINT_KEY } from "../../audit/identity";
-import { applyRulePreset, presetSummary, type RulePreset } from "../../audit/pull-request-preset";
-import { scanForSecrets, parseSecretsConfig, type SecretsScanOptions } from "../../audit/secrets";
-import { auditWranglerConfigs } from "../../audit/wrangler";
-import { auditNginxConfigs } from "../../audit/nginx";
-import { auditTerraformState } from "../../audit/terraform-state";
+import { presetSummary, type RulePreset } from "../../audit/pull-request-preset";
+import { parseSecretsConfig, type SecretsScanOptions } from "../../audit/secrets";
+import {
+  coverageNotes, enabledRulesOf, enabledSetsOf, isMergeWorthy, resolveSecretsOptions, scanFiles, selectFindings,
+  unknownPresetsOf, walkTruncation, type AuditTruncation,
+} from "../../audit/run";
 import { workspaceMemberDirs } from "../../discovery/walk";
 import { renderMarkdown } from "../../audit/report";
 import { renderHtml, type ReportTheme } from "../../audit/report-html";
@@ -32,6 +32,8 @@ import { readConfigFieldsStatically, readLexiconDeclarationsStatically, unknownP
 import { findProjectConfigPastFragments } from "../../config";
 import { CHANT_EXIT } from "../../exit-codes";
 import { EXCLUDE_FLAG, exclusionNote, parseExcludeGlobs, type AuditExclusion } from "../../audit/exclude";
+
+export { coverageNotes, MAX_FILES_FLAG, walkTruncation, type AuditTruncation } from "../../audit/run";
 
 export type AuditFormat = "stylish" | "json" | "sarif" | "markdown" | "html";
 export type AuditTier = "merge-worthy" | "all";
@@ -174,20 +176,19 @@ function missingLexiconRemedy(names: readonly string[], paths: ReadonlyMap<strin
  * A config that cannot be read statically enables nothing.
  */
 export function readEnabledRules(path: string): Set<string> {
-  const enabled = new Set<string>();
+  return enabledRulesOf(readLintSection(path));
+}
+
+/** The `lint` section of the config `path` belongs to, read without running it. Undefined when there is none or it can't be read so. */
+function readLintSection(path: string): unknown {
   try {
     const read = readConfigFieldsStatically(findProjectConfigPastFragments(path).dir, ["lint"]);
-    const rules = read.status === "read" ? (read.fields.lint as { rules?: unknown } | undefined)?.rules : undefined;
-    if (typeof rules !== "object" || rules === null) return enabled;
-    for (const [id, value] of Object.entries(rules)) {
-      const severity = Array.isArray(value) ? value[0] : value;
-      if (severity !== "off") enabled.add(id);
-    }
+    return read.status === "read" ? read.fields.lint : undefined;
   } catch (err) {
     if (err instanceof LintConfigShapeError) throw err;
     // an unreadable config enables nothing
+    return undefined;
   }
-  return enabled;
 }
 
 /**
@@ -198,19 +199,7 @@ export function readEnabledRules(path: string): Set<string> {
  * read statically turns nothing on.
  */
 export function readEnabledSets(path: string): Map<string, Set<string>> {
-  const enabled = new Map<string, Set<string>>();
-  try {
-    const read = readConfigFieldsStatically(findProjectConfigPastFragments(path).dir, ["lint"]);
-    const presets = read.status === "read" ? (read.fields.lint as { presets?: unknown } | undefined)?.presets : undefined;
-    if (typeof presets !== "object" || presets === null) return enabled;
-    for (const [lexicon, value] of Object.entries(presets)) {
-      if (typeof value === "string") enabled.set(lexicon, new Set(value.split("+").map((n) => n.trim()).filter((n) => n !== "")));
-    }
-  } catch (err) {
-    if (err instanceof LintConfigShapeError) throw err;
-    // an unreadable config turns nothing on
-  }
-  return enabled;
+  return enabledSetsOf(readLintSection(path));
 }
 
 /**
@@ -220,27 +209,7 @@ export function readEnabledSets(path: string): Map<string, Set<string>> {
  * not checked.
  */
 export function unknownConfiguredPresets(path: string, plugins: readonly DetectPlugin[]): string | undefined {
-  for (const [lexicon, names] of readConfiguredPresetNames(path)) {
-    const presets = plugins.find((p) => p.name === lexicon)?.lintPresets?.();
-    if (!presets) continue;
-    const bad = unknownPresetNames(presets, names);
-    if (bad.length > 0) return unknownPresetMessage(presets, bad, lexicon);
-  }
-  return undefined;
-}
-
-function readConfiguredPresetNames(path: string): Map<string, string> {
-  const out = new Map<string, string>();
-  try {
-    const read = readConfigFieldsStatically(findProjectConfigPastFragments(path).dir, ["lint"]);
-    const presets = read.status === "read" ? (read.fields.lint as { presets?: unknown } | undefined)?.presets : undefined;
-    if (typeof presets !== "object" || presets === null) return out;
-    for (const [lexicon, value] of Object.entries(presets)) if (typeof value === "string") out.set(lexicon, value);
-  } catch (err) {
-    if (err instanceof LintConfigShapeError) throw err;
-    // an unreadable config names nothing
-  }
-  return out;
+  return unknownPresetsOf(readLintSection(path), plugins);
 }
 
 /**
@@ -366,10 +335,6 @@ function githubToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env.GITHUB_TOKEN ?? env.CHANT_AUDIT_GITHUB_TOKEN;
 }
 
-function isMergeWorthy(f: AuditFinding, catalog: Record<string, RuleMeta> = RULE_CATALOG): boolean {
-  return catalog[f.checkId]?.tier === "merge-worthy";
-}
-
 function exitCodeFor(findings: AuditFinding[], failOn: AuditFailOn | undefined, catalog: Record<string, RuleMeta> = RULE_CATALOG, preset?: RulePreset): number {
   // A preset run with no --fail-on fails on its merge-blocking findings (#5118).
   if (failOn === undefined) return preset && findings.some((f) => f.gate === "merge-blocking") ? 1 : 0;
@@ -394,27 +359,6 @@ function readLocalSecretsConfig(root: string): SecretsScanOptions {
   } catch {
     return {};
   }
-}
-
-/** Merge the local `.chant-audit.json` config under any explicitly-passed options (options win). */
-function resolveSecretsOptions(fileConfig: SecretsScanOptions, explicit?: SecretsScanOptions): SecretsScanOptions {
-  return {
-    entropyThreshold: explicit?.entropyThreshold ?? fileConfig.entropyThreshold,
-    entropyMinLength: explicit?.entropyMinLength ?? fileConfig.entropyMinLength,
-    allow: [...(fileConfig.allow ?? []), ...(explicit?.allow ?? [])],
-  };
-}
-
-/** Coverage caveats about what the audit could and couldn't see. */
-export function coverageNotes(inputs: AuditInput[]): string[] {
-  const notes: string[] = [];
-  const withIncludes = inputs.filter((i) => i.lexicon === "gitlab" && /^include:/m.test(i.content)).length;
-  if (withIncludes > 0) {
-    notes.push(
-      `${withIncludes} GitLab pipeline${withIncludes === 1 ? " uses" : "s use"} \`include:\` — included files are not fetched, so findings cover the root file only.`,
-    );
-  }
-  return notes;
 }
 
 function renderStylish(findings: AuditFinding[], scanned: string[], notes: string[], catalog: Record<string, RuleMeta> = RULE_CATALOG, preset?: RulePreset): string {
@@ -548,20 +492,6 @@ async function buildSnapshot(options: AuditCommandOptions, files: string[], isUr
   };
 }
 
-/** The flag that raises the local walk's file limit, named wherever a truncated scan is reported. */
-export const MAX_FILES_FLAG = "--max-files";
-
-/** How a report states that the local walk stopped at its limit (#2528). JSON carries it as `truncated`. */
-export interface AuditTruncation {
-  limit: number;
-  flag: typeof MAX_FILES_FLAG;
-}
-
-/** The truncation a walk reports, or undefined for a whole scan. */
-export function walkTruncation(walk: CandidateWalk): AuditTruncation | undefined {
-  return walk.truncated ? { limit: walk.maxFiles, flag: MAX_FILES_FLAG } : undefined;
-}
-
 /** The text-report note for a truncated scan. */
 export function truncationNote(t: AuditTruncation, target: string): string {
   return (
@@ -635,46 +565,25 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
   if (excluded && format === "sarif") warnings.push({ message: exclusionNote(excluded) });
   if (pathLexicons.notice !== undefined) warnings.push({ message: pathLexicons.notice });
   const withWarnings = warnings.length > 0 ? { warnings } : {};
-    // A local target hands its directory to the classifier, so an input whose
-  // path names a directory carries the directory itself (#2217): terraform's
-  // parse-to-graph follows a root module's local `module` calls from there. A
-  // URL target has no local tree, and never fetches `.tf` in the first place.
-  const inputs = classifyFiles(candidates, plugins, isUrl ? {} : { baseDir: options.path });
-  const unclaimed = unclaimedFiles(candidates, inputs, plugins);
+  // `.chant-audit.json` at a local target's root supplies the secrets scan's
+  // entropy threshold and allowlist; a URL target has no local config to read.
+  const { inputs, unclaimed, findings: fileFindings } = scanFiles(candidates, plugins, {
+    ...(isUrl ? {} : { baseDir: options.path }),
+    secrets: resolveSecretsOptions(isUrl ? {} : readLocalSecretsConfig(options.path), options.secretsScan),
+  });
   const scanned = inputs.map((i) => i.path);
-
-  // Secrets detection (#443) is independent of lexicon: it scans every
-  // candidate file's raw text, not just the ones a lexicon claimed, and runs
-  // even when no lexicon is installed at all. `.chant-audit.json` at a local
-  // target's root supplies the entropy threshold / allowlist; a URL target
-  // has no local config file to read.
-  const secretsConfig = isUrl ? {} : readLocalSecretsConfig(options.path);
-  const secretsFindings = scanForSecrets(candidates, resolveSecretsOptions(secretsConfig, options.secretsScan));
-  // Wrangler config audit (#446) is likewise lexicon-independent: it scans
-  // every candidate file for `wrangler.toml` by its own detector, not through
-  // `classifyFiles`/an installed lexicon package (no such package exists —
-  // this format ships only a detector and checks, per the issue's scope).
-  const wranglerFindings = auditWranglerConfigs(candidates);
-  // nginx config audit (#1979) — same lexicon-independent shape as wrangler:
-  // its own path detector plus a parsed-content marker check (a `.conf` in a
-  // shared directory name like conf.d/ only counts once it parses as nginx).
-  const nginxFindings = auditNginxConfigs(candidates);
-  // TF023 (#2110) — committed Terraform state. Lexicon-independent for the
-  // same reason the three above are: it reads the discovered paths, not a
-  // parsed root module, so it fires with or without the terraform lexicon.
-  const terraformStateFindings = auditTerraformState(candidates);
 
   if (plugins.length === 0) {
     const output =
       format === "json"
         ? renderNoLexiconsJson(options.path, unclaimed, pathLexicons.paths, truncated, excluded)
         : renderNoLexicons(options.path, unclaimed, pathLexicons.paths, truncated, excluded);
-    return { success: true, status: "no-lexicons", output, findings: [...secretsFindings, ...wranglerFindings, ...nginxFindings, ...terraformStateFindings], scanned: [], unclaimed, exitCode: NO_LEXICONS_EXIT_CODE, stream: format === "json" ? "stdout" : "stderr", ...withWarnings };
+    return { success: true, status: "no-lexicons", output, findings: fileFindings, scanned: [], unclaimed, exitCode: NO_LEXICONS_EXIT_CODE, stream: format === "json" ? "stdout" : "stderr", ...withWarnings };
   }
 
   const missingLexiconNote = missingLexiconHint(unclaimed, pathLexicons.paths);
 
-  if (inputs.length === 0 && secretsFindings.length === 0 && wranglerFindings.length === 0 && nginxFindings.length === 0 && terraformStateFindings.length === 0) {
+  if (inputs.length === 0 && fileFindings.length === 0) {
     let output = `No auditable files found under ${options.path}.${missingLexiconNote ? ` ${missingLexiconNote}` : ""}`;
     if (truncated) output += `\n\nNote: ${truncationNote(truncated, options.path)}`;
     if (excluded) output += `\n\nNote: ${exclusionNote(excluded)}`;
@@ -706,7 +615,7 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
       return { success: false, output: "", findings: [], scanned, exitCode: 1, error: msg };
     }
   }
-  findings = [...findings, ...secretsFindings, ...wranglerFindings, ...nginxFindings, ...terraformStateFindings];
+  findings = [...findings, ...fileFindings];
   // Resolve the audit catalog once, aggregating the audited lexicons' own
   // metadata over core's static catalog (#687). The lexicons are already loaded
   // by `auditFiles` above, so this is cheap. Core's static catalog (always
@@ -714,16 +623,12 @@ export async function auditCommand(options: AuditCommandOptions): Promise<AuditC
   // `inputs` claimed nothing.
   const catalog = await resolveAuditCatalog([...new Set(inputs.map((i) => i.lexicon))]);
 
-  if (tier === "merge-worthy") findings = findings.filter((f) => isMergeWorthy(f, catalog));
   const notes = coverageNotes(inputs);
-  // #5118: the preset places every finding of the run, then the baseline drops
-  // the ones the base already had. Identities are computed before anything is
-  // left out, so they match a whole run's.
-  if (options.preset) {
-    const placed = applyRulePreset(options.preset, findings, options.baseline);
-    findings = [...placed.mergeBlocking, ...placed.reportOnly];
-    for (const n of placed.notices) notes.push(`Tool notice ${n.checkId} in ${n.file}: ${n.message}`);
-    notes.push(presetSummary(options.preset, placed, options.baseline !== undefined));
+  const selected = selectFindings(findings, { tier, preset: options.preset, baseline: options.baseline, catalog });
+  findings = selected.findings;
+  if (options.preset && selected.placed) {
+    for (const n of selected.placed.notices) notes.push(`Tool notice ${n.checkId} in ${n.file}: ${n.message}`);
+    notes.push(presetSummary(options.preset, selected.placed, options.baseline !== undefined));
   }
   if (excluded) notes.unshift(exclusionNote(excluded));
   if (truncated) notes.unshift(truncationNote(truncated, options.path));

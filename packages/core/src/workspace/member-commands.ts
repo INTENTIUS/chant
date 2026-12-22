@@ -42,43 +42,14 @@ import { fileURLToPath } from "node:url";
 import { formatError } from "../cli/format";
 import type { CommandContext, ParsedArgs } from "../cli/registry";
 import { findWorkspaceRoot } from "../project-root";
-import type { ComposedMember, MemberReason } from "./compose-graph";
 import { mergeAudit, mergeSarif, type MemberOutput } from "./compose-reports";
-import { readDeclaration, resolveGroups, rootExclusions, WorkspaceReadError, type Declaration } from "./declaration";
-import { builtinKindRegistry, type KindGraph, type KindRegistry } from "./kinds";
-import { memberReason } from "./ls";
+import { readDeclaration, WorkspaceReadError, type Declaration } from "./declaration";
+import type { KindRegistry } from "./kinds";
 import { MEMBER_RUN_PROTOCOL, PROTOCOL_PREFIX, type MemberRunLine, type MemberRunRequest } from "./member-run";
 import { workingTree, type WorkspaceTree } from "./tree";
+import { planEntries, type RunUnit, type SkippedEntry, type WorkspaceVerb } from "./member-plan";
 
-export type WorkspaceVerb = "build" | "lint" | "audit" | "graph";
-
-/** One project a workspace command runs: a member, or one match of an example group. */
-export interface RunUnit {
-  /** The member's name, or `<group>:<dir>` for a group match. */
-  id: string;
-  /** The member or group name. */
-  member: string;
-  kind: string;
-  group: boolean;
-  /** Relative to the workspace root, `"."` for the root member. */
-  dir: string;
-  abs: string;
-  /** Directories (relative to `dir`) left out of discovery; set for member `.`. */
-  exclude: string[];
-  /**
-   * Set for a member read through its kind's `graph` block (#2874). `abs` is
-   * the member's directory until `kind-readers.ts` writes the reader project
-   * and points `abs` at it.
-   */
-  reader?: KindGraph & { packageDir: string };
-}
-
-export interface SkippedEntry {
-  name: string;
-  dir: string | null;
-  kind: string;
-  reason: MemberReason;
-}
+export { type WorkspaceVerb, type RunUnit, type SkippedEntry, memberStatus } from "./member-plan";
 
 /** How a toolchain was found. */
 export type ToolchainSource = "member" | "root" | "reader";
@@ -170,100 +141,12 @@ export interface PlanOptions {
 export function planMembers(verb: WorkspaceVerb, root: string, options: PlanOptions = {}): MemberPlan {
   const tree = options.tree ?? workingTree(root);
   const declaration: Declaration = readDeclaration(tree);
-  const resolvedGroups = resolveGroups(declaration, tree);
-  const kinds = options.kinds ?? builtinKindRegistry();
-
-  const only = options.only?.length ? new Set(options.only) : undefined;
-  if (only) {
-    const known = new Set(declaration.entries.map((e) => e.name));
-    const unknown = [...only].filter((n) => !known.has(n));
-    if (unknown.length > 0) {
-      throw new WorkspaceReadError(
-        "declaration-invalid",
-        `--member names ${unknown.join(", ")}, which the declaration does not declare; it declares ${[...known].join(", ")}`,
-      );
-    }
-  }
-
-  const units: RunUnit[] = [];
-  const skipped: SkippedEntry[] = [];
-  const unreadable: SkippedEntry[] = [];
-  const groupsRun = verb === "build" || verb === "lint";
-
-  for (const entry of declaration.entries) {
-    if (only && !only.has(entry.name)) continue;
-    if (entry.type === "group") {
-      const g = resolvedGroups.find((r) => r.group === entry)!;
-      if (!groupsRun) {
-        skipped.push({
-          name: entry.name,
-          dir: null,
-          kind: entry.kind,
-          reason: { code: "kind-not-run", message: `example groups are built and linted only; chant workspace ${verb} leaves them out` },
-        });
-        continue;
-      }
-      for (const dir of g.matches) {
-        units.push({ id: `${entry.name}:${dir}`, member: entry.name, kind: entry.kind, group: true, dir, abs: join(root, dir), exclude: [] });
-      }
-      continue;
-    }
-    const byKind = verb === "graph" && entry.kind !== "chant" ? kinds.forMember(entry) : undefined;
-    if (byKind?.graph && byKind.packageDir) {
-      const reason = memberReason(entry, tree, kinds);
-      if (reason) {
-        unreadable.push({ name: entry.name, dir: entry.dir, kind: entry.kind, reason });
-        continue;
-      }
-      units.push({
-        id: entry.name,
-        member: entry.name,
-        kind: entry.kind,
-        group: false,
-        dir: entry.dir,
-        abs: entry.dir === "." ? root : join(root, entry.dir),
-        exclude: [],
-        reader: { ...byKind.graph, packageDir: byKind.packageDir },
-      });
-      continue;
-    }
-    // A kind no built-in or pinned package supplies is unknown, not a kind
-    // the read leaves out (#4380): a terraform member whose pinned lexicon is
-    // missing or at another version said kind-not-run before, as if the graph
-    // never read its kind. Say why, the pin's problem included.
-    if (verb === "graph" && !kinds.forMember(entry)) {
-      const reason = memberReason(entry, tree, kinds) ?? { code: "unknown-kind", message: `no built-in kind or pinned package supplies kind ${entry.kind}` };
-      const problems = reason.code === "unknown-kind" ? (options.kindProblems ?? []) : [];
-      unreadable.push({ name: entry.name, dir: entry.dir, kind: entry.kind, reason: problems.length ? { ...reason, message: `${reason.message}; ${problems.join("; ")}` } : reason });
-      continue;
-    }
-    if (entry.kind !== "chant") {
-      const why =
-        entry.kind === "workspace"
-          ? "a nested workspace runs its own chant workspace commands"
-          : entry.kind === "repo"
-            ? "a repo member is another repository's workspace, which runs its own chant workspace commands; chant workspace graph reads it at its pinned revision"
-          : entry.kind === "design"
-            ? "a design member is data: chant reads its files for record pins and builds nothing"
-            : `chant workspace ${verb} runs members of kind chant, and this one is kind ${entry.kind}`;
-      skipped.push({ name: entry.name, dir: entry.dir, kind: entry.kind, reason: { code: "kind-not-run", message: why } });
-      continue;
-    }
-    const reason = memberReason(entry, tree, kinds);
-    if (reason) {
-      unreadable.push({ name: entry.name, dir: entry.dir, kind: entry.kind, reason });
-      continue;
-    }
-    units.push({
-      id: entry.name,
-      member: entry.name,
-      kind: entry.kind,
-      group: false,
-      dir: entry.dir,
-      abs: entry.dir === "." ? root : join(root, entry.dir),
-      exclude: entry.dir === "." ? rootExclusions(declaration, resolvedGroups).map((e) => e.dir) : [],
-    });
-  }
+  const { units, skipped, unreadable } = planEntries(verb, declaration, tree, {
+    only: options.only,
+    kinds: options.kinds,
+    kindProblems: options.kindProblems,
+    abs: (dir) => (dir === "." ? root : join(root, dir)),
+  });
 
   const reader = options.reader ?? readerToolchain();
   const byIdentity = new Map<string, ToolchainGroup>();
@@ -527,10 +410,6 @@ function formatAuditText(doc: ReturnType<typeof mergeAudit>, plan: MemberPlan): 
   const errors = doc.findings.filter((f) => f.severity === "error").length;
   lines.push("", `${doc.findings.length} finding${doc.findings.length === 1 ? "" : "s"}, ${errors} error${errors === 1 ? "" : "s"}`);
   return lines.join("\n");
-}
-
-export function memberStatus(name: string, dir: string, kind: string, status: ComposedMember["status"], reason: MemberReason | null, chant: string | null): ComposedMember {
-  return { name, dir, kind, status, reason, chant, irVersion: null, live: false };
 }
 
 export async function runWorkspaceMembers(ctx: CommandContext, verb: WorkspaceVerb): Promise<number> {

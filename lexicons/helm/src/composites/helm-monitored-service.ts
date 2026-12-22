@@ -5,7 +5,7 @@
  * Uses fallback GVK for CRD resources (ServiceMonitor, PrometheusRule).
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   Chart, Values, Deployment, Service, ServiceAccount,
   ServiceMonitor as ServiceMonitorRes, PrometheusRule as PrometheusRuleRes,

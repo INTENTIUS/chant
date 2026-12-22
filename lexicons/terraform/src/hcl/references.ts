@@ -32,7 +32,7 @@
  */
 
 import { isResourceDeclarable, type Declarable } from "@intentius/chant/declarable";
-import { scopeOfKey, type BlockBody, type TerraformEntity } from "./parse";
+import { scopeOfKey, type BlockBody, type TerraformEntity } from "./portable/parse";
 
 /** An identifier as Terraform's grammar allows it: letters, digits, `_`, `-`. */
 const NAME = "[A-Za-z_][A-Za-z0-9_-]*";

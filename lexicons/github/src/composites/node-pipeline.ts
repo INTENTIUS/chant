@@ -1,4 +1,4 @@
-import { Composite, withDefaults, mergeDefaults } from "@intentius/chant";
+import { Composite, withDefaults, mergeDefaults } from "@intentius/chant/composite";
 import { Job, Step, Workflow } from "../generated/index";
 import { actionRef } from "../action-pins";
 

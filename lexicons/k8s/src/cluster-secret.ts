@@ -12,7 +12,9 @@
  */
 import type { DeclaredCatalogNode } from "@intentius/chant/graph-refs";
 import type { IRNode } from "@intentius/chant/graph-ir";
-import { CLUSTER_SECRET_TYPE_LABEL } from "./lint/post-synth/argo-helpers";
+
+/** Label that marks a Secret as an Argo CD external cluster registration. */
+export const CLUSTER_SECRET_TYPE_LABEL = "argocd.argoproj.io/secret-type";
 
 type Doc = Record<string, unknown>;
 
@@ -28,13 +30,25 @@ export function isClusterSecretDocument(doc: Doc): boolean {
   return doc.kind === "Secret" && typeof doc.apiVersion === "string" && !doc.apiVersion.includes("/") && labelled(doc.metadata);
 }
 
+/**
+ * Base64 to UTF-8 text with no `Buffer`, which a browser has none of. Lenient as
+ * `Buffer.from(text, "base64")` is: either alphabet, anything else skipped, and
+ * nothing read after the first `=`.
+ */
+function decodeBase64(encoded: string): string {
+  const clean = encoded.split("=")[0]!.replace(/-/g, "+").replace(/_/g, "/").replace(/[^A-Za-z0-9+/]/g, "");
+  const whole = clean.length % 4 === 1 ? clean.slice(0, -1) : clean;
+  const bytes = Uint8Array.from(atob(whole), (c) => c.charCodeAt(0));
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+}
+
 /** A string field of a cluster Secret: `stringData` when set, else `data` decoded from base64. */
 function field(secret: Doc, key: string): string | undefined {
   const plain = isObject(secret.stringData) ? secret.stringData[key] : undefined;
   if (typeof plain === "string") return plain;
   const encoded = isObject(secret.data) ? secret.data[key] : undefined;
   if (typeof encoded !== "string") return undefined;
-  const text = Buffer.from(encoded, "base64").toString("utf-8");
+  const text = decodeBase64(encoded);
   return text.includes("\uFFFD") ? undefined : text;
 }
 

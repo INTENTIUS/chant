@@ -10,6 +10,8 @@ import type { VulnPolicy } from "./components/verbs/vuln-gate";
 import type { BuildParamsConfig } from "./build-params";
 import type { BuildParamProvenance } from "./provenance";
 import { findProjectConfig } from "./project-root";
+import { discoveryGlobsOf, type DiscoveryGlobs } from "./discovery/globs";
+import { isCommentKey, isLintOnlyFragmentText, LINT_FRAGMENT_KEYS } from "./discovery/config-fragment";
 import { evaluateProjectConfig } from "./config-sandbox";
 import { lexiconNames, pathLexiconRoot, registerLexiconDeclarations, type LexiconDeclaration } from "./lexicon-module";
 import { decideConfigSchema, type DecideConfig } from "./op/decide-config";
@@ -1013,26 +1015,7 @@ export function resolveSourceDir(projectDir: string, config: { sourceDir?: unkno
   return resolve(projectDir, explicit ?? configuredSourceDir(config));
 }
 
-/**
- * The top-level directories a root build leaves out (#4794): a project with
- * no `sourceDir`, built from its own root, does not load `scripts/`, where a
- * script that runs on load (prints and exits) would take the build's place,
- * nor `migrations/` (#4921), whose `.sql` files are `ALTER`s of objects
- * declared elsewhere and whose backfill scripts run on load too. Matched
- * against the path relative to the project root, so only the project's own
- * top-level directories are skipped. The config's `include` brings one back.
- * Test and spec files are left out of every build already
- * (`isSourceFileName`).
- */
-export const ROOT_SOURCE_EXCLUDES: readonly string[] = ["scripts", "migrations"];
-
-/** A project's discovery globs (#2519) and the directory they are relative to. */
-export interface DiscoveryGlobs {
-  /** The directory holding the config that declared the globs. */
-  root: string;
-  exclude: string[];
-  include: string[];
-}
+export { ROOT_SOURCE_EXCLUDES, type DiscoveryGlobs } from "./discovery/globs";
 
 /**
  * The `exclude`/`include` globs of the project `startDir` belongs to, found by
@@ -1056,46 +1039,17 @@ export async function resolveDiscoveryGlobs(startDir: string, options: { sourceW
     if (err instanceof InvalidChantConfigError && (err.key === "exclude" || err.key === "include")) throw err;
     return undefined;
   }
-  // #4794: a source walk from the root of a project with no sourceDir (a root build) leaves out ROOT_SOURCE_EXCLUDES.
-  const rootBuild = options.sourceWalk === true && config.sourceDir === undefined && resolve(startDir) === resolve(dir);
-  const exclude = [...(config.exclude ?? []), ...(rootBuild ? ROOT_SOURCE_EXCLUDES : [])];
-  const include = config.include ?? [];
-  if (exclude.length === 0 && include.length === 0) return undefined;
-  return { root: dir, exclude, include };
+  return discoveryGlobsOf(config, { dir, startDir: resolve(startDir), sourceWalk: options.sourceWalk });
 }
 
-/**
- * The top-level keys of `./lint/config.ts`'s `LintConfigSchema` (plus the
- * `$schema` editor convention). A `chant.config.json` whose keys all come from
- * this set is a lint-scoping fragment, not a project config — see
- * {@link loadChantConfigUpward}. `chant.config.ts` is never a fragment: it is
- * project-authored code, and inspecting it would mean evaluating it.
- */
-const LINT_FRAGMENT_KEYS = new Set(["$schema", "extends", "rules", "overrides", "plugins", "policies"]);
-
-/**
- * JSON has no comments, so a project that wants to explain why it disabled a
- * rule reaches for an underscore-prefixed key. chant #1711: both CockroachDB
- * examples carried a `_ruleNotes` object in every stack's fragment, and one
- * unrecognized key was enough to stop the walk — `chant build src/east`
- * resolved the fragment as the project config, found no `buildParams`, no
- * `ownership` and no `lexicons`, and emitted
- * `gke-crdb-east-crdb@undefined.iam.gserviceaccount.com`. Silently.
- *
- * An underscore key is a comment. It does not make a fragment a project config.
- */
-const isCommentKey = (k: string): boolean => k.startsWith("_");
-
+/** Whether the config at `configPath` holds only lint keys: {@link isLintOnlyFragmentText} over the file. */
 export function isLintOnlyFragment(configPath: string): boolean {
   if (!configPath.endsWith("chant.config.json")) return false;
   try {
-    const parsed = JSON.parse(readFileSync(configPath, "utf-8")) as unknown;
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return false;
-    const keys = Object.keys(parsed).filter((k) => !isCommentKey(k));
-    return keys.length > 0 && keys.every((k) => LINT_FRAGMENT_KEYS.has(k));
+    return isLintOnlyFragmentText(readFileSync(configPath, "utf-8"));
   } catch {
-    // Unreadable/unparseable JSON: let loadChantConfig surface the real error
-    // in place rather than silently walking past it.
+    // Unreadable: let loadChantConfig surface the real error in place rather
+    // than silently walking past it.
     return false;
   }
 }

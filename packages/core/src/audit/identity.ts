@@ -14,7 +14,7 @@
  * Not a cryptographic digest; it only has to tell findings apart.
  */
 
-import type { AuditFinding } from "./core";
+import type { AuditFinding } from "./audit-files";
 import { fingerprintSecret } from "./secrets";
 
 /** The SARIF `partialFingerprints` key the identity is published under. */

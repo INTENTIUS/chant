@@ -1,4 +1,4 @@
-import { Composite } from "@intentius/chant";
+import { Composite } from "@intentius/chant/composite";
 import { FargateService, FargateServiceProps } from "./fargate-service";
 
 export interface SolrFargateServiceProps extends FargateServiceProps {

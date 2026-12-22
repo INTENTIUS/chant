@@ -1,4 +1,4 @@
-import { Composite, mergeDefaults, withDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults, withDefaults } from "@intentius/chant/composite";
 import { Job, Default, Image, Cache, Artifacts } from "../generated";
 import { CI } from "../variables";
 

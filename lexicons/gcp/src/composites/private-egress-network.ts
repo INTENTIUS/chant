@@ -2,7 +2,7 @@
  * PrivateEgressNetwork composite: a custom-mode VPC with one subnet a service sends its egress into.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { VPCNetwork, Subnetwork } from "../generated";
 
 export interface PrivateEgressNetworkProps {

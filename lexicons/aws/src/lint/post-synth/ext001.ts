@@ -11,9 +11,8 @@
  * - required_xor: exactly one of the listed properties must exist
  */
 
-import { readFileSync } from "fs";
-import { join } from "path";
-import { moduleSourceDir } from "@intentius/chant/module-source";
+import { isNodeUnavailable } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { isIntrinsic, parseCFTemplate, type CFResource } from "./cf-refs";
 
@@ -38,16 +37,16 @@ function loadLexiconConstraints(): Map<string, ExtensionConstraint[]> {
   const map = new Map<string, ExtensionConstraint[]>();
   try {
     // From src/lint/post-synth/ (or its compiled twin under dist/) to src/generated/
-    const lexiconPath = join(moduleSourceDir(import.meta.url), "..", "..", "generated", "lexicon-aws.json");
-    const content = readFileSync(lexiconPath, "utf-8");
-    const data = JSON.parse(content) as Record<string, LexiconEntry>;
+    const data = readPackagedJson<Record<string, LexiconEntry>>("aws/lexicon-aws.json", import.meta.url, "../../generated/lexicon-aws.json");
 
     for (const [_name, entry] of Object.entries(data)) {
       if (entry.kind === "resource" && entry.resourceType && entry.constraints && entry.constraints.length > 0) {
         map.set(entry.resourceType, entry.constraints);
       }
     }
-  } catch {
+  } catch (err) {
+    // In a page with no data the rule is reported as not run
+    if (isNodeUnavailable(err)) throw err;
     // Lexicon not available — skip constraint checking
   }
   return map;

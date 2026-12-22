@@ -1,0 +1,72 @@
+/**
+ * Shared upward config-discovery walk (chant #1117).
+ *
+ * Before this, `chant build <subdir>` and `lint.policies`
+ * (`./lint/policy.ts`'s `evaluateProjectPolicies`) each searched only the
+ * build directory and its immediate parent for `chant.config.ts`/`.json`,
+ * while `chant lint`/`chant graph` (`./lint/config.ts`'s old, file-local
+ * `findProjectRoot`) already walked all the way up. A project with a deeper
+ * `src/<stack>` layout — `chant build src/<stack>` two or more levels below
+ * the project root — silently never found the root config: `buildParams`'
+ * declared `env:` mappings went inert, `ownership`/`lint.policies`/etc quietly
+ * fell back to defaults, and nothing warned. That failure ran under every
+ * `npm run synth:*` of one project for two releases before anyone noticed it.
+ *
+ * `findProjectConfig` is the one walk every config-discovery call site now
+ * shares. It stops at the first of:
+ *
+ * 1. A directory holding `chant.config.ts` or `chant.config.json` — found.
+ * 2. A directory holding `.git` or `package.json` with no chant config of its
+ *    own — the project boundary. Discovery must never wander past the actual
+ *    project into an unrelated ancestor directory just because this project
+ *    happens not to declare a config (a stray `chant.config.ts` two levels
+ *    above an unrelated git repo must never be picked up).
+ * 3. `startDir` itself, unchanged, if the walk reaches the filesystem root
+ *    without ever finding a config OR a boundary marker. This is not just a
+ *    "give up gracefully" nicety — several callers (`resolveProjectLexicons`
+ *    -> `findInfraFiles`) scope a real directory walk off this function's
+ *    result; if a rootless/marker-less start dir (a bare tmpdir, as chant's
+ *    own test suites use) resolved all the way to `/`, that downstream walk
+ *    would scan the entire filesystem instead of failing fast. Falling back
+ *    to `startDir` keeps every caller's blast radius local no matter how far
+ *    up the walk had to look.
+ */
+export interface ProjectConfigSearch {
+  /** The resolved project root: the config's directory, the boundary directory, or the (resolved) `startDir` when neither was found. */
+  dir: string;
+  /** Absolute path to the discovered `chant.config.ts`/`.json`, if any. */
+  configPath?: string;
+}
+
+/** What the walk asks of the machine it runs on: `../project-root.ts` hands it Node's, ../browser-project/source-files.ts a folder's. */
+export interface ProjectConfigHost {
+  exists(path: string): boolean;
+  dirname(path: string): string;
+  join(...parts: string[]): string;
+  resolve(path: string): string;
+}
+
+/** `findProjectConfig` (../project-root.ts) over any host. No Node import. */
+export function searchProjectConfig(startDir: string, host: ProjectConfigHost): ProjectConfigSearch {
+  const { exists, dirname, join } = host;
+  const resolvedStart = host.resolve(startDir);
+  let dir = resolvedStart;
+  for (;;) {
+    const tsPath = join(dir, "chant.config.ts");
+    if (exists(tsPath)) return { dir, configPath: tsPath };
+    const jsonPath = join(dir, "chant.config.json");
+    if (exists(jsonPath)) return { dir, configPath: jsonPath };
+
+    if (exists(join(dir, ".git")) || exists(join(dir, "package.json"))) {
+      return { dir };
+    }
+
+    const parent = dirname(dir);
+    if (parent === dir) {
+      // Filesystem root, no config, no boundary ever seen — give up rather
+      // than adopting "/" as the project root (see the module doc above).
+      return { dir: resolvedStart };
+    }
+    dir = parent;
+  }
+}

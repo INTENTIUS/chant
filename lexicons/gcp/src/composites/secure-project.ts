@@ -2,7 +2,7 @@
  * SecureProject composite — Project + IAMAuditConfig + Service enablement + owner IAM + LoggingSink.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   ResourcemanagerProject,
   IAMAuditConfig,

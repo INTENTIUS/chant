@@ -8,6 +8,7 @@
 import type { PostSynthContext } from "@intentius/chant/lint/post-synth";
 import { MASKED } from "@intentius/chant/deep-observation";
 import { docsToManifests, type K8sManifest } from "./k8s-helpers";
+import { CLUSTER_SECRET_TYPE_LABEL } from "../../cluster-secret";
 
 /** What the live lister (`<masked>`) and the deep observation (`[REDACTED]`) leave where a value was. */
 const MASKED_VALUES: ReadonlySet<string> = new Set([MASKED, "<masked>"]);
@@ -16,8 +17,7 @@ const MASKED_VALUES: ReadonlySet<string> = new Set([MASKED, "<masked>"]);
 export const IN_CLUSTER_SERVER = "https://kubernetes.default.svc";
 export const IN_CLUSTER_NAME = "in-cluster";
 
-/** Label that marks a Secret as an Argo CD external cluster registration. */
-export const CLUSTER_SECRET_TYPE_LABEL = "argocd.argoproj.io/secret-type";
+export { CLUSTER_SECRET_TYPE_LABEL };
 
 /** All manifests across every lexicon output. */
 export function allManifests(ctx: PostSynthContext): K8sManifest[] {

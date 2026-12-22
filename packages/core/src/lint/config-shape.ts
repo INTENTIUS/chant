@@ -12,7 +12,14 @@
  * A leaf module: no imports from the rest of the lint code, so the static
  * config reader can use it.
  */
-import { isDeepStrictEqual } from "node:util";
+
+/** Whether two values a config file can hold are the same, whatever order their keys are in. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
 
 /** The keys of a lint section, which a fragment writes at the top of the file. */
 export const LINT_SECTION_KEYS = ["rules", "extends", "overrides", "plugins", "policies", "presets"] as const;
@@ -39,7 +46,7 @@ export function lintSectionOf(raw: Record<string, unknown>, configPath: string):
   for (const k of LINT_SECTION_KEYS) if (raw[k] !== undefined) top[k] = raw[k];
   if (nested === undefined) return Object.keys(top).length > 0 ? top : undefined;
   for (const k of Object.keys(top)) {
-    if (nested[k] !== undefined && !isDeepStrictEqual(nested[k], top[k])) throw new LintConfigShapeError(configPath, k);
+    if (nested[k] !== undefined && !sameValue(nested[k], top[k])) throw new LintConfigShapeError(configPath, k);
   }
   return { ...top, ...nested };
 }

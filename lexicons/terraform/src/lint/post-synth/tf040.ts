@@ -32,7 +32,7 @@ import type {
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import { LOCK_FILENAME } from "../../hcl/parse";
+import { LOCK_FILENAME } from "../../hcl/portable/parse";
 import { isRootScoped } from "./scope";
 import { impliedProviders } from "./tf002";
 

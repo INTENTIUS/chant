@@ -5,12 +5,12 @@
  * apiVersion, kind, metadata, and spec structure.
  */
 
-import { createRequire } from "module";
-import { moduleSourceUrl } from "@intentius/chant/module-source";
+import { isNodeUnavailable } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
 import type { Declarable } from "@intentius/chant/declarable";
 import { isPropertyDeclarable, isResourceDeclarable } from "@intentius/chant/declarable";
 import type { Serializer, SerializerResult, SerializeContext } from "@intentius/chant/serializer";
-import { mergeResourceAttributes, RELEASE_ATTRIBUTES_VARIABLE, telemetryEnvironment, type TelemetryAttribution } from "@intentius/chant/telemetry-attribution";
+import { mergeResourceAttributes, RELEASE_ATTRIBUTES_VARIABLE, telemetryEnvironment, type TelemetryAttribution } from "@intentius/chant/telemetry-attributes";
 import { podSpecOf, releaseAttributesEnv } from "./telemetry-release";
 import { ownershipEntries, LABEL_OWNERSHIP_KEYS } from "@intentius/chant/ownership";
 import {
@@ -36,9 +36,7 @@ import { isRenderedManifestEntity } from "./manifest-entity";
 import { projectKindForType } from "./project-kinds";
 import { isEncryptedSecretFileEntity } from "./sops/entity";
 import { isK8sInclude } from "./include/entity";
-import { isRuleGroup, ruleGroupConfig } from "@intentius/chant-lexicon-prometheus";
-
-const require = createRequire(moduleSourceUrl(import.meta.url));
+import { isRuleGroup, ruleGroupConfig } from "@intentius/chant-lexicon-prometheus/rules";
 
 /**
  * K8s resource kinds whose properties live directly on the manifest
@@ -74,8 +72,10 @@ let cachedGVKMap: Record<string, GVKEntry> | null = null;
 function getGVKMap(): Record<string, GVKEntry> {
   if (cachedGVKMap) return cachedGVKMap;
   try {
-    cachedGVKMap = require("./generated/lexicon-k8s.json") as Record<string, GVKEntry>;
-  } catch {
+    cachedGVKMap = readPackagedJson<Record<string, GVKEntry>>("k8s/lexicon-k8s.json", import.meta.url, "generated/lexicon-k8s.json");
+  } catch (err) {
+    // In a page the data may be handed over after this call: don't cache its absence
+    if (isNodeUnavailable(err)) return {};
     cachedGVKMap = {};
   }
   return cachedGVKMap!;

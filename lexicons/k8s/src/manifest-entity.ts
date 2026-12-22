@@ -23,7 +23,7 @@
  * surface" reason — the honest verdict, not a silent hole.
  */
 import { DECLARABLE_MARKER, type Declarable } from "@intentius/chant/declarable";
-import { gvkToTypeName } from "./spec/parse";
+import { gvkToTypeName } from "./group-namespace";
 
 /** Marks an entity whose `props` are a complete, render-final manifest. */
 export const RENDERED_MANIFEST_MARKER = Symbol.for("chant.k8s.renderedManifest");
@@ -49,11 +49,10 @@ export function manifestEntity(doc: Record<string, unknown>): RenderedManifestEn
 
   const slash = apiVersion.indexOf("/");
   const group = slash === -1 ? "" : apiVersion.slice(0, slash);
-  const version = slash === -1 ? apiVersion : apiVersion.slice(slash + 1);
 
   return {
     lexicon: "k8s",
-    entityType: gvkToTypeName({ group, version, kind }),
+    entityType: gvkToTypeName({ group, kind }),
     kind: "resource",
     props: { ...doc },
     [DECLARABLE_MARKER]: true,

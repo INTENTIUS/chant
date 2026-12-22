@@ -5,7 +5,7 @@
  * multiple hosts and paths (unlike the single-path Ingress in WebApp).
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Ingress, Certificate } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

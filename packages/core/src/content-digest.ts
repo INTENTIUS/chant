@@ -13,14 +13,12 @@
  * flagged by ./lifecycle/legacy-digest.ts.
  */
 
-import { createHash } from "node:crypto";
+import { sha256Hex } from "./sha256";
 
 /** `sha256:<64 hex>` over the UTF-8 bytes of `input`. */
 export function contentDigest(input: string): string {
-  return `sha256:${createHash("sha256").update(input, "utf8").digest("hex")}`;
+  return `sha256:${sha256Hex(input)}`;
 }
 
-/** Lowercase hex SHA-256 of `bytes`, with no prefix: the form a decision's evidence pin holds (#2549). */
-export function sha256Hex(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
+/** Lowercase hex SHA-256 of a byte array, with no prefix: the form a decision's evidence pin holds (#2549). */
+export { sha256Hex };

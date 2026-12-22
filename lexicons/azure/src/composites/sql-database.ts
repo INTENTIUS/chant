@@ -5,7 +5,7 @@
  * a logical server, a database, and a firewall rule allowing Azure services.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { SqlServer, SqlDatabase as SqlDatabaseResource, SqlFirewallRule } from "../generated";
 
 export interface SqlDatabaseProps {

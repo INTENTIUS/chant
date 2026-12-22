@@ -39,6 +39,12 @@ import { FilestoreStorageClass } from "./filestore-storage-class";
 import { GkeGateway } from "./gke-gateway";
 import { ConfigConnectorContext } from "./config-connector-context";
 import { InferenceService } from "./inference-service";
+import { GkeFluentBitAgent } from "./gke-fluent-bit-agent";
+import { GkeOtelCollector } from "./gke-otel-collector";
+import { OtelCollector } from "./otel-collector";
+import { GkeExternalDnsAgent } from "./gke-external-dns-agent";
+import { AksExternalDnsAgent } from "./aks-external-dns-agent";
+import { CockroachDbCluster } from "./cockroachdb-cluster";
 
 // ── WebApp ──────────────────────────────────────────────────────────
 
@@ -2816,8 +2822,6 @@ describe("ConfigConnectorContext", () => {
 // ── GkeFluentBitAgent ────────────────────────────────────────────────
 
 describe("GkeFluentBitAgent", () => {
-  const { GkeFluentBitAgent } = require("./gke-fluent-bit-agent");
-
   const minProps = {
     clusterName: "test-cluster",
     projectId: "test-project",
@@ -2888,8 +2892,6 @@ describe("GkeFluentBitAgent", () => {
 // ── GkeOtelCollector ─────────────────────────────────────────────────
 
 describe("GkeOtelCollector", () => {
-  const { GkeOtelCollector } = require("./gke-otel-collector");
-
   const minProps = {
     clusterName: "test-cluster",
     projectId: "test-project",
@@ -3018,15 +3020,13 @@ service:
 // ── OtelCollector ────────────────────────────────────────────────────
 
 describe("OtelCollector", () => {
-  const { OtelCollector } = require("./otel-collector");
-
   async function renderedConfig(result: any): Promise<any> {
     const { load } = await import("js-yaml");
     return load((p(result.configMap).data as any)["config.yaml"]);
   }
 
   test("returns the agent resources and a Service", () => {
-    const result = OtelCollector({});
+    const result: any = OtelCollector({});
     for (const key of ["daemonSet", "service", "serviceAccount", "clusterRole", "clusterRoleBinding", "configMap"]) {
       expect(result[key], key).toBeDefined();
     }
@@ -3108,7 +3108,7 @@ describe("OtelCollector", () => {
   });
 
   test("name, namespace and labels reach every resource", () => {
-    const result = OtelCollector({ name: "agent", namespace: "telemetry", labels: { team: "obs" } });
+    const result: any = OtelCollector({ name: "agent", namespace: "telemetry", labels: { team: "obs" } });
     for (const key of ["daemonSet", "service", "serviceAccount", "configMap"]) {
       const meta = p(result[key]).metadata as any;
       expect(meta.name, key).toMatch(/^agent(-|$)/);
@@ -3135,8 +3135,6 @@ describe("OtelCollector", () => {
 // ── GkeExternalDnsAgent ──────────────────────────────────────────────
 
 describe("GkeExternalDnsAgent", () => {
-  const { GkeExternalDnsAgent } = require("./gke-external-dns-agent");
-
   const minProps = {
     gcpServiceAccountEmail: "external-dns@test-project.iam.gserviceaccount.com",
     gcpProjectId: "test-project",
@@ -3199,8 +3197,6 @@ describe("GkeExternalDnsAgent", () => {
 // ── AksExternalDnsAgent ──────────────────────────────────────────────
 
 describe("AksExternalDnsAgent", () => {
-  const { AksExternalDnsAgent } = require("./aks-external-dns-agent");
-
   const minProps = {
     clientId: "00000000-0000-0000-0000-000000000000",
     resourceGroup: "test-rg",
@@ -3276,8 +3272,6 @@ describe("AksExternalDnsAgent", () => {
 // ── CockroachDbCluster ──────────────────────────────────────────────
 
 describe("CockroachDbCluster", () => {
-  const { CockroachDbCluster } = require("./cockroachdb-cluster");
-
   const minProps = { name: "cockroachdb" };
 
   test("returns all expected resources", () => {

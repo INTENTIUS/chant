@@ -19,29 +19,13 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { detectForge, forgeClient, forgeTargetFromEnv, type ForgeFetch, type PrForge, type PullRequest, type PullRequestSpec } from "../../pr-forge";
-import { remoteHost } from "./gh-host";
+import { remoteHost, remoteRepoPath } from "../../remote-url";
+
+export { remoteRepoPath };
 
 const execFileAsync = promisify(execFile);
 
 type Env = Record<string, string | undefined>;
-
-/** The repository path a git remote URL names: `owner/name`, or `group/sub/name` on GitLab. */
-export function remoteRepoPath(url: string | undefined): string | undefined {
-  const u = url?.trim();
-  if (!u) return undefined;
-  const scp = /^[^@/\s]+@[^:/\s]+:(?!\/)(.+)$/.exec(u);
-  let path: string;
-  if (scp) path = scp[1]!;
-  else {
-    try {
-      path = new URL(u).pathname;
-    } catch {
-      return undefined;
-    }
-  }
-  const out = path.replace(/^\/+/, "").replace(/\/+$/, "").replace(/\.git$/, "");
-  return out.includes("/") ? out : undefined;
-}
 
 export interface PullRequestForgeOptions {
   /** A checkout whose remote names the repository. Default: the job's repository. */

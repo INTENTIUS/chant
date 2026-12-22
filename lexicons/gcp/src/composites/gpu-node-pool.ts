@@ -11,7 +11,7 @@
  * conflict with the GKE-managed version.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { NodePool } from "../generated";
 
 export interface GpuNodePoolTaint {

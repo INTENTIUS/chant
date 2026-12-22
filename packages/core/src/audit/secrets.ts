@@ -30,7 +30,7 @@
  * never the value itself. See `secrets.test.ts`'s redaction-guarantee test.
  */
 
-import type { AuditFinding } from "./core";
+import type { AuditFinding } from "./audit-files";
 import type { Severity } from "../lint/rule";
 
 /** The minimal file shape the scanner needs (matches `discover.ts`'s `RepoFile`). */

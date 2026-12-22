@@ -4,9 +4,8 @@
  * Lazy-loaded and cached for the lifetime of the process.
  */
 
-import { readFileSync } from "fs";
-import { join, dirname } from "path";
-import { moduleSourceDir } from "@intentius/chant/module-source";
+import { isNodeUnavailable } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
 
 interface LexiconEntry {
   kind: string;
@@ -17,8 +16,6 @@ interface LexiconEntry {
 
 let _cached: Set<string> | undefined;
 
-const __dirname_ = moduleSourceDir(import.meta.url);
-
 /**
  * Load taggable resource types from the lexicon JSON.
  * Result is cached after first call.
@@ -28,16 +25,16 @@ export function loadTaggableResources(): Set<string> {
 
   const set = new Set<string>();
   try {
-    const lexiconPath = join(__dirname_, "generated", "lexicon-azure.json");
-    const content = readFileSync(lexiconPath, "utf-8");
-    const data = JSON.parse(content) as Record<string, LexiconEntry>;
+    const data = readPackagedJson<Record<string, LexiconEntry>>("azure/lexicon-azure.json", import.meta.url, "generated/lexicon-azure.json");
 
     for (const [_name, entry] of Object.entries(data)) {
       if (entry.kind === "resource" && entry.resourceType && entry.tagging?.taggable) {
         set.add(entry.resourceType);
       }
     }
-  } catch {
+  } catch (err) {
+    // In a page the data may be handed over after this call: don't cache its absence
+    if (isNodeUnavailable(err)) return set;
     // Lexicon not available — skip
   }
 

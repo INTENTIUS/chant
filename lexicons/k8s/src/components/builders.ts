@@ -11,7 +11,7 @@
  * instead of a raw object literal.
  */
 
-import { step } from "@intentius/chant/components";
+import { step } from "@intentius/chant/components/builders";
 import type { KubectlApplyInput } from "./kubectl-apply";
 import type { KustomizeApplyInput } from "./kustomize-apply";
 import type { ArgoAppInput } from "./argo-app";

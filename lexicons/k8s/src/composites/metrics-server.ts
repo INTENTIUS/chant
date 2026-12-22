@@ -5,7 +5,7 @@
  * EKS managed addon — it needs K8s workloads. Uses in-cluster RBAC only (no IRSA).
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Deployment, Service, ServiceAccount, ClusterRole, ClusterRoleBinding, APIService } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

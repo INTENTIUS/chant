@@ -2,7 +2,7 @@
  * The helm lexicon's chant audit catalog — metadata for its post-synth rules
  * (WHM Helm-chart rules). Contributed via helmPlugin.auditCatalog() (#687).
  */
-import { auditRule, K8S_PSS, K8S_SECRETS, SCORECARD_PINNED, type RuleMeta, applyLineage } from "@intentius/chant/audit/catalog";
+import { auditRule, K8S_PSS, K8S_SECRETS, SCORECARD_PINNED, type RuleMeta, applyLineage } from "@intentius/chant/audit/catalog-core";
 import { helmAuditLineage } from "./audit-lineage";
 
 export const helmAuditCatalog: Record<string, RuleMeta> = {

@@ -5,7 +5,7 @@
  * Topic + Subscription. Enforces TLS 1.2 and Standard SKU.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   ServiceBusNamespace,
   namespaces_queues,

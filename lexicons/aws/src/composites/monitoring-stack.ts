@@ -33,7 +33,8 @@
  *    property, so `alarm.dimensionValue` accepts `Value<string>` and can
  *    reference a sibling resource by `Ref`/`GetAtt`.
  */
-import { Composite, mergeDefaults, type Value } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
+import type { Value } from "@intentius/chant/types";
 import { Alarm, CwDashboard } from "../generated";
 
 export interface MonitoringMetricSpec {

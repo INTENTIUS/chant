@@ -32,7 +32,7 @@
  *   dashboard JSON only.
  * - GRAF117 (TraceQL): dashboard-linter has no TraceQL rule.
  */
-import type { Lineage } from "@intentius/chant/audit/catalog";
+import type { Lineage } from "@intentius/chant/audit/catalog-core";
 
 const RULES = "https://github.com/grafana/dashboard-linter/blob/main/docs/rules";
 

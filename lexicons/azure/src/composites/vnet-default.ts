@@ -5,7 +5,7 @@
  * two subnets, a Network Security Group, and a Route Table.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   VirtualNetwork,
   Subnet,

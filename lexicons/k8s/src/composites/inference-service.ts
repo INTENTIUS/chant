@@ -17,7 +17,7 @@
  * #986 is expected to return — matched structurally, not by import.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { InferenceService as InferenceServiceResource } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

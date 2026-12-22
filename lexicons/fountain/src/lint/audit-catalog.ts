@@ -15,9 +15,9 @@
  * `yamlBased: true`, so these are constructed directly.
  */
 
-import type { Authority, RuleMeta } from "@intentius/chant/audit/catalog";
+import type { Authority, RuleMeta } from "@intentius/chant/audit/catalog-core";
 import { fountainAuditLineage } from "./audit-lineage";
-import { applyLineage } from "@intentius/chant/audit/catalog";
+import { applyLineage } from "@intentius/chant/audit/catalog-core";
 
 const FOUNTAIN_PRIMITIVES: Authority = {
   name: "Managoat: Environment, Vault and Agent primitives",

@@ -5,7 +5,7 @@
  * managed identity, RBAC, and a default node pool.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { AksCluster as AksClusterResource } from "../generated";
 
 export interface AksClusterProps {

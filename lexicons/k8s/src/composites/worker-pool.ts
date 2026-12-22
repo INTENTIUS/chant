@@ -5,7 +5,7 @@
  * that need RBAC for secrets/configmaps and optional autoscaling, but no Service.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   Deployment, ServiceAccount, Role, RoleBinding,
   ConfigMap, HorizontalPodAutoscaler, PodDisruptionBudget,

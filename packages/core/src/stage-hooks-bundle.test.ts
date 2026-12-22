@@ -36,6 +36,8 @@ describe("the stage-hooks bundle", () => {
       "packages/core/src/notify-verify.ts",
       "packages/core/src/notify.ts",
       "packages/core/src/op/gate-point.ts",
+      // The quorum's problems, which the Op builders word without node:crypto.
+      "packages/core/src/op/gate-quorum-problems.ts",
       "packages/core/src/op/gate-quorum.ts",
       "packages/core/src/op/op-waves-capability-spec.ts",
       "packages/core/src/op/op-waves-evidence-spec.ts",

@@ -15,19 +15,14 @@
  * another namespace moves the agents with it.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import type { Declarable } from "@intentius/chant/declarable";
-import {
-  otlpCollector,
-  LoadBalancingExporter,
-  OtlpExporter,
-  OtlpHttpExporter,
-  COLLECTOR_IMAGE,
-  type LoadBalancingRoutingKey,
-  type OTelComponent,
-  type Signal,
-  type TLSClientSettings,
-} from "@intentius/chant-lexicon-otel";
+import { otlpCollector, COLLECTOR_IMAGE } from "@intentius/chant-lexicon-otel/platform";
+import { LoadBalancingExporter, type LoadBalancingRoutingKey } from "@intentius/chant-lexicon-otel/components/sampling";
+import { OtlpExporter, OtlpHttpExporter } from "@intentius/chant-lexicon-otel/components/exporters";
+import type { OTelComponent } from "@intentius/chant-lexicon-otel/define";
+import type { Signal } from "@intentius/chant-lexicon-otel/model";
+import type { TLSClientSettings } from "@intentius/chant-lexicon-otel/components/common";
 import {
   Deployment,
   Service,

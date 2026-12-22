@@ -12,7 +12,7 @@
  */
 
 import type { PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { RESOURCE_TYPE, type BlockBody } from "../../hcl/parse";
+import { RESOURCE_TYPE, type BlockBody } from "../../hcl/portable/parse";
 import { attr } from "../../hcl/value";
 import { blocksOfType, nestedBodies, type TerraformBlock } from "./blocks";
 

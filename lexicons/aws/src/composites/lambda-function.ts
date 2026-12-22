@@ -1,4 +1,4 @@
-import { Composite, withDefaults, mergeDefaults } from "@intentius/chant";
+import { Composite, withDefaults, mergeDefaults } from "@intentius/chant/composite";
 import { Role, Function, Function_VpcConfig, Role_Policy } from "../generated";
 import { Sub } from "../intrinsics";
 

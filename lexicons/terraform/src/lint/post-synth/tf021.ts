@@ -38,7 +38,7 @@ import type {
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import { RESOURCE_TYPE, type BlockBody, type TerraformEntity } from "../../hcl/parse";
+import { RESOURCE_TYPE, type BlockBody, type TerraformEntity } from "../../hcl/portable/parse";
 import { walkAttributes } from "./blocks";
 
 /** `length(var.x)` or `length(local.x)`, as hcl2json renders the expression. */

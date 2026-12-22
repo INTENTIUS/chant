@@ -9,7 +9,7 @@
  * LoadBalancer Service exposing the Serve HTTP endpoint on port 8000.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   ServiceAccount,
   ClusterRole,

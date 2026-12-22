@@ -17,11 +17,19 @@
  * sandboxed child that may not read the path, so it stays safe there.
  */
 
-import { existsSync } from "node:fs";
-import { dirname, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import type * as Fs from "node:fs";
+import type * as Path from "node:path";
+import type * as Url from "node:url";
+import { nodeBuiltin } from "./node-builtin";
 
-const DIST = `${sep}dist${sep}`;
+// Reached when a function runs, not as the module loads: a check that reads a packaged file is bundled for a page too.
+const existsSync = (path: string): boolean => nodeBuiltin<typeof Fs>("node:fs").existsSync(path);
+const dirname = (path: string): string => nodeBuiltin<typeof Path>("node:path").dirname(path);
+const separator = (): string => nodeBuiltin<typeof Path>("node:path").sep;
+const fileURLToPath = (url: string): string => nodeBuiltin<typeof Url>("node:url").fileURLToPath(url);
+const pathToFileURL = (path: string): { href: string } => nodeBuiltin<typeof Url>("node:url").pathToFileURL(path);
+
+const dist = (): string => `${separator()}dist${separator()}`;
 
 /**
  * The path a module's source has: `path` itself for a source module, and the
@@ -29,9 +37,10 @@ const DIST = `${sep}dist${sep}`;
  */
 function sourcePathOf(path: string): string {
   if (!/\.[cm]?js$/.test(path)) return path;
+  const DIST = dist();
   const at = path.lastIndexOf(DIST);
   if (at < 0) return path;
-  return path.slice(0, at) + `${sep}src${sep}` + path.slice(at + DIST.length);
+  return path.slice(0, at) + `${separator()}src${separator()}` + path.slice(at + DIST.length);
 }
 
 /**
@@ -42,7 +51,7 @@ function sourcePathOf(path: string): string {
  */
 export function compiledModuleSource(path: string): string | undefined {
   const ext = /\.([cm]?)js$/.exec(path);
-  if (!ext || path.lastIndexOf(DIST) < 0) return undefined;
+  if (!ext || path.lastIndexOf(dist()) < 0) return undefined;
   return sourcePathOf(path).slice(0, -ext[0].length) + `.${ext[1]}ts`;
 }
 
@@ -97,8 +106,9 @@ export function isJavaScriptModule(pathOrUrl: string): boolean {
  * spawns inherits vitest's variables.
  */
 function resolvesDevelopment(): boolean {
-  if (isTypeScriptModule(import.meta.url)) return true;
-  if (typeof process === "undefined") return false;
+  // A page: no `process` or a bundler's stand-in for one, and no module URL in a classic script.
+  if (typeof process === "undefined" || !process.execArgv) return false;
+  if (import.meta.url && isTypeScriptModule(import.meta.url)) return true;
   const flags = [...process.execArgv, ...(process.env.NODE_OPTIONS ?? "").split(/\s+/)];
   return flags.some(
     (flag, i) =>

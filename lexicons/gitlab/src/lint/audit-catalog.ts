@@ -2,7 +2,7 @@
  * The gitlab lexicon's chant audit catalog — metadata for its post-synth rules
  * (WGL GitLab CI rules). Contributed via gitlabPlugin.auditCatalog() (#687).
  */
-import { auditRule, GH_INJECTION, GH_OIDC, GH_PWN, GH_SECRETS, SCORECARD_PINNED, type RuleMeta, applyLineage } from "@intentius/chant/audit/catalog";
+import { auditRule, GH_INJECTION, GH_OIDC, GH_PWN, GH_SECRETS, SCORECARD_PINNED, type RuleMeta, applyLineage } from "@intentius/chant/audit/catalog-core";
 import { gitlabAuditLineage } from "./audit-lineage";
 
 export const gitlabAuditCatalog: Record<string, RuleMeta> = {

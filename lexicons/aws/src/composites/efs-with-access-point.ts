@@ -1,4 +1,4 @@
-import { Composite } from "@intentius/chant";
+import { Composite } from "@intentius/chant/composite";
 import {
   EFSFileSystem,
   EFSFileSystem_ElasticFileSystemTag,

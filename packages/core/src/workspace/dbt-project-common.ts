@@ -5,7 +5,7 @@
 
 import { posix } from "node:path";
 import type { KindReadGap } from "./kind-link-readers";
-import { joinPath, skippedDir, type WorkspaceTree } from "./tree";
+import { joinPath, skippedDir, type WorkspaceTree } from "./tree-path";
 
 export const DBT_PROJECT_FILE = "dbt_project.yml";
 export const DEFAULT_MODEL_PATHS = ["models"];

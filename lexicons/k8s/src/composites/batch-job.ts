@@ -5,7 +5,7 @@
  * seed tasks, backups). For scheduled workloads, use CronWorkload instead.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Job, ServiceAccount, Role, RoleBinding } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 import type { ContainerSecurityContext } from "./security-context";

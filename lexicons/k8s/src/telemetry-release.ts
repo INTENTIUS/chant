@@ -15,7 +15,7 @@
  * Kept free of the API client and the serializer so the capability module can
  * import it without loading either.
  */
-import { RELEASE_ATTRIBUTES_ANNOTATION, RELEASE_ATTRIBUTES_VARIABLE } from "@intentius/chant/telemetry-attribution";
+import { RELEASE_ATTRIBUTES_ANNOTATION, RELEASE_ATTRIBUTES_VARIABLE } from "@intentius/chant/telemetry-attributes";
 
 /** Where each workload kind keeps its pod spec. */
 export const POD_SPEC_PATHS: Record<string, readonly string[]> = {

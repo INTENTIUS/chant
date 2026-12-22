@@ -5,7 +5,7 @@
  * infrastructure that needs to run on every node.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Chart, Values, DaemonSet, ServiceAccount } from "../resources";
 import { values, include, printf, toYaml, If, With } from "../intrinsics";
 

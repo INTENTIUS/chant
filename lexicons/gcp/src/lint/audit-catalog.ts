@@ -2,7 +2,7 @@
  * The gcp lexicon's `chant audit` catalog — metadata for the WGC* Config
  * Connector post-synth rules. Contributed via `gcpPlugin.auditCatalog()` (#687).
  */
-import { auditRule, type RuleMeta, type Authority, applyLineage } from "@intentius/chant/audit/catalog";
+import { auditRule, type RuleMeta, type Authority, applyLineage } from "@intentius/chant/audit/catalog-core";
 import { gcpAuditLineage } from "./audit-lineage";
 
 const GCP_SEC: Authority = { name: "Google Cloud — Security best practices", url: "https://cloud.google.com/security/best-practices" };

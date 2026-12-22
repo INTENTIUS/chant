@@ -15,9 +15,9 @@
  * lexicon that omits the method, silently (#1346).
  */
 
-import type { RuleMeta } from "@intentius/chant/audit/catalog";
+import type { RuleMeta } from "@intentius/chant/audit/catalog-core";
 import { flyAuditLineage } from "./audit-lineage";
-import { applyLineage } from "@intentius/chant/audit/catalog";
+import { applyLineage } from "@intentius/chant/audit/catalog-core";
 
 /** Entity-based rule: everything fly ships. */
 function rule(

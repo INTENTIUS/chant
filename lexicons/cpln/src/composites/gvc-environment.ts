@@ -13,7 +13,7 @@
  * `gcp-us-central1`, `azure-eastus`.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Gvc } from "../generated";
 
 /** Location ids look like `aws-us-east-1`, `gcp-us-central1`, `azure-eastus`. */

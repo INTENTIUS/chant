@@ -25,7 +25,7 @@ import type {
   PostSynthContext,
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
-import { VARIABLE_TYPE } from "../../hcl/parse";
+import { VARIABLE_TYPE } from "../../hcl/portable/parse";
 import { isSecretName } from "../secret-shape";
 import { blockName, blocksOfType } from "./blocks";
 

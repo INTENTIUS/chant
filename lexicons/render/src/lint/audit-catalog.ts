@@ -9,9 +9,9 @@
  * standalone Render config.
  */
 
-import type { RuleMeta } from "@intentius/chant/audit/catalog";
+import type { RuleMeta } from "@intentius/chant/audit/catalog-core";
 import { renderAuditLineage } from "./audit-lineage";
-import { applyLineage } from "@intentius/chant/audit/catalog";
+import { applyLineage } from "@intentius/chant/audit/catalog-core";
 
 /** Entity-based rule: everything render ships. */
 function rule(

@@ -5,7 +5,7 @@
  * Log Analytics workspace integration on AKS clusters.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { DaemonSet, ServiceAccount, ClusterRole, ClusterRoleBinding, ConfigMap } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

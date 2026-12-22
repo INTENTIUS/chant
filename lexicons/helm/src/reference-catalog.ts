@@ -1,6 +1,6 @@
 import type { IRNode } from "@intentius/chant/graph-ir";
 import type { ReferenceCatalog, SharedCatalogNode } from "@intentius/chant/graph-refs";
-import { helmChartKey, normalizeChartRepo, HELM_REFERENCES_KEY, HELM_VALUES_KIND, type HelmChartRef } from "@intentius/chant-lexicon-k8s/helm-references";
+import { helmChartKey, normalizeChartRepo, HELM_REFERENCES_KEY, HELM_VALUES_KIND, type HelmChartRef } from "@intentius/chant-lexicon-k8s/portable/helm-references";
 
 /**
  * Helm chart nodes on a declared workspace graph (#5100).

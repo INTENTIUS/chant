@@ -14,14 +14,11 @@
  * composite an exporter from `gatewayExporter()` to point it there.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import type { Declarable } from "@intentius/chant/declarable";
-import {
-  otlpCollector,
-  COLLECTOR_IMAGE,
-  type OTelComponent,
-  type Signal,
-} from "@intentius/chant-lexicon-otel";
+import { otlpCollector, COLLECTOR_IMAGE } from "@intentius/chant-lexicon-otel/platform";
+import type { OTelComponent } from "@intentius/chant-lexicon-otel/define";
+import type { Signal } from "@intentius/chant-lexicon-otel/model";
 import { Service, Role, RoleBinding } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 import { collectorAgentResources, type CollectorAgentResources, type CollectorLogAccess } from "./otel-collector-agent";

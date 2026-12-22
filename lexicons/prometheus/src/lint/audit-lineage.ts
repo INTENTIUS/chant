@@ -51,7 +51,7 @@
  * - PROM301: no tool here reads a rule file together with the collector
  *   config that produces its metrics.
  */
-import type { Lineage } from "@intentius/chant/audit/catalog";
+import type { Lineage } from "@intentius/chant/audit/catalog-core";
 
 const RULEFMT = "https://github.com/prometheus/prometheus/blob/main/model/rulefmt/rulefmt.go";
 const AM_CONFIG = "https://github.com/prometheus/alertmanager/blob/main/config/config.go";

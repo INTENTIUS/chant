@@ -6,7 +6,7 @@
  * checking from each capability's own `Input` type.
  */
 
-import { step } from "@intentius/chant/components";
+import { step } from "@intentius/chant/components/builders";
 import type { ExtractConfigBomInput } from "./config-bom";
 import type { PublishImageInput, PublishArtifactInput } from "./publish";
 import type {

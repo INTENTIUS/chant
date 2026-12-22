@@ -23,7 +23,7 @@ import type {
   PostSynthContext,
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
-import { PROVIDER_TYPE } from "../../hcl/parse";
+import { PROVIDER_TYPE } from "../../hcl/portable/parse";
 import { isLiteralString, isPlaceholderValue, isSecretName } from "../secret-shape";
 import { blockName, blocksOfType, walkAttributes } from "./blocks";
 

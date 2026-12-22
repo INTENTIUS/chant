@@ -60,6 +60,7 @@ import { canonicalJson } from "@intentius/chant/effect-receipt";
 import yaml from "js-yaml";
 
 import type { HelmCapabilityProfile } from "./config";
+import { provideRenderStoreReader } from "./render-records";
 import { canonicalizeRender, helmContentDigest, helmInputDigest } from "./render-digest";
 import type { ValueOrigin } from "./values-probe";
 
@@ -619,3 +620,5 @@ export function readRenderDocument(
   }
   return { entry, text: bytes.toString("utf8") };
 }
+
+provideRenderStoreReader({ loadRenderManifest, readRenderDocument });

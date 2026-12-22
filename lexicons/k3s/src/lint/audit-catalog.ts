@@ -8,9 +8,9 @@
  * emitted YAML — an emitted config.yaml carries no marker naming its own
  * role — so every entry is constructed directly with `yamlBased: false`.
  */
-import type { RuleMeta } from "@intentius/chant/audit/catalog";
+import type { RuleMeta } from "@intentius/chant/audit/catalog-core";
 import { k3sAuditLineage } from "./audit-lineage";
-import { applyLineage } from "@intentius/chant/audit/catalog";
+import { applyLineage } from "@intentius/chant/audit/catalog-core";
 
 function entityRule(
   id: string,

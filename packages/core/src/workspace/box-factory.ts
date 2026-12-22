@@ -10,7 +10,7 @@
  * read and check cleanly; they just aren't plantable.
  */
 
-import { createHash } from "node:crypto";
+import { sha256Hex } from "../sha256";
 import type { BoxFactory, BoxListing, Declaration, FactoryCheckKind, FactoryTier } from "./declaration";
 import type { ReasonCode } from "./reason-codes";
 import type { WorkspaceTree } from "./tree";
@@ -108,7 +108,7 @@ export function listingView(l: BoxListing | null, read: (path: string) => Uint8A
   let cover: ListingView["cover"] = null;
   if (l.cover !== null) {
     const bytes = read(l.cover);
-    cover = { path: l.cover, sha256: bytes === null ? null : createHash("sha256").update(bytes).digest("hex") };
+    cover = { path: l.cover, sha256: bytes === null ? null : sha256Hex(bytes) };
   }
   return { published: l.published, title: l.title, line: l.line, cover };
 }

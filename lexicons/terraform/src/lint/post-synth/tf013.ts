@@ -22,7 +22,7 @@ import type {
   PostSynthContext,
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
-import { DATA_TYPE, RESOURCE_TYPE } from "../../hcl/parse";
+import { DATA_TYPE, RESOURCE_TYPE } from "../../hcl/portable/parse";
 import { blocksOfTypes, nestedBodies } from "./blocks";
 
 /**

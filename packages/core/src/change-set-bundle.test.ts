@@ -57,6 +57,7 @@ describe("the change-set bundle", () => {
       "packages/core/src/lifecycle/plan-digest.ts",
       "packages/core/src/plan-summary.ts",
       // The next-release floor constant (#4480): no imports.
+      "packages/core/src/sha256.ts",
     ]);
     const bytes = result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0);
     expect(bytes).toBeLessThan(BUDGET_BYTES);
@@ -95,6 +96,7 @@ describe("the change-set bundle", () => {
       "packages/core/src/observation.ts",
       "packages/core/src/pulumi-urn.ts",
       "packages/core/src/sensitive-key.ts",
+      "packages/core/src/sha256.ts",
     ]);
     // About 66 KB today: each entry point carries its own copy of the shared modules.
     const bytes = result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0);
@@ -134,6 +136,7 @@ describe("the change-set bundle", () => {
       "packages/core/src/observation.ts",
       "packages/core/src/pulumi-urn.ts",
       "packages/core/src/sensitive-key.ts",
+      "packages/core/src/sha256.ts",
     ]);
   });
 });

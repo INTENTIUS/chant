@@ -46,7 +46,7 @@
 import { Op, phase, activity } from "../builders";
 import type { OpResource } from "../resource";
 import type { ActivityStep } from "../types";
-import { stepOutput } from "../step-output-ref";
+import { stepOutput } from "../step-output";
 import { isWellFormedPredicate, duplicateRuleIds, type ConvergeRule } from "../converge-rule";
 import type { ConvergeSymptom, ResourceSymptom } from "../../lifecycle/symptoms";
 import { CONVERGE_SYMPTOM_FIELDS, RESOURCE_SYMPTOM_FIELDS } from "../../lifecycle/symptoms";

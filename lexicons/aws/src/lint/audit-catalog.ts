@@ -5,7 +5,7 @@
  * #350); core keeps only the generic catalog machinery + cross-cutting ids.
  */
 
-import { auditRule, type RuleMeta, type Authority, applyLineage } from "@intentius/chant/audit/catalog";
+import { auditRule, type RuleMeta, type Authority, applyLineage } from "@intentius/chant/audit/catalog-core";
 import { awsAuditLineage } from "./audit-lineage";
 
 /** AWS Well-Architected Security Pillar — the authority chant cites for AWS security findings. */

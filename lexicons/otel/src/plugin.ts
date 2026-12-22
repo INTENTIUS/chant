@@ -17,7 +17,7 @@ import { BUILTIN_CATALOG } from "./catalog";
 import { compositeCatalog } from "./composites/catalog";
 import { DEFAULT_TEMPLATE, GENAI_TEMPLATE, K8S_AGENT_TEMPLATE } from "./init-templates";
 import { COLLECTOR_PIN } from "./define";
-import { collectorTopologyOf } from "./topology";
+import { graphHooks } from "./graph-hooks";
 
 /** opentelemetry-collector-releases also tags its tools (`cmd/builder/v0.163.2`); only the plain release tags are distributions. */
 function releaseTag(tag: string): string | null {
@@ -126,11 +126,7 @@ export const otelPlugin: LexiconPlugin = {
 
   // Where this project's telemetry goes, for `chant workspace graph` (#2559).
   // A project with no collector pipeline and no component reports nothing.
-  graphMeta(entities) {
-    const topology = collectorTopologyOf(entities.values());
-    if (topology.pipelines.length === 0 && topology.components.length === 0) return undefined;
-    return { collector: topology };
-  },
+  graphMeta: graphHooks.graphMeta,
 
   // The tables and columns a clickhouse exporter writes, as links to the sql
   // member that declares them (#4397), for `chant workspace check`. Loaded

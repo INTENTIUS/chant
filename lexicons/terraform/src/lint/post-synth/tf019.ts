@@ -26,7 +26,7 @@ import type {
   PostSynthContext,
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
-import { DATA_TYPE, OUTPUT_TYPE, RESOURCE_TYPE, VARIABLE_TYPE } from "../../hcl/parse";
+import { DATA_TYPE, OUTPUT_TYPE, RESOURCE_TYPE, VARIABLE_TYPE } from "../../hcl/portable/parse";
 import { blocksOfTypes, nestedBodies, type TerraformBlock } from "./blocks";
 
 /** Meta-arguments that default to false on a `variable` or an `output`. */

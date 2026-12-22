@@ -1,5 +1,7 @@
 import type { Declarable } from "../declarable";
 import type { ActivityContract } from "../op/activity-contract";
+import type { ReadOnlyFs } from "../read-host";
+import type { RepoTree } from "../repo-path";
 import type { SerializerResult } from "../serializer";
 import type { TelemetryAttribution } from "../telemetry-attribution";
 import type { Severity } from "./rule";
@@ -80,7 +82,16 @@ export interface PostSynthContext {
    * Absent from `chant build` and `chant lint` (which set `projectDir`) and
    * from a hand-built context.
    */
-  readonly audit?: { root?: string };
+  readonly audit?: {
+    root?: string;
+    /** The checkout `root` is in, when the caller read it. Absent, a check that needs it asks `git`. */
+    tree?: RepoTree;
+  };
+  /**
+   * What a check that looks for a file reads, in place of `node:fs`. Set where
+   * the tree is held in memory (`../audit/browser.ts`); absent on Node.
+   */
+  readonly fs?: ReadOnlyFs;
   /**
    * The project config the build loaded (#3751), as source lint rules get it
    * in `LintContext.projectConfig`. A check that renders output again, as the
@@ -282,7 +293,7 @@ export function runPostSynthChecks(
   checks: PostSynthCheck[],
   buildResult: PostSynthContext["buildResult"],
   env?: string,
-  opts?: { activityContracts?: ReadonlyMap<string, ActivityContract>; telemetry?: TelemetryAttribution; projectDir?: string; projectConfig?: Record<string, unknown> },
+  opts?: { activityContracts?: ReadonlyMap<string, ActivityContract>; telemetry?: TelemetryAttribution; projectDir?: string; projectConfig?: Record<string, unknown>; fs?: ReadOnlyFs },
 ): PostSynthDiagnostic[] {
   const getDocs = createDocsAccessor(buildResult.outputs);
   const ctx: PostSynthContext = {
@@ -294,6 +305,7 @@ export function runPostSynthChecks(
     ...(opts?.telemetry ? { telemetry: opts.telemetry } : {}),
     ...(opts?.projectDir ? { projectDir: opts.projectDir } : {}),
     ...(opts?.projectConfig ? { projectConfig: opts.projectConfig } : {}),
+    ...(opts?.fs ? { fs: opts.fs } : {}),
     get docs(): OutputDoc[] {
       return getDocs();
     },

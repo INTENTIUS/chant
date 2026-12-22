@@ -16,7 +16,7 @@
  * carries `authority`. No other tool checks a checked-in stack export, so
  * there is no lineage to credit.
  */
-import type { RuleMeta } from "@intentius/chant/audit/catalog";
+import type { RuleMeta } from "@intentius/chant/audit/catalog-core";
 
 export const pulumiAuditCatalog: Record<string, RuleMeta> = {
   PUL001: {

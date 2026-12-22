@@ -20,7 +20,7 @@
  * SQLPG101-102, 109-118 have no tool credit: the checks come from the
  * Postgres documentation each one cites.
  */
-import type { Lineage } from "@intentius/chant/audit/catalog";
+import type { Lineage } from "@intentius/chant/audit/catalog-core";
 
 const squawk = (rule: string, relation: Lineage["relation"]): Lineage => ({ tool: "squawk", rule, url: `https://squawkhq.com/docs/${rule}`, relation });
 const wiki = (rule: string, anchor: string): Lineage => ({

@@ -10,7 +10,7 @@
 
 // @ts-ignore — picomatch has no types declaration
 import picomatch from "picomatch";
-import { joinPath, skippedDir, type WorkspaceTree } from "./tree";
+import { joinPath, skippedDir, type WorkspaceTree } from "./tree-path";
 
 type Matcher = (name: string) => boolean;
 

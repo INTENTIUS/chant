@@ -2,7 +2,7 @@
  * CloudSqlInstance composite — SQLInstance + SQLDatabase + SQLUser.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { SQLInstance, SQLDatabase, SQLUser } from "../generated";
 
 export interface CloudSqlInstanceProps {

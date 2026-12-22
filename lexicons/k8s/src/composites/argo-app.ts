@@ -11,7 +11,7 @@
  * - registerArgoCluster(opts)        → the cluster-registration Secret
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   Application as ApplicationResource,
   ApplicationSet as ApplicationSetResource,

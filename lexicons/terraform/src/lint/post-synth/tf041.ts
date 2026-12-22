@@ -17,7 +17,7 @@
  */
 
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { TERRAGRUNT_DEPENDENCY_TYPE } from "../../hcl/parse";
+import { TERRAGRUNT_DEPENDENCY_TYPE } from "../../hcl/portable/parse";
 import { isExpression, terragruntEntities } from "./terragrunt";
 
 export const tf041: PostSynthCheck = {

@@ -20,7 +20,7 @@
  * (provenance, defaults-merging) as every other emitted resource.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { PersistentVolumeClaim } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

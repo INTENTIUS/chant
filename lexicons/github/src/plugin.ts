@@ -8,6 +8,7 @@
 import { compositeCatalog } from "./composites/catalog";
 import type { LexiconPlugin, IntrinsicDef, InitTemplateSet } from "@intentius/chant/lexicon";
 import type { LintRule } from "@intentius/chant/lint/rule";
+import { detectTemplate } from "./detect";
 import { postSynthChecks as postSynthCheckList } from "./lint/post-synth";
 import { githubAuditCatalog } from "./lint/audit-catalog";
 import { createSkillsLoader, createDiffTool, createCatalogResource } from "@intentius/chant/lexicon-plugin-helpers";
@@ -183,25 +184,7 @@ export const build = new Job({
     };
   },
 
-  detectTemplate(data: unknown): boolean {
-    if (typeof data !== "object" || data === null) return false;
-    const obj = data as Record<string, unknown>;
-
-    // GitHub Actions workflows have `on:` + `jobs:` keys
-    if (obj.on !== undefined && obj.jobs !== undefined) return true;
-
-    // Check for job-like entries with runs-on
-    for (const value of Object.values(obj)) {
-      if (typeof value === "object" && value !== null) {
-        const entry = value as Record<string, unknown>;
-        if (entry["runs-on"] !== undefined || entry.steps !== undefined) {
-          return true;
-        }
-      }
-    }
-
-    return false;
-  },
+  detectTemplate,
 
   completionProvider(ctx: import("@intentius/chant/lsp/types").CompletionContext) {
     return githubCompletions(ctx);

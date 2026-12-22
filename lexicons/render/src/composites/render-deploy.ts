@@ -16,7 +16,7 @@
  * registry resolves them by name when a project lists the `render` lexicon.
  */
 
-import { Op, phase, build, activity, httpCheck } from "@intentius/chant/op";
+import { Op, phase, build, activity, httpCheck } from "@intentius/chant/op/builders";
 import type { OpResource } from "@intentius/chant/op";
 import type { ActivityStep } from "@intentius/chant/op";
 

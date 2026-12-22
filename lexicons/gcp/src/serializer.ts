@@ -5,8 +5,8 @@
  * for Config Connector resources with apiVersion, kind, metadata, and spec.
  */
 
-import { createRequire } from "module";
-import { moduleSourceUrl } from "@intentius/chant/module-source";
+import { isNodeUnavailable } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
 import type { Declarable } from "@intentius/chant/declarable";
 import { isDeclarable, isPropertyDeclarable, isResourceDeclarable } from "@intentius/chant/declarable";
 import { AttrRef } from "@intentius/chant/attrref";
@@ -17,8 +17,6 @@ import { walkValue, type SerializerVisitor } from "@intentius/chant/serializer-w
 import { emitYAML } from "@intentius/chant/yaml";
 import { INTRINSIC_MARKER } from "@intentius/chant/intrinsic";
 import { isDefaultLabels, isDefaultAnnotations, type DefaultLabels, type DefaultAnnotations } from "./default-labels";
-
-const require = createRequire(moduleSourceUrl(import.meta.url));
 
 /**
  * GVK mapping entry — loaded from generated lexicon-gcp.json.
@@ -36,8 +34,10 @@ let cachedGVKMap: Record<string, GVKEntry> | null = null;
 function getGVKMap(): Record<string, GVKEntry> {
   if (cachedGVKMap) return cachedGVKMap;
   try {
-    cachedGVKMap = require("./generated/lexicon-gcp.json") as Record<string, GVKEntry>;
-  } catch {
+    cachedGVKMap = readPackagedJson<Record<string, GVKEntry>>("gcp/lexicon-gcp.json", import.meta.url, "generated/lexicon-gcp.json");
+  } catch (err) {
+    // In a page the data may be handed over after this call: don't cache its absence
+    if (isNodeUnavailable(err)) return {};
     cachedGVKMap = {};
   }
   return cachedGVKMap!;
@@ -322,7 +322,7 @@ function resolvePseudoParameters(value: unknown, entity: string, unresolved: Unr
   const keys = Object.keys(obj);
   if (keys.length === 1 && keys[0] === "Ref" && typeof obj.Ref === "string" && obj.Ref in PSEUDO_ENV_MAP) {
     const { envVar } = PSEUDO_ENV_MAP[obj.Ref];
-    const resolved = (obj.Ref === "GCP::ProjectId" ? project : undefined) ?? process.env[envVar];
+    const resolved = (obj.Ref === "GCP::ProjectId" ? project : undefined) ?? globalThis.process?.env?.[envVar];
     if (resolved) return resolved;
     unresolved.push({ entity, ref: obj.Ref, envVar });
     return value;
@@ -350,7 +350,7 @@ function resolveAnnotationValue(value: unknown): unknown {
       if (json && typeof json === "object" && "Ref" in json && typeof json.Ref === "string") {
         const mapping = PSEUDO_ENV_MAP[json.Ref];
         if (mapping) {
-          return process.env[mapping.envVar] ?? mapping.fallback;
+          return globalThis.process?.env?.[mapping.envVar] ?? mapping.fallback;
         }
       }
     }

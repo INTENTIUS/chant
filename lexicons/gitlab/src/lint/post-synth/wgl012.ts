@@ -5,9 +5,8 @@
  * Sources: description text mining (keywords like "Deprecated", "legacy").
  */
 
-import { readFileSync } from "fs";
-import { join } from "path";
-import { moduleSourceDir } from "@intentius/chant/module-source";
+import { isNodeUnavailable } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { isPropertyDeclarable } from "@intentius/chant/declarable";
 
@@ -24,16 +23,16 @@ interface LexiconEntry {
 function loadDeprecatedProperties(): Map<string, Set<string>> {
   const map = new Map<string, Set<string>>();
   try {
-    const lexiconPath = join(moduleSourceDir(import.meta.url), "..", "..", "generated", "lexicon-gitlab.json");
-    const content = readFileSync(lexiconPath, "utf-8");
-    const data = JSON.parse(content) as Record<string, LexiconEntry>;
+    const data = readPackagedJson<Record<string, LexiconEntry>>("gitlab/lexicon-gitlab.json", import.meta.url, "../../generated/lexicon-gitlab.json");
 
     for (const [_name, entry] of Object.entries(data)) {
       if (entry.resourceType && entry.deprecatedProperties && entry.deprecatedProperties.length > 0) {
         map.set(entry.resourceType, new Set(entry.deprecatedProperties));
       }
     }
-  } catch {
+  } catch (err) {
+    // In a page with no data the rule is reported as not run
+    if (isNodeUnavailable(err)) throw err;
     // Lexicon not available — skip
   }
   return map;

@@ -16,7 +16,7 @@
 import type { Declarable } from "@intentius/chant/declarable";
 import type { Serializer, SerializerResult, SerializeContext } from "@intentius/chant/serializer";
 import type { LexiconOutput } from "@intentius/chant/lexicon-output";
-import { githubSerializer } from "@intentius/chant-lexicon-github";
+import { githubSerializer } from "@intentius/chant-lexicon-github/serializer";
 import { applyForgejoDialect, type ForgejoDialectOptions } from "./dialect";
 
 /** Extract forgejo dialect options from the resolved project config, if any. */

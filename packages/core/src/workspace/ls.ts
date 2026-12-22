@@ -34,17 +34,19 @@ import {
   type Declaration,
   type DiagramDeclaration,
   type ErrorLocation,
-  type Member,
   type WorkspaceErrorCode,
 } from "./declaration";
 import type { ReasonCode } from "./reason-codes";
 import { memberGenerated, type LsGenerated } from "./ls-generated";
 import { repoIdentity } from "./repo-ref";
-import { loadKindRegistry, probeKind, REPO_KIND, type KindRegistry } from "./kinds";
+import { loadKindRegistry, type KindRegistry } from "./kinds";
 import type { WorkspaceTree } from "./tree";
 import { handToRootChant, locateWorkspace } from "./which-chant";
 import { declaredSessions } from "./write-scope";
 import type { DeclaredKindReasonCode } from "./declared-kinds";
+import { memberReason } from "./member-plan";
+
+export { memberReason } from "./member-plan";
 
 /** The version of the `ls` output this chant writes. */
 export const LS_CONTRACT_VERSION = 1;
@@ -214,31 +216,6 @@ export interface LsQuery {
   cwd: string;
   at?: string;
   kinds?: KindRegistry;
-}
-
-/** A member's reason code, or null when its kind can read it. */
-export function memberReason(member: Member, tree: WorkspaceTree, kinds: KindRegistry): LsMember["reason"] {
-  // A repo member has no directory here (#3168); it is read from its own repository.
-  if (member.kind === REPO_KIND) return null;
-  if (tree.stat(member.dir === "." ? "" : member.dir) !== "dir") {
-    return { code: "dir-missing", message: `${member.dir} is not a directory${tree.label}` };
-  }
-  const kind = kinds.forMember(member);
-  if (!kind) {
-    // Two pinned packages supply the name and the entry picks neither, or kindPackage names one that doesn't supply it (#5598).
-    const suppliers = kinds.suppliers(member.kind).map((k) => k.source);
-    if (member.kindPackage !== undefined && suppliers.length > 0) {
-      return { code: "unknown-kind", message: `kindPackage ${member.kindPackage} does not supply kind ${member.kind}; ${suppliers.join(" and ")} ${suppliers.length === 1 ? "supplies" : "supply"} it` };
-    }
-    if (suppliers.length > 1) {
-      return { code: "unknown-kind", message: `kind ${member.kind} is supplied by ${suppliers.join(" and ")}; set kindPackage to the one that reads it` };
-    }
-    return { code: "unknown-kind", message: `no built-in kind or pinned package supplies kind ${member.kind}; known kinds: ${kinds.names().join(", ")}` };
-  }
-  if (!probeKind(kind, tree, member.dir === "." ? "" : member.dir)) {
-    return { code: "kind-probe-failed", message: `${member.dir} is not ${kind.description}` };
-  }
-  return null;
 }
 
 /**

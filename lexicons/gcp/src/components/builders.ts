@@ -4,7 +4,7 @@
  * input. `publishImage` is core's verb; gcp contributes only the Artifact
  * Registry login, chosen by the registry host or `$env.publish.backend`.
  */
-import { step } from "@intentius/chant/components";
+import { step } from "@intentius/chant/components/builders";
 import type { GcpApplyStepInput } from "./gcp-apply";
 import type { WaitForOperationInput, WaitCloudRunReadyInput } from "./wait-gcp";
 

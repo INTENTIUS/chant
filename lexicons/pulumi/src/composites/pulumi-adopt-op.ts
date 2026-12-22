@@ -50,7 +50,8 @@
  * });
  * ```
  */
-import { Op, phase, gate, activity, OpResource } from "@intentius/chant/op";
+import { Op, phase, gate, activity } from "@intentius/chant/op/builders";
+import { OpResource } from "@intentius/chant/op/resource";
 import { pulumiAdopt, pulumiAdoptCheck, pulumiAdoptExport, pulumiAdoptPreview } from "../op/builders";
 
 /** One stack to adopt. */

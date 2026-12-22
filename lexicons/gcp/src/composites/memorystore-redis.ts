@@ -2,7 +2,7 @@
  * MemorystoreRedis composite — RedisInstance with purpose-driven defaults.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { RedisInstance } from "../generated";
 
 export interface MemorystoreRedisProps {

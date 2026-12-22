@@ -17,7 +17,7 @@
  */
 
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { getValuesProbeRecords, type DeadAssignment } from "../../values-probe";
+import { getValuesProbeRecords, type DeadAssignment } from "../../values-probe-records";
 
 function describe(dead: DeadAssignment): string {
   switch (dead.reason) {

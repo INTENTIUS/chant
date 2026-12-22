@@ -11,8 +11,8 @@
  * `alertRules` is the older shorthand for one group of alerts and still works.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
-import { ruleGroupConfig, type RuleGroupEntity, type RuleGroupProps } from "@intentius/chant-lexicon-prometheus";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
+import { ruleGroupConfig, type RuleGroupEntity, type RuleGroupProps } from "@intentius/chant-lexicon-prometheus/rules";
 import { Deployment, Service, ServiceMonitor, PrometheusRule } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 import type { ContainerSecurityContext } from "./security-context";

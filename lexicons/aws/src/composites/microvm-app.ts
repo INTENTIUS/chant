@@ -24,7 +24,7 @@
  * MicroVM service actually expects, not a guess.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   MicrovmImage,
   MicrovmImage_CloudWatchLogging,

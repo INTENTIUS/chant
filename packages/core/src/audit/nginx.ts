@@ -22,7 +22,7 @@
  * Pure: no fs, no network, no Node-only global — Workers-safe (epic #350).
  */
 
-import type { AuditFinding } from "./core";
+import type { AuditFinding } from "./audit-files";
 
 /** The minimal file shape the scanner needs (matches `discover.ts`'s `RepoFile`). */
 export interface ScannableFile {

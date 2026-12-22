@@ -5,7 +5,7 @@
  * annotation and `azure.workload.identity/use: "true"` label for AKS Workload Identity.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { ServiceAccount, Role, RoleBinding } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

@@ -31,7 +31,8 @@
  * here, in the same commit.
  */
 
-import { createHash } from "crypto";
+// Hashed through core, not `node:crypto`: `../define.ts` reads the versions here, and the component constructors also run in a browser.
+import { sha256Hex } from "@intentius/chant/content-digest";
 
 /** The opentelemetry-collector-releases tag whose `otelcol-contrib` manifest scopes the built-ins. */
 export const OTELCOL_CONTRIB_VERSION = "v0.162.0";
@@ -102,14 +103,19 @@ export interface DigestInput {
  * schema document by key, in key order.
  */
 export function specDigest(input: DigestInput): string {
-  const hash = createHash("sha256");
-  hash.update(canonicalJson(input.versions));
-  hash.update(canonicalJson(input.distributions));
+  const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
+  const parts = [utf8(canonicalJson(input.versions)), utf8(canonicalJson(input.distributions))];
   for (const key of Object.keys(input.schemas).sort()) {
-    hash.update(key);
-    hash.update(createHash("sha256").update(canonicalJson(input.schemas[key])).digest());
+    const document = sha256Hex(utf8(canonicalJson(input.schemas[key])));
+    parts.push(utf8(key), Uint8Array.from(document.match(/../g)!, (byte) => parseInt(byte, 16)));
   }
-  return `sha256:${hash.digest("hex")}`;
+  const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    bytes.set(p, at);
+    at += p.length;
+  }
+  return `sha256:${sha256Hex(bytes)}`;
 }
 
 /** The pin block to paste into this file for a resolved set. */

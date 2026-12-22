@@ -25,6 +25,7 @@ import { coreReceiptChecks } from "../../lint/receipt-checks";
 import { coreOutputChecks } from "../../lint/output-checks";
 import { coreKnowledgeChecks } from "../../lint/knowledge-checks";
 import { applyConfiguredSeverity, applyConfiguredPreset, resolvePresetIds } from "../../lint/config";
+import { runLexiconPostSynthChecks } from "../../lint/lexicon-lint";
 import { applyInlineSuppressions, type SuppressionMetaFinding } from "../../lint/suppressions";
 import type { Declarable } from "../../declarable";
 import { coreOpChecks, workspaceIdentityGates } from "../../lint/rules/op";
@@ -183,42 +184,6 @@ export interface BuildResult {
   warnings: string[];
   /** This build's resolved build-time parameters (#1064) — see `BuildResult.buildParams` (../../build.ts). Empty when the project declares/supplies none. */
   buildParams?: import("../../provenance").BuildParamProvenance[];
-}
-
-/**
- * Run each lexicon plugin's own post-synth checks over a build result, each
- * plugin seeing only its own lexicon's output. Shared by `chant build` and
- * `chant lint` (#3750), so the two run the same checks over the same scoping;
- * each caller then applies `lint.presets`, `lint.rules` and inline
- * suppressions its own way. A plugin with no checks yields no entry.
- */
-export function runLexiconPostSynthChecks(
-  plugins: readonly LexiconPlugin[],
-  result: Parameters<typeof runPostSynthChecks>[1],
-  env: string | undefined,
-  opts?: Parameters<typeof runPostSynthChecks>[3],
-): Array<{ plugin: LexiconPlugin; diagnostics: PostSynthDiagnostic[] }> {
-  const batches: Array<{ plugin: LexiconPlugin; diagnostics: PostSynthDiagnostic[] }> = [];
-  for (const plugin of plugins) {
-    if (!plugin.postSynthChecks) continue;
-    const checks = plugin.postSynthChecks();
-    if (checks.length === 0) continue;
-
-    // Scope outputs to this plugin's lexicon so cross-lexicon outputs don't
-    // interfere. Outputs are keyed by the serializer's lexicon name (the
-    // build partition key), which differs from plugin.name for a dialect like
-    // forgejo (plugin "forgejo", serializer "github").
-    const outputKey = plugin.serializer.name;
-    const scopedOutputs = new Map<string, string | SerializerResult>();
-    const pluginOutput = result.outputs.get(outputKey);
-    if (pluginOutput !== undefined) {
-      scopedOutputs.set(outputKey, pluginOutput);
-    }
-
-    const scopedResult = { ...result, outputs: scopedOutputs };
-    batches.push({ plugin, diagnostics: runPostSynthChecks(checks, scopedResult, env, opts) });
-  }
-  return batches;
 }
 
 /**

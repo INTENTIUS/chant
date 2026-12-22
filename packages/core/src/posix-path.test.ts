@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isAbsolute, join, normalize, relative, resolve } from "./posix-path";
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from "./posix-path";
 
 const samples = [
   "",
@@ -8,6 +8,9 @@ const samples = [
   "..",
   "/",
   "//",
+  "//a/b",
+  "/a//b",
+  "a///b//",
   "a",
   "a/",
   "./a",
@@ -34,10 +37,12 @@ const samples = [
 ];
 
 describe("posix-path", () => {
-  it("normalize and isAbsolute match node:path posix", () => {
+  it("normalize, isAbsolute, dirname and basename match node:path posix", () => {
     for (const p of samples) {
       expect(normalize(p), p).toBe(posix.normalize(p));
       expect(isAbsolute(p), p).toBe(posix.isAbsolute(p));
+      expect(dirname(p), p).toBe(posix.dirname(p));
+      expect(basename(p), p).toBe(posix.basename(p));
     }
   });
 

@@ -5,7 +5,7 @@
  * No `noRollback` admission here, unlike `kubectlApply`: `helm-upgrade`
  * carries a native rollback, so COMP003 never asks for the opt-out.
  */
-import { step } from "@intentius/chant/components";
+import { step } from "@intentius/chant/components/builders";
 import type { HelmUpgradeInput } from "./helm-upgrade";
 
 export const helmUpgrade = step<HelmUpgradeInput>("helm-upgrade");

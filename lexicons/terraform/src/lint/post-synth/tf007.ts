@@ -22,7 +22,7 @@ import type {
   PostSynthContext,
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
-import { LOCALS_TYPE, VARIABLE_TYPE } from "../../hcl/parse";
+import { LOCALS_TYPE, VARIABLE_TYPE } from "../../hcl/portable/parse";
 import { secretShapedAssignment, type SecretShape } from "../secret-shape";
 import { blockName, blocksOfType } from "./blocks";
 

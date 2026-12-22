@@ -4,7 +4,7 @@
  * VPC egress into a subnet.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   BackendService,
   ComputeAddress,

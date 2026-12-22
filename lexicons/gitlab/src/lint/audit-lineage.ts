@@ -5,7 +5,7 @@
  * authority. Kept by hand; the prior-art sweep (scripts/prior-art-sweep.ts) reports
  * when a credited tool's index no longer lists a rule cited here.
  */
-import type { Lineage } from "@intentius/chant/audit/catalog";
+import type { Lineage } from "@intentius/chant/audit/catalog-core";
 
 export const gitlabAuditLineage: Record<string, Lineage[]> = {
   WGL010: [

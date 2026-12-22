@@ -23,7 +23,7 @@
  * `FLY_API_TOKEN`).
  */
 
-import { Op, phase, build, activity, httpCheck } from "@intentius/chant/op";
+import { Op, phase, build, activity, httpCheck } from "@intentius/chant/op/builders";
 import type { OpResource } from "@intentius/chant/op";
 import type { ActivityStep, NamedActivityStep } from "@intentius/chant/op";
 

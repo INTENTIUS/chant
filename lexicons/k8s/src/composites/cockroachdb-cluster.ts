@@ -7,7 +7,7 @@
  * CockroachDbCluster per cloud, sharing joinAddresses across clouds.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { StatefulSet, Service, ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding, PodDisruptionBudget, Job } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

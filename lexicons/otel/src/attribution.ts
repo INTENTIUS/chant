@@ -53,7 +53,7 @@
  * pipeline lists are.
  */
 
-import { TELEMETRY_ATTRIBUTES } from "@intentius/chant/telemetry-attribution";
+import { TELEMETRY_ATTRIBUTES } from "@intentius/chant/telemetry-attributes";
 import { canonicalTypeOf, type CollectorConfig } from "./model";
 import type { CollectorIssue } from "./validate-config";
 

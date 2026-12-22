@@ -26,8 +26,7 @@ import yaml from "js-yaml";
 // hosted audit, and render.ts's static graph reaches the TypeScript compiler
 // through the @intentius/chant barrel — whose module init crashes workerd.
 import type { HelmRenderRecord } from "../../render-records";
-import { getHelmRenderRecords } from "../../render-records";
-import { loadRenderManifest, readRenderDocument } from "../../render-store";
+import { getHelmRenderRecords, renderStoreReader } from "../../render-records";
 
 interface ParsedSecretDoc {
   data?: unknown;
@@ -51,17 +50,19 @@ export function checkRenderRecordsForSecrets(
   opts?: { root?: string },
 ): PostSynthDiagnostic[] {
   const diagnostics: PostSynthDiagnostic[] = [];
+  const store = renderStoreReader();
+  if (!store) return diagnostics; // nothing in this process rendered
 
   for (const record of records) {
     if (!record.contentDigest) continue; // unpinned — no stored artifact to scan
 
-    const manifest = loadRenderManifest(record.contentDigest, opts);
+    const manifest = store.loadRenderManifest(record.contentDigest, opts);
     if (!manifest) continue; // recorded but not (or no longer) in the store
 
     for (const doc of manifest.documents) {
       if (doc.kind !== "Secret") continue;
 
-      const found = readRenderDocument(record.contentDigest, { kind: doc.kind, name: doc.name, namespace: doc.namespace }, opts);
+      const found = store.readRenderDocument(record.contentDigest, { kind: doc.kind, name: doc.name, namespace: doc.namespace }, opts);
       if (!found) continue;
 
       let parsed: ParsedSecretDoc;

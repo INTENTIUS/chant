@@ -23,7 +23,7 @@ import type { ReaderHost, ReadOnlyFs } from "./hcl/portable/host";
 import type { CallModuleType } from "./hcl/portable/descend";
 import { renderTerraformRoots } from "./hcl/portable/roots";
 
-export type { ReadOnlyFs } from "./hcl/portable/host";
+export { memoryFs, type ReadOnlyFs } from "@intentius/chant/read-host";
 export type { Hcl2Json } from "@intentius/chant/terraform/hcl2json";
 export type { GraphIR } from "@intentius/chant/graph-ir";
 export type { TerraformRootConfig } from "./config";
@@ -84,47 +84,4 @@ export async function readTerraformGraph(opts: ReadTerraformGraphOptions): Promi
   const { entities, warnings } = await readTerraformRoots(opts);
   const ir = applyDetail(withInstanceNodes(buildGraphIr(entities, opts.projectRoot), entities), opts.detail ?? 2);
   return { entities, warnings, ir: { version: GRAPH_IR_VERSION, ...ir } };
-}
-
-function enoent(syscall: string, path: string): Error {
-  return Object.assign(new Error(`ENOENT: no such file or directory, ${syscall} '${path}'`), { code: "ENOENT", syscall, path });
-}
-
-/**
- * A {@link ReadOnlyFs} over files held in memory, keyed by absolute POSIX
- * path. A directory exists when a file sits under it.
- */
-export function memoryFs(files: Readonly<Record<string, string>> | Iterable<readonly [string, string]>): ReadOnlyFs {
-  const entries = Symbol.iterator in files ? [...(files as Iterable<readonly [string, string]>)] : Object.entries(files);
-  const texts = new Map<string, string>();
-  const dirs = new Map<string, Set<string>>([["/", new Set()]]);
-  for (const [raw, text] of entries) {
-    const path = posixPath.resolve("/", raw);
-    texts.set(path, text);
-    let child = path;
-    for (let parent = posixPath.resolve(child, ".."); child !== "/"; child = parent, parent = posixPath.resolve(child, "..")) {
-      const names = dirs.get(parent) ?? dirs.set(parent, new Set()).get(parent)!;
-      names.add(child.slice(parent === "/" ? 1 : parent.length + 1));
-    }
-  }
-  const at = (p: string) => posixPath.resolve("/", p);
-  return {
-    existsSync: (p) => texts.has(at(p)) || dirs.has(at(p)),
-    statSync(p) {
-      const path = at(p);
-      const file = texts.has(path);
-      if (!file && !dirs.has(path)) throw enoent("stat", p);
-      return { isFile: () => file, isDirectory: () => !file };
-    },
-    readdirSync(p) {
-      const names = dirs.get(at(p));
-      if (!names) throw enoent("scandir", p);
-      return [...names].sort();
-    },
-    readFileSync(p) {
-      const text = texts.get(at(p));
-      if (text === undefined) throw enoent("open", p);
-      return text;
-    },
-  };
 }
