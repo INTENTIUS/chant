@@ -185,6 +185,10 @@ the same way you set them for `chant graph`.
 and state locations. `readTerraformRoots` returns just the entities and the
 warnings. The page has to load the parser itself.
 
+`@intentius/chant-lexicon-terraform/behaviour/reference-catalog` also bundles
+for a browser with no redirect. Its `TERRAFORM_REFERENCE_CATALOG` matches the
+edges between the blocks `readTerraformGraph` returns.
+
 ## What the checks tell you
 
 `TF001` fires once per root whose `terraform` block declares neither a
