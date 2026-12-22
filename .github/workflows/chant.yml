@@ -4,7 +4,7 @@ name: chant
 run-name: chant — ${{ github.head_ref || github.ref_name }}
 
 # Unit tests only, on every change (the maintainer's call, 2026-10-23: the
-# pipelines took too long). A pull request and a push to main run the lexicon
+# pipelines took too long). Each merge group runs the lexicon
 # artifacts the unit tests read (lexicon-artifacts), core's typecheck (check),
 # the repo-wide typecheck (typecheck) and the unit tests (test-shard,
 # aggregated as test). Nothing else.
@@ -17,21 +17,21 @@ run-name: chant — ${{ github.head_ref || github.ref_name }}
 # large-suites.yml, the helm survey in helm-survey.yml and the docs link
 # check in docs-check.yml, all dispatch only.
 #
-# Run once per commit: on PRs (pull_request) and on pushes to main
-# (post-merge validation). Without scoping `push` to main, a commit on a
-# branch that has an open PR triggers two identical runs.
+# Run once per change, in the merge queue (ci.green.mergeQueue.only). A pull
+# request reports check, test and typecheck as skipped jobs of
+# chant-pull-request.yml, so it may join the queue at once. The queue lands
+# the commit its group tested, so main runs nothing on push: chant-ci-green
+# tags that commit green from the group's runs. A commit pushed to main
+# directly has no runs, and the tick starts this workflow at its
+# ci/build/<sha> tag.
 # Written by chant ci workflow from ci.green's build (#4169); edit ci.green and run it again.
 on:
-  push:
-    branches:
-      - main
-  pull_request: null
   workflow_dispatch: {}
   merge_group:
     types:
       - checks_requested
 
-# A new push to a PR cancels that PR's superseded run. main's runs are never
+# A newer run on the same ref cancels the one it supersedes. main's runs are never
 # cancelled (#2816, and ci.green's `build: "every"` since #4169, which
 # `chant ci workflow` writes this block from): every main commit gets a verdict, so `just release` always
 # has a recent green commit to tag. On main the group is the commit itself, so

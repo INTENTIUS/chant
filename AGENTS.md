@@ -22,7 +22,7 @@ Parallel branches collide in barrels, the audit catalog, generated docs pages an
 
 ## Generated workflows
 
-`chant.yml`, `chant-ci-green.yml` and `chant-merge-queue.yml` are written by `chant ci workflow` from `ci.green`. Edit `chant.workspace.json` and regenerate with the command in the files' first line. Never hand-edit them.
+`chant.yml`, `chant-ci-green.yml`, `chant-merge-queue.yml` and `chant-pull-request.yml` are written by `chant ci workflow` from `ci.green`. With `ci.green.mergeQueue.only` the suite runs once per change, in the merge queue: a pull request reports `check`, `test` and `typecheck` as skipped jobs, and main runs nothing on push but the tick. Edit `chant.workspace.json` and regenerate with the command in the files' first line. Never hand-edit them.
 
 ## Releases
 
