@@ -197,6 +197,12 @@ describe("a missing every phase (#4216)", () => {
     expect(later.missing).toEqual(record.missing);
   });
 
+  test("under mergeQueue.only the forge starts no run on the branch, so a commit pushed directly is asked for at once", () => {
+    const { commits, runs } = skipped(ago(1_000));
+    const p = plan(commits, runs, { green: { ...GREEN, mergeQueue: { retries: 0, only: true } } });
+    expect(p.requests).toEqual([expect.objectContaining({ commit: commits[0].sha, phases: ["check"], reason: "missing" })]);
+  });
+
   test("nothing is asked for inside the grace, for a newest phase, for a tagged commit, or while a request waits", () => {
     expect(plan(...Object.values(skipped(ago(MISSING_RUN_GRACE_MS - 60_000))) as [TickCommit[], Map<string, CheckRun[]>]).requests).toEqual([]);
     // suites missing is the newest phase's business (superseded or bisected), not a missing request.

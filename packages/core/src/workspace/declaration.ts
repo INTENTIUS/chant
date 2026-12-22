@@ -323,6 +323,15 @@ export interface CiMergeQueue {
    * first failed job.
    */
   retries: number;
+  /**
+   * The queue runs the required phases once per change (`mergeQueue.only`):
+   * `ci workflow` takes `pull_request` and the push to the branch off the
+   * phases' workflows, writes `chant-pull-request.yml`, whose skipped jobs
+   * report each required check run on a pull request, and runs the tick when
+   * the branch moves. A direct push to the branch is built at a
+   * `ci/build/<sha>` tag by the tick. Absent unless `true`.
+   */
+  only?: true;
 }
 
 /** The most re-runs `ci.green.mergeQueue.retries` may ask for (#4729). */
@@ -1540,7 +1549,7 @@ function environmentSetsOf(raw: unknown, at: (pointer: string, key?: boolean) =>
 
 function ciOf(raw: unknown, at: (pointer: string, key?: boolean) => ErrorLocation): CiDeclaration | null {
   if (raw === undefined) return null;
-  const block = raw as { forge?: ForgeKind; system?: CiSystem; reportUrl?: string; workflow?: CiWorkflow; hooks?: unknown; identity?: { cloud?: CloudIdentityDeclaration }; environmentSets?: unknown; branches?: Record<string, string[]>; labels?: Record<string, string[]>; locks?: CiLocks; lockGrain?: CiLockGrain; policy?: unknown; cost?: unknown; risk?: unknown; prEnvironment?: { template: string; ttl?: string; teardown?: { name?: string; command: string[]; lexicons?: string[] } }; green?: { branch: string | string[]; window?: string; phases: Record<string, string[] | { runs: string[]; skipped?: CiSkipped; build?: CiBuild }>; require: string[]; preMerge?: string[]; signedSince?: string; source?: CiSource; lanes?: Record<string, { require: string[] }>; notify?: CiNotify; mergeQueue?: boolean | { retries?: unknown }; quarantine?: { maxDays?: number; phases: Record<string, { test: string; file?: string; issue: string; until: string; why: string }[]> } } };
+  const block = raw as { forge?: ForgeKind; system?: CiSystem; reportUrl?: string; workflow?: CiWorkflow; hooks?: unknown; identity?: { cloud?: CloudIdentityDeclaration }; environmentSets?: unknown; branches?: Record<string, string[]>; labels?: Record<string, string[]>; locks?: CiLocks; lockGrain?: CiLockGrain; policy?: unknown; cost?: unknown; risk?: unknown; prEnvironment?: { template: string; ttl?: string; teardown?: { name?: string; command: string[]; lexicons?: string[] } }; green?: { branch: string | string[]; window?: string; phases: Record<string, string[] | { runs: string[]; skipped?: CiSkipped; build?: CiBuild }>; require: string[]; preMerge?: string[]; signedSince?: string; source?: CiSource; lanes?: Record<string, { require: string[] }>; notify?: CiNotify; mergeQueue?: boolean | { retries?: unknown; only?: unknown }; quarantine?: { maxDays?: number; phases: Record<string, { test: string; file?: string; issue: string; until: string; why: string }[]> } } };
   const hooks = ciHooksOf(block.hooks, "/ci/hooks", at);
   const policy = ciPolicyOf(block.policy, at);
   const cost = ciCostOf(block.cost, at);
@@ -1648,7 +1657,18 @@ function ciOf(raw: unknown, at: (pointer: string, key?: boolean) => ErrorLocatio
     if (!(typeof retries === "number" && Number.isInteger(retries) && retries >= 0 && retries <= MERGE_QUEUE_MAX_RETRIES)) {
       throw new WorkspaceReadError("declaration-invalid", `ci.green.mergeQueue.retries: a whole number from 0 to ${MERGE_QUEUE_MAX_RETRIES}`, at("/ci/green/mergeQueue/retries"));
     }
-    mergeQueue = { retries };
+    const only = g.mergeQueue.only ?? false;
+    if (typeof only !== "boolean") throw new WorkspaceReadError("declaration-invalid", "ci.green.mergeQueue.only: true or false", at("/ci/green/mergeQueue/only"));
+    mergeQueue = { retries, ...(only ? { only: true as const } : {}) };
+    // The pull request's stand-in jobs report the required names, and the phases' workflows lose their pull_request trigger, which ci workflow writes only for a phase that sets build: every.
+    if (only) {
+      for (const name of g.require) {
+        const p = phases.find((x) => x.name === name);
+        if (p && p.build !== "every") throw new WorkspaceReadError("declaration-invalid", `ci.green.mergeQueue.only: required phase ${name} must set "build": "every", so ci workflow writes its workflow's triggers`, at("/ci/green/mergeQueue/only"));
+        const wild = p?.runs.find((r) => r.includes("*"));
+        if (wild !== undefined) throw new WorkspaceReadError("declaration-invalid", `ci.green.mergeQueue.only: required phase ${name} matches ${JSON.stringify(wild)}; a pull request reports each required check run by name, so name it without *`, at("/ci/green/mergeQueue/only"));
+      }
+    }
   }
   const judged = Array.isArray(g.branch) ? g.branch : [g.branch];
   return { green: { branch: judged[0]!, ...(judged.length > 1 ? { branches: [...judged] } : {}), window: g.window ?? DEFAULT_CI_WINDOW, phases, require: [...g.require], ...(g.preMerge !== undefined ? { preMerge: [...g.preMerge] } : {}), signedSince: g.signedSince ?? null, source: g.source ?? "checks", ...(lanes.length > 0 ? { lanes } : {}), ...(g.notify !== undefined ? { notify: { ...g.notify, ...(g.notify.events ? { events: [...g.notify.events] } : {}) } } : {}), ...(mergeQueue ? { mergeQueue } : {}), ...(quarantine ? { quarantine } : {}), pointer: "/ci/green" }, ...workflow, reportUrl };

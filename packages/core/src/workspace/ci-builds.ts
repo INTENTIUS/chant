@@ -197,8 +197,10 @@ export function planBuilds(input: BuildsInput): BuildsPlan {
   }
 
   // Missing (#4216): an `every` phase the forge never ran on a commit, asked for once per commit.
+  // Under mergeQueue.only the forge starts no run on the branch, so a commit with none is asked for at once.
+  const grace = green.mergeQueue?.only === true ? 0 : MISSING_RUN_GRACE_MS;
   for (const c of commits) {
-    if (c.before !== "none" || !c.verdict || age(c.committed, now) < MISSING_RUN_GRACE_MS) continue;
+    if (c.before !== "none" || !c.verdict || age(c.committed, now) < grace) continue;
     if (input.records.get(c.sha)?.missing || input.requests.has(c.sha) || plan.requests.some((q) => q.commit === c.sha)) continue;
     const phases = green.require.filter((name) => {
       if (phaseOf(green, name).build !== "every") return false;

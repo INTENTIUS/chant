@@ -1947,8 +1947,12 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["retries"],
+              "minProperties": 1,
               "properties": {
+                "only": {
+                  "type": "boolean",
+                  "description": "The queue runs the required phases once per change. chant ci workflow takes pull_request, and the push to the branch, off the triggers of the workflows holding the required phases, so they run on merge groups and by hand only, and writes .github/workflows/chant-pull-request.yml: on a pull request it reports each required check run as a skipped job, which a required status check accepts, so the pull request may join the queue at once. The tick also runs when the branch moves, so the commit the queue tested, which lands as it is, is tagged green from the group's runs. A commit pushed to the branch directly has no runs, and the tick builds it at a ci/build/<sha> tag at once. Each required phase sets build: every and names its check runs without *. Read by chant 0.124.137 and newer, so a declaration that sets it sets minReader to 0.124.137 or newer."
+                },
                 "retries": {
                   "type": "integer",
                   "minimum": 0,
@@ -1958,7 +1962,7 @@
               }
             }
           ],
-          "description": "The branch takes changes through GitHub's merge queue (#4644). chant ci workflow adds the merge_group trigger (checks_requested) to each workflow holding a phase that sets build, and writes .github/workflows/chant-merge-queue.yml, whose chant-verdict job runs chant ci verdict --wait on the group's commit: it passes when every required phase passed there, judged as the tick judges, so the queue's ruleset requires that one check. The queue lands the commit its group tested, so the group's runs count for it; a later push run's skipped or cancelled attempt of the same job never replaces the group's decided one. A workflow holding a phase without build gets no trigger: add merge_group to it by hand. true is { \"retries\": 0 }. Written by chant 0.124.61 and newer, so a declaration that sets it sets minReader to 0.124.61 or newer."
+          "description": "The branch takes changes through GitHub's merge queue (#4644). chant ci workflow adds the merge_group trigger (checks_requested) to each workflow holding a phase that sets build, and writes .github/workflows/chant-merge-queue.yml, whose chant-verdict job runs chant ci verdict --wait on the group's commit: it passes when every required phase passed there, judged as the tick judges, so the queue's ruleset requires that one check. The queue lands the commit its group tested, so the group's runs count for it; a later push run's skipped or cancelled attempt of the same job never replaces the group's decided one. A workflow holding a phase without build gets no trigger: add merge_group to it by hand. true is { \"retries\": 0 }. With { \"only\": true } the merge queue is the one place the required phases run. With { \"only\": true } the queue is the one place the required phases run. Written by chant 0.124.61 and newer, so a declaration that sets it sets minReader to 0.124.61 or newer."
         },
         "notify": {
           "type": "object",
