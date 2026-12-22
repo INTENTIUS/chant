@@ -145,3 +145,26 @@ export function relative(from: string, to: string): string {
   }
   return `${out}${to.slice(toStart + lastCommonSep)}`;
 }
+
+export function dirname(path: string): string {
+  if (path.length === 0) return ".";
+  let end = -1;
+  let matchedSlash = true;
+  for (let i = path.length - 1; i >= 1; --i) {
+    if (path.charCodeAt(i) !== SLASH) matchedSlash = false;
+    else if (!matchedSlash) {
+      end = i;
+      break;
+    }
+  }
+  const absolute = isAbsolute(path);
+  if (end === -1) return absolute ? "/" : ".";
+  if (absolute && end === 1) return "//";
+  return path.slice(0, end);
+}
+
+/** With no suffix argument: that form is `node:path`'s alone. */
+export function basename(path: string): string {
+  const trimmed = path.replace(/\/+$/, "");
+  return trimmed.slice(trimmed.lastIndexOf("/") + 1);
+}

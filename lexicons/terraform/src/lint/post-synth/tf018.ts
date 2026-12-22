@@ -21,7 +21,7 @@ import type {
   PostSynthContext,
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
-import { OUTPUT_TYPE } from "../../hcl/parse";
+import { OUTPUT_TYPE } from "../../hcl/portable/parse";
 import { blockName, blocksOfType } from "./blocks";
 
 /** Reference prefixes that are not a managed resource type. */

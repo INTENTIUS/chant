@@ -14,7 +14,7 @@
  */
 
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { TERRAGRUNT_SOURCE_TYPE } from "../../hcl/parse";
+import { TERRAGRUNT_SOURCE_TYPE } from "../../hcl/portable/parse";
 import { classifyTerragruntSource, terragruntEntities } from "./terragrunt";
 
 const FIX: Record<string, string> = {

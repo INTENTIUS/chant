@@ -20,7 +20,7 @@ import type {
   PostSynthContext,
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
-import { MODULE_TYPE } from "../../hcl/parse";
+import { MODULE_TYPE } from "../../hcl/portable/parse";
 import { blocksOfType } from "./blocks";
 
 export const tf017: PostSynthCheck = {

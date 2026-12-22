@@ -6,7 +6,7 @@
  * `yamlBased: false`; they are listed for a reader who meets them in a report.
  */
 
-import { applyLineage, auditRule, type RuleMeta } from "@intentius/chant/audit/catalog";
+import { applyLineage, auditRule, type RuleMeta } from "@intentius/chant/audit/catalog-core";
 import { sqlPostSynthAuditEntries } from "./post-synth/audit-entries";
 import { postgresPostSynthAuditEntries } from "./post-synth/postgres-audit-entries";
 import { sqlAuditLineage } from "./audit-lineage";

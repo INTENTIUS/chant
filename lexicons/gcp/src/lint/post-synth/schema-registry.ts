@@ -5,8 +5,8 @@
  * used by post-synth rules to validate YAML against known CRD schemas.
  */
 
-import { createRequire } from "module";
-import { moduleSourceUrl } from "@intentius/chant/module-source";
+import { isNodeUnavailable } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
 
 export interface FieldSchema {
   type: string;
@@ -34,23 +34,23 @@ let cachedRegistry: Map<string, ResourceSchema> | null = null;
 export function getSchemaRegistry(): Map<string, ResourceSchema> {
   if (cachedRegistry) return cachedRegistry;
 
-  cachedRegistry = new Map();
+  const registry = new Map<string, ResourceSchema>();
   try {
-    // Built lazily (not at module load) so importing this module stays edge-safe:
-    // `createRequire(import.meta.url)` throws where import.meta.url is undefined
-    // (bundled Workers); there it's caught here and the registry is just empty.
-    const require = createRequire(moduleSourceUrl(import.meta.url));
-    const lexicon = require("../../generated/lexicon-gcp.json") as Record<string, LexiconEntry>;
+    // Read on first use, so importing this module needs no file.
+    const lexicon = readPackagedJson<Record<string, LexiconEntry>>("gcp/lexicon-gcp.json", import.meta.url, "../../generated/lexicon-gcp.json");
     for (const entry of Object.values(lexicon)) {
       if (entry.kind === "resource" && entry.gvkKind && entry.schema) {
-        cachedRegistry.set(entry.gvkKind, entry.schema);
+        registry.set(entry.gvkKind, entry.schema);
       }
     }
-  } catch {
+  } catch (err) {
+    // In a page with no data the rule is reported as not run.
+    if (isNodeUnavailable(err)) throw err;
     // Lexicon JSON not yet generated — return empty registry
   }
 
-  return cachedRegistry;
+  cachedRegistry = registry;
+  return registry;
 }
 
 /**

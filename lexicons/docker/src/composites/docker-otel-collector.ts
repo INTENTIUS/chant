@@ -9,18 +9,12 @@
  * config is passed in.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import type { Declarable } from "@intentius/chant/declarable";
-import {
-  buildCollectorConfig,
-  collectorEndpoints,
-  collectorYaml,
-  otlpCollector,
-  COLLECTOR_CONFIG_PATH,
-  COLLECTOR_IMAGE,
-  type OTelComponent,
-  type Signal,
-} from "@intentius/chant-lexicon-otel";
+import { buildCollectorConfig, collectorYaml } from "@intentius/chant-lexicon-otel/collector";
+import { collectorEndpoints, otlpCollector, COLLECTOR_CONFIG_PATH, COLLECTOR_IMAGE } from "@intentius/chant-lexicon-otel/platform";
+import type { OTelComponent } from "@intentius/chant-lexicon-otel/define";
+import type { Signal } from "@intentius/chant-lexicon-otel/model";
 import { Service, DockerConfig } from "../generated/index";
 
 export interface DockerOtelCollectorProps {

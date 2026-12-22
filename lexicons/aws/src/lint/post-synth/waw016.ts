@@ -15,9 +15,8 @@
  * along that path; matching top-level keys reached fewer than half of them.
  */
 
-import { readFileSync } from "fs";
-import { join } from "path";
-import { moduleSourceDir } from "@intentius/chant/module-source";
+import { isNodeUnavailable } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { parseCFTemplate } from "./cf-refs";
 
@@ -39,9 +38,7 @@ interface LexiconEntry {
 function loadDeprecatedProperties(): Map<string, Map<string, DeprecationBasis>> {
   const map = new Map<string, Map<string, DeprecationBasis>>();
   try {
-    const lexiconPath = join(moduleSourceDir(import.meta.url), "..", "..", "generated", "lexicon-aws.json");
-    const content = readFileSync(lexiconPath, "utf-8");
-    const data = JSON.parse(content) as Record<string, LexiconEntry>;
+    const data = readPackagedJson<Record<string, LexiconEntry>>("aws/lexicon-aws.json", import.meta.url, "../../generated/lexicon-aws.json");
 
     for (const [_name, entry] of Object.entries(data)) {
       if (entry.kind !== "resource" || !entry.resourceType) continue;
@@ -54,7 +51,9 @@ function loadDeprecatedProperties(): Map<string, Map<string, DeprecationBasis>> 
       }
       map.set(entry.resourceType, byProp);
     }
-  } catch {
+  } catch (err) {
+    // In a page with no data the rule is reported as not run
+    if (isNodeUnavailable(err)) throw err;
     // Lexicon not available — skip
   }
   return map;

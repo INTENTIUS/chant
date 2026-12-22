@@ -4,7 +4,7 @@
  * best-practice: the audit categories have no deprecation of their own.
  */
 
-import { auditRule, type RuleMeta } from "@intentius/chant/audit/catalog";
+import { auditRule, type RuleMeta } from "@intentius/chant/audit/catalog-core";
 
 export const sqlPostSynthAuditEntries: Record<string, RuleMeta> = {
   SQLCH102: auditRule("SQLCH102", "merge-worthy", "guidance", "A PRIMARY KEY that is not a prefix of ORDER BY", "Make the primary key a leading prefix of the sort key, or drop it to use the sort key.", { category: "correctness" }),

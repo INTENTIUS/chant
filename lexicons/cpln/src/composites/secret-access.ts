@@ -22,7 +22,7 @@
  * emits the qualified form.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Identity, Policy } from "../generated";
 
 export interface SecretAccessProps {

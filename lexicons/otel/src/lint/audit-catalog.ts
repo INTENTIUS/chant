@@ -14,7 +14,7 @@
  * listed too, for a reader who meets them in a lint report.
  */
 
-import { auditRule, type RuleMeta } from "@intentius/chant/audit/catalog";
+import { auditRule, type RuleMeta } from "@intentius/chant/audit/catalog-core";
 
 function entityRule(
   id: string,

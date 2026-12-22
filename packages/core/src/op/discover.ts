@@ -1,7 +1,7 @@
 import { getRuntime } from "../runtime-adapter";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { OpConfig } from "./types";
+import { addExportedOps, isOpFileName, type DiscoveredOp, type OpDiscoveryResult } from "./exported-ops";
 import { walkDiscovery, workspaceMemberDirs } from "../discovery/walk";
 import { hasDiscoveryMarkerSync } from "../discovery/files";
 import { resolveDiscoveryGlobs } from "../config";
@@ -9,21 +9,7 @@ import { isStewardDeclaration, type StewardDeclaration } from "./steward";
 import { ensureTypeScriptLoader } from "../ts-loader";
 import { esModuleNamespace } from "../module-interop";
 
-export interface DiscoveredOp {
-  config: OpConfig;
-  filePath: string;
-  /**
-   * The export this Op arrived on: `"default"`, or the named export's own
-   * name (#2171). Diagnostic only, and the reason a file may carry more than
-   * one Op without either becoming ambiguous.
-   */
-  exportName: string;
-}
-
-export interface OpDiscoveryResult {
-  ops: Map<string, DiscoveredOp>;
-  errors: string[];
-}
+export type { DiscoveredOp, OpDiscoveryResult } from "./exported-ops";
 
 /** The git root `cwd` is inside, or undefined when it is in no repository. */
 async function findGitRoot(cwd?: string): Promise<string | undefined> {
@@ -67,8 +53,7 @@ async function findDiscoveryRoot(cwd?: string): Promise<string> {
   return gitRoot;
 }
 
-const isOpFile = (name: string, full: string): boolean =>
-  name.endsWith(".op.ts") && !name.endsWith(".test.ts") && !name.endsWith(".spec.ts") && !hasDiscoveryMarkerSync(full);
+const isOpFile = (name: string, full: string): boolean => isOpFileName(name) && !hasDiscoveryMarkerSync(full);
 
 /**
  * Every `*.op.ts` file below the Op root, through the one discovery walk
@@ -92,63 +77,6 @@ async function collectOpFiles(root: string): Promise<string[]> {
   return walkDiscovery({ walker: "ops", root, globs: await resolveDiscoveryGlobs(root), excludeDirs, accept: isOpFile });
 }
 
-/** The `OpConfig` behind an exported value, or `undefined` when the value is not an Op. An Op entity carries its config on `.props` (`./resource.ts`); `name` and `phases` are what every consumer of a discovered Op reads. */
-function opConfigOf(value: unknown): OpConfig | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const config = (value as { props?: unknown }).props as OpConfig | undefined;
-  if (!config || typeof config.name !== "string" || !Array.isArray(config.phases)) return undefined;
-  return config;
-}
-
-/**
- * Every Op a module exports, default first (#2171).
- *
- * Discovery used to read `mod.default` and nothing else, which made
- * `export default op` the only shape a runnable Op could take. That is also
- * the one export shape the fold path refuses (`../discovery/fold-import.ts`
- * scans for it by name and falls the whole file back to run), so an Op living
- * under a project's `sourceDir` cost that project its fold coverage, and took
- * every file importing it down too. Accepting a named export removes the
- * conflict without moving the fold's rule: the default export still works, so
- * every Op file written against the documented shape keeps running unchanged.
- *
- * Non-Op exports are skipped in silence, not reported. An Op file is ordinary
- * TypeScript and may export a helper, a config literal or a type alongside its
- * Op; only a file exporting no Op at all is worth an error.
- *
- * A file may carry more than one Op, and each is registered on its own. Ops
- * are keyed by their declared `config.name`, never by the export name or the
- * file, so two Ops in one file are no more ambiguous to `chant run` than two
- * Ops in two files, and the duplicate-name check in {@link discoverOps}
- * covers both the same way. The same object exported twice (`export default
- * op` alongside `export { op }`) is one Op, deduplicated by identity, not a
- * self-collision.
- *
- * Export order is the module namespace's own: `default` first by construction
- * here, then the named exports, which the ECMAScript specification requires a
- * namespace object to enumerate in sorted order. So the discovered set is
- * deterministic across runs and platforms.
- */
-function opsExportedBy(mod: Record<string, unknown>): Array<{ exportName: string; config: OpConfig }> {
-  const found: Array<{ exportName: string; config: OpConfig }> = [];
-  const seen = new Set<unknown>();
-
-  const consider = (exportName: string, value: unknown): void => {
-    if (seen.has(value)) return;
-    const config = opConfigOf(value);
-    if (!config) return;
-    seen.add(value);
-    found.push({ exportName, config });
-  };
-
-  consider("default", mod.default);
-  for (const exportName of Object.keys(mod)) {
-    if (exportName === "default") continue;
-    consider(exportName, mod[exportName]);
-  }
-  return found;
-}
-
 /**
  * Discover all Op definitions from `*.op.ts` files under the nearest chant
  * project root (the directory holding `chant.config.ts`/`.json`, walking up
@@ -156,7 +84,7 @@ function opsExportedBy(mod: Record<string, unknown>): Array<{ exportName: string
  * {@link findDiscoveryRoot} (#2058).
  *
  * An Op may be the file's default export or a named one, and a file may hold
- * several. See {@link opsExportedBy} (#2171).
+ * several. See `opsExportedBy` in `./exported-ops.ts` (#2171).
  */
 export async function discoverOps(opts?: { cwd?: string }): Promise<OpDiscoveryResult> {
   const errors: string[] = [];
@@ -165,44 +93,17 @@ export async function discoverOps(opts?: { cwd?: string }): Promise<OpDiscoveryR
   const root = await findDiscoveryRoot(opts?.cwd);
   const files = await collectOpFiles(root);
 
-  const nameToFile = new Map<string, string>();
-
+  const found: OpDiscoveryResult = { ops, errors };
   for (const filePath of files) {
     try {
       ensureTypeScriptLoader();
-      const mod = esModuleNamespace((await import(filePath)) as Record<string, unknown>);
-      const exported = opsExportedBy(mod);
-
-      // A file may hold a steward and no Op (#2731): the steward sits beside
-      // the Ops it runs, and `discoverStewards` reads it from here.
-      if (exported.length === 0 && Object.values(mod).some(isStewardDeclaration)) continue;
-      if (exported.length === 0) {
-        errors.push(
-          `${filePath}: exports no Op. Expected \`export default Op({...})\` or a named export such as \`export const deploy = Op({...})\``,
-        );
-        continue;
-      }
-
-      for (const { exportName, config } of exported) {
-        const priorFile = nameToFile.get(config.name);
-        if (priorFile !== undefined) {
-          errors.push(
-            priorFile === filePath
-              ? `Duplicate Op name "${config.name}" declared twice in ${filePath}`
-              : `Duplicate Op name "${config.name}" in ${filePath} and ${priorFile}`,
-          );
-          continue;
-        }
-
-        nameToFile.set(config.name, filePath);
-        ops.set(config.name, { config, filePath, exportName });
-      }
+      addExportedOps(found, filePath, esModuleNamespace((await import(filePath)) as Record<string, unknown>));
     } catch (err) {
       errors.push(`${filePath}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
-  return { ops, errors };
+  return found;
 }
 
 export interface DiscoveredSteward {

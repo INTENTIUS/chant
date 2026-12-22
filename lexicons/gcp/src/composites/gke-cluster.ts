@@ -5,7 +5,7 @@
  * workload identity and autoscaling.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { GKECluster, NodePool } from "../generated";
 
 export interface GkeClusterProps {

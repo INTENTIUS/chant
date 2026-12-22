@@ -2,7 +2,7 @@
  * The k8s lexicon's chant audit catalog — metadata for its post-synth rules
  * (WK8 and ARGO Kubernetes-manifest rules). Contributed via k8sPlugin.auditCatalog() (#687).
  */
-import { auditRule, K8S_PSS, K8S_SECRETS, SCORECARD_PINNED, type RuleMeta, applyLineage } from "@intentius/chant/audit/catalog";
+import { auditRule, K8S_PSS, K8S_SECRETS, SCORECARD_PINNED, type RuleMeta, applyLineage } from "@intentius/chant/audit/catalog-core";
 import { k8sAuditLineage } from "./audit-lineage";
 
 export const k8sAuditCatalog: Record<string, RuleMeta> = {

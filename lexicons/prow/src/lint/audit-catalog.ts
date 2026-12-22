@@ -3,7 +3,7 @@
  * checks, contributed through prowPlugin.auditCatalog(). Every post-synth
  * check has an entry.
  */
-import { auditRule, type RuleMeta } from "@intentius/chant/audit/catalog";
+import { auditRule, type RuleMeta } from "@intentius/chant/audit/catalog-core";
 
 export const prowAuditCatalog: Record<string, RuleMeta> = {
   PROW101: auditRule("PROW101", "merge-worthy", "guidance", "Two jobs with one name in a repository", "Rename one of the jobs, or give each its own branches.", { category: "correctness" }),

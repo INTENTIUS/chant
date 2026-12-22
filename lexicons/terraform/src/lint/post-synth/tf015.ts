@@ -32,7 +32,7 @@ import type {
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import { TERRAFORM_TYPE, type BlockBody, type TerraformEntity } from "../../hcl/parse";
+import { TERRAFORM_TYPE, type BlockBody, type TerraformEntity } from "../../hcl/portable/parse";
 import { hasBlock } from "./tf001";
 import { isChildScoped } from "./scope";
 

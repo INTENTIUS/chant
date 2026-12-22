@@ -89,10 +89,12 @@
 import type { Capability, CapabilityPlan, DeployContext, PlannedOutputs } from "../capability";
 import type { ChangeSetHole, ChangeSetPart } from "../../change-set";
 import { computePlanDigest } from "../../lifecycle/plan-digest";
-import type { Component } from "../component";
+import type { MEMBER_OUTPUTS_KIND as COMPONENT_STEP_KIND } from "./member-outputs-component";
 
-/** The step kind. */
-export const MEMBER_OUTPUTS_KIND = "member-outputs";
+export { memberOutputsComponent } from "./member-outputs-component";
+
+/** The step kind. `./member-outputs-component.ts` holds the same value for a page; `satisfies` keeps the two equal. */
+export const MEMBER_OUTPUTS_KIND = "member-outputs" satisfies typeof COMPONENT_STEP_KIND;
 
 /** The `member-outputs` step's input. */
 export interface MemberOutputsInput {
@@ -291,18 +293,3 @@ export function memberOutputsCapability(
 
 /** The starter set's `member-outputs`, with no sources until a registry binds the loaded plugins' ones. */
 export const memberOutputsStarterCapability = memberOutputsCapability();
-
-/**
- * A component in the consumer's project that stands for workspace member
- * `member` (#4455): one step reading its outputs. Named after the member, so
- * `stackOutput(member, "<output>")` reads them and `dependsOn: [member]`
- * orders the consumer after it.
- */
-export function memberOutputsComponent(member: string, options: { cwd?: string } = {}): Component {
-  return {
-    name: member,
-    archetype: "infra",
-    dependsOn: [],
-    deploy: [{ phase: "Outputs", steps: [{ kind: MEMBER_OUTPUTS_KIND, member, ...(options.cwd ? { cwd: options.cwd } : {}) }] }],
-  };
-}

@@ -5,7 +5,7 @@
  * HTTPRoute resources for traffic routing.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Deployment } from "../generated";
 
 export interface GkeGatewayHost {

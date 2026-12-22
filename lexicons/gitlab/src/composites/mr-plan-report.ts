@@ -1,4 +1,4 @@
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Job, Image, Artifacts } from "../generated";
 
 export interface MrPlanReportProps {

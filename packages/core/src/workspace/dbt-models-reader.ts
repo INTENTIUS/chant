@@ -29,7 +29,7 @@
  *   string, is a gap; chant never renders it.
  */
 
-import { posix } from "node:path";
+import * as posix from "../posix-path";
 import { parseYAMLDocument } from "../yaml";
 import type { KindReadOutput, KindLinkRead, KindReaderInput } from "./kind-link-readers";
 import {
@@ -43,7 +43,7 @@ import {
   type Dialect,
   type Quoting,
 } from "./dbt-project-common";
-import { joinPath, skippedDir, type WorkspaceTree } from "./tree";
+import { joinPath, skippedDir, type WorkspaceTree } from "./tree-path";
 
 export interface DbtModelsContext {
   input: KindReaderInput;

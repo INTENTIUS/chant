@@ -12,7 +12,7 @@
  *   be followed.
  */
 
-import type { BlockBody } from "../../hcl/parse";
+import type { BlockBody } from "../../hcl/portable/parse";
 import { attr } from "../../hcl/value";
 import type { TerraformBlock } from "./blocks";
 

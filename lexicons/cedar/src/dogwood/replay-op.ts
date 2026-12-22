@@ -47,7 +47,9 @@
  * to be a real boundary rather than a cosmetic one.
  */
 
-import { Op, activity, build, phase, type ActivityStep, type OpResource } from "@intentius/chant/op";
+import { Op, activity, build, phase } from "@intentius/chant/op/builders";
+import type { ActivityStep } from "@intentius/chant/op/types";
+import type { OpResource } from "@intentius/chant/op/resource";
 import type { PolicyReplayMode, ReplayExpectation } from "./replay-activity";
 
 /** Where the Replay phase writes its report by default. */

@@ -28,7 +28,7 @@
  * brownfield both start from the existing tenant.
  */
 
-import { Composite } from "@intentius/chant";
+import { Composite } from "@intentius/chant/composite";
 import {
   ManagementGroup,
   PolicyAssignment,

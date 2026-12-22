@@ -46,6 +46,7 @@ import {
   type RuntimeIndexEntry,
   type RuntimeIndexPropertyEntry,
 } from "@intentius/chant/codegen/generate-runtime-index";
+import { awsLintData } from "./lint-data";
 
 export type { GenerateOptions, GenerateResult };
 
@@ -225,6 +226,7 @@ export function writeGeneratedFiles(result: GenerateResult, baseDir: string): vo
     baseDir,
     files: {
       "lexicon-aws.json": result.lexiconJSON,
+      "lint-data.json": awsLintData(result.lexiconJSON),
       "index.d.ts": result.typesDTS,
       "index.ts": result.indexTS,
       "runtime.ts": [

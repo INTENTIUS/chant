@@ -26,12 +26,8 @@
  */
 
 import type { Declarable } from "@intentius/chant/declarable";
-import {
-  gatePolicyVersion,
-  type GatePolicyAnswer,
-  type GatePolicyRef,
-  type GatePolicyRequest,
-} from "@intentius/chant/op";
+import { gatePolicyVersion } from "@intentius/chant/op/gate-approval-base";
+import type { GatePolicyAnswer, GatePolicyRef, GatePolicyRequest } from "@intentius/chant/op/gate-approval";
 import { getProps, resolvePolicyId } from "./policy-text";
 import { CEDAR_POLICY_TYPE, renderPolicyText } from "./serializer";
 import { describeError, loadWasm, wasmLoadError } from "./lint/post-synth/wasm-helpers";

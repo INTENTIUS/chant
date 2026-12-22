@@ -4,7 +4,7 @@
  * Produces a Helm chart for scheduled batch workloads.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Chart, Values, CronJob, ServiceAccount } from "../resources";
 import { values, include, printf, toYaml, With } from "../intrinsics";
 

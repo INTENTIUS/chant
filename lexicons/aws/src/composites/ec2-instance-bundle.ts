@@ -1,4 +1,4 @@
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Instance, InstanceProfile, Role, SecurityGroup, SecurityGroup_Ingress } from "../generated";
 import { Base64, Ref } from "../intrinsics";
 

@@ -12,8 +12,7 @@
 
 import { execFileSync } from "node:child_process";
 import type { ForgeKind } from "./pr-forge";
-import { remoteRepoPath } from "./op/activities/forge-pull-request";
-import { remoteHost } from "./op/activities/gh-host";
+import { remoteHost, remoteRepoPath } from "./remote-url";
 
 export { remoteRepoPath, remoteHost };
 

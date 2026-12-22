@@ -18,7 +18,7 @@
  */
 
 import { parseTOML, TomlParseError } from "../toml";
-import type { AuditFinding } from "./core";
+import type { AuditFinding } from "./audit-files";
 
 /** The minimal file shape the scanner needs (matches `discover.ts`'s `RepoFile`). */
 export interface ScannableFile {

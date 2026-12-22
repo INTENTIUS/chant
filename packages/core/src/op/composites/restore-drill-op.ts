@@ -29,7 +29,7 @@
 import { Op, activity, phase } from "../builders";
 import type { OpResource } from "../resource";
 import type { DrillCheck, DrillStoreSpec } from "../activities/restore-drill";
-import { drillProblems } from "../activities/restore-drill";
+import { drillProblems } from "../activities/restore-drill-problems";
 import { parseDrillTargets, type DrillTargetsInput } from "../../lifecycle/drill-record";
 
 export interface RestoreDrillOpConfig {

@@ -7,7 +7,9 @@
  * `.out` works once an id is given.
  */
 
-import { activity, takeProfileAndId, type ActivityStep, type NamedActivityStep, type WithStepRefs } from "@intentius/chant/op";
+import { activity, takeProfileAndId, type NamedActivityStep } from "@intentius/chant/op/builders";
+import type { ActivityStep } from "@intentius/chant/op/types";
+import type { WithStepRefs } from "@intentius/chant/op/step-output-ref";
 import type { OtelcolValidateArgs, OtelcolComponentsArgs } from "./activities/otelcol";
 import type { CollectorHealthObserveArgs } from "./activities/collector-health";
 import type { CollectorAuditArgs } from "./activities/collector-audit";

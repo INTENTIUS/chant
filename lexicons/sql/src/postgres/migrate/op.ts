@@ -43,10 +43,12 @@
  * from its receipts instead of starting again.
  */
 
-import { Op, activity, gate, phase, stepOutput, type GateApproval } from "@intentius/chant/op";
+import { Op, activity, gate, phase } from "@intentius/chant/op/builders";
+import { stepOutput } from "@intentius/chant/op/step-output";
+import type { GateApproval } from "@intentius/chant/op/gate-approval";
 import type { OpResource } from "@intentius/chant/op";
 import type { StepDefinition } from "@intentius/chant/op";
-import { parseDuration } from "@intentius/chant/op";
+import { parseDuration } from "@intentius/chant/op/duration";
 
 export interface PostgresMigrationOpConfig {
   /** Op name (kebab-case). */

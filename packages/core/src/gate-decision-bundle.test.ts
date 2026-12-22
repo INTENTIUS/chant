@@ -58,6 +58,8 @@ describe("the gate-decision bundle", () => {
       "packages/core/src/op/gate-approval-base.ts",
       "packages/core/src/op/gate-plan-context.ts",
       "packages/core/src/op/gate-point.ts",
+      // The quorum's problems, which the Op builders word without node:crypto.
+      "packages/core/src/op/gate-quorum-problems.ts",
       "packages/core/src/op/gate-quorum.ts",
       // The step and holds settings checks (#4545), with no run-time imports.
       "packages/core/src/op/op-waves-capability-spec.ts",
@@ -69,6 +71,8 @@ describe("the gate-decision bundle", () => {
       "packages/core/src/op/root-commit-base.ts",
       // A wave's soak is checked with the spec (#5326): its rules, which import only node:crypto.
       "packages/core/src/pipeline/soak.ts",
+      // The digest's SHA-256, which also runs in a browser.
+      "packages/core/src/sha256.ts",
       "packages/core/src/sorted-json.ts",
       "packages/core/src/wave-blocked.ts",
       "packages/core/src/wave-layout.ts",
@@ -77,8 +81,8 @@ describe("the gate-decision bundle", () => {
       "packages/core/src/workspace/jsonc.ts",
       "packages/core/src/workspace/trust/trust-files.ts",
     ]);
-    // About 49 KB unminified today: 7 KB of it the pinned classes read as data (#3888), 6 KB the approval rules (#4290), and the base approval checks (#4404) bring it to about 55 KB, and the passkey seal check (#4646) to about 63 KB. The product words and proven approvers (#5349) bring it to about 66.5 KB, and approval rule groups and names (#5354) to about 70.7 KB. The base of a repository's first commit (#5488) brings it to about 72.1 KB.
+    // About 49 KB unminified today: 7 KB of it the pinned classes read as data (#3888), 6 KB the approval rules (#4290), and the base approval checks (#4404) bring it to about 55 KB, and the passkey seal check (#4646) to about 63 KB. The product words and proven approvers (#5349) bring it to about 66.5 KB, and approval rule groups and names (#5354) to about 70.7 KB. The base of a repository's first commit (#5488) brings it to about 72.1 KB, and a SHA-256 that needs no node:crypto to about 74.9 KB.
     const bytes = result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0);
-    expect(bytes).toBeLessThan(73 * 1024);
+    expect(bytes).toBeLessThan(76 * 1024);
   });
 });

@@ -30,7 +30,7 @@
  */
 import type { IRNode } from "@intentius/chant/graph-ir";
 import type { Generated, GeneratedNode } from "@intentius/chant/graph-refs";
-import { stampGeneratedApplication } from "./helm-references";
+import { stampGeneratedApplication } from "./portable/helm-references";
 
 type Doc = Record<string, unknown>;
 

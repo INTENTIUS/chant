@@ -26,7 +26,7 @@
  */
 
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { MODULE_TYPE, RESOURCE_TYPE, scopeOfKey } from "../../hcl/parse";
+import { MODULE_TYPE, RESOURCE_TYPE, scopeOfKey } from "../../hcl/portable/parse";
 import { attr } from "../../hcl/value";
 import { blocksOfType } from "./blocks";
 import { finding, notDetermined } from "./flat-attributes";

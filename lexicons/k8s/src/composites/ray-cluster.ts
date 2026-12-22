@@ -10,7 +10,7 @@
  * - Optional GCS spillover env var for object store spill-to-GCS
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   ServiceAccount,
   ClusterRole,

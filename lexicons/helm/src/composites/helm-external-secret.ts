@@ -9,7 +9,7 @@
  * it like any other K8s resource.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Chart, Values, ExternalSecret } from "../resources";
 import { values, include } from "../intrinsics";
 

@@ -11,61 +11,11 @@
  * Lazy-loaded and cached for the lifetime of the process.
  */
 
-import { readFileSync } from "fs";
-import { join, dirname } from "path";
-import { fileURLToPath } from "url";
-import { moduleSourceDir } from "@intentius/chant/module-source";
-import { DECLARABLE_MARKER, type Declarable } from "@intentius/chant/declarable";
+import { isNodeUnavailable } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
+import type { DeployScope } from "./deployment-scope";
 
-export type DeployScope = "resourceGroup" | "subscription" | "managementGroup" | "tenant";
-
-/** Marker symbol for deployment-scope pin identification. */
-export const DEPLOYMENT_SCOPE_MARKER = Symbol.for("chant.azure.deploymentScope");
-
-/**
- * A deployment-scope pin — wraps a scope into a Declarable the serializer
- * uses instead of inferring the scope from the resource set.
- */
-export interface DeploymentScope extends Declarable {
-  readonly [DEPLOYMENT_SCOPE_MARKER]: true;
-  readonly [DECLARABLE_MARKER]: true;
-  readonly lexicon: "azure";
-  readonly entityType: "chant:azure:deploymentScope";
-  readonly scope: DeployScope;
-}
-
-/** Type guard for DeploymentScope. */
-export function isDeploymentScope(value: unknown): value is DeploymentScope {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    DEPLOYMENT_SCOPE_MARKER in value &&
-    (value as Record<symbol, unknown>)[DEPLOYMENT_SCOPE_MARKER] === true
-  );
-}
-
-/**
- * Pin the project's deployment scope. Without a pin the serializer picks
- * the scope every resource supports that is closest to a resource group,
- * which cannot tell a management-group policy project from a subscription
- * one — policy definitions and assignments deploy at both. One pin per
- * project; AZR030 flags resources whose schema does not define the pinned
- * scope.
- *
- * @example
- * ```ts
- * export const scope = deploymentScope("managementGroup");
- * ```
- */
-export function deploymentScope(scope: DeployScope): DeploymentScope {
-  return {
-    [DEPLOYMENT_SCOPE_MARKER]: true,
-    [DECLARABLE_MARKER]: true,
-    lexicon: "azure",
-    entityType: "chant:azure:deploymentScope",
-    scope,
-  };
-}
+export { DEPLOYMENT_SCOPE_MARKER, deploymentScope, isDeploymentScope, type DeploymentScope, type DeployScope } from "./deployment-scope";
 
 /** Template $schema URL per deployment scope. */
 export const TEMPLATE_SCHEMAS: Record<DeployScope, string> = {
@@ -87,21 +37,6 @@ interface LexiconEntry {
 let _cached: Map<string, DeployScope[]> | undefined;
 
 /**
- * Directory of this module, resolved lazily. On workerd `import.meta.url`
- * is undefined and `fileURLToPath` throws, so this must never run at module
- * scope (#1621): the post-synth barrel imports this file and a module-scope
- * throw kills the worker at startup. Returns undefined when unresolvable;
- * callers then take the documented resource-group-only fallback.
- */
-function moduleDir(): string | undefined {
-  try {
-    return moduleSourceDir(import.meta.url);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
  * Load per-resource deployment scopes from the lexicon JSON.
  * Only resources with a non-default scope set appear; everything else is
  * plain resource-group scope. Result is cached after first call.
@@ -111,21 +46,17 @@ export function loadDeployScopes(): Map<string, DeployScope[]> {
 
   const map = new Map<string, DeployScope[]>();
   try {
-    let content: string | undefined;
-    const dir = moduleDir();
     // Try generated/ (dev) first, then dist/meta.json (installed package)
-    for (const candidate of dir ? [
-      join(dir, "generated", "lexicon-azure.json"),
-      join(dir, "..", "dist", "meta.json"),
-    ] : []) {
-      try { content = readFileSync(candidate, "utf-8"); break; } catch {}
+    let data: Record<string, LexiconEntry>;
+    try {
+      data = readPackagedJson("azure/lexicon-azure.json", import.meta.url, "generated/lexicon-azure.json");
+    } catch (err) {
+      if (isNodeUnavailable(err)) return map; // not cached: a page may hand the data over after this call
+      data = readPackagedJson("azure/meta.json", import.meta.url, "../dist/meta.json");
     }
-    if (content) {
-      const data = JSON.parse(content) as Record<string, LexiconEntry>;
-      for (const entry of Object.values(data)) {
-        if (entry.kind === "resource" && entry.resourceType && entry.deployScopes?.length) {
-          map.set(entry.resourceType, entry.deployScopes);
-        }
+    for (const entry of Object.values(data)) {
+      if (entry.kind === "resource" && entry.resourceType && entry.deployScopes?.length) {
+        map.set(entry.resourceType, entry.deployScopes);
       }
     }
   } catch {

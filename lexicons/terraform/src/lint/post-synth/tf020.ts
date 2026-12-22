@@ -48,7 +48,7 @@ import {
   scopeOfKey,
   type BlockBody,
   type TerraformEntity,
-} from "../../hcl/parse";
+} from "../../hcl/portable/parse";
 import { buildReferenceIndex, isReferenced } from "../../hcl/references";
 
 /** What a reader is being told to do about each kind of unused declaration. */

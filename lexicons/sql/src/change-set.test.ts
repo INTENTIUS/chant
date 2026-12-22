@@ -241,6 +241,7 @@ describe("the bundle", () => {
       "packages/core/src/effect-receipt.ts",
       "packages/core/src/intrinsic.ts",
       "packages/core/src/lifecycle/plan-digest.ts",
+      "packages/core/src/sha256.ts",
     ]);
     expect(result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0)).toBeLessThan(24 * 1024);
   });

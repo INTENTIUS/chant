@@ -34,8 +34,9 @@
  *
  * Design: docs/design/committed-encrypted-sops-provenance.md §3.
  */
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import type * as Fs from "node:fs";
+import { nodeBuiltin } from "@intentius/chant/node-builtin";
+import { resolve } from "@intentius/chant/posix-path";
 import { loadAll } from "js-yaml";
 import { DECLARABLE_MARKER, type Declarable } from "@intentius/chant/declarable";
 import {
@@ -190,7 +191,7 @@ export interface ResolveEncryptedSecretsOptions {
 export function resolveEncryptedSecrets(
   options: ResolveEncryptedSecretsOptions,
 ): Map<string, Declarable> {
-  const read = options.readFile ?? ((path: string) => readFileSync(path, "utf-8"));
+  const read = options.readFile ?? ((path: string) => nodeBuiltin<typeof Fs>("node:fs").readFileSync(path, "utf-8"));
   const entities = new Map<string, Declarable>();
   const byFilename = new Map<string, string>();
 

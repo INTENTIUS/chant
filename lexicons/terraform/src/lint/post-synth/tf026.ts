@@ -23,7 +23,7 @@ import type {
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import { LIVE_TYPE, type BlockBody } from "../../hcl/parse";
+import { LIVE_TYPE, type BlockBody } from "../../hcl/portable/parse";
 
 /** Verbs that satisfy `delete: "never"` for the `undeclared_tagged` quadrant. */
 const SATISFIES_NEVER = new Set(["keep", "untag", "report"]);

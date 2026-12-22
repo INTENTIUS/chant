@@ -18,7 +18,7 @@
  * `FluxAppFor` that reconciles a path out of it.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   GitRepository as GitRepositoryResource,
   Kustomization as KustomizationResource,

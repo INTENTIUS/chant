@@ -100,7 +100,7 @@
  * of its own, never in the coding agent's working tree.
  */
 
-import { declareSteward, type StewardDeclaration, type StewardFormSpec } from "@intentius/chant/op";
+import { declareSteward, type StewardDeclaration, type StewardFormSpec } from "@intentius/chant/op/steward";
 import type { OpConfig, OpResource } from "@intentius/chant/op";
 import { Agent, Environment, Vault } from "../generated/index";
 import { propsOf } from "../entity-props";

@@ -23,11 +23,11 @@
  * A path that is absolute or climbs out of the repository's root is not
  * read. Pure.
  */
-import { posix } from "node:path";
+import * as posix from "@intentius/chant/posix-path";
 import type { IRNode } from "@intentius/chant/graph-ir";
 import type { PathRule, RepoPathRef } from "@intentius/chant/graph-refs";
 import { APPLICATION } from "./application-set";
-import { HELM_REFERENCES_KEY } from "./helm-references";
+import { HELM_REFERENCES_KEY } from "./portable/helm-references";
 
 type Doc = Record<string, unknown>;
 

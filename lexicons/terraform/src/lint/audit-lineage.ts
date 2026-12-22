@@ -120,7 +120,7 @@
  * choudoufu's own module table (choudoufu#2292), vendored; no surveyed tool
  * checks a module pin against a measured compatibility table.
  */
-import { chantRuleLineage, type Lineage } from "@intentius/chant/audit/catalog";
+import { chantRuleLineage, type Lineage } from "@intentius/chant/audit/catalog-core";
 
 const TFSEC_V061 = "https://github.com/aquasecurity/tfsec/blob/v0.61.3/docs/checks/general/secrets";
 /** tflint's official language ruleset. */

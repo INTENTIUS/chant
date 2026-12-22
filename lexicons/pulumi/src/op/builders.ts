@@ -6,7 +6,9 @@
  * both default to the `longInfra` profile, since a preview and a refresh call
  * every provider the stack uses.
  */
-import { activity, takeProfileAndId, type ActivityStep, type NamedActivityStep, type WithStepRefs } from "@intentius/chant/op";
+import { activity, takeProfileAndId, type NamedActivityStep } from "@intentius/chant/op/builders";
+import type { ActivityStep } from "@intentius/chant/op/types";
+import type { WithStepRefs } from "@intentius/chant/op/step-output-ref";
 import type { PulumiDriftArgs, PulumiPreviewArgs } from "./activities/pulumi";
 import type { PulumiAdoptArgs, PulumiAdoptCheckArgs, PulumiAdoptExportArgs, PulumiAdoptPreviewArgs } from "./activities/pulumi-adopt";
 

@@ -5,7 +5,7 @@
  * security scanners) that need cluster-wide RBAC and tolerations.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { DaemonSet, ServiceAccount, ClusterRole, ClusterRoleBinding, ConfigMap } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 import type { ContainerSecurityContext } from "./security-context";

@@ -2,7 +2,7 @@
  * PubSubPipeline composite — Topic + Subscription + optional DLQ topic + subscriber IAM binding.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { PubSubTopic, PubSubSubscription, IAMPolicyMember } from "../generated";
 
 export interface PubSubPipelineProps {

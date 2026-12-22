@@ -4,7 +4,7 @@
  * Each check reads the chant model (`ctx.entities`).
  */
 
-import type { RuleMeta } from "@intentius/chant/audit/catalog";
+import type { RuleMeta } from "@intentius/chant/audit/catalog-core";
 
 export const azureDevOpsAuditCatalog: Record<string, RuleMeta> = {
   ADO101: {

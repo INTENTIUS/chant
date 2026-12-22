@@ -4,7 +4,7 @@
  * post-synth check has an entry, or the check contributes nothing to
  * `chant audit`, silently.
  */
-import { auditRule, type RuleMeta } from "@intentius/chant/audit/catalog";
+import { auditRule, type RuleMeta } from "@intentius/chant/audit/catalog-core";
 
 export const k3dAuditCatalog: Record<string, RuleMeta> = {
   K3D101: auditRule(

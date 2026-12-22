@@ -15,7 +15,8 @@
  * ```
  */
 
-import { Op, phase, type OpResource } from "@intentius/chant/op";
+import { Op, phase } from "@intentius/chant/op/builders";
+import type { OpResource } from "@intentius/chant/op/resource";
 import { collectorAudit } from "./builders";
 import type { CollectorAuditMode } from "./activities/collector-audit";
 

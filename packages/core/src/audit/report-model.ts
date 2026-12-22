@@ -5,10 +5,10 @@
  * proof.ts), guidance clusters, and severity counts.
  */
 
-import type { AuditFinding } from "./core";
-import type { UnclaimedFile } from "./discover";
-import { RULE_CATALOG, ruleDocUrl, type Authority, type Category, type FixKind, type Lineage, type RuleMeta, type Tier } from "./catalog";
-import type { AuditSkip } from "./core";
+import type { AuditFinding } from "./audit-files";
+import type { UnclaimedFile } from "./discover-core";
+import { RULE_CATALOG, ruleDocUrl, type Authority, type Category, type FixKind, type Lineage, type RuleMeta, type Tier } from "./catalog-core";
+import type { AuditSkip } from "./audit-files";
 import { findingIdentities } from "./identity";
 import { proveFix, unifiedDiff, type ProveOptions } from "./proof";
 import type { Severity } from "../lint/rule";

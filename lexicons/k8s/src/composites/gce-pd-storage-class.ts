@@ -4,7 +4,7 @@
  * @gke Creates a StorageClass with the `pd.csi.storage.gke.io` provisioner.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { StorageClass } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

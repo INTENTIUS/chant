@@ -2,7 +2,8 @@ import { dirname } from "node:path";
 import { mergeBuildRootEntities } from "../../build";
 import { loadChantConfigUpward, type ChantConfig } from "../../config";
 import type { Declarable } from "../../declarable";
-import { applyLexiconGraphEdges, type GraphIR, type LexiconGraphEdges } from "../../graph-ir";
+import type { GraphIR } from "../../graph-ir";
+import * as hooks from "../../graph-lexicon-hooks";
 import type { BuildRootContributor, LexiconPlugin } from "../../lexicon";
 import { formatError, formatWarning } from "../format";
 import { collectBuildRootContributors, loadPlugins, resolveProjectLexicons } from "../plugins";
@@ -78,22 +79,19 @@ export async function mergeDeclaredBuildRoots(
   return true;
 }
 
-/**
- * Add the edges the lexicons' `graphEdges` hooks resolve (#3910): CI
- * dependencies written as strings (`needs`, `uses:`, `trigger:`, `include:`,
- * `extends`), which the AttrRef walk in `buildGraphIr` cannot see. A hook that
- * throws costs its own edges and a warning, not the graph.
- */
+const warn: hooks.GraphWarn = (message) => console.error(formatWarning({ message }));
+
+/** {@link hooks.withLexiconEdges}, its warnings printed. */
 export function withLexiconEdges(ir: GraphIR, plugins: readonly LexiconPlugin[], entities: Map<string, Declarable>): GraphIR {
-  const reports: LexiconGraphEdges[] = [];
-  for (const p of plugins) {
-    if (!p.graphEdges) continue;
-    try {
-      const report = p.graphEdges(entities);
-      if (report) reports.push(report);
-    } catch (err) {
-      console.error(formatWarning({ message: `the ${p.name} lexicon's graphEdges failed (${err instanceof Error ? err.message : String(err)}); its edges are left out` }));
-    }
-  }
-  return reports.length === 0 ? ir : applyLexiconGraphEdges(ir, reports);
+  return hooks.withLexiconEdges(ir, plugins, entities, warn);
+}
+
+/** {@link hooks.withLexiconOutputs}, its warnings printed. */
+export function withLexiconOutputs(ir: GraphIR, plugins: readonly LexiconPlugin[], entities: Map<string, Declarable>): GraphIR {
+  return hooks.withLexiconOutputs(ir, plugins, entities, warn);
+}
+
+/** {@link hooks.withGraphMeta}, its warnings printed. */
+export function withGraphMeta(ir: GraphIR, plugins: readonly LexiconPlugin[], entities: Map<string, Declarable>): GraphIR {
+  return hooks.withGraphMeta(ir, plugins, entities, warn);
 }

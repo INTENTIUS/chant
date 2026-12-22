@@ -32,16 +32,17 @@ import { formatError } from "../cli/format";
 import { INSTANCE_ROLLUP_CODES } from "../instance-nodes";
 import type { ReasonCode } from "./reason-codes";
 import type { CommandContext, ParsedArgs } from "../cli/registry";
-import { graphBox, plantability, type Plantable } from "./box-factory";
-import { composedId, composeWorkspaceGraph, readMemberIr, type ComposedMember, type ComposeInput, type WorkspaceGraph } from "./compose-graph";
-import { placeCatalogPass, runCatalogPass, runsOnEdges, type LookPath, type ReadFile } from "./catalog-edges";
-import { detailIdMap, type DetailLevel } from "../graph-detail";
+import { graphBox, plantability } from "./box-factory";
+import { isViewDocument, prefixView, type ViewDocument } from "../capabilities/view";
+import { composedId, composeWorkspaceGraph, type ComposeInput, type WorkspaceGraph } from "./compose-graph";
+import type { LookPath } from "./catalog-edges";
+import type { GraphIR } from "../graph-ir";
+import type { DetailLevel } from "../graph-detail";
 import type { NamedCatalog } from "../graph-refs";
-import { isViewDocument, prefixView } from "../capabilities/view";
 import { refusedCapabilityView } from "./nested-graph";
 import { openGraphCache, planStamps, splitCached, storeReads, withoutUnits } from "./graph-cache";
-import { DECLARATION_FILES, readDeclaration, readerVersion, WORKSPACE_ERROR_CODES, WorkspaceReadError, type Declaration, type ErrorLocation, type Member, type RepoRef } from "./declaration";
-import { describePlan, emitDocument, executePlan, memberStatus, planJson, planMembers, type MemberArgv, type MemberPlan, type Toolchain, type UnitResult } from "./member-commands";
+import { DECLARATION_FILES, readDeclaration, readerVersion, WorkspaceReadError, type Declaration, type Member, type RepoRef } from "./declaration";
+import { describePlan, emitDocument, executePlan, planJson, planMembers, type MemberArgv, type MemberPlan, type Toolchain, type UnitResult } from "./member-commands";
 import { loadKindRegistry, REPO_KIND, reportedKindProblems, type KindRegistry } from "./kinds";
 import { repoIdentity } from "./repo-ref";
 import { readKindLinks } from "./kind-link-readers";
@@ -51,19 +52,9 @@ import { RecordReadError } from "./records";
 import { workingTree, type WorkspaceTree } from "./tree";
 import { declares, discover, discoveredTree, discoveredWorkspaceName, discoveryKinds, locateDiscovered, type DiscoveredEntry } from "./discover";
 import { handToRootChant, locateWorkspace, type LocatedWorkspace } from "./which-chant";
+import { compose, GRAPH_CONTRACT_VERSION, GRAPH_OUTPUT_SCHEMA_ID, placeCatalogs, runsOnOf, treeFileReader, type GraphDocument, type Head } from "./graph-document";
 
-/** The version of the `graph` document this chant writes. */
-export const GRAPH_CONTRACT_VERSION = 1;
-
-/** `$id` of the JSON Schema for the document, shipped beside this file. */
-export const GRAPH_OUTPUT_SCHEMA_ID = "https://intentius.io/chant/schemas/workspace/graph/v1/graph.schema.json";
-
-/**
- * Why the graph couldn't be read at all: the declaration's codes, `--at`'s
- * included, and `live-at-revision` for `--live` with `--at` (#2875).
- */
-export const GRAPH_ERROR_CODES = [...WORKSPACE_ERROR_CODES, "live-at-revision"] as const;
-export type GraphErrorCode = (typeof GRAPH_ERROR_CODES)[number];
+export { GRAPH_CONTRACT_VERSION, GRAPH_OUTPUT_SCHEMA_ID, GRAPH_ERROR_CODES, type GraphErrorCode, type GraphDocument } from "./graph-document";
 
 /** Why a block node of an expanded terraform block stays one node: `nodes[].instanceRollup.code` (#4489). */
 export const GRAPH_INSTANCE_ROLLUP_CODES = INSTANCE_ROLLUP_CODES satisfies readonly ReasonCode[];
@@ -73,16 +64,6 @@ const LIVE_AT_REVISION = "--live reads the account as it stands now, and --at re
 
 const USAGE =
   "chant workspace graph [dir] [--discover [--runs-on <member>=<member>/<address>]...] [--at <rev>] [--member <name>] [--kind <kind file>] [-o <file>] [--env <env>] [--live [--overlay] [--traffic <level>]] [--no-cache] [--dry-run] | chant workspace graph --composites [--at <rev>] [--member <name>] [-o <file>] | chant workspace graph --intent <path[:start-end]|path#symbol|member/node|sha> [--at <rev>] [--kind <kind file>...] [--follow-squash] [--json]";
-
-interface Head {
-  $schema: string;
-  contract: number;
-  chant: string;
-}
-
-export type GraphDocument =
-  | (Head & { at: string | null; plantable: Plantable; discovered?: DiscoveredEntry[] } & WorkspaceGraph)
-  | (Head & { error: { code: GraphErrorCode; message: string; location: ErrorLocation | null } });
 
 export interface GraphQuery {
   /** Where the walk up to the declaration starts. */
@@ -188,57 +169,10 @@ export function exportRevision(located: LocatedWorkspace, memberDirs: string[]):
   return out;
 }
 
-function compose(
-  plan: MemberPlan,
-  results: UnitResult[],
-  only: string[] | undefined,
-  declarationMembers: { name: string; dir: string; kind: string }[],
-  live = false,
-  capabilityView = false,
-): { inputs: ComposeInput[]; failed: boolean } {
-  // A member that ran was read live when --live was given, and says when (#2875).
-  const read = (member: ComposedMember, r: UnitResult): ComposedMember => {
-    if (live) {
-      member.live = true;
-      if (r.finishedAt) member.readAt = r.finishedAt;
-    }
-    return member;
-  };
-  const byId = new Map(results.map((r) => [r.id, r]));
-  const inputs: ComposeInput[] = [];
-  let failed = plan.unreadable.length > 0;
-  for (const m of declarationMembers) {
-    if (only?.length && !only.includes(m.name)) continue;
-    const r = byId.get(m.name);
-    const skip = plan.skipped.find((s) => s.name === m.name) ?? plan.unreadable.find((s) => s.name === m.name);
-    if (!r) {
-      const status = plan.unreadable.some((s) => s.name === m.name) ? "failed" : "skipped";
-      inputs.push({ member: memberStatus(m.name, m.dir, m.kind, status, skip?.reason ?? null, null) });
-      continue;
-    }
-    if (r.exitCode !== 0) {
-      failed = true;
-      const tail = r.stderr.trim().split("\n").slice(-5).join("\n");
-      inputs.push({ member: read(memberStatus(m.name, m.dir, m.kind, "failed", { code: "command-failed", message: `chant graph exited ${r.exitCode}${tail ? `: ${tail}` : ""}` }, r.chant), r) });
-      continue;
-    }
-    const ir = readMemberIr(r.stdout);
-    if ("reason" in ir) {
-      failed = true;
-      inputs.push({ member: read(memberStatus(m.name, m.dir, m.kind, "failed", ir.reason, r.chant), r) });
-      continue;
-    }
-    const member = read(memberStatus(m.name, m.dir, m.kind, "composed", null, r.chant), r);
-    member.irVersion = ir.irVersion;
-    // The member's own capability view (#4378), with composed ids; null when its chant printed none.
-    if (capabilityView) {
-      const view = (ir.ir as { capabilityView?: unknown }).capabilityView;
-      member.capabilityView = isViewDocument(view) ? prefixView(view, composedId(m.name, "")) : null;
-    }
-    delete (ir.ir as { capabilityView?: unknown }).capabilityView;
-    inputs.push({ member, ir: ir.ir });
-  }
-  return { inputs, failed };
+/** The member's own capability view (#4378), with composed ids; null when its chant printed none. */
+function memberView(ir: GraphIR, member: string): ViewDocument | null {
+  const view = (ir as { capabilityView?: unknown }).capabilityView;
+  return isViewDocument(view) ? prefixView(view, composedId(member, "")) : null;
 }
 
 /** Where a read's members come from: a declaration, or a discovery (#5095). */
@@ -389,7 +323,7 @@ export async function workspaceGraph(query: GraphQuery): Promise<GraphResult> {
   try {
     const { located, declaration, kinds, plan, results, served, stamps, components, discovered } = await readMembers(query, { cache: true });
     const args = (query.args ?? {}) as ParsedArgs;
-    const { inputs, failed } = compose(plan, results, query.members, declaration.members, !!args.live, !!args.capabilityView);
+    const { inputs, failed } = compose(plan, results, query.members, declaration.members, !!args.live, args.capabilityView ? memberView : undefined);
     for (const { member } of inputs) {
       if (member.status !== "composed") continue;
       member.cached = served.has(member.name);
@@ -494,20 +428,16 @@ async function addCatalogEdges(
     const again = await readMembers({ ...query, args: { ...args, detail: 3, capabilityView: false }, onStderr: undefined, inTree: undefined, components: false }, { cache: true });
     full = compose(again.plan, again.results, query.members, again.declaration.members).inputs;
   }
-  const printed = new Set(read.inputs.filter((i) => i.ir).map((i) => i.member.name));
-  const readable = full.filter((i) => i.ir && printed.has(i.member.name)).map((i) => ({ member: { ...i.member }, ir: i.ir }));
-  const nodes = catalogs.length > 0 ? composeWorkspaceGraph(read.workspace, readable).nodes : [];
-  const placed = new Map<string, string>();
-  for (const { member, ir } of readable) {
-    for (const [id, at] of detailIdMap(ir!, level)) placed.set(composedId(member.name, id), composedId(member.name, at));
-  }
-  const pass = runCatalogPass(nodes, catalogs, catalogs.length > 0 ? readable.map((i) => i.member.name) : [], repoPathLookup(read.located, read.workspace.repo ?? null), treeFileReader(read.located));
-  // The declared cluster each member runs on (#5101): its edges are drawn first, so a Secret they join is not also derived or left dangling.
-  const declared = runsOnEdges(nodes, read.runsOn, catalogs);
-  for (const problem of declared.problems) query.onStderr?.(`warning: ${problem}\n`);
-  pass.dangling = pass.dangling.filter((d) => !(declared.joined.has(d.from) && pass.rules[d.rule!]?.relation === "reference"));
-  graph.edges = [...graph.edges, ...declared.edges.map((e) => ({ ...e, from: placed.get(e.from) ?? e.from, to: placed.get(e.to) ?? e.to })).filter((e) => e.from !== e.to)];
-  placeCatalogPass(graph, pass, placed, level);
+  placeCatalogs(graph, {
+    inputs: read.inputs,
+    full,
+    catalogs,
+    level,
+    runsOn: read.runsOn,
+    lookPath: repoPathLookup(read.located, read.workspace.repo ?? null),
+    readFile: treeFileReader(read.located.tree),
+    onProblem: (problem) => query.onStderr?.(`warning: ${problem}\n`),
+  });
 }
 
 /** A repository URL with its scheme, credentials, `.git` and case taken off, so two spellings of one repository compare equal. */
@@ -540,28 +470,6 @@ function repoPathLookup(located: LocatedWorkspace, repo: string | null): LookPat
     if (path === "") return "dir";
     return located.tree.stat(path) ?? "missing";
   };
-}
-
-/**
- * A workspace-relative file's text from the tree the workspace is read from,
- * for the files a generated node names (#5094), or undefined when it is not
- * a file there or cannot be read.
- */
-function treeFileReader(located: LocatedWorkspace): ReadFile {
-  return (path) => {
-    if (path === "" || path.startsWith("/") || path.split("/").includes("..")) return undefined;
-    if (located.tree.stat(path) !== "file") return undefined;
-    try {
-      return located.tree.read(path);
-    } catch {
-      return undefined;
-    }
-  };
-}
-
-/** The `runsOn` each declared member sets, by member name (#5101). */
-function runsOnOf(members: readonly { name: string; runsOn: string | null }[]): Map<string, string> {
-  return new Map(members.filter((m) => m.runsOn !== null).map((m) => [m.name, m.runsOn!]));
 }
 
 /**

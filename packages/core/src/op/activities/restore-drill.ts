@@ -18,7 +18,6 @@
 import { randomUUID } from "node:crypto";
 import { appendDrillRecord } from "../../lifecycle/drill-ledger";
 import {
-  DRILL_STORE_KINDS,
   describeTargets,
   drillOutcome,
   evaluateTargets,
@@ -31,7 +30,10 @@ import {
 import { sleep } from "../activity-runtime";
 import { withKnownOutputs } from "../activity-failure";
 import { httpCheck, type HttpFetch } from "./http-check";
-import { defaultDrillExec, drillAdapterFor, sourceNames, type DrillAdapter, type DrillBackup, type DrillExec, type DrillRestored, type DrillStoreSpec } from "./restore-drill-stores";
+import { drillProblems } from "./restore-drill-problems";
+import { defaultDrillExec, drillAdapterFor, type DrillAdapter, type DrillBackup, type DrillExec, type DrillRestored, type DrillStoreSpec } from "./restore-drill-stores";
+
+export { drillProblems } from "./restore-drill-problems";
 
 export type { DrillStoreSpec } from "./restore-drill-stores";
 
@@ -92,33 +94,11 @@ export interface RestoreDrillResult {
   record: DrillRecord;
 }
 
-const SCRATCH = /^drill-[a-z0-9][a-z0-9-]{0,45}$/;
-const STORE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 function defaultScratch(store: string, at: number): string {
   const stamp = new Date(at).toISOString().replace(/[-:T]/g, "").slice(0, 12);
   const slug = store.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "store";
   return `drill-${slug}-${stamp}`;
-}
-
-/** Why the arguments cannot start a drill, checked before anything is created. */
-export function drillProblems(args: RestoreDrillArgs, scratch: string): string[] {
-  const out: string[] = [];
-  const store = args.store as { kind?: unknown; name?: unknown };
-  if (!store || typeof store !== "object") return ["store: name the store to drill"];
-  if (!DRILL_STORE_KINDS.includes(store.kind as never)) out.push(`store.kind: ${JSON.stringify(store.kind)} is not one of ${DRILL_STORE_KINDS.join(", ")}`);
-  if (typeof store.name !== "string" || !STORE_NAME.test(store.name)) out.push(`store.name: ${JSON.stringify(store.name)} must be a name of letters, digits, dot, dash and underscore`);
-  if (!SCRATCH.test(scratch)) out.push(`scratch: ${JSON.stringify(scratch)} must start with "drill-" and use lowercase letters, digits and dashes, so a drill can never be pointed at a real store`);
-  if (out.length === 0 && sourceNames(args.store).includes(scratch)) out.push(`scratch: ${JSON.stringify(scratch)} is the store itself`);
-  const names = new Set<string>();
-  for (const c of args.checks ?? []) {
-    if (!c.name) out.push("checks: every check needs a name");
-    else if (names.has(c.name)) out.push(`checks: two checks are named ${JSON.stringify(c.name)}`);
-    names.add(c.name);
-    const kind = (c as { kind?: unknown }).kind;
-    if (kind !== "http" && kind !== "command") out.push(`checks: ${JSON.stringify((c as { name?: unknown }).name)} has kind ${JSON.stringify(kind)}, not http or command`);
-  }
-  return out;
 }
 
 function fill(text: string, vars: Record<string, string>): string {

@@ -20,6 +20,7 @@ import {
   type RuntimeIndexEntry,
   type RuntimeIndexPropertyEntry,
 } from "@intentius/chant/codegen/generate-runtime-index";
+import { azureLintData } from "./lint-data";
 
 export type { GenerateOptions, GenerateResult };
 
@@ -71,6 +72,7 @@ export function writeGeneratedFiles(result: GenerateResult, baseDir: string): vo
     baseDir,
     files: {
       "lexicon-azure.json": result.lexiconJSON,
+      "lint-data.json": azureLintData(result.lexiconJSON),
       "index.d.ts": result.typesDTS,
       "index.ts": result.indexTS,
       "runtime.ts": [

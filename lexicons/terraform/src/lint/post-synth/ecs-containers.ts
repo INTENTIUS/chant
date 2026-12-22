@@ -13,7 +13,7 @@
  * It exports no check, so the barrel lists nothing from it.
  */
 import type { PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { RESOURCE_TYPE } from "../../hcl/parse";
+import { RESOURCE_TYPE } from "../../hcl/portable/parse";
 import { hasUnknownKeys, isUnknown } from "../../hcl/jsonencode";
 import { blocksOfType } from "./blocks";
 import { finding, notDetermined } from "./flat-attributes";

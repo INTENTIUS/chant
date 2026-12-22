@@ -4,7 +4,7 @@
  * Creates a Redis Cache with non-SSL port disabled and TLS 1.2.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { RedisCache as RedisCacheResource } from "../generated";
 
 export interface RedisCacheProps {

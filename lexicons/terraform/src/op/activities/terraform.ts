@@ -47,6 +47,7 @@ import { resolve, dirname, join, relative, sep } from "node:path";
 import { loadChantConfigUpward } from "@intentius/chant/config";
 import { findWorkspaceRoot } from "@intentius/chant/project-root";
 import { liveReadKey, memoLiveRead } from "@intentius/chant/live-read-session";
+import { DEFAULT_PLAN_FILE } from "../plan-file";
 import { terraformPlanDigest } from "../../plan-digest";
 import { choudoufuSetPlanParts, plannerForBinary, terraformChangeSetPart } from "../../change-set";
 import type { ChangeSetPart } from "@intentius/chant/change-set";
@@ -72,8 +73,7 @@ const execAsync = promisify(exec);
  */
 const MAX_BUFFER = 64 * 1024 * 1024;
 
-/** Plan file written into the root directory when a step names none. */
-export const DEFAULT_PLAN_FILE = "chant.tfplan";
+export { CHOUDOUFU_LIVE_PLAN_OUT_REFUSAL, DEFAULT_PLAN_FILE } from "../plan-file";
 
 /** Binary used when the `terraform` namespace records no preference. */
 export const DEFAULT_TERRAFORM_BINARY = "terraform";
@@ -161,18 +161,6 @@ export const CHOUDOUFU_WAVES_DIR = ".chant/choudoufu-waves";
 
 /** `live-wave-apply`'s exit statuses (choudoufu#1754). */
 export const CHOUDOUFU_WAVE_EXIT = { landed: 0, error: 1, setMoved: 3, rootFailed: 4 } as const;
-
-/**
- * choudoufu's own refusal summary for `-out` on the `live-plan -estate`
- * surface (`internal/command/live_mode.go`). That is the one surface where a
- * saved plan file is still refused: a directory reached through `-estate` has
- * no `live` block, so plain `plan` and `apply` there are ordinary state-backed
- * commands and a file written from this form would be applied by something
- * that never heard of the estate. Under a `live` block `plan -out` is
- * accepted (choudoufu #878).
- */
-export const CHOUDOUFU_LIVE_PLAN_OUT_REFUSAL =
-  "Saved plan files are not available under live resource markers";
 
 /** Exit status choudoufu's approval refusals carry: not 1 (any ordinary failure), not 2 (`-detailed-exitcode`). */
 export const CHOUDOUFU_APPROVAL_EXIT_CODE = 3;

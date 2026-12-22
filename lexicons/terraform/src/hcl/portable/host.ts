@@ -6,20 +6,10 @@
  * browser to hold that.
  */
 
+import type { ReadOnlyFs } from "@intentius/chant/read-host";
 import type { Hcl2Json } from "@intentius/chant/terraform/hcl2json";
 
-/**
- * The read-only, synchronous file-system calls the reader makes, named and
- * shaped as `node:fs`'s so that module satisfies it as it is. Paths are
- * absolute, as the reader resolves them; a call on a missing path throws, as
- * Node's does.
- */
-export interface ReadOnlyFs {
-  existsSync(path: string): boolean;
-  statSync(path: string): { isFile(): boolean; isDirectory(): boolean };
-  readdirSync(path: string): string[];
-  readFileSync(path: string, encoding: "utf-8"): string;
-}
+export type { ReadOnlyFs } from "@intentius/chant/read-host";
 
 /** The path operations the reader makes, shaped as `node:path`'s. */
 export interface ReaderPath {

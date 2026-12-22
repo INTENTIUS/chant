@@ -5,7 +5,7 @@
  * Kubernetes API access (e.g., data migrations, cluster operations).
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Chart, Values, Job, ServiceAccount, Role, RoleBinding } from "../resources";
 import { values, include, printf, toYaml, If, With } from "../intrinsics";
 

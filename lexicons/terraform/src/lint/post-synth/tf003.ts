@@ -25,7 +25,7 @@ import type {
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
 import { isRootScoped } from "./scope";
-import { TERRAFORM_TYPE, type BlockBody } from "../../hcl/parse";
+import { TERRAFORM_TYPE, type BlockBody } from "../../hcl/portable/parse";
 
 function hasRequiredVersion(body: BlockBody): boolean {
   return typeof body.required_version === "string" && body.required_version.trim() !== "";

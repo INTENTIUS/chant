@@ -2,7 +2,7 @@
  * GcsBucket composite — StorageBucket with encryption, uniform access, and lifecycle.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { StorageBucket } from "../generated";
 
 export interface GcsBucketProps {

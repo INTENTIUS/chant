@@ -2,7 +2,7 @@
  * CloudRunServiceComposite composite — RunService + optional IAMPolicyMember for public access.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   CloudRunService as CloudRunServiceResource,
   IAMPolicyMember,

@@ -5,7 +5,7 @@
  * admin user disabled, content trust, and quarantine policy.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { ContainerRegistry } from "../generated";
 
 export interface ContainerRegistrySecureProps {

@@ -8,7 +8,7 @@
  * preStop hooks, optional shared PVC, optional autoscaler RBAC).
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   ServiceAccount,
   ClusterRole,

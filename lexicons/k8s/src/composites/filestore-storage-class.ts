@@ -5,7 +5,7 @@
  * Filestore provides ReadWriteMany access mode (shared across pods/nodes).
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { StorageClass } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

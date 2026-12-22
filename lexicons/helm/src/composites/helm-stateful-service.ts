@@ -4,7 +4,7 @@
  * Produces a Helm chart for stateful workloads with persistent storage.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Chart, Values, StatefulSet, Service, ServiceAccount } from "../resources";
 import { values, include, printf, toYaml, With } from "../intrinsics";
 

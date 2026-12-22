@@ -30,7 +30,7 @@
 
 import type { PostSynthCheck, PostSynthContext } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable, type Declarable } from "@intentius/chant/declarable";
-import { callersOfKey, type TerraformEntity } from "../../hcl/parse";
+import { callersOfKey, type TerraformEntity } from "../../hcl/portable/parse";
 
 /** The `module.<name>` chain on an entity, outermost first. Empty for a root block. */
 export function callersOf(entity: Declarable): readonly string[] {

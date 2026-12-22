@@ -4,7 +4,7 @@
  * Creates a Container Group with managed identity and no public IP by default.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { containerGroups } from "../generated";
 
 export interface ContainerInstanceProps {

@@ -32,10 +32,10 @@
  * `./dbt-models-reader.ts`.
  */
 
-import { posix } from "node:path";
+import * as posix from "../posix-path";
 import { parseYAMLDocument, YAMLParseError } from "../yaml";
 import type { KindLinkRead, KindReadGap, KindReadLink, KindReaderInput } from "./kind-link-readers";
-import { joinPath } from "./tree";
+import { joinPath } from "./tree-path";
 import { readDbtModels } from "./dbt-models-reader";
 import {
   DBT_PROJECT_FILE,

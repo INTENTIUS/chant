@@ -18,7 +18,7 @@
  * runs the set's checks, which are otherwise opt-in there (`auditOptIn`,
  * `ruleSet`). The plan side is `@intentius/chant-lexicon-terraform/plan-rules/<set>`.
  */
-import { chantRuleLineage, type RuleMeta } from "@intentius/chant/audit/catalog";
+import { chantRuleLineage, type RuleMeta } from "@intentius/chant/audit/catalog-core";
 import { portedIds, type RuleDescription, type RuleSet, type TerraformCatalog } from "@intentius/chant/rule-description";
 import { awsRules } from "@intentius/chant/rule-description/aws";
 import { azureRules } from "@intentius/chant/rule-description/azure";

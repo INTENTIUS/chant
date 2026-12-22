@@ -5,7 +5,7 @@
  * and DNS Zone Group for private connectivity.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   privateEndpoints,
   PrivateDnsZone,

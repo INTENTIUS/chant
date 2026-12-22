@@ -52,7 +52,7 @@ import {
   type Scope,
   type TerraformShape,
 } from "@intentius/chant/rule-description";
-import { RESOURCE_TYPE, type BlockBody } from "../hcl/parse";
+import { RESOURCE_TYPE, type BlockBody } from "../hcl/portable/parse";
 import { attr } from "../hcl/value";
 import { blocksOfType, nestedBodies, type TerraformBlock } from "../lint/post-synth/blocks";
 import { finding, notDetermined } from "../lint/post-synth/flat-attributes";

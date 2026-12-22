@@ -39,7 +39,7 @@ import type {
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import { LIVE_TYPE, type BlockBody } from "../../hcl/parse";
+import { LIVE_TYPE, type BlockBody } from "../../hcl/portable/parse";
 import { policyBlockOf } from "./tf026";
 
 /**

@@ -39,7 +39,7 @@ import type { PostSynthCheck, PostSynthContext } from "@intentius/chant/lint/pos
 import type { Read } from "@intentius/chant/rule-description";
 import { ebsVolumeEncrypted } from "@intentius/chant/rule-description/aws";
 import { terraformSourceCheck } from "../../described/source";
-import { scopeOfKey } from "../../hcl/parse";
+import { scopeOfKey } from "../../hcl/portable/parse";
 import type { TerraformBlock } from "./blocks";
 import { isGiven, readBool, resourcesOfType } from "./flat-attributes";
 

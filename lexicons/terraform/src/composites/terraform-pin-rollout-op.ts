@@ -29,7 +29,8 @@
  * ```
  */
 
-import { Op, phase, OpResource } from "@intentius/chant/op";
+import { Op, phase } from "@intentius/chant/op/builders";
+import { OpResource } from "@intentius/chant/op/resource";
 import { terraformPinRollout } from "../op/builders";
 import type { TerraformPinRolloutArgs } from "../op/activities/pin-rollout";
 

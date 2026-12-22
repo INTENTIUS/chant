@@ -32,7 +32,7 @@
  */
 
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { DATA_TYPE, MODULE_TYPE, RESOURCE_TYPE, scopeOfKey, type BlockBody } from "../../hcl/parse";
+import { DATA_TYPE, MODULE_TYPE, RESOURCE_TYPE, scopeOfKey, type BlockBody } from "../../hcl/portable/parse";
 import { attr } from "../../hcl/value";
 import { hasUnknownKeys, isUnknown, readJsonencode } from "../../hcl/jsonencode";
 import { allOf, anyOf, tlsDocument, type Leaves, type Tls } from "../../described/s3-tls-policy";

@@ -29,10 +29,8 @@ import { build } from "../../build";
 import { loadChantConfigUpward, resolveOwnershipEnv, resolveOwnershipMarker } from "../../config";
 import { resolveBuildModes, resolveProjectBuildOptions } from "../build-options";
 import { resolveTelemetryAttribution } from "../../telemetry-attribution";
-import { applyConfiguredPreset, applyConfiguredSeverity, resolvePresetIds } from "../../lint/config";
-import { applyInlineSuppressions } from "../../lint/suppressions";
-import { getProvenance } from "../../provenance";
-import { runLexiconPostSynthChecks } from "./build";
+import { applyConfiguredSeverity } from "../../lint/config";
+import { lexiconLintDiagnostics, lintDiagnosticOf, UnknownPresetError } from "../../lint/lexicon-lint";
 import { armSandboxPolicyExecution, runProjectPolicies } from "../../lint/policy-sandbox";
 import { ensureTypeScriptLoader } from "../../ts-loader";
 import { esModuleNamespace } from "../../module-interop";
@@ -681,7 +679,7 @@ async function runOpCheckDiagnostics(
  *
  * The build is `chant build`'s: the same `build()` call with options from the
  * same assembler (`../build-options.ts`), and the same per-lexicon scoping of
- * outputs (`runLexiconPostSynthChecks`, ./build.ts). Nothing is written. It
+ * outputs (`../../lint/lexicon-lint.ts`). Nothing is written. It
  * builds `infraPath`, the target the caller asked to lint, never the project
  * root above it, so `chant lint <dir>` costs a build of `<dir>` and nothing
  * more (the same scoping {@link runOpCheckDiagnostics} documents). It is
@@ -787,37 +785,22 @@ async function runLexiconPostSynthDiagnostics(
   }
 
   const activityContracts = await loadActivityContracts(plugins);
-  const fileOf = (entity?: string): string => {
-    const declared = entity ? result.entities.get(entity) : undefined;
-    return (declared && getProvenance(declared)?.sourceFile) || fallbackFile;
-  };
-  const toLint = (d: { checkId: string; severity: LintDiagnostic["severity"]; message: string; entity?: string; lexicon?: string; locator?: string }): LintDiagnostic => ({
-    file: fileOf(d.entity),
-    line: 1,
-    column: 1,
-    ruleId: d.checkId,
-    severity: d.severity,
-    message: `${d.entity ? `[${d.entity}] ` : ""}${d.message}`,
-    ...(d.entity ? { entity: d.entity } : {}),
-    ...(d.locator ? { locator: d.locator } : {}),
-  });
-
-  for (const { plugin, diagnostics: raw } of runLexiconPostSynthChecks(withChecks, result, env, { activityContracts, telemetry, projectDir: configDir, ...(loadedConfig ? { projectConfig: loadedConfig } : {}) })) {
-    let presetIds: Set<string> | undefined;
-    try {
-      presetIds = resolvePresetIds(plugin.lintPresets?.(), lintConfig.presets?.[plugin.name] ?? "recommended", plugin.name);
-    } catch (err) {
-      // An unknown preset name stops the lint rather than widening what runs.
-      return { diagnostics: [buildFailure(err instanceof Error ? err.message : String(err))], suppressed: [] };
-    }
-    const afterPreset = applyConfiguredPreset(raw, presetIds, lintConfig.rules).diagnostics;
-    const afterConfig = applyConfiguredSeverity(afterPreset, lintConfig.rules).diagnostics;
-    const inline = applyInlineSuppressions(afterConfig, result.entities, lintConfig.rules);
-    for (const d of inline.diagnostics) diagnostics.push(toLint(d));
-    for (const d of inline.suppressed) suppressed.push({ ...toLint(d), reason: "chant-ignore" });
-    for (const m of inline.meta) {
-      diagnostics.push({ file: m.file, line: m.line, column: 1, ruleId: m.checkId, severity: m.severity, message: m.message });
-    }
+  const toLint = lintDiagnosticOf(result.entities, fallbackFile);
+  try {
+    const checked = lexiconLintDiagnostics({
+      plugins: withChecks,
+      result,
+      lint: lintConfig,
+      fallbackFile,
+      env,
+      context: { activityContracts, telemetry, projectDir: configDir, ...(loadedConfig ? { projectConfig: loadedConfig } : {}) },
+    });
+    diagnostics.push(...checked.diagnostics);
+    suppressed.push(...checked.suppressed);
+  } catch (err) {
+    // An unknown preset name stops the lint rather than widening what runs.
+    if (err instanceof UnknownPresetError) return { diagnostics: [buildFailure(err.message)], suppressed: [] };
+    throw err;
   }
 
   // #3870: the project's `lint.policies`, over the same build, as `chant

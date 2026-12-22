@@ -2,7 +2,7 @@ import type { IRNode } from "@intentius/chant/graph-ir";
 import { k8sDeclaredNode, registersCluster } from "./cluster-secret";
 import { APPLICATION, APPLICATION_SET, generateApplications } from "./application-set";
 import { applicationPathRules } from "./application-paths";
-import { generatedValuesNodes } from "./helm-references";
+import { generatedValuesNodes } from "./portable/helm-references";
 import { readPath, type GenerateRule, type IdentityRule, type JoinedRef, type ReferenceCatalog, type RefRule, type ScopeRule } from "@intentius/chant/graph-refs";
 
 /**

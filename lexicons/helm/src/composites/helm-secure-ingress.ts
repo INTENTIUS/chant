@@ -5,7 +5,7 @@
  * for automatic certificate provisioning.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Chart, Values, Ingress, Certificate } from "../resources";
 import { values, include, toYaml, If, Range } from "../intrinsics";
 

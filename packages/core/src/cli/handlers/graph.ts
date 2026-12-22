@@ -1,8 +1,9 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import { discoverOps } from "../../op/discover";
+import { graphLintReport } from "../../graph-lint";
 import { discover } from "../../discovery/index";
 import { partitionByLexicon, computeStackGraph, build } from "../../build";
-import { applyLexiconOutputs, buildGraphIr, buildLiveGraphIr, carryEngineFacts, collectUnobserved, overlayGraphs, sourceOverlayGraphs, withInstanceNodes, GRAPH_IR_VERSION, type GraphIR, type IRPipeline, type LexiconWorkspaceOutputs, type LiveObservation } from "../../graph-ir";
+import { buildGraphIr, buildLiveGraphIr, carryEngineFacts, collectUnobserved, overlayGraphs, sourceOverlayGraphs, withInstanceNodes, GRAPH_IR_VERSION, type GraphIR, type IRPipeline, type LiveObservation } from "../../graph-ir";
 import { behaviourOverlay } from "../../behaviour-overlay";
 import type { SerializerResult } from "../../serializer";
 import { applyBehaviourOverlay, behaviourRequestFromIr } from "../../behaviour-graph";
@@ -27,7 +28,9 @@ import { loadPlugins, resolveProjectLexicons, collectBuildRootContributors } fro
 import {
   declaredBuildRootContributors as graphBuildRootContributors,
   mergeDeclaredBuildRoots as mergeGraphBuildRoots,
+  withGraphMeta,
   withLexiconEdges,
+  withLexiconOutputs,
 } from "./declared-graph";
 import { isNoLexiconDetected } from "../../detectLexicon";
 import { readFileSync } from "node:fs";
@@ -581,57 +584,12 @@ function refuseLintGate(lint: LintResult, projectPath: string): void {
   );
 }
 
-/** One lint finding as `meta.lint` carries it (INTENTIUS/behold#919). */
-export interface GraphLintFinding {
-  ruleId: string;
-  severity: string;
-  message: string;
-  /** Relative to the project when inside it, else as lint reported it. */
-  file: string;
-  line: number;
-  column: number;
-  /** The entity a post-synth check named, which is the graph node's id. Absent for a source-file rule. */
-  entity?: string;
-}
-
-/**
- * What a `graph.lint: "report"` project's entity graph carries on `meta.lint`:
- * the counts `chant lint` would print and every finding behind them, warnings
- * included. Present on every graph such a project emits, findings or none, so
- * a reader can tell "linted, clean" from "not looked" (no key).
- */
-export interface GraphLintReport {
-  errors: number;
-  warnings: number;
-  findings: GraphLintFinding[];
-}
+export { graphLintReport, type GraphLintFinding, type GraphLintReport } from "../../graph-lint";
 
 /** The project's `graph.lint`: `"report"` only when it says so (#919). */
 async function graphLintMode(projectPath: string): Promise<"gate" | "report"> {
   const { config } = await loadChantConfigUpward(projectPath).catch(() => ({ config: {} as ChantConfig }));
   return config.graph?.lint === "report" ? "report" : "gate";
-}
-
-export function graphLintReport(lint: LintResult, projectPath: string): GraphLintReport {
-  const rel = (file: string) => {
-    if (!isAbsolute(file)) return file;
-    const r = relative(projectPath, file);
-    return r.startsWith("..") ? file : r;
-  };
-  const findings = (lint.diagnostics ?? []).map((d) => ({
-    ruleId: d.ruleId,
-    severity: d.severity,
-    message: d.message,
-    file: rel(d.file),
-    line: d.line,
-    column: d.column,
-    ...(d.entity ? { entity: d.entity } : {}),
-  }));
-  return {
-    errors: findings.filter((f) => f.severity === "error").length,
-    warnings: findings.filter((f) => f.severity === "warning").length,
-    findings,
-  };
 }
 
 /**
@@ -846,47 +804,6 @@ async function buildPipelineProjection(
  * (#919): then the graph is emitted and the findings ride on `meta.lint`.
  * Non-zero on discovery errors or a layout-engine failure.
  */
-/**
- * Add what the lexicons' `graphMeta` hooks report to `ir.meta` (#2559). A
- * lexicon with nothing to report leaves the IR as it was, so a project that
- * declares none of their entities prints what it did before. Two lexicons
- * that answer the same key keep the first and say so on stderr.
- */
-function withGraphMeta(ir: GraphIR, plugins: LexiconPlugin[], entities: Map<string, import("../../declarable").Declarable>): GraphIR {
-  const added: Record<string, unknown> = {};
-  for (const p of plugins) {
-    if (!p.graphMeta) continue;
-    for (const [key, value] of Object.entries(p.graphMeta(entities) ?? {})) {
-      if (key in added || (ir.meta && key in ir.meta)) {
-        console.error(formatWarning({ message: `the ${p.name} lexicon reports graph meta "${key}", which another source already set; its value is dropped` }));
-        continue;
-      }
-      added[key] = value;
-    }
-  }
-  return Object.keys(added).length === 0 ? ir : { ...ir, meta: { ...(ir.meta ?? {}), ...added } };
-}
-
-/**
- * Add the outputs the lexicons' `workspaceOutputs` hooks report (#3931) to
- * the IR's `exports`: a sql table and each of its columns, which `chant
- * workspace graph` resolves member links against. A hook that throws costs
- * its own outputs and a warning, not the graph.
- */
-function withLexiconOutputs(ir: GraphIR, plugins: LexiconPlugin[], entities: Map<string, import("../../declarable").Declarable>): GraphIR {
-  const reports: LexiconWorkspaceOutputs[] = [];
-  for (const p of plugins) {
-    if (!p.workspaceOutputs) continue;
-    try {
-      const report = p.workspaceOutputs(entities);
-      if (report) reports.push(report);
-    } catch (err) {
-      console.error(formatWarning({ message: `the ${p.name} lexicon's workspaceOutputs failed (${err instanceof Error ? err.message : String(err)}); its outputs are left out` }));
-    }
-  }
-  return reports.length === 0 ? ir : applyLexiconOutputs(ir, reports);
-}
-
 /** Returned instead of a graph when the prediction cannot be attempted honestly. */
 const REFUSED = Symbol("behaviour-refused");
 

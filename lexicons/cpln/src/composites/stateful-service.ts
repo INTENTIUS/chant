@@ -19,7 +19,7 @@
  * than at apply time.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Workload, VolumeSet } from "../generated";
 
 /** Minimum initial capacity in GB, by performance class. */

@@ -2,7 +2,7 @@
  * PrivateService composite — GlobalAddress + ServiceNetworkingConnection + optional DNS.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   ComputeAddress,
   ServicenetworkingConnection,

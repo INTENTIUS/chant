@@ -31,7 +31,7 @@ import type {
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import { LIVE_TYPE } from "../../hcl/parse";
+import { LIVE_TYPE } from "../../hcl/portable/parse";
 
 export const tf029: PostSynthCheck = {
   id: "TF029",

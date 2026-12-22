@@ -41,7 +41,7 @@ import type { LexiconUnreadSource, LexiconWorkspaceOutput, LexiconWorkspaceOutpu
 import { CLICKHOUSE_ENTITY_TYPES, isClickHouseObject, type ColumnDef as ClickHouseColumnDef, type TableProps as ClickHouseTableProps, type ViewProps as ClickHouseViewProps } from "./clickhouse/entities";
 import { canonicalObject } from "./clickhouse/plan/normalize";
 import { isPostgresObject, POSTGRES_ENTITY_TYPES, type TableProps as PostgresTableProps, type ViewProps as PostgresViewProps } from "./postgres/entities";
-import { renameHints } from "./postgres/plan/schema";
+import { renameHints } from "./postgres/plan/rename-hints";
 import type { LineageEdge } from "./core/references";
 
 /** The schema an unqualified Postgres name is created in. */

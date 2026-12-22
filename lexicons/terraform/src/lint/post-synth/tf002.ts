@@ -47,7 +47,7 @@ import {
   RESOURCE_TYPE,
   TERRAFORM_TYPE,
   type BlockBody,
-} from "../../hcl/parse";
+} from "../../hcl/portable/parse";
 
 /** The `terraform` provider backs `terraform_remote_state`; it ships with the binary, not the registry. */
 const BUILTIN_PROVIDERS = new Set(["terraform"]);

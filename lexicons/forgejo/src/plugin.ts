@@ -10,6 +10,7 @@
 
 import type { LexiconPlugin, InitTemplateSet, MigrationSource } from "@intentius/chant/lexicon";
 import type { LintRule } from "@intentius/chant/lint/rule";
+import { detectTemplate } from "./detect";
 import { postSynthChecks as postSynthCheckList } from "./lint/post-synth";
 import { forgejoAuditCatalog } from "./lint/audit-catalog";
 import { createSkillsLoader, createDiffTool } from "@intentius/chant/lexicon-plugin-helpers";
@@ -103,24 +104,7 @@ export const build = new Job({
     };
   },
 
-  detectTemplate(data: unknown): boolean {
-    if (typeof data !== "object" || data === null) return false;
-    const obj = data as Record<string, unknown>;
-
-    // Forgejo Actions workflows are GitHub-Actions-shaped: `on:` + `jobs:`.
-    if (obj.on !== undefined && obj.jobs !== undefined) return true;
-
-    for (const value of Object.values(obj)) {
-      if (typeof value === "object" && value !== null) {
-        const entry = value as Record<string, unknown>;
-        if (entry["runs-on"] !== undefined || entry.steps !== undefined) {
-          return true;
-        }
-      }
-    }
-
-    return false;
-  },
+  detectTemplate,
 
   migrationSource(from: string): MigrationSource | undefined {
     if (from !== "github") return undefined;

@@ -24,13 +24,9 @@
  * `helmInstall` already depends on.
  */
 
-import {
-  activity,
-  takeProfileAndId,
-  type ActivityStep,
-  type NamedActivityStep,
-  type WithStepRefs,
-} from "@intentius/chant/op";
+import { activity, takeProfileAndId, type NamedActivityStep } from "@intentius/chant/op/builders";
+import type { ActivityStep } from "@intentius/chant/op/types";
+import type { WithStepRefs } from "@intentius/chant/op/step-output-ref";
 import type { HelmInstallArgs } from "./activities/helm";
 
 /** Extra opts every wrapper below accepts alongside its activity's own fields. */

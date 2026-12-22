@@ -5,7 +5,7 @@
  * that don't serve HTTP traffic.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Chart, Values, Deployment, ServiceAccount, HPA, PDB } from "../resources";
 import { values, include, printf, toYaml, If } from "../intrinsics";
 

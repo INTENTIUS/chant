@@ -18,7 +18,7 @@
  * both start from an existing org id.
  */
 
-import { Composite } from "@intentius/chant";
+import { Composite } from "@intentius/chant/composite";
 import { IAMAuditConfig, OrgpolicyPolicy, ResourcemanagerFolder } from "../generated";
 import {
   AUDIT_ALL_SERVICES,

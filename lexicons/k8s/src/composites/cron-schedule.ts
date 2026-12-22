@@ -16,7 +16,7 @@
  * reusing core's parser rather than a second copy of it.
  */
 
-import { isValidCronExpression } from "@intentius/chant/op";
+import { isValidCronExpression } from "@intentius/chant/op/cron";
 
 /**
  * Validate `schedule` for a k8s CronJob, throwing before a bad value ever

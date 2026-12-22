@@ -11,7 +11,7 @@
  * per-location override, so placement is a property of the GVC, not of this.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Workload } from "../generated";
 
 export interface CronJobProps {

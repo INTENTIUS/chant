@@ -15,9 +15,9 @@
  * nothing to `chant audit` silently.
  */
 
-import type { Authority, RuleMeta } from "@intentius/chant/audit/catalog";
+import type { Authority, RuleMeta } from "@intentius/chant/audit/catalog-core";
 import { cplnAuditLineage } from "./audit-lineage";
-import { applyLineage } from "@intentius/chant/audit/catalog";
+import { applyLineage } from "@intentius/chant/audit/catalog-core";
 
 // ── Authorities ────────────────────────────────────────────────────
 

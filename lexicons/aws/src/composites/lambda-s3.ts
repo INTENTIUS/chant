@@ -1,4 +1,5 @@
-import { Composite, mergeDefaults, type Value } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
+import type { Value } from "@intentius/chant/types";
 import {
   Bucket,
   Bucket_BucketEncryption,

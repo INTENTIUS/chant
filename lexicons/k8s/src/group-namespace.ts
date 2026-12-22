@@ -101,3 +101,12 @@ export function namespaceSegmentForGroup(group: string): string {
     .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
     .join("");
 }
+
+/**
+ * Convert GVK to our type name convention: K8s::{Group}::{Kind}. Here, and
+ * re-exported by `./spec/parse`, so a manifest is typed without loading the
+ * spec parser, which reads files.
+ */
+export function gvkToTypeName(gvk: { group: string; kind: string; version?: string }): string {
+  return `K8s::${namespaceSegmentForGroup(gvk.group)}::${gvk.kind}`;
+}

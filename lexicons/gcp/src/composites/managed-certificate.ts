@@ -2,7 +2,7 @@
  * ManagedCertificate composite — ManagedSslCertificate + optional TargetHttpsProxy + UrlMap.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { ManagedSSLCertificate, TargetHTTPSProxy, URLMap } from "../generated";
 
 export interface ManagedCertificateProps {

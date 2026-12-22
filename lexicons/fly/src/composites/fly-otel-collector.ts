@@ -9,18 +9,12 @@
  * `health_check` endpoint, the machine gets an HTTP check on it.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import type { Declarable } from "@intentius/chant/declarable";
-import {
-  buildCollectorConfig,
-  collectorEndpoints,
-  collectorYaml,
-  otlpCollector,
-  COLLECTOR_CONFIG_PATH,
-  COLLECTOR_IMAGE,
-  type OTelComponent,
-  type Signal,
-} from "@intentius/chant-lexicon-otel";
+import { buildCollectorConfig, collectorYaml } from "@intentius/chant-lexicon-otel/collector";
+import { collectorEndpoints, otlpCollector, COLLECTOR_CONFIG_PATH, COLLECTOR_IMAGE } from "@intentius/chant-lexicon-otel/platform";
+import type { OTelComponent } from "@intentius/chant-lexicon-otel/define";
+import type { Signal } from "@intentius/chant-lexicon-otel/model";
 import { Fly } from "../pseudo";
 import { Machine, MachineConfig, MachineGuest, MachineInit, MachineCheck, MachineRestart, File } from "../generated/index";
 
@@ -60,7 +54,7 @@ export interface FlyOtelCollectorProps {
 
 /** Base64 of a UTF-8 string, the encoding flaps expects in `raw_value`. */
 function base64(text: string): string {
-  return Buffer.from(text, "utf8").toString("base64");
+  return btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(""));
 }
 
 /**

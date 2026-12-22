@@ -24,7 +24,7 @@
  * rules use (`./terragrunt.ts`).
  */
 
-import type { BlockBody } from "../../hcl/parse";
+import type { BlockBody } from "../../hcl/portable/parse";
 import { backendTypes } from "./tf001";
 import { isExpression } from "./terragrunt";
 

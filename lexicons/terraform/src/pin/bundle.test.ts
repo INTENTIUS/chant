@@ -51,6 +51,8 @@ describe("the pin bundle", () => {
       "packages/core/src/components/layers.ts",
       // The host a `gh` call goes to (#3798): node built-ins only.
       "packages/core/src/op/activities/gh-host.ts",
+      // The host in a git remote's URL, split out of gh-host: no imports.
+      "packages/core/src/remote-url.ts",
     ]);
     const bytes = result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0);
     expect(bytes).toBeLessThan(BUDGET_BYTES);

@@ -45,7 +45,7 @@ import type {
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import { TERRAFORM_TYPE, type BlockBody } from "../../hcl/parse";
+import { TERRAFORM_TYPE, type BlockBody } from "../../hcl/portable/parse";
 import { attr } from "../../hcl/value";
 import { isRootScoped } from "./scope";
 

@@ -1,4 +1,4 @@
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Job, Step, Permissions } from "../generated/index";
 import { Checkout } from "./checkout";
 import { SetupNode } from "./setup-node";

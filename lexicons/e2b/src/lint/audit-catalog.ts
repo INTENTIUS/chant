@@ -7,7 +7,7 @@
  * `e2b.Dockerfile`.
  */
 
-import type { RuleMeta } from "@intentius/chant/audit/catalog";
+import type { RuleMeta } from "@intentius/chant/audit/catalog-core";
 
 function rule(id: string, tier: RuleMeta["tier"], title: string, remediation: string): RuleMeta {
   return { id, tier, fixKind: "guidance", category: "correctness", title, remediation, yamlBased: false };

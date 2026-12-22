@@ -9,27 +9,9 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { joinPath, type WorkspaceTree } from "./tree-path";
 
-export interface WorkspaceTree {
-  /** Appended to messages, such as " at 91c7547e". Empty for the working tree. */
-  label: string;
-  /** Whether `path` is a file, a directory, or missing. */
-  stat(path: string): "file" | "dir" | undefined;
-  /** The names of the entries directly inside directory `path`, or undefined when it is missing. */
-  list(path: string): { name: string; type: "file" | "dir" }[] | undefined;
-  /** The text of the file at `path`. Throws when it can't be read. */
-  read(path: string): string;
-  /**
-   * The bytes of the file at `path`, for hashing (#2549). Throws when it can't
-   * be read. A tree without it is read as UTF-8 text.
-   */
-  bytes?(path: string): Uint8Array;
-}
-
-/** Join tree-relative path parts, leaving out `""` and `"."`. */
-export function joinPath(...parts: string[]): string {
-  return parts.filter((p) => p !== "" && p !== ".").join("/");
-}
+export { type WorkspaceTree, joinPath, skippedDir } from "./tree-path";
 
 /** The working tree under `root`. */
 export function workingTree(root: string): WorkspaceTree {
@@ -136,9 +118,4 @@ export function gitTree(top: string, commit: string, prefix = ""): WorkspaceTree
       return execFileSync("git", ["cat-file", "blob", `${commit}:${joinPath(prefix, path)}`], { cwd: top, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 * 1024 * 1024 });
     },
   };
-}
-
-/** Directory names a workspace walk never enters. */
-export function skippedDir(name: string): boolean {
-  return name === "node_modules" || name.startsWith(".");
 }

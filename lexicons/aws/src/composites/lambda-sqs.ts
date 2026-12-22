@@ -1,4 +1,5 @@
-import { Composite, mergeDefaults, type Value } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
+import type { Value } from "@intentius/chant/types";
 import { Queue, EventSourceMapping, Role_Policy } from "../generated";
 import { SQSActions } from "../actions/sqs";
 import { LambdaFunction, type LambdaFunctionProps } from "./lambda-function";

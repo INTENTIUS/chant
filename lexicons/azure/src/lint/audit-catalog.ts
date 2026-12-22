@@ -2,7 +2,7 @@
  * The azure lexicon's `chant audit` catalog — metadata for the AZR* ARM
  * post-synth rules. Contributed via `azurePlugin.auditCatalog()` (#687).
  */
-import { auditRule, type RuleMeta, type Authority, applyLineage } from "@intentius/chant/audit/catalog";
+import { auditRule, type RuleMeta, type Authority, applyLineage } from "@intentius/chant/audit/catalog-core";
 import { azureAuditLineage } from "./audit-lineage";
 
 const AZ_SEC: Authority = { name: "Microsoft Cloud Security Benchmark", url: "https://learn.microsoft.com/en-us/security/benchmark/azure/" };

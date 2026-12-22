@@ -5,7 +5,7 @@
  * HTTPS-only, encryption at rest, default-deny network rules, and TLS 1.2.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { StorageAccount } from "../generated";
 
 export interface StorageAccountSecureProps {

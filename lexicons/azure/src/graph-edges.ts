@@ -20,7 +20,7 @@ import type { Declarable } from "@intentius/chant/declarable";
 import { isPropertyDeclarable, isResourceDeclarable } from "@intentius/chant/declarable";
 import type { LexiconGraphEdges, LexiconGraphReference } from "@intentius/chant/graph-ir";
 import { findArmResourceRefs } from "./lint/post-synth/arm-refs";
-import { armResourceName, toArmValue } from "./serializer";
+import { armResourceName, toArmValue } from "./arm-value";
 
 function isAzureResource(entity: Declarable): boolean {
   return entity.lexicon === "azure" && isResourceDeclarable(entity) && !isPropertyDeclarable(entity);

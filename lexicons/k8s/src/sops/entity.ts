@@ -10,7 +10,7 @@
  * "committed-encrypted", file })`. A public entity taking inline bytes is
  * exactly what this design exists to prevent.
  */
-import { basename } from "node:path";
+import { basename } from "@intentius/chant/posix-path";
 import type { Declarable } from "@intentius/chant/declarable";
 
 /** Marks an entity whose bytes are committed ciphertext, emitted verbatim. */

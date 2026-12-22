@@ -4,9 +4,8 @@
  * Lazy-loaded and cached for the lifetime of the process.
  */
 
-import { readFileSync } from "fs";
-import { join } from "path";
-import { moduleSourceDir } from "@intentius/chant/module-source";
+import { isNodeUnavailable } from "@intentius/chant/node-builtin";
+import { readPackagedJson } from "@intentius/chant/packaged-json";
 
 /** How a type's tags are written: a `[{Key, Value}]` list or a key-to-value map. */
 export type TagShape = "list" | "map";
@@ -42,16 +41,16 @@ export function loadTagPlacements(): Map<string, TagPlacement | null> {
 
   const map = new Map<string, TagPlacement | null>();
   try {
-    const lexiconPath = join(moduleSourceDir(import.meta.url), "generated", "lexicon-aws.json");
-    const content = readFileSync(lexiconPath, "utf-8");
-    const data = JSON.parse(content) as Record<string, LexiconEntry>;
+    const data = readPackagedJson<Record<string, LexiconEntry>>("aws/lexicon-aws.json", import.meta.url, "generated/lexicon-aws.json");
 
     for (const [_name, entry] of Object.entries(data)) {
       if (entry.kind !== "resource" || !entry.resourceType || !entry.tagging?.taggable) continue;
       const { tagProperty, tagShape } = entry.tagging;
       map.set(entry.resourceType, tagProperty && tagShape ? { property: tagProperty, shape: tagShape } : null);
     }
-  } catch {
+  } catch (err) {
+    // In a page the data may be handed over after this call: don't cache its absence
+    if (isNodeUnavailable(err)) return map;
     // Lexicon not available — skip
   }
 

@@ -16,7 +16,7 @@
  * the call site rather than implied.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Workload } from "../generated";
 
 export interface ServerlessServiceProps {

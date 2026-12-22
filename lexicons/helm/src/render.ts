@@ -37,7 +37,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Composite } from "@intentius/chant";
+import { Composite } from "@intentius/chant/composite";
 // Use the k8s lexicon's Deployment as a generic Declarable wrapper for
 // arbitrary K8s manifests. The k8s serializer reads props.apiVersion and
 // props.kind verbatim when set, so the actual class doesn't matter.

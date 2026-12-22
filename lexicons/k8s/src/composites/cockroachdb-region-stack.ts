@@ -8,7 +8,7 @@
  * @gke Requires: External Secrets Operator (ESO), ExternalDNS (via GkeExternalDnsAgent).
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { createResource } from "@intentius/chant/runtime";
 import {
   NetworkPolicy,

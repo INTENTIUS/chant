@@ -5,7 +5,7 @@
  * with a plan and common defaults (HTTPS-only, TLS 1.2, managed identity).
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { AppServicePlan, AppService as AppServiceResource } from "../generated";
 
 export interface AppServiceProps {

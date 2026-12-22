@@ -33,6 +33,7 @@ import {
   type RuntimeIndexEntry,
   type RuntimeIndexPropertyEntry,
 } from "@intentius/chant/codegen/generate-runtime-index";
+import { k8sLintData } from "./lint-data";
 
 export type { GenerateResult };
 
@@ -198,6 +199,7 @@ export function writeGeneratedFiles(result: GenerateResult, baseDir: string): vo
     baseDir,
     files: {
       "lexicon-k8s.json": result.lexiconJSON,
+      "lint-data.json": k8sLintData(result.lexiconJSON),
       "index.d.ts": result.typesDTS,
       "index.ts": result.indexTS,
       "runtime.ts": `/**\n * Runtime factory constructors — re-exported from core.\n */\nexport { createResource, createProperty } from "@intentius/chant/runtime";\n`,

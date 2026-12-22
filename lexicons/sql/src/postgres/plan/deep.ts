@@ -30,7 +30,7 @@ import type { PostgresClient } from "../live/client";
 import { accessChangesAgainst } from "../access/changes";
 import { POSTGRES_LATEST_MAJOR } from "../../spec/postgres-pin";
 import { undeclaredColumns } from "../../core/deep-columns";
-import { renameHints } from "./schema";
+import { renameHints } from "./rename-hints";
 
 type Props = Record<string, unknown>;
 

@@ -14,7 +14,7 @@
  * (`collectorContainer`, `collectorConfigMap`) in a Deployment.
  */
 
-import { mergeDefaults } from "@intentius/chant";
+import { mergeDefaults } from "@intentius/chant/composite";
 import { DaemonSet, ServiceAccount, ClusterRole, ClusterRoleBinding, ConfigMap } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 import type { CollectorPolicyRule } from "./otel-collector-rbac";

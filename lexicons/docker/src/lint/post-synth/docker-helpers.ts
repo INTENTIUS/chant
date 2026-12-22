@@ -3,7 +3,7 @@
  */
 
 export { getPrimaryOutput } from "@intentius/chant/lint/post-synth";
-import { splitDockerfileInstructions } from "../../import/parser";
+import { splitDockerfileInstructions } from "../../import/dockerfile-instructions";
 
 export interface ParsedService {
   name: string;

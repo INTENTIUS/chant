@@ -17,7 +17,7 @@
  * and refuses the combinations above at build time.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Domain } from "../generated";
 
 export interface DomainRoute {

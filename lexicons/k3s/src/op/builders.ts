@@ -10,13 +10,9 @@
  * `ActivityStep` output; these are purely additive.
  */
 
-import {
-  activity,
-  takeProfileAndId,
-  type ActivityStep,
-  type NamedActivityStep,
-  type WithStepRefs,
-} from "@intentius/chant/op";
+import { activity, takeProfileAndId, type NamedActivityStep } from "@intentius/chant/op/builders";
+import type { ActivityStep } from "@intentius/chant/op/types";
+import type { WithStepRefs } from "@intentius/chant/op/step-output-ref";
 import type { K3sInstallArgs, K3sUninstallArgs, K3sRole } from "./activities/k3s";
 
 /** Extra opts every wrapper below accepts alongside its activity's own fields. */

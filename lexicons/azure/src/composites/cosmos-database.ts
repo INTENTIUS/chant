@@ -5,7 +5,7 @@
  * and TLS 1.2, plus a SQL Database and Container.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   CosmosDb,
   databaseAccounts_sqlDatabases,

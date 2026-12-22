@@ -26,7 +26,7 @@
  * it (`nestedGitignoreCovering`, #2528).
  */
 
-import type { AuditFinding } from "./core";
+import type { AuditFinding } from "./audit-files";
 
 /** The minimal file shape the check needs (matches `discover.ts`'s `RepoFile`). */
 export interface ScannableFile {

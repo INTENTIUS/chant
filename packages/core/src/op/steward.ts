@@ -86,7 +86,7 @@
  */
 
 import type { ActivityStep, OpConfig } from "./types";
-import { collectStepOutputRefs } from "./step-output-ref";
+import { collectStepOutputRefs } from "./step-output";
 import { isValidCronExpression, cronSyntaxMessage } from "./cron";
 import { workLeaseNeedsRunItem, workLeaseProblems } from "./work-lease-decl";
 

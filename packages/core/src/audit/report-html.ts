@@ -8,8 +8,8 @@
  * via `template`, plus theme knobs (title, logo, accent, footer).
  */
 
-import type { AuditFinding, AuditSkip } from "./core";
-import { ruleDocUrl, type RuleMeta, lineageLabel } from "./catalog";
+import type { AuditFinding, AuditSkip } from "./audit-files";
+import { ruleDocUrl, type RuleMeta, lineageLabel } from "./catalog-core";
 import { buildReportModel, buildReportJson, type AuditSnapshot, type BuildModelOptions, type EnrichedFinding, type GuidanceCluster, type QuickWinFile, type ReportCounts } from "./report-model";
 
 export type { AuditSnapshot } from "./report-model";

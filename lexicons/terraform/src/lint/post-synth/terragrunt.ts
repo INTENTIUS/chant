@@ -10,7 +10,7 @@
  */
 
 import { isResourceDeclarable, type Declarable } from "@intentius/chant/declarable";
-import type { BlockBody } from "../../hcl/parse";
+import type { BlockBody } from "../../hcl/portable/parse";
 import { classifyModuleSource } from "./module-source";
 
 /** Entities of one Terragrunt type, with their keys, in map order. */

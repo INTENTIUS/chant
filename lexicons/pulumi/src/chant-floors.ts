@@ -59,3 +59,8 @@ export const PULUMI_OWNERSHIP_ROWS_FLOOR = NEXT_RELEASE;
  * The first pulumi lexicon release whose nodes carry `component` (`IRNode.component`), the node of the component resource that registered them, from the stack export's `parent` URNs and the preview's step states, so a graph reader draws a component as a box around its children and nested components nest (#5403).
  */
 export const PULUMI_COMPONENT_GROUPS_FLOOR = NEXT_RELEASE;
+
+/**
+ * The first pulumi lexicon release with `./browser`: `readPulumiMemberGraph` reads a pulumi member over a caller's read-only file system, with no Node import, and `memoryFs` (behold issue 1319).
+ */
+export const PULUMI_BROWSER_ENTRY_FLOOR = NEXT_RELEASE;

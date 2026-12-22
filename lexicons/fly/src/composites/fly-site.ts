@@ -17,7 +17,7 @@
  * release puts its own image, or its files and start command, on it.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import type { Declarable } from "@intentius/chant/declarable";
 import { Fly } from "../pseudo";
 import {

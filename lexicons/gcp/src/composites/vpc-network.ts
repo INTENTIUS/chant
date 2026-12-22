@@ -2,7 +2,7 @@
  * VpcNetwork composite — ComputeNetwork + ComputeSubnetwork + ComputeFirewall + ComputeRouterNAT.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { VPCNetwork, Subnetwork, Firewall, Router, RouterNAT } from "../generated";
 
 export interface VpcSubnetSecondaryRange {

@@ -22,25 +22,13 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { remoteHost } from "../../remote-url";
+
+export { remoteHost };
 
 const execFileAsync = promisify(execFile);
 
 type Env = Record<string, string | undefined>;
-
-/** The host of a git remote URL: `https://host/o/r`, `ssh://git@host:22/o/r`, or `git@host:o/r`. */
-export function remoteHost(url: string | undefined): string | undefined {
-  const u = url?.trim();
-  if (!u) return undefined;
-  const scp = /^[^@/\s]+@([^:/\s]+):(?!\/)/.exec(u);
-  if (scp) return scp[1].toLowerCase();
-  try {
-    const parsed = new URL(u);
-    // An ssh port is not part of the host gh knows; an http(s) one is.
-    return (parsed.protocol === "ssh:" ? parsed.hostname : parsed.host).toLowerCase() || undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** The forge host a CI job names, or undefined outside a GitHub Actions or Forgejo Actions job. */
 function jobHost(env: Env): string | undefined {

@@ -32,7 +32,7 @@
  */
 
 import type { Declaration, Member } from "./declaration";
-import { resolveMemberFields, type FieldValue, type KindLinkReaderName, type KindRegistry } from "./kinds";
+import { resolveMemberFields, type FieldValue, type KindLinkReaderName, type KindRegistry } from "./kinds-core";
 import type { WorkspaceTree } from "./tree";
 import { readDbtProject } from "./dbt-project-reader";
 import { readClickHouseMigrationsDir, readGolangMigrateDir, readGooseDir } from "./migration-dirs";

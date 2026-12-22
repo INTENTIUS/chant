@@ -19,7 +19,7 @@ import type {
   PostSynthContext,
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
-import { VARIABLE_TYPE } from "../../hcl/parse";
+import { VARIABLE_TYPE } from "../../hcl/portable/parse";
 import { blockName, blocksOfType, isBlank } from "./blocks";
 
 export const tf011: PostSynthCheck = {

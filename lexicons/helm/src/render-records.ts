@@ -16,6 +16,7 @@
  */
 
 import type { HelmCapabilityProfile } from "./config";
+import type { loadRenderManifest, readRenderDocument } from "./render-store";
 
 /**
  * What one `HelmRender` invocation recorded about itself. `capabilityProfile`
@@ -76,4 +77,21 @@ export function getHelmRenderRecords(): readonly HelmRenderRecord[] {
 /** Reset the record list (test isolation). */
 export function clearHelmRenderRecords(): void {
   renderRecords.length = 0;
+}
+
+/** What WHM503 reads of the render store (./render-store.ts). */
+export interface RenderStoreReader {
+  loadRenderManifest: typeof loadRenderManifest;
+  readRenderDocument: typeof readRenderDocument;
+}
+
+let storeReader: RenderStoreReader | undefined;
+
+/** Called by ./render-store.ts as it loads: a process that rendered nothing has no store to read. */
+export function provideRenderStoreReader(reader: RenderStoreReader): void {
+  storeReader = reader;
+}
+
+export function renderStoreReader(): RenderStoreReader | undefined {
+  return storeReader;
 }

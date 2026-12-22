@@ -29,8 +29,8 @@
  * for a replay; the reader that lists migrations leaves the text as it is.
  */
 
-import { posix } from "node:path";
-import { joinPath, type WorkspaceTree } from "./tree";
+import * as posix from "../posix-path";
+import { joinPath, type WorkspaceTree } from "./tree-path";
 
 export interface FlywayConfig {
   /** The configuration file, tree-relative; undefined with none. */

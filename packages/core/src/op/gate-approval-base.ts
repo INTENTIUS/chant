@@ -1,12 +1,12 @@
 /**
  * The parts of an Op gate's approval that an `identity.gates.<gate>` entry
- * also carries (#4404): the modes, the policy check and the entry check. Its
- * only runtime import is `node:crypto`, so `gate-decision.ts` (which checks an
- * entry) bundles without the Op runtime or zod (gate-decision-bundle.test.ts).
+ * also carries (#4404): the modes, the policy check and the entry check. It
+ * imports nothing that needs the Op runtime or zod, so `gate-decision.ts`
+ * (which checks an entry) bundles without them (gate-decision-bundle.test.ts).
  * `gate-approval.ts` re-exports everything here.
  */
 
-import { createHash } from "node:crypto";
+import { contentDigest } from "../content-digest";
 import { GATE_PLAN_CONTEXT_KEY } from "./gate-plan-context";
 import type { GateApprovalMode, GatePolicyRef } from "./gate-approval";
 
@@ -30,7 +30,7 @@ function isStepOutputRef(value: unknown): boolean {
 
 /** The version of a gate policy: `sha256:` and the hex digest of its text. A lexicon's helper stamps it, and OPS015 checks it still matches. */
 export function gatePolicyVersion(text: string): string {
-  return `sha256:${createHash("sha256").update(text).digest("hex")}`;
+  return contentDigest(text);
 }
 
 export function isGatePolicyRef(value: unknown): value is GatePolicyRef {

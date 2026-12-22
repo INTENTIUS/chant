@@ -24,7 +24,7 @@
  * group is accepted and tracked but backs no separate machines, which is the
  * emulator being honest about what a laptop can host.
  */
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Addon, EKSCluster, Nodegroup, Role } from "../generated";
 import { Sub } from "../intrinsics";
 

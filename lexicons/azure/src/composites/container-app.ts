@@ -7,7 +7,7 @@
  * balancing, so there is no load balancer to declare.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   VirtualNetwork,
   Subnet,

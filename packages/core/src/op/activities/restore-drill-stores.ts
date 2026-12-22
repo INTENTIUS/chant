@@ -56,17 +56,6 @@ export interface DrillAdapter {
   teardown(scratch: string): Promise<void>;
 }
 
-/** The identifiers in the source store a scratch name must not equal. */
-export function sourceNames(spec: DrillStoreSpec): string[] {
-  switch (spec.kind) {
-    case "rds": return [spec.instance];
-    case "aurora": return [spec.cluster];
-    case "dynamodb": return [spec.table];
-    case "s3": return [spec.bucket];
-    case "velero": return [spec.namespace];
-  }
-}
-
 const json = (stdout: string, what: string): unknown => {
   try {
     return JSON.parse(stdout);

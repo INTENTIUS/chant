@@ -11,7 +11,7 @@
 
 import type { PostSynthContext } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import type { BlockBody, TerraformEntity } from "../../hcl/parse";
+import type { BlockBody, TerraformEntity } from "../../hcl/portable/parse";
 
 /** One parsed block, with the entity key the diagnostic reports against. */
 export interface TerraformBlock {

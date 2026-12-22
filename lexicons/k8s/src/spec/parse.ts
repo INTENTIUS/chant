@@ -19,7 +19,9 @@ import {
   type NamingConfig,
   type NamingInput,
 } from "@intentius/chant/codegen/naming";
-import { namespaceSegmentForGroup } from "../group-namespace";
+import { gvkToTypeName } from "../group-namespace";
+
+export { gvkToTypeName };
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -622,14 +624,6 @@ export function parseOperations(paths: Record<string, SwaggerPathItem> | undefin
 }
 
 /**
- * Convert GVK to our type name convention: K8s::{Group}::{Kind}
- */
-export function gvkToTypeName(gvk: GroupVersionKind): string {
-  const group = normalizeGroup(gvk.group);
-  return `K8s::${group}::${gvk.kind}`;
-}
-
-/**
  * Convert GVK to apiVersion string for serialization.
  */
 export function gvkToApiVersion(gvk: GroupVersionKind): string {
@@ -637,16 +631,6 @@ export function gvkToApiVersion(gvk: GroupVersionKind): string {
     return gvk.version; // core group: "v1"
   }
   return `${gvk.group}/${gvk.version}`; // e.g. "apps/v1"
-}
-
-/**
- * Normalize API group to a PascalCase segment — the shared rule, so the
- * swagger-generated surface, kustomize-rendered entities and live discovery
- * (all three reach here through `gvkToTypeName`) spell a kind exactly as CRD
- * codegen and `chant import` do. See `../group-namespace`.
- */
-function normalizeGroup(group: string): string {
-  return namespaceSegmentForGroup(group);
 }
 
 /**

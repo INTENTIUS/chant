@@ -5,7 +5,7 @@
  * instead of IRSA for Azure DNS management.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Deployment, ServiceAccount, ClusterRole, ClusterRoleBinding } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

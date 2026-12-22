@@ -5,7 +5,7 @@
  * DB migration init). Supports shared volumes between containers.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Deployment, Service } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 import type { ContainerSecurityContext } from "./security-context";

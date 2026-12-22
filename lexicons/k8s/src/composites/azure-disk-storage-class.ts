@@ -4,7 +4,7 @@
  * @aks Creates a StorageClass with the `disk.csi.azure.com` provisioner.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { StorageClass } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 

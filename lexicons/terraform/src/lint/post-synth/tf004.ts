@@ -24,7 +24,7 @@ import type {
   PostSynthDiagnostic,
 } from "@intentius/chant/lint/post-synth";
 import { isResourceDeclarable } from "@intentius/chant/declarable";
-import { MODULE_TYPE, type BlockBody } from "../../hcl/parse";
+import { MODULE_TYPE, type BlockBody } from "../../hcl/portable/parse";
 import { classifyModuleSource } from "./module-source";
 
 export const tf004: PostSynthCheck = {

@@ -15,7 +15,7 @@
  */
 
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { scopeOfKey } from "../../hcl/parse";
+import { scopeOfKey } from "../../hcl/portable/parse";
 import { attr } from "../../hcl/value";
 import { AUDIT, auditOf, SERVER, SQL_SERVER_AUDITING } from "../../hand-written/sql-server-auditing";
 import { resourcesOfType } from "./flat-attributes";

@@ -1,8 +1,6 @@
-import { basename, resolve } from "node:path";
 import type { Declarable } from "./declarable";
+import { joinOps } from "./graph-ops-join";
 import { discoverOps } from "./op/discover";
-import { Op } from "./op/builders";
-import { setProvenance } from "./provenance";
 
 /**
  * #1675 — the graph IR is built from `discover(sourceDir)`, but the Op
@@ -20,23 +18,12 @@ export async function mergeProjectOps(
   sourceFiles: readonly string[],
   projectPath: string,
 ): Promise<{ added: string[]; errors: string[] }> {
-  const added: string[] = [];
   let found: Awaited<ReturnType<typeof discoverOps>>;
   try {
     found = await discoverOps({ cwd: projectPath });
   } catch (err) {
     // Not a git checkout — nothing beyond sourceDir to join.
-    return { added, errors: [err instanceof Error ? err.message : String(err)] };
+    return { added: [], errors: [err instanceof Error ? err.message : String(err)] };
   }
-  const loaded = new Set(sourceFiles.map((f) => resolve(f)));
-  for (const { config, filePath } of found.ops.values()) {
-    if (loaded.has(resolve(filePath))) continue;
-    const key = basename(filePath).replace(/\.ts$/, "").replace(/\.op$/, "");
-    if (entities.has(key)) continue;
-    const entity = Op(config) as unknown as Declarable;
-    setProvenance(entity, { sourceFile: resolve(filePath) });
-    entities.set(key, entity);
-    added.push(key);
-  }
-  return { added, errors: found.errors };
+  return { added: joinOps(entities, sourceFiles, found), errors: found.errors };
 }

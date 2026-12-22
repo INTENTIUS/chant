@@ -5,7 +5,7 @@
  * network isolation.
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import {
   Chart, Values, Namespace,
   ResourceQuota as ResourceQuotaRes,

@@ -47,7 +47,7 @@
  */
 
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import type { BlockBody } from "../../hcl/parse";
+import type { BlockBody } from "../../hcl/portable/parse";
 import type { TerraformBlock } from "./blocks";
 import { finding, isGiven, notDetermined, readBool, readString, resourcesOfType, type Read } from "./flat-attributes";
 

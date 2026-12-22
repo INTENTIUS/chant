@@ -18,7 +18,7 @@
  * Scorecard's Token-Permissions rewards narrower blocks, the opposite
  * concern. Ship with no lineage rather than invent a credit.
  */
-import type { Lineage } from "@intentius/chant/audit/catalog";
+import type { Lineage } from "@intentius/chant/audit/catalog-core";
 
 export const githubAuditLineage: Record<string, Lineage[]> = {
   GHA009: [

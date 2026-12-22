@@ -16,7 +16,7 @@
 
 // @ts-ignore — picomatch has no types declaration
 import picomatch from "picomatch";
-import { relative, resolve, sep, isAbsolute } from "node:path";
+import { isAbsolute, relative, resolve } from "../posix-path";
 
 /** The flag, named wherever the exclusion is reported. */
 export const EXCLUDE_FLAG = "--exclude";
@@ -76,8 +76,8 @@ export function compileExclude(root: string, globs: readonly string[]): (full: s
   const match: (p: string) => boolean = picomatch([...globs], { dot: true });
   return (full) => {
     const rel = relative(home, resolve(full));
-    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false;
-    const parts = rel.split(sep);
+    if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) return false;
+    const parts = rel.split("/");
     return parts.some((_, i) => match(parts.slice(0, i + 1).join("/")));
   };
 }

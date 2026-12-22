@@ -12,7 +12,7 @@
  * the patched output differs only where intended — the diff proves it.
  */
 
-import { RULE_CATALOG, type RuleMeta } from "./catalog";
+import { RULE_CATALOG, type RuleMeta } from "./catalog-core";
 
 export interface ProveOptions {
   /** Resolve an action ref (e.g. "actions/checkout@v4") to a 40-char SHA. */

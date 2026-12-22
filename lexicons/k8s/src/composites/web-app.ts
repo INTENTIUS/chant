@@ -5,7 +5,7 @@
  * with common defaults (health probes, resource limits, labels).
  */
 
-import { Composite, mergeDefaults } from "@intentius/chant";
+import { Composite, mergeDefaults } from "@intentius/chant/composite";
 import { Deployment, Service, Ingress, PodDisruptionBudget } from "../generated";
 import type { MemberDefaults } from "./member-defaults";
 import type { ContainerSecurityContext } from "./security-context";
