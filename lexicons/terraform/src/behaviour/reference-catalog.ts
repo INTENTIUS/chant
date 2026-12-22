@@ -74,7 +74,7 @@
 
 import { readPath, type DeclaredCatalogNode, type JoinedRef, type ReferenceCatalog, type RefRule } from "@intentius/chant/graph-refs";
 import type { IRNode } from "@intentius/chant/graph-ir";
-import { RESOURCE_TYPE, type TerraformEvaluated } from "../hcl/parse";
+import { RESOURCE_TYPE, type TerraformEvaluated } from "../hcl/portable/parse";
 import { interpolated } from "../hcl/evaluate";
 
 /**

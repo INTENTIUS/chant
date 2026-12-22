@@ -33,6 +33,35 @@ function nodeImports(found: string[]): Plugin {
   };
 }
 
+/** Bundles `file` for a browser, returning the Node built-ins it names and the inputs it pulls in. */
+async function bundleForBrowser(file: string): Promise<{ errors: unknown[]; found: string[]; inputs: string[] }> {
+  const found: string[] = [];
+  const result = await build({
+    entryPoints: [file],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    conditions: ["@intentius/chant-source", "import", "default"],
+    metafile: true,
+    logLevel: "silent",
+    plugins: [nodeImports(found)],
+  });
+  return { errors: result.errors, found, inputs: Object.keys(result.metafile.inputs) };
+}
+
+describe("reference catalog bundle", () => {
+  // The module path behold imports it by: `@intentius/chant-lexicon-terraform/behaviour/reference-catalog`.
+  it("bundles for platform browser with no Node built-in and no parser, with no redirect", async () => {
+    const r = await bundleForBrowser(fileURLToPath(new URL("./behaviour/reference-catalog.ts", import.meta.url)));
+    expect(r.errors).toEqual([]);
+    expect(r.found).toEqual([]);
+    expect(r.inputs.filter((p) => p.includes("@cdktn/hcl2json"))).toEqual([]);
+    expect(r.inputs.filter((p) => /hcl\/(node-host|files)\.ts$/.test(p))).toEqual([]);
+  }, 60_000);
+});
+
 describe("browser entry bundle", () => {
   it("bundles for platform browser with no Node built-in and no parser", async () => {
     const found: string[] = [];
