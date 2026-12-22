@@ -105,9 +105,10 @@ describe("release gate parity (#1481)", () => {
 // other job and suite runs only when a person starts it. On GitHub that is a
 // workflow_dispatch, locally a person typing `run` at scripts/human-gate.sh.
 describe("pull request and push CI run the unit tests only", () => {
-  it("chant.yml runs typecheck and unit tests on a push or pull request, everything else by hand", () => {
+  it("chant.yml runs typecheck and unit tests once per change, in the merge queue, and by hand; everything else by hand", () => {
     const chant = workflow("chant.yml");
-    expect(Object.keys(chant.on).sort()).toEqual(["merge_group", "pull_request", "push", "workflow_dispatch"]);
+    // ci.green.mergeQueue.only: no pull_request or push run; the tick builds a directly pushed commit by dispatch.
+    expect(Object.keys(chant.on).sort()).toEqual(["merge_group", "workflow_dispatch"]);
     const always = ["check", "lexicon-artifacts", "test", "test-shard", "typecheck"];
     for (const [name, job] of Object.entries(chant.jobs)) {
       if (always.includes(name)) expect(job.if ?? "").not.toMatch(/workflow_dispatch/);
@@ -123,6 +124,18 @@ describe("pull request and push CI run the unit tests only", () => {
     expect(stepsRunning(chant.jobs.typecheck, /./).map((s) => s.run)).toContain("npx tsx scripts/typecheck.ts");
     expect(chant.jobs.typecheck.needs).toEqual(["lexicon-artifacts"]);
     expect(chant.jobs.test.needs).toEqual(["test-shard"]);
+  });
+
+  it("a pull request reports the required checks by name as skipped jobs, and runs nothing", () => {
+    const pr = workflow("chant-pull-request.yml");
+    expect(Object.keys(pr.on)).toEqual(["pull_request"]);
+    expect(Object.keys(pr.jobs).sort()).toEqual(["check", "test", "typecheck"]);
+    for (const job of Object.values(pr.jobs)) {
+      expect(job.if).toBe("github.event_name != 'pull_request'");
+      expect((job.steps ?? []).every((step) => /^echo /.test(step.run ?? ""))).toBe(true);
+    }
+    // The tick runs when the queue lands a commit on main, and tags it from the group's runs.
+    expect(workflow("chant-ci-green.yml").on.push).toEqual({ branches: ["main"] });
   });
 
   it("ci.green requires check, typecheck and test and nothing else", () => {

@@ -57,7 +57,8 @@
         "test"
       ],
       "mergeQueue": {
-        "retries": 1
+        "retries": 1,
+        "only": true
       }
     }
   },

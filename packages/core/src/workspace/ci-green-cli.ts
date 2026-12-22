@@ -33,7 +33,7 @@ import type { CommandContext } from "../cli/registry";
 import { findWorkspaceRoot } from "../project-root";
 import { ciBase, ciList, ciTick, ciVerdict, CiGreenError, CiVerdictGaveUpError, formatList, formatTick, lastGreen, RUNNER_KEY_ENV } from "./ci-green";
 import { ciForgeFromEnv } from "./ci-green-forge";
-import { ACTIONS_NAME, buildTriggerEdits, CI_GREEN_WORKFLOW_FILE, ciGreenHeader, MERGE_QUEUE_VERDICT_JOB, MERGE_QUEUE_WORKFLOW_FILE, type PushToken, readWorkflowSources, renderCiGreenWorkflow, renderMergeQueueWorkflow, workflowsHolding, writeWorkflowFile } from "./ci-green-workflow";
+import { ACTIONS_NAME, buildTriggerEdits, CI_GREEN_WORKFLOW_FILE, ciGreenHeader, MERGE_QUEUE_VERDICT_JOB, MERGE_QUEUE_WORKFLOW_FILE, PULL_REQUEST_WORKFLOW_FILE, type PushToken, queueOnly, readWorkflowSources, renderPullRequestWorkflow, renderCiGreenWorkflow, renderMergeQueueWorkflow, workflowsHolding, writeWorkflowFile } from "./ci-green-workflow";
 import { greenBranches, readDeclaration, readerVersion, WorkspaceReadError, type CiSource } from "./declaration";
 import { recordGeneratedFiles, resolveMemberContext, shellArg } from "./member-pipeline";
 import { gitTop, workingTree } from "./tree";
@@ -284,6 +284,11 @@ export async function runCiWorkflow(ctx: CommandContext): Promise<number> {
       const retries = green.mergeQueue.retries;
       const again = retries > 0 ? `, re-running a failed job's workflow run up to ${retries} time${retries === 1 ? "" : "s"} first` : "";
       console.log(`Wrote ${at}: on each merge group, ${MERGE_QUEUE_VERDICT_JOB} passes when every required phase passed on the group's commit${again}. Require ${MERGE_QUEUE_VERDICT_JOB} in the branch's ruleset.`);
+      // mergeQueue.only: a pull request reports the required check runs as skipped jobs, and the queue runs them.
+      if (queueOnly(green)) {
+        const pr = writeWorkflowFile(rendering ? renderPathOf(join(repoRoot, PULL_REQUEST_WORKFLOW_FILE)) : join(repoRoot, PULL_REQUEST_WORKFLOW_FILE), ciGreenHeader(command, "root") + renderPullRequestWorkflow(green));
+        console.log(`Wrote ${pr}: a pull request reports ${green.require.join(", ")}'s check runs as skipped jobs, so it may join the queue at once; the phases run on merge groups only.`);
+      }
     }
     for (const e of edits) {
       // A check renders every edited workflow, changed or not, so each has its twin in the render tree.

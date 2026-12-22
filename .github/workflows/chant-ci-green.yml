@@ -3,12 +3,19 @@ name: chant-ci-green
 
 # Tags each commit on the branch that passed its required phases ci/green/<sha>,
 # and a green commit that later fails one ci/revoked/<sha>.
+# ci.green.mergeQueue.only: the phases run on merge groups, and the commit a group
+# tested lands as it is, so the tick runs on the push that lands it and tags it
+# from the group's runs. A commit pushed directly is built at ci/build/<sha>.
 on:
   workflow_run:
     workflows:
       - "chant"
     types:
       - completed
+    branches:
+      - "main"
+      - "ci/build/**"
+  push:
     branches:
       - "main"
   schedule:

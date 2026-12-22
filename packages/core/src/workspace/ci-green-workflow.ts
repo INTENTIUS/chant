@@ -62,6 +62,9 @@ export const CI_GREEN_WORKFLOW_NAME = "chant-ci-green";
 export const MERGE_QUEUE_WORKFLOW_FILE = ".github/workflows/chant-merge-queue.yml";
 export const MERGE_QUEUE_WORKFLOW_NAME = "chant-merge-queue";
 export const MERGE_QUEUE_VERDICT_JOB = "chant-verdict";
+/** The pull request's stand-in for the required check runs under `ci.green.mergeQueue.only`. */
+export const PULL_REQUEST_WORKFLOW_FILE = ".github/workflows/chant-pull-request.yml";
+export const PULL_REQUEST_WORKFLOW_NAME = "chant-pull-request";
 /** The verdict job's `timeout-minutes` (#4644). */
 export const MERGE_QUEUE_JOB_TIMEOUT_MINUTES = 120;
 /** The `--timeout-minutes` the verdict job passes with retries (#4729): it gives up with a message before Actions kills the job. */
@@ -164,7 +167,12 @@ export function dispatchableWorkflows(green: CiGreen, phases: readonly string[],
   return { dispatchable: dispatchable.sort(), without: without.sort() };
 }
 
-/** The repository's GitHub workflow files, other than `skip`. */
+/**
+ * The repository's GitHub workflow files, other than `skip`. The pull
+ * request's stand-in ({@link PULL_REQUEST_WORKFLOW_FILE}) is left out: its
+ * jobs carry the required check runs' names and run nothing, so it neither
+ * triggers a tick nor can build a commit.
+ */
 export function readWorkflowSources(repoRoot: string, skip: string): WorkflowSource[] {
   const dir = join(repoRoot, ".github", "workflows");
   if (!existsSync(dir)) return [];
@@ -172,7 +180,7 @@ export function readWorkflowSources(repoRoot: string, skip: string): WorkflowSou
     .filter((f) => /\.ya?ml$/.test(f))
     .sort()
     .map((f) => `.github/workflows/${f}`)
-    .filter((p) => p !== skip)
+    .filter((p) => p !== skip && p !== PULL_REQUEST_WORKFLOW_FILE)
     .map((path) => ({ path, text: readFileSync(join(repoRoot, path), "utf-8") }));
 }
 
@@ -249,6 +257,13 @@ export function renderCiGreenWorkflow(input: WorkflowInput): string {
     "",
     "# Tags each commit on the branch that passed its required phases ci/green/<sha>,",
     "# and a green commit that later fails one ci/revoked/<sha>.",
+    ...(queueOnly(green)
+      ? [
+          "# ci.green.mergeQueue.only: the phases run on merge groups, and the commit a group",
+          "# tested lands as it is, so the tick runs on the push that lands it and tags it",
+          "# from the group's runs. A commit pushed directly is built at ci/build/<sha>.",
+        ]
+      : []),
     "on:",
     "  workflow_run:",
     "    workflows:",
@@ -259,8 +274,12 @@ export function renderCiGreenWorkflow(input: WorkflowInput): string {
     ...greenBranches(green).map((b) => `      - ${q(b)}`),
     // #4169: a build the tick asked for runs at a ci/build/<sha> tag, and its completion ticks too.
     ...(newestPhases(green) ? [`      - ${q("ci/build/**")}`] : []),
+    // Under mergeQueue.only a direct push is built at a ci/build/<sha> tag, and its completion ticks too.
+    ...(!newestPhases(green) && queueOnly(green) ? [`      - ${q("ci/build/**")}`] : []),
     // #4220: a composed commit's phases run on its chant/compose/<name> branch, and their completion ticks too.
     ...(input.compose ? [`      - ${q(COMPOSE_BRANCHES)}`] : []),
+    // Under mergeQueue.only the queue's runs decide the commit it lands, so the tick runs as the branch moves.
+    ...(queueOnly(green) ? ["  push:", "    branches:", ...greenBranches(green).map((b) => `      - ${q(b)}`)] : []),
     "  schedule:",
     "    - cron: \"*/15 * * * *\"",
     "  workflow_dispatch: {}",
@@ -357,6 +376,54 @@ export function renderMergeQueueWorkflow(input: Omit<WorkflowInput, "workflows" 
     `        run: ${verdict}`,
   ];
   return tagComments(lines.join("\n") + "\n");
+}
+
+/** Whether `ci.green.mergeQueue.only` is set: the required phases run in the merge queue and nowhere else by themselves. */
+export const queueOnly = (green: CiGreen) => green.mergeQueue?.only === true;
+
+/** The check-run names a pull request reports under `mergeQueue.only`: each required phase's patterns, once each, sorted. */
+export function requiredCheckRuns(green: CiGreen): string[] {
+  const names = green.require.flatMap((name) => green.phases.find((p) => p.name === name)?.runs ?? []);
+  for (const n of names) if (n.includes("*")) throw new Error(`ci.green.mergeQueue.only needs each required check run by name, and ${JSON.stringify(n)} has a *`);
+  return [...new Set(names)].sort();
+}
+
+/**
+ * The pull request's stand-in under `ci.green.mergeQueue.only`: one job per
+ * required check run, by that name, skipped. GitHub accepts a skipped job
+ * for a required status check, so a pull request may join the queue at once,
+ * and the queue then runs the real jobs on the group's commit. The tick
+ * never counts a skipped run as a pass, so the stand-in can't make a commit
+ * green.
+ */
+export function renderPullRequestWorkflow(green: CiGreen): string {
+  const names = requiredCheckRuns(green);
+  const ids = new Set<string>();
+  const jobs: string[] = [];
+  for (const name of names) {
+    const stem = name.replace(/[^A-Za-z0-9_-]/g, "-").replace(/^[^A-Za-z_]/, "_$&");
+    let id = stem;
+    for (let i = 2; ids.has(id); i++) id = `${stem}-${i}`;
+    ids.add(id);
+    jobs.push(`  ${id}:`, ...(id === name ? [] : [`    name: ${q(name)}`]), "    if: github.event_name != 'pull_request'", "    runs-on: ubuntu-latest", "    steps:", `      - run: echo ${q(`${name} runs in the merge queue`)}`);
+  }
+  const lines = [
+    `name: ${PULL_REQUEST_WORKFLOW_NAME}`,
+    "",
+    "# ci.green.mergeQueue.only: the required phases run once per change, in the merge",
+    "# queue. On a pull request each required check run is reported here as a skipped",
+    "# job, which a required status check accepts, so the pull request may join the",
+    "# queue at once. The tick never counts a skipped run as a pass. Each job's if",
+    "# is false on the one event this file runs on.",
+    "on:",
+    "  pull_request: {}",
+    "",
+    "permissions: {}",
+    "",
+    "jobs:",
+    ...jobs,
+  ];
+  return lines.join("\n") + "\n";
 }
 
 /** The variables `ci.green.notify` names (#4645), sorted and once each: the tick's step reads them from secrets. */
@@ -460,6 +527,8 @@ export function buildTriggerEdits(green: CiGreen, sources: readonly WorkflowSour
       const main = `refs/heads/${green.branch}`;
       const on = triggersOf(isObject(doc) ? doc.on : undefined);
       let next = on;
+      // mergeQueue.only: the queue runs the phases. A pull request gets the stand-in's skipped jobs, and a push to the branch lands what a group tested.
+      if (queueOnly(green)) next = withoutPullRequestAndBranchPush(green, next, s.path);
       // A push filter that lists branches gains the compose branches; one with no list already runs on every branch.
       const pushOn = isObject(on.push) ? on.push : undefined;
       if (compose && pushOn && Array.isArray(pushOn.branches) && !pushOn.branches.includes(COMPOSE_BRANCHES)) {
@@ -486,6 +555,26 @@ export function buildTriggerEdits(green: CiGreen, sources: readonly WorkflowSour
     out.push({ path: s.path, build, phases, text, changed: text !== s.text });
   }
   return out;
+}
+
+/**
+ * `on` without `pull_request` and without the push to a branch ci.green
+ * judges, for `mergeQueue.only`. A push filter that lists other branches or
+ * tags keeps them; one with neither runs on every push, so it is refused.
+ */
+function withoutPullRequestAndBranchPush(green: CiGreen, on: Record<string, unknown>, path: string): Record<string, unknown> {
+  const { pull_request: _pr, push, ...rest } = on;
+  if (push === undefined) return rest;
+  const p = isObject(push) ? push : {};
+  const branches = Array.isArray(p.branches) ? p.branches : undefined;
+  if (branches === undefined && p.tags === undefined) {
+    throw new Error(`${path} runs on every push, so ci.green.mergeQueue.only can't take the push to ${greenBranches(green).join(", ")} off it; give its push a branches list`);
+  }
+  if (branches === undefined) return { ...rest, push };
+  const kept = branches.filter((b) => !(typeof b === "string" && greenBranches(green).includes(b)));
+  if (kept.length > 0) return { ...rest, push: { ...p, branches: kept } };
+  const { branches: _b, ...others } = p;
+  return Object.keys(others).length > 0 && "tags" in others ? { ...rest, push: others } : rest;
 }
 
 /** A workflow's `on:` as a map: `on: push` and `on: [push, pull_request]` name triggers with no settings. */

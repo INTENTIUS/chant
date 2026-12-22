@@ -85,6 +85,19 @@ With `"mergeQueue": true` in `ci.green`, [`ci workflow`](#ci-workflow) adds `mer
 
 The queue lands the commit its group tested, so the group's check runs are already on the branch's commit, and the tick counts them. The push run on that commit reports the same jobs again. A skipped or cancelled attempt never replaces a decided one, so a job a path filter skips on the push, or a push run a newer one cancels, leaves the group's result standing, and the commit's record lists the group's run.
 
+#### Once per change
+
+With `"mergeQueue": { "only": true }` the required phases run once per change, in the queue. `ci workflow` then writes:
+
+| Event | What runs |
+|---|---|
+| pull request | `.github/workflows/chant-pull-request.yml`: one job per required check run, by name, skipped. A required status check accepts a skipped job, so the pull request may join the queue at once |
+| merge group | the phases' workflows, as with `true`, with `pull_request` and the push to the branch taken off their triggers |
+| push to the branch | the tick (`push` joins its triggers). The queue lands the commit its group tested, so the tick tags it green from the group's runs within a minute of the merge |
+| direct push to the branch | the tick finds no runs on the commit and starts the phases' workflows at its `ci/build/<sha>` tag at once, without the half hour's grace; that run's completion ticks again |
+
+Each required phase sets `build: "every"` and names its check runs without `*`, or the declaration is refused. A `push` with no `branches` or `tags` filter is refused too, since it would still run on the branch. The tick never counts a skipped run as a pass, so the stand-in jobs can't make a commit green. Branch protection keeps requiring the same check names: the stand-in reports them on a pull request and the phases' workflows in the queue. Without `only` every file comes out as before.
+
 ## Green lanes
 
 A lane is a named subset of the phases with tags of its own ([#4662](https://github.com/INTENTIUS/chant/issues/4662)), for a repository that ships several things from one branch: a server release can wait on the server's phases alone while `ci/green/<sha>` still needs every one.
@@ -887,7 +900,7 @@ Regenerating keeps the token flags you passed, since the header records them. Le
 
 ## chant's own repository
 
-chant declares `ci.green` for its own `main` in its `chant.workspace.json`. The phases are `check`, `test`, `validate` and `suites`. The first three are the checks branch protection requires, each one check run of the same name from the `chant` workflow, where `test` is the job that passes only when the unit shards passed. That workflow holds the fast checks, and it is all that runs on a push or a pull request. Those checks are the unit tests and typechecks, plus lint and some small guards. `suites` is the job of the same name in `release-suites.yml`. That project is every `*.e2e.test.ts`, which covers the CLI goldens and the corpus differentials as well as the reference workspace. The first three phases declare `build: "every"` and `suites` declares `build: "newest"` ([#4169](https://github.com/INTENTIUS/chant/issues/4169)), so `ci workflow` writes the triggers of both files: the `chant` workflow runs on every push to `main`, none is cancelled, and the tick starts it at a `ci/build/<sha>` tag on a commit GitHub never ran it on, and `release-suites.yml` runs on the newest push when its last run ends, and at each `ci/build/<sha>` tag the tick bisects with. A commit is green only when all four passed, so a release never tags a commit the long suites have not passed. A commit `release-suites.yml` never ran on is unbuilt, and its record names the commit that covers it. The other large suites live in `large-suites.yml` and `helm-survey.yml`, which run only when a person dispatches them; no phase and no release waits on those. Other workflows can run on main's commits too, so none of their jobs is named `check`, `test`, `validate` or `suites`, which keeps their runs out of those phases.
+chant declares `ci.green` for its own `main` in its `chant.workspace.json`. The phases are `check`, `test` and `typecheck`, the checks branch protection requires, each one check run of the same name from the `chant` workflow, where `test` is the job that passes only when the unit shards passed. Each declares `build: "every"`, and `mergeQueue` sets `only`, so the `chant` workflow runs once per change, on the merge group, and by hand at a `ci/build/<sha>` tag for a commit pushed to `main` directly. A pull request reports the three names from `chant-pull-request.yml`, skipped. The tick runs on the push that lands a group and tags the commit from the group's runs. The release-only suites (`release-suites.yml`), and the large suites in `large-suites.yml` and `helm-survey.yml`, run only when a person dispatches them; no phase waits on them.
 
 Its tick runs the source at the commit it checks out, so a change to `chant ci` is tested on main before it ships:
 
