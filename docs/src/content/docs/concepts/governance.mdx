@@ -4,7 +4,7 @@ description: The governance teams keep state for, and how chant keeps it with ow
 diataxis: explanation
 ---
 
-Your org already fences roles by tag. This is [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). chant asks the same way. It reads the marker on the live resource to decide whether a resource is its own.
+Your org already fences roles by tag. This is [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). chant treats that tag as the authority. It reads the marker on the live resource to decide whether a resource is its own.
 
 Teams keep state for governance, such as a known change set before apply. chant keeps that governance with markers on the cloud resources and snapshots in git.
 
