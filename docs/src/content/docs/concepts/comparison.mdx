@@ -12,7 +12,7 @@ A chant workspace can also hold the infrastructure you already run. Terraform an
 
 The [terraform lexicon](/chant/lexicons/terraform/) reads a root module's `.tf` files as they are. It lints them, adds the root to the workspace graph, and plans and applies it through the binary you name. `terraform apply` keeps working on your roots as before.
 
-That binary can be `terraform`, `tofu` or `choudoufu`. [choudoufu](https://intentius.io/choudoufu/) is an OpenTofu fork that keeps each resource's ownership as a marker on the resource itself, two tags on AWS that your IAM can use for [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). The check happens at the moment of access. Its plan reads ownership back from the live resources, so the state file becomes a cache. A root runs this way once it declares an estate ([choudoufu in Ops](/chant/lexicons/terraform/ops/#choudoufu)). choudoufu also runs on its own, with no chant workspace.
+That binary can be `terraform`, `tofu` or `choudoufu`. [choudoufu](https://intentius.io/choudoufu/) is an OpenTofu fork that keeps each resource's ownership as a marker on the resource itself, two tags on AWS that your IAM can use for [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). Its plan reads ownership back from the live resources, so the state file becomes a cache. A root runs this way once it declares an estate ([choudoufu in Ops](/chant/lexicons/terraform/ops/#choudoufu)). choudoufu also runs on its own, with no chant workspace.
 
 ## With Pulumi
 
