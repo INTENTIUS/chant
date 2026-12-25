@@ -4,7 +4,7 @@ description: The governance teams keep state for, and how chant keeps it with ow
 diataxis: explanation
 ---
 
-Your cloud already decides who may act on a resource by the tags or labels on it. This is attribute-based access control, [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html), and it is established practice. The check happens at the moment of access. ABAC is complete only when every actor checks the attributes before it acts. IAM checks each call and the tool decides which calls to make. chant answers "is this resource mine?" by reading the marker on the live resource, the same attribute your IAM reads.
+Your org already fences roles by tag. This is [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). chant treats that tag as the authority. It reads the marker on the live resource to decide whether a resource is its own.
 
 Teams keep state for governance, such as a known change set before apply. chant keeps that governance with markers on the cloud resources and snapshots in git.
 

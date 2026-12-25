@@ -6,7 +6,7 @@ diataxis: explanation
 
 This page covers the same ground as the [Overview](/chant/concepts/overview/), with paths to start from.
 
-chant is a TypeScript-first infrastructure tool. You define cloud resources as plain TypeScript objects; chant type-checks them against a provider lexicon and writes deployment-ready output such as CloudFormation or Kubernetes YAML. It can also deploy that output and then watch it for drift or reconcile it. You write TypeScript, and ownership lives in markers on the cloud resources. [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html) decides access by those tags or labels. The check happens at the moment of access.
+chant is a TypeScript-first infrastructure tool. You define cloud resources as plain TypeScript objects; chant type-checks them against a provider lexicon and writes deployment-ready output such as CloudFormation or Kubernetes YAML. It can also deploy that output and then watch it for drift or reconcile it. You write TypeScript, and ownership lives in markers on the cloud resources. [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html) decides access by those tags or labels.
 
 ```
 TypeScript source → chant build → provider-specific output
