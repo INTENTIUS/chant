@@ -49,7 +49,7 @@ Any lifecycle model is a point in a three-dimensional space.
 | A live ownership marker | a tag/label on the cloud resource |
 | Nobody | the tool escalates rather than guessing |
 
-chant answers this axis from a marker on the resource, apart from where truth lives. Deciding access by a resource's tags or labels is established practice, under the name [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). The check happens at the moment of access. ABAC is complete only when every actor checks the attributes before it acts. IAM checks each call and the tool decides which calls to make. chant answers "is this resource mine?" by reading the marker on the live resource, the same attribute your IAM reads. choudoufu and plunge move Terraform, OpenTofu and Pulumi estates to the live-marker row.
+chant answers this axis from a marker on the resource, apart from where truth lives. Your org already fences roles by tag. This is [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). chant asks the same way. It reads the marker on the live resource to decide whether a resource is its own. choudoufu and plunge move Terraform, OpenTofu and Pulumi estates to the live-marker row.
 
 ## Where chant sits
 
