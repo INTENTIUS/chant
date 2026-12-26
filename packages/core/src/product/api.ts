@@ -225,3 +225,11 @@ export type { ForgeCheckResult } from "../forge-check/types";
 /** `@intentius/chant/forge-check` with `resolveCloudIdentity` from `ci-identity`. */
 export type ForgeCheckModule = Pick<typeof import("../forge-check"), "describeForgeCheck" | "forgeCheck" | "forgeCheckExit" | "forgeCheckTarget" | "pipelineContract"> &
   Pick<typeof import("../ci-identity"), "resolveCloudIdentity">;
+
+// ── the trust each cloud gives the jobs ────────────────────────────────────
+
+export type { ContractTrust, FederatedCredential, TrustToken } from "../forge-check/trust-policy";
+export type { JobEvent, JobToken } from "../forge-check/contract";
+
+/** `@intentius/chant/product/trust-policy`. */
+export type TrustPolicyModule = typeof import("./trust-policy");

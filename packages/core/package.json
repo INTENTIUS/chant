@@ -944,6 +944,12 @@
       "import": "./dist/product/trust-plan.js",
       "default": "./dist/product/trust-plan.js"
     },
+    "./product/trust-policy": {
+      "@intentius/chant-source": "./src/product/trust-policy.ts",
+      "types": "./dist/product/trust-policy.d.ts",
+      "import": "./dist/product/trust-policy.js",
+      "default": "./dist/product/trust-policy.js"
+    },
     "./product/viewer": {
       "@intentius/chant-source": "./src/product/viewer.ts",
       "types": "./dist/product/viewer.d.ts",

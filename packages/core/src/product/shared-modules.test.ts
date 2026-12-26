@@ -14,6 +14,7 @@ const MODULES = [
   "product/envelope",
   "product/viewer",
   "product/trust-plan",
+  "product/trust-policy",
   "product/config-normalise",
   "product/image-ref",
   "product/import/spacelift",
