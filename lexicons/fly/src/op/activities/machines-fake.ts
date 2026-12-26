@@ -13,7 +13,7 @@
  * never binds it.
  */
 
-import type { FlyHttp } from "./fly-apply";
+import { asReadBack, type FlyHttp } from "./fly-apply";
 
 /** One Machine the fake holds. */
 export interface FakeMachine {
@@ -184,7 +184,7 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
             name: String(b.name ?? ""),
             state: "created",
             instance_id: nextId("I"),
-            config: structuredClone((b.config ?? {}) as FakeMachine["config"]),
+            config: structuredClone(asReadBack((b.config ?? {}) as FakeMachine["config"])),
             updated_at: stamp(),
           };
           // skip_launch: the Machine is created and not booted (#4696).
@@ -199,7 +199,7 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
       if (!action) {
         if (method === "GET") return json(200, withChecks(app, m));
         if (method === "POST") {
-          m.config = structuredClone((b.config ?? {}) as FakeMachine["config"]);
+          m.config = structuredClone(asReadBack((b.config ?? {}) as FakeMachine["config"]));
           m.instance_id = nextId("I");
           m.updated_at = stamp();
           attach(app, m, m.id);

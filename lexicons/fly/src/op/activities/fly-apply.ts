@@ -210,9 +210,33 @@ export function isChantOwned(metadata: Record<string, string> | null | undefined
   return hasOwnershipMarker(metadata ?? undefined, FLY_METADATA_OWNERSHIP_KEYS);
 }
 
-/** Structural equality over two config values, order-insensitive. Pure. */
+/** The `autostop` strings the Machines API reads back as booleans. `"suspend"` reads back as it was sent. */
+const AUTOSTOP_READ_BACK: Record<string, boolean> = { off: false, stop: true };
+
+/**
+ * A Machine config in the form the Machines API reads it back: each service's
+ * `autostop` of `"off"` or `"stop"` as `false` or `true`. Anything else is
+ * returned as it is. Pure.
+ */
+export function asReadBack<T>(config: T): T {
+  const services = (config as { services?: unknown } | null | undefined)?.services;
+  if (!Array.isArray(services)) return config;
+  return {
+    ...config,
+    services: services.map((service) => {
+      const autostop = (service as { autostop?: unknown } | null)?.autostop;
+      return autostop === "off" || autostop === "stop" ? { ...service, autostop: AUTOSTOP_READ_BACK[autostop] } : service;
+    }),
+  };
+}
+
+/**
+ * Structural equality over two config values, order-insensitive. Two Machine
+ * configs that read back the same ({@link asReadBack}) are equal, so a declared
+ * `autostop: "stop"` matches a live `true`. Pure.
+ */
 export function configEqual(a: unknown, b: unknown): boolean {
-  return canonical(a) === canonical(b);
+  return canonical(asReadBack(a)) === canonical(asReadBack(b));
 }
 
 function canonical(v: unknown): string {

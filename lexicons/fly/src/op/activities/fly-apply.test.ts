@@ -145,6 +145,26 @@ describe("plan classification + app resolution", () => {
     expect(configEqual({ image: "a" }, { image: "b" })).toBe(false);
   });
 
+  const service = (autostop: unknown) => ({ image: "a", services: [{ internal_port: 80, autostop }] });
+
+  test.each([
+    ["off", false],
+    ["stop", true],
+    ["suspend", "suspend"],
+  ])("configEqual: autostop %j matches the read-back %j", (declared, live) => {
+    expect(configEqual(service(declared), service(live))).toBe(true);
+  });
+
+  test.each([
+    ["off", true],
+    ["stop", false],
+    ["stop", "suspend"],
+    ["suspend", true],
+    ["off", undefined],
+  ])("configEqual: autostop %j differs from %j", (declared, live) => {
+    expect(configEqual(service(declared), service(live))).toBe(false);
+  });
+
   test("isLeaseConflict: 409 lease bodies only", () => {
     expect(isLeaseConflict(409, '{"code":"lease_currently_held"}')).toBe(true);
     expect(isLeaseConflict(409, '{"error":"machine is leased; supply the header"}')).toBe(true);
@@ -1421,6 +1441,25 @@ describe("a deprecated region in the in-memory flaps", () => {
     const res = await fake.http("POST", `${CTX.base}/v1/apps/demo/${kind}`, { name: "x", region: "ams", config: {} });
     expect(res.status).toBe(400);
     expect(res.text).toContain("Region ams is deprecated");
+  });
+});
+
+describe("a declared autostop", () => {
+  test.each([
+    ["off", false],
+    ["stop", true],
+    ["suspend", "suspend"],
+  ])("%j reads back as %j, and a second apply is a no-op", async (declared, readBack) => {
+    const fake = createMachinesFake();
+    await fake.http("POST", `${CTX.base}/v1/apps`, { app_name: "demo" });
+    const req: FlapsRequest = {
+      endpoint: "/v1/apps/demo/machines",
+      method: "POST",
+      body: { name: "web", config: { ...machineConfig("img:1"), services: [{ internal_port: 80, autostop: declared }] } },
+    };
+    await applyMachine(CTX, "demo", "web", req, fake.http, undefined, NO_WAIT);
+    expect(fake.machine("demo", "web")!.config.services).toEqual([{ internal_port: 80, autostop: readBack }]);
+    expect((await applyMachine(CTX, "demo", "web", req, fake.http, undefined, NO_WAIT)).action).toBe("noop");
   });
 });
 
