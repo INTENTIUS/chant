@@ -229,14 +229,24 @@ describe("pollNoteCommands: plan", () => {
       expect(posts(/pipelines?$/)).toEqual([]);
     });
 
-    test("an edited note keeps its author, so it runs no command a list covers, and still runs one without a list", async () => {
+    test("an edited note keeps its author, so it runs no command, with a list or without", async () => {
       const edited = { updated_at: recent(2) };
-      const listed = await poll(asks(note(41, "/plywood preview", "alice", edited)), { allow: { plan: ["alice"] } });
-      expect(listed.outcomes[0]).toMatchObject({ ran: false, replied: true });
-      expect(listed.outcomes[0]!.reason).toContain("the note was edited after it was written");
-      expect(posts(/pipelines?$/)).toEqual([]);
-      calls = [];
-      expect((await poll(asks(note(41, "/plywood preview", "alice", edited)), { allow: { apply: ["bo"] } })).outcomes[0]).toMatchObject({ ran: true });
+      for (const allow of [{ plan: ["alice"] }, { apply: ["bo"] }, undefined]) {
+        calls = [];
+        const got = await poll(asks(note(41, "/plywood preview", "alice", edited)), allow ? { allow } : {});
+        expect(got.outcomes[0]).toMatchObject({ ran: false, replied: true });
+        expect(got.outcomes[0]!.reason).toContain("the note was edited after it was written");
+        expect(posts(/pipelines?$/)).toEqual([]);
+      }
+    });
+
+    test.each(["preview", "up", "lock", "unlock", "reject it locks the table"])("an edited `%s` note reaches no run when no list is set", async (command) => {
+      const words = resolveProductWords({ product: "plywood", commands: { preview: "plan", up: "apply", lock: "lock", unlock: "unlock", reject: "reject" } });
+      const reached: number[] = [];
+      const runs: NoteCommandRuns = ({ note: n }) => (reached.push(n.id), { kind: "reply", text: "decided" });
+      const got = await poll(asks(note(41, `/plywood ${command}`, "alice", { updated_at: recent(2) }), note(42, `/plywood ${command}`)), { words, runs });
+      expect(reached).toEqual([42]);
+      expect(got.outcomes[0]).toMatchObject({ note: 41, ran: false, replied: true, reason: expect.stringContaining("write a new one") });
     });
 
     test("a listed login below the role still gets nothing, and default covers the commands with no list", async () => {

@@ -233,7 +233,7 @@ export interface NoteCommandsOptions {
   log: NoteLog;
   /** The least role that may ask. Default `developer`. */
   minRole?: string;
-  /** Who may run each command beyond {@link minRole} (./ci-comment-allow.ts). An edited note runs no command a list covers. */
+  /** Who may run each command beyond {@link minRole} (./ci-comment-allow.ts). An edited GitLab note runs no command, with a list or without. */
   allow?: CommentAllow;
   /** The reads that answer for a team in {@link allow}. Default: {@link reads}. */
   teams?: CommentAllowReads;
@@ -340,11 +340,13 @@ async function answer(o: NoteCommandsOptions, mr: PullRequestDetail, note: PullR
   const level = roles.indexOf(role);
   if (level < least) return silent(`${note.author} is ${role} on the ${o.reads.kind === "azure-devops" ? "repository" : "project"}, below ${roles[least]}, so the note is ignored`);
   if (parsed.kind === "refused") return reply(parsed.reason);
+  // A maintainer may edit another person's GitLab note, which keeps its author, so an edited note runs no command: an apply or a rejection would name someone who never asked.
+  // Azure DevOps gives a comment no edit time and lets its author alone edit it.
+  if (o.reads.kind === "gitlab" && noteEdited(note)) return reply(parsed.kind === "action" ? EDITED_ACTION : EDITED_NOTE);
 
   // The pipeline's list for the command, checked against the author GitLab gives for the note. Nothing in the note's text names one.
   const limited = COMMENT_ALLOW_COMMANDS.find((c) => c === parsed.kind);
   if (limited && commentAllowList(o.allow, limited)) {
-    if (noteEdited(note)) return reply(EDITED_LIMITED);
     let decision;
     try {
       decision = await decideCommentAllow(o.allow, limited, note.author, o.teams ?? o.reads);
@@ -528,7 +530,6 @@ export function gitlabRetry(pipelines: Pick<GitlabPipelines, "retryJob">): Apply
 }
 
 const EDITED_ACTION = "the note was edited after it was written, and GitLab does not say by whom, so it asks for no action; write a new one";
-const EDITED_LIMITED = "the note was edited after it was written, and GitLab does not say by whom, so a command limited to some people does not run from it; write a new one";
 
 /**
  * Who asked for the action a GitLab action job runs (#5709). With
