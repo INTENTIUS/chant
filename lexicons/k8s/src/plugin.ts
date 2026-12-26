@@ -37,6 +37,7 @@ import { k8sReferenceCatalog } from "./reference-catalog";
 import { LABEL_OWNERSHIP_KEYS } from "@intentius/chant/ownership";
 import { k8sConfigSchema } from "./config-schema";
 import type { K8sChantConfig } from "./config";
+import { createK8sOpRuntime } from "./op/runtime";
 import { renderKustomizeRoots } from "./kustomize/root";
 import { lastMemberReport, setLastMemberReport } from "./member-report";
 import { encryptedSecretBuildRoot } from "./sops/encrypted-secret-file";
@@ -49,6 +50,9 @@ export const k8sPlugin: LexiconPlugin = {
   name: "k8s",
   ownershipChannel: { keys: LABEL_OWNERSHIP_KEYS, reads: ["describeResources", "observeResourcesDeep", "exportResources"] },
   configSchema: k8sConfigSchema,
+  // `chant run <op> --on k8s` (#5718). Construction is pure, and the API client
+  // is imported on the first call, so loading the plugin costs nothing.
+  opRuntime: createK8sOpRuntime(),
   auditCatalog: () => k8sAuditCatalog,
   serializer: k8sSerializer,
   // Self-upgrade: where the pinned Kubernetes schema version lives + its upstream (#685).

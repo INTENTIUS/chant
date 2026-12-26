@@ -1,0 +1,199 @@
+---
+title: Running an Op as a Kubernetes Job
+description: How to point chant run --on k8s at a cluster, give the run a cloud role through its service account, and what each run does there.
+diataxis: how-to
+label: "Running Ops as Jobs"
+group: "Live Cluster"
+prompt: |
+  Read https://intentius.io/chant/lexicons/k8s/op-runtime/.
+  Add a `run` block to the k8s profile I name in `chant.config.ts` as the page shows, with the namespace, service account and image I give you, and the git token read from an environment variable, never the value itself.
+  Write the ServiceAccount with the annotation for my cloud, and the Role the page lists, as chant declarations or YAML beside the project's other manifests.
+  Run `npx chant run list --on k8s` and `npx chant run status <op> --on k8s` for the Ops I name, and show me the output; they only read.
+  Open a pull request with the config and manifests. Print the `chant run <op> --on k8s` command for me to run; do not start or cancel a run yourself.
+  Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
+---
+
+`chant run <op> --on k8s` runs an Op as a Kubernetes Job. Each run gets a pod of its own, which clones the repository, runs the Op, pushes the run record and is removed. The Job's service account is the run's identity, and AWS, Google Cloud and Azure accept it, so the run can take a cloud role with no stored key.
+
+## Before the first run
+
+Add a `run` block to a cluster profile in `chant.config.ts`:
+
+```ts
+import type { ChantConfig } from "@intentius/chant/config";
+import "@intentius/chant-lexicon-k8s";
+
+export default {
+  lexicons: ["k8s"],
+  k8s: {
+    profiles: {
+      prod: {
+        context: "prod-eks",
+        run: {
+          namespace: "chant-runs",
+          serviceAccount: "prod-apply",
+          image: "ghcr.io/example/chant-runner:1.4.0",
+          deadlineSeconds: 3600,
+          resources: { requests: { memory: "2Gi" } },
+          env: { AWS_REGION: "eu-west-1" },
+          gitToken: { env: "GITHUB_TOKEN" },
+        },
+      },
+    },
+    defaultProfile: "prod",
+  },
+} satisfies ChantConfig;
+```
+
+`context` is the same kubeconfig context `lifecycle diff --live` reads. `--profile <name>` picks another profile for one run. A run always uses the context its profile names, never the kubeconfig's current one.
+
+| Field of `run` | Default | Meaning |
+|---|---|---|
+| `namespace` | required | The namespace the Job is made in. It must exist. |
+| `image` | required | The container image. See [The image](#the-image). |
+| `serviceAccount` | the namespace's `default` | The run's identity. |
+| `runtimeClass` | the cluster's | The pod's `runtimeClassName`, such as one that starts each pod in a microVM. |
+| `resources` | requests of `1Gi` memory and `4Gi` ephemeral storage | `requests` and `limits`, as in a container. Naming a limit replaces the default request for that resource. |
+| `deadlineSeconds` | `7200` | The time the Job may take, waiting for a node included. |
+| `env` | none | Plain environment variables for the run. |
+| `tokens` | none | Service account tokens for a cloud to accept. See [Any other cluster](#any-other-cluster). |
+| `podLabels`, `podAnnotations` | none | Added to the pod. |
+| `nodeSelector`, `tolerations` | none | Where the pod may be scheduled. |
+| `repo` | `origin`, as https | The repository's URL as the pod reaches it. |
+| `gitToken` | `CHANT_GIT_TOKEN`, when set | A token to clone a private repository and push `chant/lifecycle`, by environment variable. |
+
+The project must depend on `@intentius/chant`, because the pod runs the chant the project installs. Push the commit you want run first. The pod fetches it from the repository, and uncommitted changes stay behind.
+
+### The image
+
+The image needs bash, git, Node with npm, and coreutils. `node:22-bookworm` has them all. Add the tools the Op calls, such as `terraform` or `kubectl`. An image that already holds them starts faster than a run that installs them. A private image needs a pull secret on the service account.
+
+### Access for whoever starts a run
+
+The kubeconfig user that runs `chant run --on k8s` needs this Role in the namespace:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: chant-run
+  namespace: chant-runs
+rules:
+  - { apiGroups: [batch], resources: [jobs], verbs: [create, get, list, patch, delete] }
+  - { apiGroups: [""], resources: [pods, pods/log, events], verbs: [get, list] }
+  - { apiGroups: [""], resources: [secrets], verbs: [create] }
+```
+
+Anyone who can create a Job in the namespace can use any of its service accounts. Keep a namespace for runs, and limit who may write to it.
+
+## The identity
+
+The cloud trusts the pair of namespace and service account. Name the account in the profile and set it up for the cloud the cluster runs on.
+
+### EKS
+
+With [IAM roles for service accounts](https://docs.aws.amazon.com/eks/latest/userguide/associate-service-account-role.html), annotate the account with the role. The role's trust policy names the cluster's OIDC provider, the subject `system:serviceaccount:chant-runs:prod-apply` and the audience `sts.amazonaws.com`.
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prod-apply
+  namespace: chant-runs
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/prod-apply
+```
+
+The [`IrsaServiceAccount`](/chant/lexicons/k8s/eks-composites/) composite writes this account.
+
+With [EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html), the account has no annotation. An association on the cluster maps the namespace and account to a role that trusts `pods.eks.amazonaws.com`. The cluster needs the Pod Identity Agent, which EKS Auto Mode includes, and the pod has to run on a Linux EC2 node.
+
+### GKE
+
+With [Workload Identity Federation for GKE](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/workload-identity), grant IAM roles to the account directly. It has no annotation. The principal is:
+
+```text
+principal://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/PROJECT_ID.svc.id.goog/subject/ns/chant-runs/sa/prod-apply
+```
+
+To act as an IAM service account instead, annotate the account, and grant it `roles/iam.workloadIdentityUser` on that IAM service account:
+
+```yaml
+metadata:
+  annotations:
+    iam.gke.io/gcp-service-account: prod-apply@my-project.iam.gserviceaccount.com
+```
+
+On a Standard cluster, set `nodeSelector: { "iam.gke.io/gke-metadata-server-enabled": "true" }` in the profile. Autopilot rejects that selector and does not need it.
+
+### AKS
+
+With [Microsoft Entra Workload ID](https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview), annotate the account with the client ID of an identity that has a federated credential for it:
+
+```yaml
+metadata:
+  annotations:
+    azure.workload.identity/client-id: 00000000-0000-0000-0000-000000000000
+```
+
+The pod needs a label too, so set it in the profile:
+
+```ts
+podLabels: { "azure.workload.identity/use": "true" },
+```
+
+### Any other cluster
+
+A cloud also accepts tokens from a cluster whose OIDC issuer it can reach. Ask for a token with the cloud's audience, and point the cloud's SDK at the file:
+
+```ts
+tokens: [{ name: "aws", audience: "sts.amazonaws.com" }],
+env: {
+  AWS_WEB_IDENTITY_TOKEN_FILE: "/var/run/secrets/chant/aws",
+  AWS_ROLE_ARN: "arn:aws:iam::111122223333:role/prod-apply",
+},
+```
+
+Each token is a file at `/var/run/secrets/chant/<name>`, valid for `expirationSeconds` (3600 by default) and renewed in place.
+
+## What a run does
+
+1. The client makes a Job named after the repository and the Op. The API server keeps names unique, so a second run of the same Op is refused while the first goes on. The Job has `restartPolicy: Never` and `backoffLimit: 0`, so a failed run is not tried again.
+2. The git token goes into a Secret that the Job owns. The cluster deletes it with the Job.
+3. The pod clones the repository at this checkout's commit, runs `npm ci`, and runs `chant run <op> --on local`.
+4. The client follows the pod's log and shows each step as it settles. A dropped connection is picked up where it stopped.
+5. The pod pushes the run record to `chant/lifecycle`, and the client removes the Job.
+
+```bash
+chant run prod-apply --on k8s              # exit 3: pending on rollout-gate
+chant approve prod-apply rollout-gate      # from any checkout
+chant run prod-apply --on k8s              # walks through, applies
+chant run status prod-apply --on k8s       # a run in progress, or the last one recorded
+chant run log prod-apply --on k8s
+chant run cancel prod-apply --on k8s --force
+```
+
+A client that dies leaves the run going, and the record still reaches the repository. The ended Job stays until the next run of that Op, or for a day.
+
+Ctrl-C, or `chant run cancel` from any checkout, sends the pod SIGTERM. The run has 60 seconds to stop its step and push its record.
+
+### How a run can end
+
+| Ending | Reported as |
+|---|---|
+| The Op passed, failed or reached a gate | The run record |
+| The container ran out of memory | Failed, with `OOMKilled` |
+| The clone or `npm ci` failed | Failed, `setup-failed`, with the last lines of the log |
+| Stopped through chant | The run record, or cancelled when the Op had not started |
+| Past `deadlineSeconds`, evicted, node drained or lost, pod or Job deleted | The run record if the pod could still push one, else failed with `machine-lost` |
+| The container did not start within 15 minutes | Failed with `machine-lost` and the cluster's reason, such as `ImagePullBackOff` |
+
+A `machine-lost` run may have done part of its work. Check the target before running the Op again.
+
+## Limits
+
+- The project is at the root of its repository.
+- Each run clones and installs from nothing. The pod has no cache between runs.
+- A namespace that enforces the `restricted` Pod Security Standard refuses the pod, which sets no security context.
+- A node that gives pods less than 60 seconds to stop, as spot nodes do, can end a run before its record is pushed.
+- The autoscaler annotations on the pod ask Cluster Autoscaler and Karpenter to leave its node alone. A drain or a spot reclaim still ends the run.

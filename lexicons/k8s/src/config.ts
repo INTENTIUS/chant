@@ -64,11 +64,63 @@ import type { RenderedPatch } from "./patch/rendered-patch";
 export interface K8sClusterProfile {
   /** kubectl context name this environment is bound to. */
   context: string;
+  /** How `chant run <op> --on k8s` runs an op on this cluster. */
+  run?: K8sRunProfile;
+}
+
+/**
+ * The Job `chant run <op> --on k8s` makes for a run (#5718).
+ *
+ * ```ts
+ * k8s: {
+ *   profiles: {
+ *     prod: {
+ *       context: "prod-eks",
+ *       run: { namespace: "chant-runs", serviceAccount: "prod-apply", image: "node:22-bookworm" },
+ *     },
+ *   },
+ *   defaultProfile: "prod",
+ * } satisfies K8sChantConfig
+ * ```
+ */
+export interface K8sRunProfile {
+  /** The namespace the Job is made in. It must exist. */
+  namespace: string;
+  /** The Job's service account, which is the run's identity. Default: the namespace's `default`. */
+  serviceAccount?: string;
+  /** The container image. It needs bash, git and Node. */
+  image: string;
+  /** The pod's `runtimeClassName`, such as one that starts each pod in a microVM. */
+  runtimeClass?: string;
+  /** The container's requests and limits. Memory and ephemeral storage are always requested, 1Gi and 4Gi unless named here. */
+  resources?: { requests?: Record<string, string>; limits?: Record<string, string> };
+  /** Seconds the run may take, from the moment the Job starts. Default 7200. */
+  deadlineSeconds?: number;
+  /** Plain environment variables for the run, such as a region. */
+  env?: Record<string, string>;
+  /**
+   * Service account tokens the kubelet puts in the pod for a cloud to accept,
+   * each at `/var/run/secrets/chant/<name>`. EKS, GKE and AKS supply their
+   * own, so this is for a cluster without that.
+   */
+  tokens?: Array<{ name: string; audience: string; expirationSeconds?: number }>;
+  /** Labels added to the pod, such as `azure.workload.identity/use`. */
+  podLabels?: Record<string, string>;
+  /** Annotations added to the pod. */
+  podAnnotations?: Record<string, string>;
+  nodeSelector?: Record<string, string>;
+  tolerations?: Array<{ key?: string; operator?: string; value?: string; effect?: string; tolerationSeconds?: number }>;
+  /** The repository's URL as the pod reaches it. Default: `origin`'s URL, an ssh URL rewritten to https. */
+  repo?: string;
+  /** The environment variable, on the machine that starts the run, holding a token for the repository. Default `CHANT_GIT_TOKEN`, when set. */
+  gitToken?: { env: string };
 }
 
 export interface K8sChantConfig {
   /** Named environment → cluster bindings, keyed by environment name. */
   profiles?: Record<string, K8sClusterProfile>;
+  /** The profile `chant run <op> --on k8s` uses when `--profile` names none. */
+  defaultProfile?: string;
   /**
    * Exec credential-plugin commands chant may execute (chant #1074).
    *
