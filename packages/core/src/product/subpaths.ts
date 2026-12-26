@@ -93,6 +93,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/op/before-merge-decide",
   "@intentius/chant/op/gate",
   "@intentius/chant/op/gate-resume-plan",
+  "@intentius/chant/op/host/fake",
   "@intentius/chant/op/op-waves",
   "@intentius/chant/op/schedule-overdue",
   "@intentius/chant/op/stage-hooks",

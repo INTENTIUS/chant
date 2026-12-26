@@ -1712,7 +1712,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: TRACE_URL_PATTERN,
     value: "a URL holding `{trace_id}`",
     chant: "the trace link in the plan note and in each wave job's log",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   // Identity
   {

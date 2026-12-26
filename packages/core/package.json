@@ -662,6 +662,12 @@
       "import": "./dist/op/gate-resume-plan.js",
       "default": "./dist/op/gate-resume-plan.js"
     },
+    "./op/host/fake": {
+      "@intentius/chant-source": "./src/op/host/fake.ts",
+      "types": "./dist/op/host/fake.d.ts",
+      "import": "./dist/op/host/fake.js",
+      "default": "./dist/op/host/fake.js"
+    },
     "./op/op-waves": {
       "@intentius/chant-source": "./src/op/op-waves.ts",
       "types": "./dist/op/op-waves.d.ts",
