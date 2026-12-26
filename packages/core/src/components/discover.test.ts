@@ -131,8 +131,8 @@ describe("discoverComponents", () => {
     expect(result.sourceFiles).toEqual([]);
   });
 
-  test("the composed roots demo finds its own components, and none of its scenarios' copies", async () => {
-    const example = resolvePath(dirname(fileURLToPath(import.meta.url)), "../../../../examples/demo-composed-roots");
+  test.each(["demo-composed-roots", "demo-composed-stacks"])("%s finds its own components, and none of its scenarios' copies", async (name) => {
+    const example = resolvePath(dirname(fileURLToPath(import.meta.url)), "../../../../examples", name);
     const found = await discoverComponents(example);
     expect(found.errors).toEqual([]);
     expect([...found.components.keys()].sort()).toEqual(["app", "edge", "network"]);
