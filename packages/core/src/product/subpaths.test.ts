@@ -40,6 +40,10 @@ describe("the supported product subpaths (chant#5711)", () => {
     }
   });
 
+  test("the runner start check a product renders is listed", () => {
+    expect(SUPPORTED_PRODUCT_SUBPATHS).toContain("@intentius/chant/runner-start");
+  });
+
   test("the types-only entries are listed", () => {
     expect(TYPES_ONLY_PRODUCT_SUBPATHS.filter((s) => !SUPPORTED_PRODUCT_SUBPATHS.includes(s))).toEqual([]);
   });

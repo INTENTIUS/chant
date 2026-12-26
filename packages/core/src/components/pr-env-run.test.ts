@@ -13,6 +13,8 @@ import {
   PR_ENV_TEARDOWN_ENV,
   commandTeardownAdapter,
   prEnvDown,
+  prEnvHeadApproval,
+  prEnvHeadApprovalDigest,
   prEnvSweep,
   prEnvUp,
   readTeardownEnumeration,
@@ -20,7 +22,7 @@ import {
   type PrEnvApproval,
   type PrEnvPorts,
 } from "./pr-env-run";
-import { livePrEnvironments, prEnvironmentSite, renderPrEnvNote, type PrEnvRecord, type PrEnvReport, type PrEnvTeardownAdapter } from "./pr-environment";
+import { handedPrEnvReport, livePrEnvironments, prEnvironmentSite, renderPrEnvNote, type PrEnvRecord, type PrEnvReport, type PrEnvTeardownAdapter } from "./pr-environment";
 
 const HEAD = "b".repeat(40);
 const NOW = new Date("2026-10-23T10:00:00.000Z");
@@ -98,6 +100,49 @@ describe("up", () => {
     expect(livePrEnvironments(p.records).get("pr-7")?.locations).toEqual({ network: "s3://state-test/network/terraform-pr-7.tfstate", app: "s3://state-test/app/terraform-pr-7.tfstate" });
     expect(p.published.map((x) => x.status)).toEqual(["applied"]);
     expect(renderPrEnvNote(r.report)).toContain("s3://state-test/app/terraform-pr-7.tfstate");
+  });
+
+  test("an approval that names the head is asked for by a digest of the head and the plan, which the note prints", async () => {
+    const p = ports();
+    const r = await prEnvUp({ ...UP, approval: "head", adapter: roots(), ports: p });
+    const named = prEnvHeadApprovalDigest(HEAD, "sha256:set");
+    expect(p.asked).toEqual([`pr-7 pr-env ${named}`]);
+    expect(r.report).toMatchObject({ status: "waiting", digest: "sha256:set", approvalDigest: named });
+    expect(renderPrEnvNote(r.report)).toContain(`chant approve pr-7 pr-env --plan ${named} `);
+    // The post job checks the report as data and keeps the digest the note prints.
+    const handed = handedPrEnvReport(JSON.parse(JSON.stringify(r.report)), { pr: 7, head: HEAD });
+    expect("report" in handed && handed.report.approvalDigest).toBe(named);
+  });
+
+  test("the plan's own digest approves nothing under it, and neither does the approval of another head with the same plan", async () => {
+    for (const standing of ["sha256:set", prEnvHeadApprovalDigest("c".repeat(40), "sha256:set")]) {
+      const p = { ...ports(), decideGate: async (i: { digest: string }): Promise<PrEnvApproval> => ({ status: i.digest === standing ? "approved" : "changed" }) };
+      const adapter = roots();
+      expect((await prEnvUp({ ...UP, approval: "head", adapter, ports: p })).report.status).toBe("changed");
+      expect(adapter.applied).toEqual([]);
+    }
+  });
+
+  test("a plan job and an apply job share one approval: the plan job applies nothing, and the apply job asks before it runs the change", async () => {
+    const named = prEnvHeadApprovalDigest(HEAD, "sha256:set");
+    const p = { ...ports(), decideGate: async (i: { op: string; digest: string }): Promise<PrEnvApproval> => (i.op === "pr-7" && i.digest === named ? { status: "approved", approvedBy: ["reviewer"] } : { status: "pending" }) };
+    const planJob = roots();
+    const planned = await prEnvUp({ ...UP, approval: "head", planOnly: true, adapter: planJob, ports: p });
+    expect([planned.exit, planned.report.status, planned.record]).toEqual([0, "ready", undefined]);
+    expect(planJob.applied).toEqual([]);
+    expect(p.records).toEqual([]);
+    // The digest is the plan job's word; the head is the forge's.
+    expect(await prEnvHeadApproval({ pr: 7, head: HEAD, planDigest: planned.report.digest, ports: p })).toEqual({ status: "approved", approvedBy: ["reviewer"] });
+    expect((await prEnvHeadApproval({ pr: 7, head: "c".repeat(40), planDigest: planned.report.digest, ports: p })).status).toBe("pending");
+    expect((await prEnvHeadApproval({ pr: 7, head: HEAD, planDigest: "sha256:other", ports: p })).status).toBe("pending");
+    const applyJob = roots();
+    expect((await prEnvUp({ ...UP, approval: "head", adapter: applyJob, ports: p })).record).toMatchObject({ commit: HEAD, planDigest: "sha256:set", approvedBy: ["reviewer"] });
+    expect(applyJob.applied).toEqual(["network", "app"]);
+  });
+
+  test("an approval names a full commit sha", () => {
+    expect(() => prEnvHeadApprovalDigest("main", "sha256:set")).toThrow(/full commit sha/);
+    expect(() => prEnvHeadApprovalDigest(HEAD, "")).toThrow(/plan digest/);
   });
 
   test("an empty plan applies at once, with no approval asked", async () => {
