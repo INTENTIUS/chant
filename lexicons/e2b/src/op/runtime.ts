@@ -27,6 +27,13 @@
  * report a run still in progress from the sandbox's process list. They wake
  * the sandbox to do it and leave it to pause itself a few minutes later.
  *
+ * A run outlives a client that dies only as far as the awake window goes:
+ * nothing in the sandbox can extend it without the API key, which is not put
+ * there. A pause keeps the run's memory, so `status` or `list` finding one
+ * wakes it for another {@link RUN_AWAKE_MS}. The client is also what runs
+ * {@link finishScript}, so the record of a run that lost its client reaches the
+ * repository with the steward's next run.
+ *
  * Nothing here remembers anything between processes: the sandbox's metadata
  * finds it, the ledger is the history, and the process list is what is running.
  */
@@ -95,6 +102,8 @@ interface Resolved {
   template: string;
   repo: string;
   gitToken?: string;
+  /** The profile's `env`, read here: what a run gets besides the git token. */
+  runEnv: Record<string, string>;
 }
 
 /** What the shared host scripts say and name things for a steward on e2b. */
@@ -177,8 +186,15 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
       if (profile.gitToken && !gitToken) {
         throw new Error(`e2b runtime: the profile's git token variable ${tokenVar} is not set.`);
       }
+      const runEnv: Record<string, string> = {};
+      for (const [name, ref] of Object.entries(profile.env ?? {})) {
+        const value = env[ref.env];
+        if (!value) throw new Error(`e2b runtime: the profile's env ${name} reads ${ref.env}, which is not set.`);
+        runEnv[name] = value;
+      }
       return {
         sandboxes,
+        runEnv,
         steward: profile.steward ?? repoName(repo),
         template: profile.template ?? DEFAULT_TEMPLATE,
         repo,
@@ -205,6 +221,13 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
 
   /** The chant run in progress in the sandbox, if any. */
   const liveRun = async (sb: StewardSandbox) => (await sb.processes()).find((p) => p.envs[RUN_OP_ENV] !== undefined);
+
+  /** A run found going may have lost its client, so give it a full window again. */
+  const holdForRun = async (sb: StewardSandbox): Promise<void> => {
+    await sb.keepAwake(RUN_AWAKE_MS).catch((err) => {
+      writeStderr(`e2b: keeping the steward awake for its run failed (${err instanceof Error ? err.message : String(err)})\n`);
+    });
+  };
 
   /**
    * Stop a run the way Ctrl-C stops a local one: SIGTERM, which chant turns
@@ -282,7 +305,7 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
             record = printed ?? record;
           });
           const ran = await sb.run(runScript(op.name, startOpts), {
-            envs: { ...secretEnv, [RUN_OP_ENV]: op.name, [RUN_ID_ENV]: runId, [RUN_STARTED_ENV]: startedAt },
+            envs: { ...r.runEnv, ...secretEnv, [RUN_OP_ENV]: op.name, [RUN_ID_ENV]: runId, [RUN_STARTED_ENV]: startedAt },
             onStdout: (chunk) => lines.push(chunk),
             onStderr: writeStderr,
             onStart: (p) => {
@@ -326,6 +349,7 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
       const sb = await reach(r, READ_AWAKE_MS, false);
       if (!sb) return undefined;
       const live = await liveRun(sb);
+      if (live) await holdForRun(sb);
       if (live && live.envs[RUN_OP_ENV] === op) {
         return { op, runId: live.envs[RUN_ID_ENV] ?? "", state: "running", startedAt: live.envs[RUN_STARTED_ENV] ?? "" };
       }
@@ -351,6 +375,7 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
         states.set(record.op, statusFromRecord(record));
       }
       const live = await liveRun(sb);
+      if (live) await holdForRun(sb);
       const liveOp = live?.envs[RUN_OP_ENV];
       if (live && liveOp && states.has(liveOp)) {
         states.set(liveOp, { op: liveOp, runId: live.envs[RUN_ID_ENV] ?? "", state: "running", startedAt: live.envs[RUN_STARTED_ENV] ?? "" });
