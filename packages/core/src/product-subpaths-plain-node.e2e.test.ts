@@ -39,9 +39,9 @@ let consumer: string;
 
 /** Packs `dir` into `scratch` and unpacks it at `consumer/node_modules/<name>`. */
 function packInto(dir: string, name: string): void {
-  const packed = JSON.parse(
-    execFileSync("npm", ["pack", "--json", "--pack-destination", scratch], { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }),
-  ) as { filename: string }[];
+  const out = execFileSync("npm", ["pack", "--json", "--pack-destination", scratch], { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+  // A prepack that prints does so before npm's JSON, which opens on a line of its own.
+  const packed = JSON.parse(out.slice(out.search(/^\[$/m))) as { filename: string }[];
   const into = join(consumer, "node_modules", name);
   mkdirSync(into, { recursive: true });
   execFileSync("tar", ["-xzf", join(scratch, packed[0].filename), "-C", into, "--strip-components=1"]);
