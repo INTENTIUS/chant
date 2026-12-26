@@ -338,6 +338,12 @@
       "import": "./dist/ci-note-commands.js",
       "default": "./dist/ci-note-commands.js"
     },
+    "./ci-delivery-jobs": {
+      "@intentius/chant-source": "./src/ci-delivery-jobs.ts",
+      "types": "./dist/ci-delivery-jobs.d.ts",
+      "import": "./dist/ci-delivery-jobs.js",
+      "default": "./dist/ci-delivery-jobs.js"
+    },
     "./ci-own-jobs": {
       "@intentius/chant-source": "./src/ci-own-jobs.ts",
       "types": "./dist/ci-own-jobs.d.ts",

@@ -164,6 +164,28 @@ An engine is a `PinEngine` with `find`, `edit` and, where a lock file goes with 
 
 The lock file is updated by the project's own package manager, with install scripts off.
 
+## The request and rollout jobs
+
+Each forge's lexicon renders the two jobs from its `components/delivery-jobs` module, with the settings in `@intentius/chant/ci-delivery-jobs`:
+
+| Forge | Request | Rollout |
+|---|---|---|
+| GitHub | `generateGithubRequest` | `generateGithubRollout` |
+| Forgejo | `generateForgejoRequest` | `generateForgejoRollout` |
+| GitLab | `generateGitlabRequest` | `generateGitlabRollout` |
+
+The request job starts by hand or from a form, with the template, the version, the name, the inputs as JSON, the app for an add-on, and the person the client says asked. The rollout job continues every rollout on `schedule`. Started by hand with a package, it starts that package's rollout. A rollout that waits (exit 3) passes.
+
+Both run from the default branch and hold no cloud identity. The product's command alone gets the forge token, and git sends it to the forge's own host. The install lines in `beforeScript` run without it. `tokenEnv` names a secret to use for the token. GitHub and Forgejo start no workflow for a pull request that a job's own token opened, so without `tokenEnv` the pull request gets no plan. `secrets` names more secrets the command reads.
+
+| Forge | The job's own token may, without `tokenEnv` | With `tokenEnv` |
+|---|---|---|
+| GitHub, request | Write contents and pull requests | Read contents |
+| GitHub, rollout | Write contents and pull requests, read checks and statuses, and read issues with `driftSoak` | Read contents |
+| Forgejo | Do what Forgejo gives every job token | The same; the command uses the secret |
+
+On GitLab the token is a project access token in a CI/CD variable, `GITLAB_TOKEN` unless `tokenEnv` names another. Scope it to the environments `<product>-request` and `<product>-rollout`, which the jobs name. The root file includes the two files, and `includedFiles` admits their pipelines. The rollout's schedule sets `CHANT_SCHEDULED_OP` to `<product>-rollout`, or the variable and value in `gitlabSchedule`.
+
 ## Terraform modules
 
 The terraform lexicon fills the `terraform` key ([#4598](https://github.com/INTENTIUS/chant/issues/4598)). `moduleDocs(dir, { parser, terraformDocs })` in `lexicons/terraform/src/registry/docs.ts` reads a module directory with chant's HCL parse, `.tf` and `.tf.json` alike. The result holds the module's README and its `examples/` directories. Each input keeps what its `variable` block declares. A sensitive input never carries its default. The outputs and the `required_providers` entries come from the same parse.
