@@ -101,8 +101,8 @@ const nextId = (prefix: string) => `${prefix}${(++seq).toString(16).padStart(10,
 
 /**
  * A fresh in-memory flaps. Like the real API, a bare DELETE on a machine that
- * is not stopped, suspended, failed or created answers 412; `?force=true`
- * destroys it in any state.
+ * is not stopped, suspended or failed answers 412; `?force=true` (or
+ * `?kill=true`) destroys it in any state.
  */
 export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesFake {
   const apps = new Set<string>();
@@ -202,11 +202,12 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
           return json(200, m);
         }
         if (method === "DELETE") {
-          // Real flaps destroys a running machine only with ?force=true and
-          // answers a bare DELETE with 412 (#3115). mudflaps does not (yet).
-          if (searchParams.get("force") !== "true" && !["stopped", "suspended", "failed", "created"].includes(m.state)) {
+          // Flaps destroys a machine that is not at rest only with ?force=true
+          // and answers a bare DELETE with 412 (#3115).
+          const forced = searchParams.get("force") === "true" || searchParams.get("kill") === "true";
+          if (!forced && !["stopped", "suspended", "failed"].includes(m.state)) {
             return json(412, {
-              error: "failed_precondition: unable to destroy machine, not currently stopped, suspended, failed or created",
+              error: "failed_precondition: unable to destroy machine, not currently stopped, suspended, failed, pending or archived",
             });
           }
           machines.set(app, list(app).filter((x) => x !== m));

@@ -369,7 +369,7 @@ describe("owned-only prune", () => {
 
 /**
  * #3115: flaps destroys a machine only when it is stopped (or suspended,
- * failed, created) unless the DELETE carries ?force=true; a bare DELETE on a
+ * failed) unless the DELETE carries ?force=true; a bare DELETE on a
  * started machine is a 412 failed_precondition. The in-memory flaps answers the
  * same way, so a bare delete of a running machine fails here.
  */
@@ -403,7 +403,7 @@ describe("destroying a running machine (#3115)", () => {
         return { status: 200, text: JSON.stringify({ ok: want === "destroyed" || want === state }) };
       }
       if (method === "DELETE" && /\/machines\/m1(\?force=true)?$/.test(path)) {
-        if (!path.endsWith("?force=true") && !["stopped", "suspended", "failed", "created"].includes(state)) {
+        if (!path.endsWith("?force=true") && !["stopped", "suspended", "failed"].includes(state)) {
           return { status: 412, text: JSON.stringify({ error: "failed_precondition: unable to destroy machine, not currently stopped" }) };
         }
         return { status: 200, text: "{}" };
@@ -437,6 +437,24 @@ describe("destroying a running machine (#3115)", () => {
       "DELETE /v1/apps/demo/machines/m1",
       "DELETE /v1/apps/demo/machines/m1/lease",
     ]);
+  });
+
+  test("a created machine is destroyed with force and no stop", async () => {
+    const { http, calls } = scripted("created");
+    await destroyMachine(CTX, "demo", "m1", http, undefined, { ...NO_WAIT, state: "created" });
+    expect(mutations(calls)).toEqual([
+      "POST /v1/apps/demo/machines/m1/lease",
+      "DELETE /v1/apps/demo/machines/m1?force=true",
+      "DELETE /v1/apps/demo/machines/m1/lease",
+    ]);
+  });
+
+  test("the in-memory flaps refuses a bare DELETE on a created machine", async () => {
+    const fake = createMachinesFake();
+    await fake.http("POST", `${CTX.base}/v1/apps`, { app_name: "demo" });
+    const made = await fake.http("POST", `${CTX.base}/v1/apps/demo/machines`, { name: "web", skip_launch: true, config: {} });
+    const { id } = JSON.parse(made.text) as { id: string };
+    expect((await fake.http("DELETE", `${CTX.base}/v1/apps/demo/machines/${id}`)).status).toBe(412);
   });
 
   test("a stopping machine is waited on, not stopped again", async () => {

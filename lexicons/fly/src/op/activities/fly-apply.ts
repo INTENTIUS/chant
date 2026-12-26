@@ -705,10 +705,10 @@ export interface DestroyOpts extends WaitOpts {
 }
 
 /**
- * States flaps destroys without `force`. A started machine answers a bare
- * DELETE with 412 failed_precondition (#3115).
+ * States flaps destroys without `force`. A started or `created` machine
+ * answers a bare DELETE with 412 failed_precondition (#3115).
  */
-const DESTROYABLE_STATES = new Set(["stopped", "suspended", "failed", "created"]);
+const DESTROYABLE_STATES = new Set(["stopped", "suspended", "failed"]);
 
 /** True when a destroy response is flaps refusing a machine that is not stopped. Pure. */
 export function isNotStoppedRefusal(status: number, text: string): boolean {
@@ -754,7 +754,9 @@ async function stopForDestroy(
  * on a running machine (412, #3115), so by default a machine that is not
  * stopped is stopped first (each mutation under a lease), and a 412 from the
  * delete (a machine that started after it was listed) gets one stop and retry.
- * With `force`, the delete carries `?force=true` and no stop is sent.
+ * With `force`, the delete carries `?force=true` and no stop is sent. A
+ * `created` machine is destroyed the same way: it never ran, so there is no
+ * process to drain.
  */
 export async function destroyMachine(
   ctx: ApplyCtx,
@@ -770,16 +772,17 @@ export async function destroyMachine(
   const gone = state === "destroyed" || state === "destroying";
 
   if (!gone) {
-    if (!force && state !== undefined && !DESTROYABLE_STATES.has(state)) {
+    const kill = force || state === "created";
+    if (!kill && state !== undefined && !DESTROYABLE_STATES.has(state)) {
       await stopForDestroy(ctx, app, id, http, signal, opts, state);
     }
-    const url = force ? `${machineUrl(ctx.base, app, id)}?force=true` : machineUrl(ctx.base, app, id);
+    const url = kill ? `${machineUrl(ctx.base, app, id)}?force=true` : machineUrl(ctx.base, app, id);
     const del = () =>
       withLease(ctx, app, id, http, signal, (nonce) =>
         http("DELETE", url, undefined, { [LEASE_NONCE_HEADER]: nonce }, signal),
       );
     let res = await del();
-    if (!force && isNotStoppedRefusal(res.status, res.text)) {
+    if (!kill && isNotStoppedRefusal(res.status, res.text)) {
       await stopForDestroy(ctx, app, id, http, signal, opts, undefined);
       res = await del();
     }
