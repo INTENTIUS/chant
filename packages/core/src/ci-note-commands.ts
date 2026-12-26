@@ -43,7 +43,7 @@ import type { DecideBeforeMergeInput, WavesBeforeMergeJobs } from "./op/before-m
 
 export { GITLAB_NOTE_COMMANDS_VAR } from "./components/pr-pipeline";
 
-export { ACTION_NOTE_MAX_MINUTES, NOTE_COMMANDS_WINDOW_MINUTES } from "./ci-note-requester";
+export { ACTION_NOTE_MAX_MINUTES, EDITED_NOTE, NOTE_COMMANDS_WINDOW_MINUTES, noteEdited } from "./ci-note-requester";
 
 /** How many pipelines of the default branch after the merge commit's are read for a later apply. */
 export const NOTE_COMMANDS_NEWER_PIPELINES = 50;

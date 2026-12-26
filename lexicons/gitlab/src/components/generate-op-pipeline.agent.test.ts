@@ -26,6 +26,7 @@ describe("the comment agent on GitLab", () => {
     expect(agent.rules?.[0]?.if).toContain("$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH");
     expect(agent.tags).toEqual(["agents"]);
     expect(agent.timeout).toBe("45 minutes");
+    expect(yaml).toContain("CHANT_AGENT_PR=<iid> and CHANT_AGENT_ASK=<ask>, with CHANT_AGENT_NOTE=<note id> when a note asked");
   });
 
   test("the agent job reads the note's author in its decision, then drops every forge token before the model", () => {

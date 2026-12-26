@@ -20,10 +20,12 @@ import {
   actionRequester,
   APPLY_JOBS,
   chantNoteRuns,
+  EDITED_NOTE,
   gitlabPipelines,
   ledgerNoteLog,
   memoryNoteLog,
   noteCommandMarker,
+  noteEdited,
   pollNoteCommands,
   type ChantNoteJobs,
   type NoteCommandRuns,
@@ -318,6 +320,14 @@ describe("pollNoteCommands: the jobs a command starts", () => {
     expect(started()).toEqual([]);
     expect(got.outcomes.map((o) => [o.ran, o.replied])).toEqual([[false, true], [false, true]]);
     for (const o of got.outcomes) expect(o.reason).toMatch(/was edited after it was written.*write a new one/);
+  });
+
+  test("a product's own poll reads the edited check from this entry", () => {
+    const at = (created?: string, updated?: string) => noteEdited({ id: 1, body: "", ...(created ? { created } : {}), ...(updated ? { updated } : {}) } as Parameters<typeof noteEdited>[0]);
+    expect(at("2026-10-07T12:00:00.000Z", "2026-10-07T12:00:00.900Z")).toBe(false);
+    expect(at("2026-10-07T12:00:00Z", "2026-10-07T12:00:05Z")).toBe(true);
+    expect(at("2026-10-07T12:00:00Z")).toBe(true);
+    expect(EDITED_NOTE).toMatch(/was edited after it was written.*write a new one/);
   });
 
   test("an action starts the action job with the member and the action, never the note's text (#5709)", async () => {

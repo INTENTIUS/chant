@@ -64,6 +64,7 @@ import {
   AGENT_SIGNED_TRIGGERS,
   isFactTrigger,
   GITLAB_AGENT_ASK_VAR,
+  GITLAB_AGENT_NOTE_VAR,
   GITLAB_AGENT_PR_VAR,
   type AgentSettings,
 } from "@intentius/chant/ci-agent";
@@ -233,7 +234,7 @@ export function gitlabAgentJobs(i: GitlabAgentJobsInput): { agent: Record<string
 export function gitlabAgentHeader(jobName: string, s: AgentSettings, tokenVar = AGENT_GITLAB_TOKEN_ENV): string[] {
   return [
     comment(s)
-      ? `#   ${jobName}: answers ${s.comment} from a pipeline of the default branch started with ${GITLAB_AGENT_PR_VAR}=<iid> and ${GITLAB_AGENT_ASK_VAR}=<ask>`
+      ? `#   ${jobName}: answers ${s.comment} from a pipeline of the default branch started with ${GITLAB_AGENT_PR_VAR}=<iid> and ${GITLAB_AGENT_ASK_VAR}=<ask>, with ${GITLAB_AGENT_NOTE_VAR}=<note id> when a note asked; the note's author is the requester, else whoever started the pipeline`
       : s.on === "alert"
         ? `#   ${jobName}: answers the alerts the relay recorded, in a pipeline its trigger token starts and in a schedule with CHANT_SCHEDULED_OP="${s.name}"; opens or updates a merge request from ${s.branch}[-<member>], with the relay key in ${s.relayKeyEnv ?? AGENT_RELAY_KEY_ENV}`
         : s.on === "apply-failed"
