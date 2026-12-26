@@ -16,7 +16,7 @@ import { memoryGateLedgerPort } from "./gate";
 import { fakeRunMachineHost, memoryRunLedger, type FakeRunMachine } from "./host/fake";
 import { createMachinePerRunRuntime } from "./host/machine-runtime";
 import { HOSTED_RUN_ID_ENV } from "./host/scripts";
-import { opWaveOutcomePath, type OpWavesSpec } from "./op-waves";
+import { assertOpWavesSpec, opWaveOutcomePath, type OpWavesSpec } from "./op-waves";
 import { opWaveHostLine, opWaveHostUnit, type OpWaveHost } from "./op-waves-host";
 import { runOpWave, type OpWaveExec, type RunOpWaveOptions } from "./op-waves-run";
 import type { OpRunRecord, OpRunRecordInput, OpRuntimeProvider } from "./runtime";
@@ -154,6 +154,38 @@ describe("an applying job on a runtime", () => {
     expect(h.log.join("\n")).toContain("planning c exited 1");
     expect(h.records.machine).toHaveLength(1);
     expect(h.records.forge).toHaveLength(before);
+  });
+
+  test("a hook with runsOn forge runs on the forge's job once the machine applied, and the machine leaves it out", async () => {
+    const hooked: OpWavesSpec = { ...spec, waves: [{ ...spec.waves[0]!, hooks: { after: { apply: [{ command: ["tool", "smoke"] }, { name: "release-cut", command: ["tool", "cut", "{runs}"], runsOn: "forge" }] } } }] };
+    const over = { spec: hooked, show: () => ({ sha: BASE, text: JSON.stringify(hooked) }) };
+    const verbs = (calls: string[]) => calls.map((c) => c.split(" ")[1]);
+    const h = setup();
+    await h.run({ ...over, decide: true });
+    h.calls.forge.length = 0;
+    expect(await h.run({ ...over, share: 1, host: h.on })).toMatchObject({ exitCode: 0, applied: ["a", "b"], hooks: [{ moment: "after-apply", name: "release-cut", exit: 0 }] });
+    expect(verbs(h.calls.machine)).toEqual(["plan", "plan", "apply", "apply", "smoke"]);
+    expect(verbs(h.calls.forge)).toEqual(["cut"]);
+
+    // A cut that fails fails the job after the apply, and the runs stay applied.
+    h.fail.cut = 1;
+    expect(await h.run({ ...over, share: 1, host: h.on })).toMatchObject({ exitCode: 1, applied: ["a", "b"], failed: [] });
+    expect(h.log.join("\n")).toContain("a hook after the apply failed on this job");
+    delete h.fail.cut;
+    // A machine whose apply failed runs no cut anywhere.
+    h.fail.apply = 1;
+    h.calls.forge.length = 0;
+    expect(await h.run({ ...over, share: 2, host: h.on })).toMatchObject({ exitCode: 1, failed: ["c"] });
+    expect(h.calls.forge).toEqual([]);
+  });
+
+  test("runsOn is for an after-apply hook that runs once", () => {
+    const at = (hooks: object) => () => assertOpWavesSpec({ ...spec, hooks } as OpWavesSpec);
+    const hook = { command: ["tool", "cut"], runsOn: "forge" };
+    expect(at({ after: { apply: [hook] } })).not.toThrow();
+    expect(at({ after: { plan: [hook] } })).toThrow(/runsOn "forge", which is for a hook of hooks\.after\.apply/);
+    expect(at({ after: { apply: [{ ...hook, perRun: true }] } })).toThrow(/runs once for the wave/);
+    expect(at({ after: { apply: [{ ...hook, runsOn: "machine" }] } })).toThrow(/use "forge"/);
   });
 
   test("starts no machine for a wave that waits or has no decision, and stops it when the job is cancelled", async () => {

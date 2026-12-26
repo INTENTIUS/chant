@@ -2769,7 +2769,7 @@ async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (
   }
   const w = end.record.wave;
   for (const t of w.moved) log(`${t}: its plan moved since wave ${k} was decided, so the machine did not apply it`);
-  return {
+  const result: RunOpWaveResult = {
     exitCode: w.exitCode,
     decision,
     applied: [...w.applied],
@@ -2782,6 +2782,20 @@ async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (
     ...(w.targets ? { targets: w.targets } : {}),
     ...(w.plans ? { plans: w.plans } : {}),
   };
+  // The hooks that run on the forge's job, once the machine's part ended well: the machine left them out.
+  const own = decision.hooks?.["after-apply"]?.filter((h) => h.runsOn === "forge") ?? [];
+  if (own.length > 0 && result.exitCode === CHANT_EXIT.done) {
+    const wave = opWaveAt(spec, k)!;
+    const exec = options.exec ?? spawnExec;
+    const ctx: WaveContext = { spec, k, wave, cwd, exec, log, result, options, gateRule: { approval: decision.approval, base: decision.base, neverOverMcp: decision.neverOverMcp === true } };
+    const runs = targets.map((target) => wave.runs?.find((r) => r.target === target) ?? { target });
+    const after = await runHooks(ctx, "after-apply", own, runs, new Map(decision.members.map((m) => [m.member, m])), decision.digest);
+    if (after.failed) {
+      log(`wave ${k} (${wave.name}) applied on the ${on.provider.name} runtime, and then a hook after the apply failed on this job`);
+      result.exitCode = CHANT_EXIT.failed;
+    }
+  }
+  return result;
 }
 
 /** Each running job's events (#4555), by its options, which every step of the job is handed. */
@@ -3901,6 +3915,10 @@ async function planOpWave(options: RunOpWaveOptions, { k, pass }: WaveAttempt<Ru
       decision = JSON.parse(readFileSync(recordPath, "utf-8")) as OpWaveDecision;
     } catch {
       throw new Error(`${part} of wave ${k} (${wave.name}) found no decision at ${opWaveRecordPath(spec, k)}. Run the deciding job first.`);
+    }
+    // On a runtime's machine: the forge's waiting job runs these itself, with its own token.
+    if (options.hosted && decision.hooks?.["after-apply"]?.some((h) => h.runsOn === "forge")) {
+      decision.hooks = { ...decision.hooks, "after-apply": decision.hooks["after-apply"].filter((h) => h.runsOn !== "forge") };
     }
     result.decision = decision;
     ctx.gateRule = { approval: decision.approval, base: decision.base, neverOverMcp: decision.neverOverMcp === true };

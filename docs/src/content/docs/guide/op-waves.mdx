@@ -443,6 +443,7 @@ Hooks are commands that run before and after a wave's plan and apply, inside the
 | `perRun` | Run the hook once per run, rather than once for the wave |
 | `onFailure` | `fail` (default) or `approve` |
 | `targets` | Runs the hook is for: targets, or patterns where `*` matches within one `/` segment and `**` across segments ([#4288](https://github.com/INTENTIUS/chant/issues/4288)). A `perRun` hook runs for the matching runs. A hook that runs once runs when any run matches, or before a `discover` wave's plan, when no run is known yet. Default: every run |
+| `runsOn` | `forge`: with a wave's `runtime`, an `after.apply` hook runs on the forge's applying job once the machine applied. For a hook that runs once for the wave |
 
 The spec's `hooks` run first, then the wave's own `hooks`. The environment carries `CHANT_OP_WAVES`, `CHANT_WAVE`, `CHANT_WAVE_NUMBER`, `CHANT_HOOK` (such as `after-plan`) and `CHANT_RUNS`, plus `CHANT_TARGET` and, once the run is planned, `CHANT_PLAN` for a `perRun` hook. A planned run's hook also gets `CHANT_PLAN_DIGEST`. When the plan names a plan document, `CHANT_PLAN_JSON` holds its path. The runs file at `{runs}` lists each run, with its plan once planned.
 
@@ -1285,6 +1286,8 @@ The machine takes the same locks as any wave, under its own run. The git token m
 
 The machine gets its environment from the runtime's profile. The wave's `variables` and `setup` stay on the forge's jobs. Put the tool in the profile's image, and set in the profile each variable that changes a plan.
 
+Hooks around the apply run on the machine. An `after.apply` hook with `"runsOn": "forge"` runs on the applying job instead, with that job's token, once the machine exits 0. The release cut of a pipeline's first stage is one, since it reads the commit's checks. If the hook fails, the job fails and the runs stay applied.
+
 ### Who can apply
 
 A person or job that can start a machine can use its identity. Protect the wave's `environment`, and give the start token to that environment alone. Keep an app, a namespace or a CodeBuild project for these runs.
@@ -1301,7 +1304,7 @@ Each runtime presents its own identity to the cloud:
 
 ### Limits
 
-- The apply runs after a merge. A pipeline with `beforeMerge` and a promoted stage refuse `runtime`.
+- The apply runs after a merge. A pipeline with `beforeMerge` and a promoted stage refuse `runtime`. So does the last wave of a stage that publishes artifacts.
 - A `rest` wave cannot have a `runtime`. A job group takes no `cloud` or `idTokens` of its own beside it.
 - GitHub, GitLab and Forgejo render it. Azure Pipelines refuses it.
 - The decision and the script fit in 96 KB, compressed. Split a larger wave.

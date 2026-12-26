@@ -164,6 +164,14 @@ describe("the declaration (#5356)", () => {
     const after = stageWavesSpec(spec, "dev").waves.at(-1)!.hooks!.after!.apply!;
     expect(after.map((h) => h.name)).toEqual(["release-cut", "artifacts-publish"]);
     expect(after[1]!.command).toEqual(["chant", "pipeline", "artifacts", "publish", "--stage", "dev"]);
+    const onRuntime = (d: ReturnType<typeof declaration>) => {
+      const s = asPipelineSpec(d);
+      s.stages[0]!.waves.at(-1)!.runtime = { name: "fly", profile: "dev" };
+      return s;
+    };
+    // On a runtime the cut runs on the forge's job, and the artifacts would need the identity the machine had.
+    expect(stageWavesSpec(onRuntime(declaration()), "dev").waves.at(-1)!.hooks!.after!.apply).toMatchObject([{ name: "release-cut", runsOn: "forge" }]);
+    expect(() => stageWavesSpec(onRuntime(declaration(publishing)), "dev")).toThrow(/publishes artifacts, and its last wave .* applies on the fly runtime/);
     expect(artifactsPublishHook(asPipelineSpec(declaration()), "dev")).toBeUndefined();
     expect(stageWavesSpec(asPipelineSpec(declaration()), "dev").waves.at(-1)!.hooks!.after!.apply!.map((h) => h.name)).toEqual(["release-cut"]);
   });

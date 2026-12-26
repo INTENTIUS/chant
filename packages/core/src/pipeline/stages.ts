@@ -177,7 +177,9 @@ export function stageWavesSpec(spec: PipelineSpec, name: string, options: { ownR
     // #5677: with promote.first a promote applies the first stage too, of a release that is cut already.
     const cut = first && spec.promote?.first !== true && k === stage.waves.length - 1 ? releaseCutHook(spec, options.ownRunJobs) : undefined;
     const publish = cut ? artifactsPublishHook(spec, stage.name) : undefined;
-    if (cut) wave.hooks = joinHooks(wave.hooks, { after: { apply: publish ? [cut, publish] : [cut] } });
+    if (publish && wave.runtime) throw new Error(`stage "${stage.name}" publishes artifacts, and its last wave "${wave.name}" applies on the ${wave.runtime.name} runtime: the artifacts are read with the apply identity after the release is cut, and the machine that holds it is gone by then. Drop the stage's publish or the wave's runtime.`);
+    // The cut asks the forge for the commit's checks, so with a runtime it runs on the forge's job, which has the token.
+    if (cut) wave.hooks = joinHooks(wave.hooks, { after: { apply: publish ? [cut, publish] : [wave.runtime ? { ...cut, runsOn: "forge" } : cut] } });
     return wave;
   });
   const approvals = gate.quorum !== undefined ? { ...defaults.approvals, quorum: gate.quorum } : defaults.approvals;

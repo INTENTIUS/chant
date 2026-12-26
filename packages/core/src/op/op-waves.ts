@@ -231,6 +231,14 @@ export interface OpWaveHook {
    * `discover` wave before its plan). Absent: every run.
    */
   targets?: string[];
+  /**
+   * `"forge"`: with a wave's `runtime`, an after-apply hook runs on the
+   * forge's applying job once the machine's part ended well, with that job's
+   * token and in its checkout, and the machine leaves it out. The release
+   * cut is one. A wave with no runtime runs it with the others. Only for a
+   * hook of `after.apply` that runs once for the wave.
+   */
+  runsOn?: "forge";
 }
 
 /** The stages a hook runs around. */
@@ -1599,6 +1607,10 @@ export function assertOpWaveHooks(where: string, hooks: OpWaveHooks | undefined)
           throw new Error(`${where}: ${which} has onFailure "approve", but the gate has already decided when it runs. Use "fail", or hold the wave from an after.plan hook.`);
         }
         if (hook.perRun !== undefined && typeof hook.perRun !== "boolean") throw new Error(`${where}: ${which}.perRun must be true or false.`);
+        if (hook.runsOn !== undefined) {
+          if (hook.runsOn !== "forge") throw new Error(`${where}: ${which}.runsOn is ${JSON.stringify(hook.runsOn)}; use "forge", or leave it out.`);
+          if (side !== "after" || stage !== "apply" || hook.perRun) throw new Error(`${where}: ${which} has runsOn "forge", which is for a hook of hooks.after.apply that runs once for the wave: the forge's job runs it after the machine applied.`);
+        }
         if (hook.targets !== undefined && (!Array.isArray(hook.targets) || hook.targets.length === 0 || !hook.targets.every((t) => typeof t === "string" && t !== ""))) {
           throw new Error(`${where}: ${which}.targets must be a non-empty list of targets or patterns, such as ["prod/*"].`);
         }
