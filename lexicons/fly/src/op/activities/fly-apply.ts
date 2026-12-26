@@ -485,6 +485,33 @@ export function skipsLaunch(body: Record<string, unknown>): boolean {
 /** The states a Machine rests in when nothing started it. */
 const UNLAUNCHED_STATES = new Set(["created", "stopped", "suspended"]);
 
+/** Poll the Machine until it is in one of `states` at `version` (any, when empty). */
+async function waitForState(
+  ctx: ApplyCtx,
+  app: string,
+  id: string,
+  version: string,
+  states: ReadonlySet<string>,
+  what: string,
+  http: FlyHttp,
+  signal: AbortSignal | undefined,
+  opts: WaitOpts,
+): Promise<string> {
+  const interval = opts.intervalMs ?? 1_000;
+  const deadline = Date.now() + (opts.deadlineMs ?? 300_000);
+  let seen = "";
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw new Error("waiting for a machine to settle aborted");
+    const res = await http("GET", machineUrl(ctx.base, app, id), undefined, undefined, signal);
+    if (res.status >= 300) throw new Error(`machine ${app}/${id} read failed (${res.status}): ${res.text}`);
+    const m = parseMachine(res.text);
+    seen = m.state;
+    if (states.has(m.state) && (!version || m.instance_id === version)) return m.state;
+    await sleep(interval, signal);
+  }
+  throw new Error(`machine ${app}/${id} did not ${what} within the deadline (last ${seen || "unknown"})`);
+}
+
 /**
  * Poll the Machine until it rests unstarted (`created`, `stopped` or
  * `suspended`) at `version` (its new `instance_id`, when known): what a
@@ -500,19 +527,51 @@ export async function waitForUnlaunched(
   signal?: AbortSignal,
   opts: WaitOpts = {},
 ): Promise<string> {
-  const interval = opts.intervalMs ?? 1_000;
-  const deadline = Date.now() + (opts.deadlineMs ?? 300_000);
-  let seen = "";
-  while (Date.now() < deadline) {
-    if (signal?.aborted) throw new Error("waitForUnlaunched aborted");
-    const res = await http("GET", machineUrl(ctx.base, app, id), undefined, undefined, signal);
-    if (res.status >= 300) throw new Error(`machine ${app}/${id} lookup failed (${res.status}): ${res.text}`);
-    const m = parseMachine(res.text);
-    seen = m.state;
-    if (UNLAUNCHED_STATES.has(m.state) && (!version || m.instance_id === version)) return m.state;
-    await sleep(interval, signal);
+  return waitForState(ctx, app, id, version, UNLAUNCHED_STATES, "settle unstarted", http, signal, opts);
+}
+
+// ── Updating a Machine that is not running ──────────────────────────────────
+
+/** The live states an update leaves unstarted: nothing is running, or nothing will be. */
+const NOT_RUNNING_STATES = new Set([...UNLAUNCHED_STATES, "stopping", "suspending"]);
+
+/**
+ * Wait for the new version of an updated Machine to be `started`, where
+ * `previousState` is the state it was listed in before the update. The Machines
+ * API boots an update only when the Machine was running: a `created`,
+ * `stopped` or `suspended` one rests unstarted with its new config. An update
+ * without `skip_launch` asks for a running Machine, so that one is started once
+ * it rests. A start refused with 412 (the new version is still replacing the
+ * old one, or the Machine is still `created`) is sent again until the deadline.
+ */
+export async function waitForUpdatedStart(
+  ctx: ApplyCtx,
+  app: string,
+  id: string,
+  version: string,
+  previousState: string,
+  http: FlyHttp,
+  signal?: AbortSignal,
+  opts: WaitOpts = {},
+): Promise<void> {
+  if (NOT_RUNNING_STATES.has(previousState)) {
+    const interval = opts.intervalMs ?? 1_000;
+    const deadline = Date.now() + (opts.deadlineMs ?? 300_000);
+    const restsOrRuns = new Set([...UNLAUNCHED_STATES, "started"]);
+    let state = await waitForState(ctx, app, id, version, restsOrRuns, "settle", http, signal, opts);
+    while (state !== "started") {
+      const res = await withLease(ctx, app, id, http, signal, (nonce) =>
+        http("POST", `${machineUrl(ctx.base, app, id)}/start`, undefined, { [LEASE_NONCE_HEADER]: nonce }, signal),
+      );
+      if (res.status < 300) break;
+      if (res.status !== 412 || Date.now() >= deadline) {
+        throw new Error(`machine ${app}/${id} start after update failed (${res.status}): ${res.text}`);
+      }
+      await sleep(interval, signal);
+      state = await waitForState(ctx, app, id, version, restsOrRuns, "settle", http, signal, opts);
+    }
   }
-  throw new Error(`machine ${app}/${id} did not settle unstarted within the deadline (last ${seen || "unknown"})`);
+  await waitForMachine(ctx, app, id, version, http, signal, opts);
 }
 
 // ── Resource operations ────────────────────────────────────────────────────────
@@ -571,7 +630,8 @@ export async function listMachines(
 /**
  * Reconcile one machine: create it when absent; when present, update it only if
  * its config drifted (else no-op). A create/update is followed by a wait on the
- * machine's new `instance_id`. Updates go through a lease. The declared machine
+ * machine's new `instance_id`. Updates go through a lease, and an update of a
+ * Machine that was not running starts it ({@link waitForUpdatedStart}). The declared machine
  * is identified by name (falling back to the plan entity name), so re-applying
  * an unchanged machine is a no-op.
  *
@@ -626,7 +686,8 @@ export async function applyMachine(
   );
   if (res.status >= 300) throw new Error(`machine ${app}/${name} update failed (${res.status}): ${res.text}`);
   const m = parseMachine(res.text);
-  await settle(m);
+  if (unlaunched) await settle(m);
+  else await waitForUpdatedStart(ctx, app, m.id, m.instance_id, live.state, http, signal, opts);
   return { action: "updated", id: m.id, name, ...(m.updated_at ? { updatedAt: m.updated_at } : {}) };
 }
 

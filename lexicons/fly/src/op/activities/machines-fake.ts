@@ -193,9 +193,12 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
           m.instance_id = nextId("I");
           m.updated_at = stamp();
           attach(app, m, m.id);
-          // skip_launch: the new config isn't started (#4696). A Machine that
-          // never ran stays created; one that ran is stopped.
-          m.state = b.skip_launch === true ? (m.state === "created" ? "created" : "stopped") : settle(m);
+          // As the Machines API does: skip_launch never boots the new config
+          // (#4696), and without it only a running Machine boots. One that
+          // never ran stays created under skip_launch; any other rests stopped.
+          if (b.skip_launch === true) m.state = m.state === "created" ? "created" : "stopped";
+          else if (["created", "stopped", "suspended"].includes(m.state)) m.state = "stopped";
+          else m.state = settle(m);
           return json(200, m);
         }
         if (method === "DELETE") {

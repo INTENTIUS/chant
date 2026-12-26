@@ -1395,3 +1395,72 @@ describeApplyConformance({
     },
   ],
 });
+
+// ── Updating a Machine that is not running ──────────────────────────────────
+
+describe("updating a Machine that is not running", () => {
+  const request = (image: string): FlapsRequest => ({
+    endpoint: "/v1/apps/demo/machines",
+    method: "POST",
+    body: { name: "web", config: machineConfig(image) },
+  });
+
+  async function atRest(state: "created" | "stopped" | "suspended") {
+    const fake = createMachinesFake();
+    await fake.http("POST", `${CTX.base}/v1/apps`, { app_name: "demo" });
+    await applyMachine(CTX, "demo", "web", request("img:1"), fake.http, undefined, NO_WAIT);
+    fake.machine("demo", "web")!.state = state;
+    fake.calls.length = 0;
+    return fake;
+  }
+
+  test("the in-memory flaps leaves it stopped, as the Machines API does", async () => {
+    const fake = await atRest("suspended");
+    const id = fake.machine("demo", "web")!.id;
+    await fake.http("POST", `${CTX.base}/v1/apps/demo/machines/${id}`, { config: machineConfig("img:2") });
+    expect(fake.machine("demo", "web")!.state).toBe("stopped");
+  });
+
+  test.each(["created", "stopped", "suspended"] as const)("an update of a %s Machine starts it", async (state) => {
+    const fake = await atRest(state);
+    const res = await applyMachine(CTX, "demo", "web", request("img:2"), fake.http, undefined, NO_WAIT);
+    expect(res.action).toBe("updated");
+    expect(fake.machine("demo", "web")!.state).toBe("started");
+    expect(fake.calls.filter((c) => c.endsWith("/start"))).toHaveLength(1);
+  });
+
+  test("an unchanged stopped Machine is left stopped", async () => {
+    const fake = await atRest("stopped");
+    expect((await applyMachine(CTX, "demo", "web", request("img:1"), fake.http, undefined, NO_WAIT)).action).toBe("noop");
+    expect(fake.machine("demo", "web")!.state).toBe("stopped");
+  });
+
+  test("an update of a running Machine sends no start", async () => {
+    const fake = createMachinesFake();
+    await fake.http("POST", `${CTX.base}/v1/apps`, { app_name: "demo" });
+    await applyMachine(CTX, "demo", "web", request("img:1"), fake.http, undefined, NO_WAIT);
+    await applyMachine(CTX, "demo", "web", request("img:2"), fake.http, undefined, NO_WAIT);
+    expect(fake.calls.filter((c) => c.endsWith("/start"))).toHaveLength(0);
+  });
+
+  test("a start refused while the new version is replacing is sent again", async () => {
+    const fake = await atRest("stopped");
+    let refused = 0;
+    const http: FlyHttp = async (method, url, body, headers) =>
+      url.endsWith("/start") && refused++ < 2
+        ? { status: 412, text: JSON.stringify({ error: "failed_precondition: machine getting replaced, refusing to start" }) }
+        : fake.http(method, url, body, headers);
+    await applyMachine(CTX, "demo", "web", request("img:2"), http, undefined, NO_WAIT);
+    expect(fake.machine("demo", "web")!.state).toBe("started");
+    expect(refused).toBe(3);
+  });
+
+  test("a start refused for another reason fails", async () => {
+    const fake = await atRest("stopped");
+    const http: FlyHttp = async (method, url, body, headers) =>
+      url.endsWith("/start") ? { status: 500, text: "boom" } : fake.http(method, url, body, headers);
+    await expect(applyMachine(CTX, "demo", "web", request("img:2"), http, undefined, NO_WAIT)).rejects.toThrow(
+      /start after update failed \(500\): boom/,
+    );
+  });
+});
