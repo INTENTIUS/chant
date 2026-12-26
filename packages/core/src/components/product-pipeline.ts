@@ -67,6 +67,16 @@ export function productWavesSpecFile(name: string): string {
 /** What {@link productPipelineJobs} takes: the pull request loop's options, the words, and the waves the merge applies. */
 export interface ProductPipelineOptions extends Omit<PrLoopPipelineOptions, "words" | "waveGate" | "applyOnMerge"> {
   words: CiProductWordsInput | CiProductWords;
+  /**
+   * When the pipeline applies (#5677). Absent: the jobs say, `on-merge` with
+   * waves, `before-merge` with `applyBeforeMerge`, else `release`.
+   * `release` with waves: a merge records the plan (the record job comes
+   * back beside the waves), nothing here starts the waves, and `waves` is
+   * the spec and the jobs a release runs. The note says a release applies,
+   * and an apply comment has no job. A mode the pipeline has no job for is
+   * refused.
+   */
+  applyMode?: CiProductApplyMode;
   /** The workspace member the pipeline is for. */
   member?: string;
   /**
@@ -544,8 +554,12 @@ export function productWavesSpec(spec: OpWavesSpec, wordsIn: CiProductWordsInput
  */
 export function productPipelineJobs(forge: ForgeKind, env: string, options: ProductPipelineOptions): ProductPipelineJobs {
   if (forge === "azure-devops") assertAzureProductPipeline(options);
+  const hasWaves = options.waves !== undefined || options.componentWaves !== undefined;
+  assertApplyMode(options, hasWaves);
+  // #5677: under release mode the waves run from a release, so no job of this pipeline answers a merge or an apply comment with them.
+  const wavesOnMerge = hasWaves && options.applyMode !== "release";
   const jobs: CiProductCommand[] = ["plan"];
-  if (options.applyBeforeMerge || options.waves || options.componentWaves) jobs.push("apply");
+  if (options.applyBeforeMerge || wavesOnMerge) jobs.push("apply");
   // #5061: the waves before merge with the reach line lock and unlock on a comment, in the comment job or the note poll.
   if (options.locks === "plan" || (options.wavesBeforeMerge && options.productPlan?.reach)) jobs.push("lock", "unlock");
   if (options.agent) jobs.push("agent");
@@ -554,12 +568,12 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   if (options.actions || options.actionJob) jobs.push("action");
   // #4601: the note's merge sentence follows the jobs built here: waves on merge, an apply before merge, else a record for a release.
   // Words that ask for before-merge keep it when the pipeline has that job beside its waves.
-  const built: CiProductApplyMode = options.waves || options.componentWaves ? "on-merge" : options.applyBeforeMerge ? "before-merge" : "release";
-  const applyMode: CiProductApplyMode = options.words.applyMode === "before-merge" && options.applyBeforeMerge ? "before-merge" : built;
+  const built: CiProductApplyMode = wavesOnMerge ? "on-merge" : options.applyBeforeMerge ? "before-merge" : "release";
+  const applyMode: CiProductApplyMode = options.applyMode ?? (options.words.applyMode === "before-merge" && options.applyBeforeMerge ? "before-merge" : built);
   // #4946: the comment job answers every command but a commit word (the commit job's) with a reply, so the words may name any.
   const answered: CiProductCommand[] = options.commentJob ? [...new Set<CiProductCommand>([...jobs, ...CI_PRODUCT_COMMANDS.filter((c) => c !== "commit")])] : jobs;
   const words = assertProductWords({ ...options.words, applyMode }, { jobs: answered });
-  const { waves: given, wavesSpecFile, member, agent: _agent, commits: _commits, actions: _actions, componentWaves, productPlan, evidence, commentJob: _commentJob, commentAllow, wavesBeforeMerge, applyStatus: _applyStatus, wavesJobNames, noteCommandsJob, ...loop } = options;
+  const { waves: given, wavesSpecFile, member, agent: _agent, commits: _commits, actions: _actions, componentWaves, productPlan, evidence, applyMode: _applyMode, commentJob: _commentJob, commentAllow, wavesBeforeMerge, applyStatus: _applyStatus, wavesJobNames, noteCommandsJob, ...loop } = options;
   if (commentAllow) commentAllowRefusals(forge, commentAllow, options);
   if (options.applyStatus && !given && !componentWaves) throw new Error("applyStatus posts the waves' apply statuses, and there are none: give waves (or componentWaves)");
   const { respond } = options;
@@ -611,12 +625,12 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   const planStale = productPlan
     ? prStaleJob(forge, env, { ...prLoop, ...(productPlan.replan ? { previewComment: true } : {}) }, productPlan.targets?.map((t) => t.name) ?? member, planContexts)
     : undefined;
-  if (planStale && !options.waves && !options.componentWaves) throw new Error("staleNotes with the product plan marks the notes from the waves workflow's push run, beside wave 1, and there are no waves: give waves (or componentWaves), or drop staleNotes");
-  const stale = productPlan ? undefined : prStaleJob(forge, env, prLoop, member);
+  // #5709: with no waves on merge there is no push run beside wave 1, so the plan's own workflow marks them on a push.
+  const stale = productPlan ? (wavesOnMerge ? undefined : planStale) : prStaleJob(forge, env, prLoop, member);
   if (stale) out.stale = { ...stale, ...defaultRunner };
   // #4785: GitLab's comment commands, polled from the notes; waves on merge are retried by an apply on a merged merge request.
   // #4899: the product plan's comment re-plan runs in the preview's pipeline, so the poll starts it as it starts a preview.
-  const notes = prNoteCommandsJob(forge, { ...prLoop, ...(options.waves || options.componentWaves ? { applyOnMerge: true } : {}), ...(productPlan?.replan ? { previewComment: true } : {}) });
+  const notes = prNoteCommandsJob(forge, { ...prLoop, ...(wavesOnMerge ? { applyOnMerge: true } : {}), ...(productPlan?.replan ? { previewComment: true } : {}) });
   if (notes) out.noteCommands = { ...notes, ...defaultRunner, ...noteCommandsNames(forge, noteCommandsJob) };
   else if (noteCommandsJob !== undefined) throw new Error(forge === "gitlab" ? "noteCommandsJob names the note poll, and there is none: set noteCommands" : `noteCommandsJob names GitLab's note poll; on ${forge} the comment job (commentJob) answers comments`);
   const preview = prCommentPreviewJob(forge, env, prLoop, member);
@@ -665,7 +679,7 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
     };
   }
   // #4984: GitLab's note poll writes a wave stop for a merged merge request, and decides the waves before merge.
-  if (out.noteCommands && spec && wavesOp) {
+  if (out.noteCommands && spec && wavesOp && wavesOnMerge) {
     out.noteCommands = {
       ...out.noteCommands,
       env: {
@@ -708,9 +722,9 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
       ...(planTargets?.length ? { targets: planTargets } : {}),
       ...(productPlan?.replan && productPlan.forks === "skip" ? { skipForks: true } : {}),
       ...(options.applyBeforeMerge ? { applyBeforeMerge: true } : {}),
-      ...(given || componentWaves ? { applyOnMerge: true } : {}),
+      ...(wavesOnMerge ? { applyOnMerge: true } : {}),
       // #4979: the waves' op (the name productWavesSpec gives them) and count, so a wave-<n> stops a re-run after wave n.
-      ...(spec ? { waves: { op: words.op ?? spec.name, count: spec.waves.length } } : {}),
+      ...(spec && wavesOnMerge ? { waves: { op: words.op ?? spec.name, count: spec.waves.length } } : {}),
       ...(bmJobs ? { wavesBeforeMerge: bmJobs } : {}),
       // #4979: the product plan's re-plan takes no flags, so the comment job answers a plan comment that carries them.
       ...(productPlan?.replan ? { noPlanFlags: true } : {}),
@@ -740,9 +754,21 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
     ...(wavesBeforeMerge?.workflowFile ? { workflowFile: wavesBeforeMerge.workflowFile } : {}),
     ...(wavesBeforeMerge?.dispatchInputs ? { dispatchInputs: { ...wavesBeforeMerge.dispatchInputs } } : {}),
     ...(options.applyStatus ? { applyStatus: { context: productStatusContext(words, "apply", member) } } : {}),
-    ...(planStale ? { staleNotes: planStale } : {}),
+    ...(planStale && wavesOnMerge ? { staleNotes: planStale } : {}),
   };
-  return { ...out, waves: { spec: named, specFile, jobs: namedWaveJobs, ...(beforeMerge ? { beforeMerge } : {}), pipeline } };
+  // #5677: under release mode the merge records, and the waves come back for the workflow a release starts.
+  return { ...out, ...(wavesOnMerge ? {} : { record: record! }), waves: { spec: named, specFile, jobs: namedWaveJobs, ...(beforeMerge ? { beforeMerge } : {}), pipeline } };
+}
+
+/** Refuse an `applyMode` (#5677) the pipeline's jobs cannot keep. */
+function assertApplyMode(options: ProductPipelineOptions, hasWaves: boolean): void {
+  const mode = options.applyMode;
+  if (mode === undefined) return;
+  if (mode === "on-merge" && !hasWaves) throw new Error('applyMode "on-merge" runs the waves on a merge, and there are none: give waves (or componentWaves)');
+  if (mode === "before-merge" && !options.applyBeforeMerge && !options.wavesBeforeMerge) throw new Error('applyMode "before-merge" applies an open pull request, and no job does: give applyBeforeMerge or wavesBeforeMerge');
+  if (mode !== "release") return;
+  if (options.applyBeforeMerge || options.wavesBeforeMerge) throw new Error(`applyMode "release" applies from a release, so it takes no ${options.applyBeforeMerge ? "applyBeforeMerge" : "wavesBeforeMerge"}`);
+  if (options.applyStatus) throw new Error('applyStatus says on the merged commit how its waves went, and under applyMode "release" a merge runs none; drop applyStatus');
 }
 
 /**

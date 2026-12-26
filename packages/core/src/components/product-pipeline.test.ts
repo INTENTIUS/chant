@@ -74,6 +74,29 @@ describe("the product pipeline (#4550)", () => {
     expect(productPipelineJobs("github", "production", { words: { ...only(PLYWOOD, "plan", "apply"), applyMode: "before-merge" }, waves }).words.applyMode).toBe("on-merge");
   });
 
+  test("applyMode is an input: release keeps the waves off the merge (#5677)", () => {
+    const release = productPipelineJobs("github", "production", { words: only(PLYWOOD, "plan"), waves, applyMode: "release" });
+    expect(release.words.applyMode).toBe("release");
+    // The merge records, and the waves come back for the workflow a release starts.
+    expect(release.record!.jobName).toBe("record");
+    expect(release.waves!.specFile).toBe(".chant/op-waves/pulumi-up.spec.json");
+    expect(release.comments).toEqual({ plan: "/plywood preview" });
+    expect(() => productPipelineJobs("github", "production", { words: only(PLYWOOD, "plan", "apply"), waves, applyMode: "release" })).toThrow(/needs a apply job/);
+    // The comment job is told no apply on merge, so an apply comment on a merged pull request re-runs nothing.
+    const answered = productPipelineJobs("github", "production", { words: only(PLYWOOD, "plan", "apply"), waves, applyMode: "release", commentJob: true });
+    expect(answered.comment!.jobs).toEqual({});
+    expect(productPipelineJobs("gitlab", "production", { words: only(PLYWOOD, "plan"), waves, applyMode: "release", noteCommands: true }).noteCommands!.command).not.toContain("--apply-on-merge");
+  });
+
+  test.each([
+    [{ applyMode: "on-merge" as const }, /there are none: give waves/],
+    [{ applyMode: "before-merge" as const, waves }, /no job does: give applyBeforeMerge or wavesBeforeMerge/],
+    [{ applyMode: "release" as const, waves, applyBeforeMerge: true }, /takes no applyBeforeMerge/],
+    [{ applyMode: "release" as const, waves, applyStatus: true }, /drop applyStatus/],
+  ])("an apply mode the pipeline has no job for is refused: %j", (extra, error) => {
+    expect(() => productPipelineJobs("github", "production", { words: only(PLYWOOD, "plan"), ...extra })).toThrow(error);
+  });
+
   test("a command with no job is refused", () => {
     expect(() => productPipelineJobs("github", "production", { words: TERRAGUCCI })).toThrow(/needs a apply job/);
   });
