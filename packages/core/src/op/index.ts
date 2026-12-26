@@ -225,10 +225,10 @@ export type { GatePoint, GatePointFacts } from "./gate-point";
 export { evaluatePointGate, workspaceGatePointAsker } from "./gate-point-run";
 export type { GatePointAsker, GatePointQuestion, GatePointRequest, PointGateCheck, PointGateInput } from "./gate-point-run";
 export { createLocalOpRuntime } from "./runtimes/local";
-export { runStateOf } from "./runtime";
+export { runStateOf, MACHINE_LOST } from "./runtime";
 export type {
   OpRuntimeProvider, OpRunHandle, OpRunStartOptions, OpGateResolveOptions, OpRunState, OpRunStatus,
-  OpRunRecord, OpRunRecordInput, OpRunPhaseRecord, OpRunStepRecord,
+  OpRunRecord, OpRunRecordInput, OpRunPhaseRecord, OpRunStepRecord, OpRunFailureReason,
 } from "./runtime";
 export { buildOpIR, serializeOpIR, opConfigFromIR, OP_IR_FORMAT_VERSION } from "./op-ir";
 export type {

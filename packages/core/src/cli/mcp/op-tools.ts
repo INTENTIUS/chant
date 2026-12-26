@@ -168,6 +168,7 @@ export function createOpRunTool(): ToolRegistration {
         endedAt: status.endedAt ?? null,
         ...(status.records ? { records: status.records } : {}),
         ...(status.gate ? { gate: status.gate } : {}),
+        ...(status.failure ? { failure: status.failure } : {}),
       };
     },
   };
@@ -206,6 +207,7 @@ export function createOpStatusTool(): ToolRegistration {
         endedAt: status.endedAt ?? null,
         ...(status.records ? { records: status.records } : {}),
         gate: status.gate ?? null,
+        ...(status.failure ? { failure: status.failure } : {}),
       };
     },
   };

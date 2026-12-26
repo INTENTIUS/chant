@@ -1,0 +1,514 @@
+/**
+ * An op runtime that starts a machine for each run (#5716).
+ *
+ * {@link createMachinePerRunRuntime} is the whole {@link OpRuntimeProvider};
+ * a lexicon supplies a {@link RunMachineHost}, which starts, watches, stops and
+ * removes machines and knows nothing about ops, git or ledgers.
+ *
+ * A run is one script (`machineEntrypointScript`), which clones the
+ * repository, runs the op and pushes the run record to `chant/lifecycle`. The
+ * record is the answer: the client reads it off the machine's output when the
+ * host can stream that, and off the repository when it cannot, so a client
+ * that dies loses nothing. `status`, `log` and `list` read the repository's
+ * ledger, plus the host's list of machines for a run still going.
+ *
+ * The host's own metadata is the only state: a machine carries the op, the
+ * run id and the start time it was made for.
+ */
+
+import { createHash, randomUUID } from "node:crypto";
+import { loadChantConfig, type ChantConfig } from "../../config";
+import { buildRunRecord } from "../../lifecycle/run-ledger";
+import type { StepRecord } from "../local-executor";
+import {
+  MACHINE_LOST,
+  type OpRunFailureReason,
+  type OpRunHandle,
+  type OpRunRecord,
+  type OpRunStartOptions,
+  type OpRunStatus,
+  type OpRuntimeProvider,
+} from "../runtime";
+import type { OpConfig } from "../types";
+import { lineSplitter, parseRunLine, statusFromRecord } from "./records";
+import { repositoryRunLedger, type HostedRunLedger } from "./repository-ledger";
+import { GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV, httpsRemote, machineEntrypointScript, machineScriptNames, SETUP_FAILED_EXIT, STOPPED_EXIT } from "./scripts";
+
+/** Which run a machine was made for. The host stores it on the machine and gives it back from `list`. */
+export interface RunIdentity {
+  /** The repository, so several can share one app or namespace. */
+  repo: string;
+  op: string;
+  runId: string;
+  /** ISO-8601. */
+  startedAt: string;
+}
+
+/** What {@link runMetadata} writes, by field. Each key is also a valid Kubernetes annotation key. */
+export const RUN_METADATA_KEYS = {
+  repo: "chant/run-repo",
+  op: "chant/run-op",
+  runId: "chant/run-id",
+  startedAt: "chant/run-started",
+} as const satisfies Record<keyof RunIdentity, string>;
+
+/** A run's identity as string metadata: Fly machine metadata, Kubernetes annotations. The values are not all valid label values. */
+export function runMetadata(run: RunIdentity): Record<string, string> {
+  return Object.fromEntries((Object.keys(RUN_METADATA_KEYS) as (keyof RunIdentity)[]).map((f) => [RUN_METADATA_KEYS[f], run[f]]));
+}
+
+/** The identity {@link runMetadata} wrote, or `undefined` for a machine that is not a chant run. */
+export function runIdentityOf(metadata: Record<string, string | undefined> | undefined): RunIdentity | undefined {
+  const [repo, op, runId, startedAt] = [RUN_METADATA_KEYS.repo, RUN_METADATA_KEYS.op, RUN_METADATA_KEYS.runId, RUN_METADATA_KEYS.startedAt].map((k) => metadata?.[k]);
+  return repo && op && runId && startedAt ? { repo, op, runId, startedAt } : undefined;
+}
+
+/**
+ * How a machine ended.
+ *
+ * - `exited`: the entrypoint ran to its end. `reason` is the host's word for a
+ *   kill it knows about, such as `OOMKilled`.
+ * - `stopped`: it was stopped on request and the host has no exit code.
+ * - `lost`: it went away without the entrypoint ending: destroyed, evicted,
+ *   its host failed, or the host no longer knows it.
+ */
+export type RunMachineExit =
+  | { kind: "exited"; exitCode: number; reason?: string }
+  | { kind: "stopped" }
+  | { kind: "lost"; reason: string };
+
+/** A machine the host has, made for a run. */
+export interface RunMachine {
+  /** The host's id for it, as a person would look it up. */
+  id: string;
+  run: RunIdentity;
+  /** Set once the machine has ended and the host still has it. Absent while it is starting or running. */
+  exit?: RunMachineExit;
+}
+
+/** What to start. */
+export interface RunMachineSpec {
+  run: RunIdentity;
+  /**
+   * The same for every run of one op of one repository: lowercase letters,
+   * digits and `-`, at most 56 characters. Use it as the machine's name where
+   * the platform keeps names unique, so that of two runs started at once the
+   * platform refuses the second.
+   */
+  name: string;
+  /** What the machine runs: `["bash", "-c", <script>]`. */
+  command: string[];
+  /** Environment that may be stored in the open. */
+  env: Record<string, string>;
+  /** Environment that holds credentials. */
+  secretEnv: Record<string, string>;
+}
+
+/** Thrown by {@link RunMachineHost.start} when the platform already has a machine of that name. */
+export class RunMachineExistsError extends Error {
+  constructor(name: string) {
+    super(`a machine named "${name}" already exists`);
+    this.name = "RunMachineExistsError";
+  }
+}
+
+/** The platform machines run on. */
+export interface RunMachineHost {
+  /**
+   * Start a machine that runs `spec.command` once and is never restarted,
+   * with `spec.run` stored where {@link list} finds it.
+   */
+  start(spec: RunMachineSpec): Promise<RunMachine>;
+  /** Every machine made for a run, live or ended, of any op and repository. */
+  list(): Promise<RunMachine[]>;
+  /**
+   * Resolve when the machine has ended. Retries its own failed requests;
+   * a rejection means the client can no longer watch, not that the run ended.
+   */
+  wait(machine: RunMachine): Promise<RunMachineExit>;
+  /**
+   * Hand over what the machine prints as it prints it, stdout and stderr in
+   * any mix, from its first line, and resolve when there is no more or
+   * `signal` aborts. Omit it when the platform cannot: the run is then read
+   * from the repository when it ends.
+   */
+  output?(machine: RunMachine, sink: { write(chunk: string): void; signal: AbortSignal }): Promise<void>;
+  /**
+   * Ask the machine to stop: SIGTERM or SIGINT, and a kill only after at
+   * least `MACHINE_STOP_GRACE_S`. Resolves once asked. No error for one that has ended.
+   */
+  stop(machine: RunMachine): Promise<void>;
+  /** Delete the machine. No error for one that is gone. */
+  remove(machine: RunMachine): Promise<void>;
+}
+
+/** What a profile resolves to. */
+export interface MachinePerRunTarget {
+  host: RunMachineHost;
+  /** The repository the machine clones. Default: `origin`'s URL, an ssh URL rewritten to https. It must be the repository `origin` names, since that is where the ledger is read. */
+  repo?: string;
+  /** The environment variable holding a token for the repository. Default `CHANT_GIT_TOKEN`, which may be unset; a named one must be set. */
+  gitToken?: { env: string };
+  /** Bash run before the clone; what it exports, the op sees. */
+  preamble?: string;
+  /** Where the clone goes on the machine: an absolute path, or one under the user's home. */
+  dir?: string;
+  /** A file on the machine that also gets everything the entrypoint prints. */
+  outputFile?: string;
+  env?: Record<string, string>;
+  secretEnv?: Record<string, string>;
+}
+
+export interface MachinePerRunRuntimeOptions {
+  /** The runtime's name, as `--on` spells it. */
+  name: string;
+  /**
+   * The host and settings for a profile, or for the default one when `profile`
+   * is `undefined`. Called on first use and once per profile. Throws for a
+   * name that is not declared and for a missing credential.
+   */
+  resolve(request: { profile: string | undefined; config: ChantConfig; env: NodeJS.ProcessEnv }): MachinePerRunTarget | Promise<MachinePerRunTarget>;
+  /** The project directory. Default `process.cwd()`. */
+  cwd?: string;
+  /** The project's chant config, when the caller already has it. */
+  config?: ChantConfig;
+  /** Read the local checkout. Injectable so a test needs no repository. */
+  git?: (args: string[]) => Promise<string>;
+  /** Where run records are read. Default: `chant/lifecycle` on the checkout's remote. */
+  ledger?: HostedRunLedger;
+  /** Where the machine's stderr and the runtime's own notes go. Default `process.stderr`. */
+  stderr?: (chunk: string) => void;
+  env?: NodeJS.ProcessEnv;
+  now?: () => Date;
+  /** How long the output may go on after the machine ended. Default {@link OUTPUT_DRAIN_MS}. */
+  outputDrainMs?: number;
+}
+
+/** How long a machine's output is read after the machine ended. */
+export const OUTPUT_DRAIN_MS = 10_000;
+
+/** {@link RunMachineSpec.name} for an op of a repository. */
+export function runMachineName(repo: string, op: string): string {
+  const slug = op.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
+  const digest = createHash("sha256").update(`${repo}\0${op}`).digest("hex").slice(0, 8);
+  return ["chant", slug, digest].filter(Boolean).join("-");
+}
+
+interface Resolved extends MachinePerRunTarget {
+  repo: string;
+  token?: string;
+}
+
+/** An http(s) URL without its user and password, which a CI checkout's `origin` often has: the URL goes into the script and the metadata. */
+function withoutCredentials(repo: string): { repo: string; password?: string } {
+  const m = /^(https?:\/\/)(?:[^/@:]*(?::([^/@]*))?@)(.+)$/.exec(repo);
+  return m ? { repo: m[1] + m[3], ...(m[2] ? { password: decodeURIComponent(m[2]) } : {}) } : { repo };
+}
+
+const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** The steps of `record` not among `seen`, for a reader whose stream missed them. */
+function unseenSteps(record: OpRunRecord, seen: readonly StepRecord[]): StepRecord[] {
+  const counts = new Map<string, number>();
+  const key = (phase: string, fn: string) => `${phase}\0${fn}`;
+  for (const s of seen) counts.set(key(s.phase, s.fn), (counts.get(key(s.phase, s.fn)) ?? 0) + 1);
+  const out: StepRecord[] = [];
+  for (const phase of record.phases) {
+    for (const step of phase.steps) {
+      const left = counts.get(key(phase.name, step.fn)) ?? 0;
+      if (left > 0) counts.set(key(phase.name, step.fn), left - 1);
+      else out.push({ phase: phase.name, ...step } as StepRecord);
+    }
+  }
+  return out;
+}
+
+/** The status of a run that ended and left no record. */
+function statusWithoutRecord(run: RunIdentity, exit: RunMachineExit, machine: string, endedAt: string | undefined, tail = ""): OpRunStatus {
+  const base = { op: run.op, runId: run.runId, startedAt: run.startedAt, ...(endedAt ? { endedAt } : {}) };
+  if (exit.kind === "stopped" || (exit.kind === "exited" && exit.exitCode === STOPPED_EXIT)) return { ...base, state: "cancelled" };
+  const failed = (failure: OpRunFailureReason): OpRunStatus => ({ ...base, state: "failed", error: `${failure.reason}${tail ? `:\n${tail}` : ""}`, failure });
+  if (exit.kind === "lost") return failed(lostFailure(machine, exit.reason));
+  const why = exit.reason ? ` (${exit.reason})` : "";
+  if (exit.exitCode === SETUP_FAILED_EXIT) {
+    return failed({ code: "setup-failed", reason: `machine ${machine} could not be prepared, so the op did not start${why}`, exitCode: exit.exitCode });
+  }
+  return failed({ code: "command-failed", reason: `chant exited ${exit.exitCode} on machine ${machine} without a run record${why}`, exitCode: exit.exitCode });
+}
+
+function lostFailure(machine: string, reason: string): OpRunFailureReason {
+  return { code: MACHINE_LOST, reason: `machine ${machine} was lost before the run ended: ${reason.replace(/\s+/g, " ").trim()}` };
+}
+
+/**
+ * The runtime of a host that starts a machine for each run.
+ *
+ * Construction is pure, so a plugin can hold the result: the config, the
+ * profile and the host are resolved on the first call.
+ */
+export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): OpRuntimeProvider {
+  const { name } = opts;
+  const cwd = opts.cwd ?? process.cwd();
+  const env = opts.env ?? process.env;
+  const now = opts.now ?? (() => new Date());
+  const writeStderr = opts.stderr ?? ((chunk: string) => void process.stderr.write(chunk));
+  const note = (line: string) => writeStderr(`${name}: ${line}\n`);
+  const ledger = opts.ledger ?? repositoryRunLedger({ cwd, warn: note });
+
+  const git = opts.git ?? (async (args: string[]) => {
+    const { execFile } = await import("node:child_process");
+    return new Promise<string>((done, reject) => {
+      execFile("git", args, { cwd }, (err, stdout, stderr) => {
+        if (err) reject(new Error(`git ${args.join(" ")}: ${stderr.trim() || err.message}`));
+        else done(stdout.trim());
+      });
+    });
+  });
+
+  let activeProfile: string | undefined;
+  let resolved: Promise<Resolved> | undefined;
+
+  const resolve = (): Promise<Resolved> => {
+    resolved ??= (async () => {
+      const config = opts.config ?? (await loadChantConfig(cwd).then((c) => c.config, () => ({}) as ChantConfig));
+      const target = await opts.resolve({ profile: activeProfile, config, env });
+      const { repo, password } = withoutCredentials(target.repo ?? httpsRemote(await git(["remote", "get-url", "origin"]).catch(() => {
+        throw new Error(`${name} runtime: this checkout has no \`origin\` remote for the machine to clone. Add one.`);
+      })));
+      const tokenVar = target.gitToken?.env ?? GIT_TOKEN_ENV;
+      const token = env[tokenVar] || (target.gitToken ? undefined : password);
+      if (target.gitToken && !token) throw new Error(`${name} runtime: the profile's git token variable ${tokenVar} is not set.`);
+      return { ...target, repo, ...(token ? { token } : {}) };
+    })();
+    // A failed resolution is not remembered: the caller may fix it and ask again.
+    resolved.catch(() => { resolved = undefined; });
+    return resolved;
+  };
+
+  const selectProfile = (profile: string | undefined): void => {
+    if (profile === undefined || profile === activeProfile) return;
+    activeProfile = profile;
+    resolved = undefined;
+  };
+
+  /** This repository's machines, newest run first. */
+  const machinesOf = async (r: Resolved): Promise<RunMachine[]> =>
+    (await r.host.list()).filter((m) => m.run.repo === r.repo).sort((a, b) => b.run.startedAt.localeCompare(a.run.startedAt));
+
+  const busyError = (m: RunMachine | undefined, op: string): Error =>
+    new Error(
+      `${name} runtime: ${m ? `machine ${m.id}` : "another machine"} is running op "${op}"${m ? ` (run ${m.run.runId})` : ""}. ` +
+        `One run of an op at a time: wait for it, or \`chant run cancel ${op} --on ${name} --force\`.`,
+    );
+
+  const remove = async (r: Resolved, machine: RunMachine): Promise<void> => {
+    await r.host.remove(machine).catch((err) => note(`removing machine ${machine.id} failed (${message(err)}); remove it by hand`));
+  };
+
+  /** The run's record from the ledger. A ledger that cannot be read is said and counts as no record. */
+  const recordOf = async (run: RunIdentity): Promise<OpRunRecord | undefined> => {
+    try {
+      return (await ledger.read([run.op])).find((rec) => rec.id === run.runId);
+    } catch (err) {
+      note(`reading the run ledger failed: ${message(err)}`);
+      return undefined;
+    }
+  };
+
+  const append = async (record: OpRunRecord): Promise<void> => {
+    await ledger.append(record).catch((err) => note(`recording run ${record.id} failed: ${message(err)}`));
+  };
+
+  /** Record a run that cannot record itself any more. */
+  const recordLost = async (op: OpConfig, machine: RunMachine, reason: string, steps: readonly StepRecord[], commit?: string): Promise<OpRunRecord> => {
+    const { run } = machine;
+    const record: OpRunRecord = {
+      version: 1,
+      ...buildRunRecord(op, steps, { started: run.startedAt, ended: now().toISOString(), status: "fail", ...(commit ? { gitSha: commit } : {}) }),
+      id: run.runId,
+      failure: lostFailure(machine.id, reason),
+    };
+    await append(record);
+    return record;
+  };
+
+  /** The machine's state as the ledger does not have it, or `undefined` when the ledger does. */
+  const unrecorded = (machine: RunMachine | undefined, records: readonly OpRunRecord[]): OpRunStatus | undefined => {
+    if (!machine) return undefined;
+    const { run, exit } = machine;
+    if (records.some((rec) => rec.id === run.runId)) return undefined;
+    if (!exit) return { op: run.op, runId: run.runId, state: "running", startedAt: run.startedAt };
+    // An older machine still lying around says nothing about the latest run.
+    if (records.some((rec) => rec.started > run.startedAt)) return undefined;
+    return statusWithoutRecord(run, exit, machine.id, undefined);
+  };
+
+  /** The latest state of each of `ops`: the machines the host lists over the ledger. */
+  const states = async (ops: readonly string[]): Promise<Map<string, OpRunStatus | undefined>> => {
+    const r = await resolve();
+    // The machines first: a run that ends in between is then in the ledger read after them.
+    const machines = await machinesOf(r).catch((err) => {
+      note(`listing machines failed (${message(err)}); a run in progress is not shown`);
+      return [] as RunMachine[];
+    });
+    const records = await ledger.read(ops);
+    return new Map(ops.map((op) => {
+      const mine = records.filter((rec) => rec.op === op);
+      const theirs = machines.filter((m) => m.run.op === op);
+      const machine = theirs.find((m) => !m.exit && !mine.some((rec) => rec.id === m.run.runId)) ?? theirs[0];
+      return [op, unrecorded(machine, mine) ?? (mine[0] ? statusFromRecord(mine[0]) : undefined)];
+    }));
+  };
+
+  return {
+    name,
+    carriesWork: true,
+
+    async start(op: OpConfig, startOpts: OpRunStartOptions): Promise<OpRunHandle> {
+      selectProfile(startOpts.profile);
+      const r = await resolve();
+
+      const commit = await git(["rev-parse", "HEAD"]);
+      if ((await git(["rev-parse", "--show-prefix"]).catch(() => "")) !== "") {
+        throw new Error(`${name} runtime: a machine runs the project at the root of its clone. Run this from the root of the repository.`);
+      }
+      if ((await git(["status", "--porcelain", "--untracked-files=no"]).catch(() => "")) !== "") {
+        note(`this checkout has uncommitted changes; the machine runs commit ${commit.slice(0, 12)} without them`);
+      }
+
+      const existing = (await machinesOf(r)).filter((m) => m.run.op === op.name);
+      const busy = existing.find((m) => !m.exit);
+      if (busy) throw busyError(busy, op.name);
+      // Runs whose client went away before it could clean up.
+      for (const left of existing) {
+        if (left.exit?.kind === "lost" && !(await recordOf(left.run))) {
+          note(`run ${left.run.runId} of "${op.name}" was lost with machine ${left.id}: ${left.exit.reason}`);
+          await recordLost(op, left, left.exit.reason, []);
+        }
+        await remove(r, left);
+      }
+
+      const run: RunIdentity = { repo: r.repo, op: op.name, runId: startOpts.runId ?? randomUUID(), startedAt: now().toISOString() };
+      if (startOpts.signal?.aborted) {
+        const cancelled: OpRunStatus = { op: op.name, runId: run.runId, state: "cancelled", startedAt: run.startedAt, endedAt: run.startedAt };
+        return { op: op.name, runId: run.runId, result: async () => cancelled };
+      }
+
+      const script = machineEntrypointScript({
+        op: op.name,
+        repo: r.repo,
+        commit,
+        names: machineScriptNames(name, r.dir),
+        env: startOpts.env,
+        params: startOpts.params,
+        work: startOpts.work,
+        preamble: r.preamble,
+        outputFile: r.outputFile,
+      });
+      let machine: RunMachine;
+      try {
+        machine = await r.host.start({
+          run,
+          name: runMachineName(r.repo, op.name),
+          command: ["bash", "-c", script],
+          env: { ...r.env, [HOSTED_RUN_ID_ENV]: run.runId },
+          secretEnv: { ...r.secretEnv, ...(r.token ? { [GIT_TOKEN_ENV]: r.token } : {}) },
+        });
+      } catch (err) {
+        if (!(err instanceof RunMachineExistsError)) throw err;
+        const other = (await machinesOf(r).catch(() => [])).find((m) => m.run.op === op.name);
+        throw busyError(other, op.name);
+      }
+
+      const settle = async (): Promise<OpRunStatus> => {
+        const onAbort = () => {
+          void r.host.stop(machine).catch((err) => note(`stopping machine ${machine.id} failed: ${message(err)}`));
+        };
+        startOpts.signal?.addEventListener("abort", onAbort, { once: true });
+        if (startOpts.signal?.aborted) onAbort();
+
+        const steps: StepRecord[] = [];
+        let printed: OpRunRecord | undefined;
+        const tail: string[] = [];
+        const lines = lineSplitter((text) => {
+          const { step, record } = parseRunLine(text);
+          if (step) {
+            steps.push(step);
+            startOpts.progress?.(step);
+          } else if (record?.op === op.name) {
+            printed = record;
+          } else {
+            tail.push(text);
+            if (tail.length > 15) tail.shift();
+            writeStderr(`${text}\n`);
+          }
+        });
+        const reading = new AbortController();
+        const output = (r.host.output?.(machine, { write: (chunk) => lines.push(chunk), signal: reading.signal }) ?? Promise.resolve())
+          .catch((err) => note(`reading the output of machine ${machine.id} failed (${message(err)}); its run record has the result`));
+
+        let exit: RunMachineExit;
+        try {
+          exit = await r.host.wait(machine);
+        } catch (err) {
+          // The run may well be going on, so the machine stays.
+          reading.abort();
+          throw new Error(
+            `${name} runtime: lost touch with machine ${machine.id} (${message(err)}). Run ${run.runId} goes on without this client: ` +
+              `\`chant run status ${op.name} --on ${name}\` has its state.`,
+          );
+        } finally {
+          startOpts.signal?.removeEventListener("abort", onAbort);
+        }
+
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([output, new Promise((done) => { timer = setTimeout(done, opts.outputDrainMs ?? OUTPUT_DRAIN_MS); })]);
+        clearTimeout(timer);
+        reading.abort();
+        lines.flush();
+
+        const stored = await recordOf(run);
+        // The machine could not push it: this client can.
+        if (printed && !stored && printed.id === run.runId) await append(printed);
+        const record = printed ?? stored;
+        const cancelled = startOpts.signal?.aborted === true;
+        let status: OpRunStatus;
+        if (record) {
+          for (const step of unseenSteps(record, steps)) startOpts.progress?.(step);
+          status = statusFromRecord(record);
+        } else if (exit.kind === "lost" && !cancelled) {
+          status = statusFromRecord(await recordLost(op, machine, exit.reason, steps, commit));
+        } else {
+          status = statusWithoutRecord(run, cancelled ? { kind: "stopped" } : exit, machine.id, now().toISOString(), tail.join("\n"));
+        }
+        await remove(r, machine);
+        return status;
+      };
+
+      const result = settle();
+      // Whoever asks for the result gets the rejection; nobody asking is not a crash.
+      result.catch(() => {});
+      return { op: op.name, runId: run.runId, result: () => result };
+    },
+
+    async status(op) {
+      return (await states([op])).get(op);
+    },
+
+    async log(op, logOpts) {
+      const records = await ledger.read([op]);
+      return logOpts?.limit !== undefined ? records.slice(0, logOpts.limit) : records;
+    },
+
+    async list(ops) {
+      return ops.length === 0 ? new Map() : states(ops.map((o) => o.name));
+    },
+
+    async cancel(op) {
+      const r = await resolve();
+      const live = (await machinesOf(r)).find((m) => m.run.op === op && !m.exit);
+      if (!live) throw new Error(`${name} runtime: no machine is running op "${op}".`);
+      await r.host.stop(live);
+    },
+  };
+}
