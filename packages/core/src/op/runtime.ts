@@ -420,6 +420,28 @@ export interface OpRunStartOptions {
    * ignores it.
    */
   signRecord?: (record: OpRunRecord) => NonNullable<OpRunRecord["statement"]>;
+  /** Run this in place of the op's own `chant run`. Only for a runtime that declares {@link OpRuntimeProvider.runsCommands}. */
+  command?: OpRunCommand;
+}
+
+/**
+ * A command line a runtime runs in place of `chant run <op>`, such as one
+ * job of an op wave. The command writes a run record for the op under the
+ * run's id and prints it as one JSON line, as `chant run --json` does.
+ */
+export interface OpRunCommand {
+  /**
+   * Which part of the op this is, such as `wave-1-share-2`: lowercase
+   * letters, digits, `-` and `_`. One run per unit at a time; two units of
+   * an op run beside each other, each under a machine name of its own.
+   */
+  unit: string;
+  /** One simple command, its words quoted for the shell: no pipe, list or redirection. It runs at the root of the clone with `node_modules/.bin` on the path, and gets a stop's SIGTERM. */
+  line: string;
+  /** Files written into the clone before the line runs, by path from its root. */
+  files?: Record<string, string>;
+  /** Called with the run's record when it left one, before `result()` resolves. */
+  record?: (record: OpRunRecord) => void;
 }
 
 /** What a caller hands {@link OpRuntimeProvider.resolveGate} besides the resolution. */
@@ -450,6 +472,12 @@ export interface OpRuntimeProvider {
    * non-local runtime is refused `--work` and `--holder` by name.
    */
   readonly carriesWork?: boolean;
+
+  /**
+   * Whether `start` takes `opts.command`, a command line run in place of the
+   * op's own. An op wave's apply runs only on a runtime that does.
+   */
+  readonly runsCommands?: boolean;
 
   /** Start a run. Rejects with an actionable Error when it cannot. */
   start(op: OpConfig, opts: OpRunStartOptions): Promise<OpRunHandle>;

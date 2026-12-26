@@ -32,7 +32,7 @@ import {
 import type { OpConfig } from "../types";
 import { lineSplitter, parseRunLine, statusFromRecord } from "./records";
 import { repositoryRunLedger, type HostedRunLedger } from "./repository-ledger";
-import { GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV, httpsRemote, machineEntrypointScript, machineScriptNames, SETUP_FAILED_EXIT, STOPPED_EXIT } from "./scripts";
+import { GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV, httpsRemote, machineEntrypointScript, MACHINE_SCRIPT_LIMIT, machineScriptNames, SETUP_FAILED_EXIT, STOPPED_EXIT } from "./scripts";
 
 /** Which run a machine was made for. The host stores it on the machine and gives it back from `list`. */
 export interface RunIdentity {
@@ -42,6 +42,8 @@ export interface RunIdentity {
   runId: string;
   /** ISO-8601. */
   startedAt: string;
+  /** Which part of the op the machine runs (`OpRunCommand.unit`), such as `wave-1-share-2`. Absent for a run of the whole op. */
+  unit?: string;
 }
 
 /** What {@link runMetadata} writes, by field. Each key is also a valid Kubernetes annotation key. */
@@ -50,17 +52,19 @@ export const RUN_METADATA_KEYS = {
   op: "chant/run-op",
   runId: "chant/run-id",
   startedAt: "chant/run-started",
+  unit: "chant/run-unit",
 } as const satisfies Record<keyof RunIdentity, string>;
 
 /** A run's identity as string metadata: Fly machine metadata, Kubernetes annotations. The values are not all valid label values. */
 export function runMetadata(run: RunIdentity): Record<string, string> {
-  return Object.fromEntries((Object.keys(RUN_METADATA_KEYS) as (keyof RunIdentity)[]).map((f) => [RUN_METADATA_KEYS[f], run[f]]));
+  return Object.fromEntries((Object.keys(RUN_METADATA_KEYS) as (keyof RunIdentity)[]).flatMap((f) => (run[f] === undefined ? [] : [[RUN_METADATA_KEYS[f], run[f]]])));
 }
 
 /** The identity {@link runMetadata} wrote, or `undefined` for a machine that is not a chant run. */
 export function runIdentityOf(metadata: Record<string, string | undefined> | undefined): RunIdentity | undefined {
   const [repo, op, runId, startedAt] = [RUN_METADATA_KEYS.repo, RUN_METADATA_KEYS.op, RUN_METADATA_KEYS.runId, RUN_METADATA_KEYS.startedAt].map((k) => metadata?.[k]);
-  return repo && op && runId && startedAt ? { repo, op, runId, startedAt } : undefined;
+  const unit = metadata?.[RUN_METADATA_KEYS.unit];
+  return repo && op && runId && startedAt ? { repo, op, runId, startedAt, ...(unit ? { unit } : {}) } : undefined;
 }
 
 /**
@@ -187,10 +191,10 @@ export interface MachinePerRunRuntimeOptions {
 /** How long a machine's output is read after the machine ended. */
 export const OUTPUT_DRAIN_MS = 10_000;
 
-/** {@link RunMachineSpec.name} for an op of a repository. */
-export function runMachineName(repo: string, op: string): string {
-  const slug = op.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
-  const digest = createHash("sha256").update(`${repo}\0${op}`).digest("hex").slice(0, 8);
+/** {@link RunMachineSpec.name} for an op of a repository, or for one `unit` of it. */
+export function runMachineName(repo: string, op: string, unit?: string): string {
+  const slug = (unit === undefined ? op : `${op}-${unit}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
+  const digest = createHash("sha256").update(unit === undefined ? `${repo}\0${op}` : `${repo}\0${op}\0${unit}`).digest("hex").slice(0, 8);
   return ["chant", slug, digest].filter(Boolean).join("-");
 }
 
@@ -363,8 +367,12 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
   return {
     name,
     carriesWork: true,
+    runsCommands: true,
 
     async start(op: OpConfig, startOpts: OpRunStartOptions): Promise<OpRunHandle> {
+      const { command } = startOpts;
+      if (command && !/^[a-z0-9][a-z0-9_-]*$/.test(command.unit)) throw new Error(`${name} runtime: ${JSON.stringify(command.unit)} is not a unit of lowercase letters, digits, "-" and "_".`);
+      if (command && /[\r\n]/.test(command.line)) throw new Error(`${name} runtime: a command is one line.`);
       selectProfile(startOpts.profile);
       const r = await resolve();
 
@@ -376,7 +384,8 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         note(`this checkout has uncommitted changes; the machine runs commit ${commit.slice(0, 12)} without them`);
       }
 
-      const existing = (await machinesOf(r)).filter((m) => m.run.op === op.name);
+      const mine = (m: RunMachine): boolean => m.run.op === op.name && m.run.unit === command?.unit;
+      const existing = (await machinesOf(r)).filter(mine);
       const busy = existing.find((m) => !m.exit);
       if (busy) throw busyError(busy, op.name);
       // Runs whose client went away before it could clean up.
@@ -388,7 +397,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         await remove(r, left);
       }
 
-      const run: RunIdentity = { repo: r.repo, op: op.name, runId: startOpts.runId ?? randomUUID(), startedAt: now().toISOString() };
+      const run: RunIdentity = { repo: r.repo, op: op.name, runId: startOpts.runId ?? randomUUID(), startedAt: now().toISOString(), ...(command ? { unit: command.unit } : {}) };
       if (startOpts.signal?.aborted) {
         const cancelled: OpRunStatus = { op: op.name, runId: run.runId, state: "cancelled", startedAt: run.startedAt, endedAt: run.startedAt };
         return { op: op.name, runId: run.runId, result: async () => cancelled };
@@ -404,19 +413,23 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         work: startOpts.work,
         preamble: r.preamble,
         outputFile: r.outputFile,
+        ...(command ? { command: { line: command.line, ...(command.files ? { files: command.files } : {}) } } : {}),
       });
+      if (command && script.length > MACHINE_SCRIPT_LIMIT) {
+        throw new Error(`${name} runtime: the files handed to the machine make a script of ${script.length} characters, over the ${MACHINE_SCRIPT_LIMIT} a machine's command line holds.`);
+      }
       let machine: RunMachine;
       try {
         machine = await r.host.start({
           run,
-          name: runMachineName(r.repo, op.name),
+          name: runMachineName(r.repo, op.name, command?.unit),
           command: ["bash", "-c", script],
           env: { ...r.env, [HOSTED_RUN_ID_ENV]: run.runId },
           secretEnv: { ...r.secretEnv, ...(r.token ? { [GIT_TOKEN_ENV]: r.token } : {}) },
         });
       } catch (err) {
         if (!(err instanceof RunMachineExistsError)) throw err;
-        const other = (await machinesOf(r).catch(() => [])).find((m) => m.run.op === op.name);
+        const other = (await machinesOf(r).catch(() => [])).find(mine);
         throw busyError(other, op.name);
       }
 
@@ -435,7 +448,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
           if (step) {
             steps.push(step);
             startOpts.progress?.(step);
-          } else if (record?.op === op.name) {
+          } else if (record?.op === op.name && (!command || record.id === run.runId)) {
             printed = record;
           } else {
             tail.push(text);
@@ -475,7 +488,11 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         let status: OpRunStatus;
         if (record) {
           for (const step of unseenSteps(record, steps)) startOpts.progress?.(step);
+          command?.record?.(record);
           status = statusFromRecord(record);
+        } else if (exit.kind === "lost" && !cancelled && command) {
+          // The caller of a command records it: it knows which part of the op was lost.
+          status = statusWithoutRecord(run, exit, machine.id, now().toISOString(), tail.join("\n"));
         } else if (exit.kind === "lost" && !cancelled) {
           status = statusFromRecord(await recordLost(op, machine, exit.reason, steps, commit));
         } else {

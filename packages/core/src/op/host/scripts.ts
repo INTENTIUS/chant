@@ -8,7 +8,8 @@
  * `sha256sum` for a project with a `package-lock.json`.
  */
 
-import type { OpRunStartOptions } from "../runtime";
+import { gzipSync } from "node:zlib";
+import type { OpRunCommand, OpRunStartOptions } from "../runtime";
 
 /** What one host calls things in the scripts it runs. */
 export interface HostScriptNames {
@@ -125,7 +126,7 @@ export function ledgerSyncFn(names: LedgerSyncNames): string {
  * git through a credential helper that reads `CHANT_GIT_TOKEN` from the
  * environment, so it is never written to the machine's disk.
  */
-export function prepareScript(names: HostScriptNames, repo: string, commit: string): string {
+export function prepareScript(names: HostScriptNames, repo: string, commit: string, opts: { chant?: boolean } = {}): string {
   const dir = dirWord(names.dir);
   return [
     "set -euo pipefail",
@@ -149,8 +150,27 @@ export function prepareScript(names: HostScriptNames, repo: string, commit: stri
     "elif [ -f package.json ] && [ ! -d node_modules ]; then",
     "  npm install --no-audit --no-fund --loglevel=error >&2",
     "fi",
-    `test -x node_modules/.bin/chant || { echo '${names.runtime}: the project does not install chant (add @intentius/chant to its dependencies)' >&2; exit 2; }`,
+    // A command line names its own binary, which may be the image's.
+    ...(opts.chant === false ? [] : [`test -x node_modules/.bin/chant || { echo '${names.runtime}: the project does not install chant (add @intentius/chant to its dependencies)' >&2; exit 2; }`]),
   ].join("\n");
+}
+
+/** The most characters an entrypoint that carries files holds: one argument of a Linux command line is at most 128 KiB. */
+export const MACHINE_SCRIPT_LIMIT = 96 * 1024;
+
+/**
+ * Write `files` into the clone, each gzipped and in base64. A path is
+ * relative, with no empty, `.` or `..` part and nothing under `.git`.
+ */
+export function writeFilesScript(files: Record<string, string>): string {
+  return Object.entries(files).map(([path, text]) => {
+    if (path.split("/").some((part) => !/^[A-Za-z0-9._-]+$/.test(part) || part === "." || part === ".." || part.toLowerCase() === ".git")) {
+      throw new Error(`${JSON.stringify(path)} is not a path inside the clone`);
+    }
+    const at = path.lastIndexOf("/");
+    const data = gzipSync(Buffer.from(text, "utf-8")).toString("base64");
+    return `${at > 0 ? `mkdir -p ${shellQuote(path.slice(0, at))} && ` : ""}node -e 'process.stdout.write(require("zlib").gunzipSync(Buffer.from(process.argv[1],"base64")))' ${data} > ${shellQuote(path)}`;
+  }).join("\n");
 }
 
 /** Fetch the repository's ledger branch into the clone's remote-tracking ref. */
@@ -251,6 +271,8 @@ export interface MachineEntrypointOptions extends RunCommandInput {
   /** The commit to run, a full SHA. */
   commit: string;
   names: HostScriptNames;
+  /** A command line run in place of `chant run <op>`, with the files it reads. */
+  command?: Pick<OpRunCommand, "line" | "files">;
   /**
    * Bash run first, in the entrypoint's own shell under `set -euo pipefail`:
    * what it exports, the op sees. A host fetches its identity token here. A
@@ -339,7 +361,8 @@ export function machineEntrypointScript(o: MachineEntrypointOptions): string {
     ...(o.preamble ? [o.preamble] : []),
     '[ -z "$stopped" ] || exit 1',
     "(",
-    prepareScript(o.names, o.repo, o.commit),
+    prepareScript(o.names, o.repo, o.commit, o.command ? { chant: false } : {}),
+    ...(o.command?.files ? [writeFilesScript(o.command.files)] : []),
     // The run's record goes on top of the repository's ledger rather than on a branch of its own.
     "if ! git rev-parse -q --verify refs/heads/chant/lifecycle >/dev/null && git rev-parse -q --verify refs/remotes/origin/chant/lifecycle >/dev/null; then",
     "  git update-ref refs/heads/chant/lifecycle refs/remotes/origin/chant/lifecycle",
@@ -350,7 +373,9 @@ export function machineEntrypointScript(o: MachineEntrypointOptions): string {
     `cd ${dir}`,
     "setup=",
     "set +e",
-    `( exec ${runCommand(o.op, o)} ) & child=$!`,
+    o.command
+      ? `( export PATH="$PWD/node_modules/.bin:$PATH"; exec ${o.command.line} ) & child=$!`
+      : `( exec ${runCommand(o.op, o)} ) & child=$!`,
     "await_child",
     ledgerSyncFn(o.names.ledger),
     "landed() {",
