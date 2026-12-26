@@ -31,7 +31,7 @@ import { GITLAB_AGENT_ASK_VAR, GITLAB_AGENT_PR_VAR } from "./ci-agent";
 import { GITLAB_COMMIT_ARG_VAR, GITLAB_COMMIT_PR_VAR, GITLAB_COMMIT_WORD_VAR } from "./ci-commit";
 import { parseProductComment, PRODUCT_ACTION_ENV, productStatusContext, type CiProductCommand, type CiProductWords, type ParsedProductComment } from "./ci-product-words";
 import { commandLine, commentTerms, forkReply, memberReply, notRunReply, rejectNotRecorded } from "./ci-comment-replies";
-import { GITLAB_ACTION_PR_VAR, GITLAB_APPLY_PR_VAR, GITLAB_LOCK_PR_VAR, GITLAB_PREVIEW_PR_VAR, GITLAB_UNLOCK_PR_VAR, PREVIEW_COMMENT_ENV } from "./components/pr-pipeline";
+import { GITLAB_ACTION_NOTE_VAR, GITLAB_ACTION_PR_VAR, GITLAB_APPLY_PR_VAR, GITLAB_LOCK_PR_VAR, GITLAB_PREVIEW_PR_VAR, GITLAB_UNLOCK_PR_VAR, PREVIEW_COMMENT_ENV } from "./components/pr-pipeline";
 import { azureDevOpsForge } from "./pr-forge-azure-devops";
 import { ForgeApiError, type ForgeFetch, type ForgeKind, type GitlabForgeOptions, type PrForge } from "./pr-forge";
 import type { ForgeReads, PullRequestDetail, PullRequestNote, RunJob, WorkflowRun } from "./pr-forge-reads";
@@ -504,6 +504,59 @@ export function gitlabRetry(pipelines: Pick<GitlabPipelines, "retryJob">): Apply
   };
 }
 
+/** How far apart a note's two times may be before it counts as edited: GitLab writes both when the note is made. */
+const NOTE_EDIT_MS = 1000;
+const EDITED_ACTION = "the note was edited after it was written, and GitLab does not say by whom, so it asks for no action; write a new one";
+
+/**
+ * Whether a GitLab note changed after it was written. A maintainer may edit
+ * another person's note, which keeps its author, so an edited note does not
+ * show that its author asked. A note without both times counts as edited.
+ */
+function noteEdited(note: PullRequestNote): boolean {
+  const [created, updated] = [Date.parse(note.created ?? ""), Date.parse(note.updated ?? "")];
+  return !(Math.abs(updated - created) <= NOTE_EDIT_MS);
+}
+
+/** The oldest note an action job takes: the poll's window twice, for a job that waited or was retried. */
+export const ACTION_NOTE_MAX_MINUTES = 2 * NOTE_COMMANDS_WINDOW_MINUTES;
+
+/** A GitLab username. */
+const GITLAB_LOGIN = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+
+/**
+ * Who asked for the action a GitLab action job runs (#5709). With
+ * `CHANT_ACTION_NOTE`, the author GitLab gives for that note of the merge
+ * request in `CHANT_ACTION_PR`, once the note is read again and still asks
+ * for the job's member and action. With neither, a person started the
+ * pipeline, and `GITLAB_USER_LOGIN` names them. Nothing in the note's text
+ * names a requester. Anything GitLab leaves open is refused.
+ */
+export async function actionRequester(o: { words: CiProductWords; env: Record<string, string | undefined>; reads: () => Pick<ForgeReads, "pullRequestNotes">; now?: Date }): Promise<{ login: string } | { refused: string }> {
+  const { env, words } = o;
+  const mr = env[GITLAB_ACTION_PR_VAR]?.trim() ?? "";
+  const id = env[GITLAB_ACTION_NOTE_VAR]?.trim() ?? "";
+  if (mr === "" && id === "") {
+    const login = env.GITLAB_USER_LOGIN?.trim() ?? "";
+    return GITLAB_LOGIN.test(login) ? { login } : { refused: "GITLAB_USER_LOGIN does not name who started the pipeline" };
+  }
+  if (!/^[1-9][0-9]*$/.test(mr) || !/^[1-9][0-9]*$/.test(id)) return { refused: `a pipeline started for a note names its merge request in ${GITLAB_ACTION_PR_VAR} and its id in ${GITLAB_ACTION_NOTE_VAR}, and this one does not name both` };
+  let note: PullRequestNote | undefined;
+  try {
+    note = (await o.reads().pullRequestNotes(Number(mr))).find((n) => n.id === Number(id));
+  } catch (e) {
+    return { refused: `could not read note ${id} of !${mr} from GitLab (${message(e)})` };
+  }
+  const at = `note ${id} of !${mr}`;
+  if (!note || note.system) return { refused: `GitLab has no ${at} that a person wrote` };
+  if (!note.author || !GITLAB_LOGIN.test(note.author)) return { refused: `GitLab names no author for ${at}` };
+  if (noteEdited(note)) return { refused: `${at}: ${EDITED_ACTION}` };
+  if (Date.parse(note.created!) < (o.now ?? new Date()).getTime() - ACTION_NOTE_MAX_MINUTES * 60_000) return { refused: `${at} is older than ${ACTION_NOTE_MAX_MINUTES / 60} hours; write a new one` };
+  const parsed = parseProductComment(words, note.body, env);
+  if (parsed?.kind !== "action" || parsed.member !== env[PRODUCT_ACTION_ENV.member] || parsed.address !== env[PRODUCT_ACTION_ENV.action]) return { refused: `${at} does not ask for the action this pipeline was started with` };
+  return { login: note.author };
+}
+
 /** The jobs chant's GitLab pipeline has, which {@link chantNoteRuns} starts. */
 export interface ChantNoteJobs {
   /** The comment preview (`--preview-comment`): a plan starts it with `CHANT_PREVIEW_PR`. Without it a plan starts a merge request pipeline. */
@@ -514,7 +567,7 @@ export interface ChantNoteJobs {
   applyOnMerge?: boolean;
   /** The lock and unlock jobs (`ci.locks: plan`), started with `CHANT_LOCK_PR` and `CHANT_UNLOCK_PR`. */
   locks?: boolean;
-  /** The action job (#5709, `--action-job`), started with `CHANT_ACTION_MEMBER`, `CHANT_ACTION` and `CHANT_ACTION_PR`. */
+  /** The action job (#5709, `--action-job`), started with `CHANT_ACTION_MEMBER`, `CHANT_ACTION`, `CHANT_ACTION_PR` and `CHANT_ACTION_NOTE`. */
   actions?: boolean;
   /** The agent's jobs, started with `CHANT_AGENT_PR` and `CHANT_AGENT_ASK`. */
   agent?: boolean;
@@ -628,7 +681,9 @@ export function chantNoteRuns(jobs: ChantNoteJobs, opts: ChantNoteRunsOptions = 
       }
       case "action":
         // #5709: the action runs from the default branch, whatever the merge request's state; its own gate holds it.
-        if (jobs.actions) return { kind: "pipeline", ref: base, variables: { [GITLAB_ACTION_PR_VAR]: iid, [PRODUCT_ACTION_ENV.member]: parsed.member, [PRODUCT_ACTION_ENV.action]: parsed.address }, doing: `run \`${parsed.address}\` on ${parsed.member}` };
+        // The note's id goes with it: the job reads the note's author from GitLab, who is the requester.
+        if (jobs.actions && noteEdited(note)) return { kind: "reply", text: EDITED_ACTION };
+        if (jobs.actions) return { kind: "pipeline", ref: base, variables: { [GITLAB_ACTION_PR_VAR]: iid, [GITLAB_ACTION_NOTE_VAR]: String(note.id), [PRODUCT_ACTION_ENV.member]: parsed.member, [PRODUCT_ACTION_ENV.action]: parsed.address }, doing: `run \`${parsed.address}\` on ${parsed.member}` };
         return { kind: "reply", text: `${line("action")} does not run from a merge request note on GitLab: run \`${words.bin ?? words.product} action ${parsed.member} ${parsed.address}\` from a checkout of the default branch` };
     }
   };

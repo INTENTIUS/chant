@@ -17,6 +17,7 @@ import { resolveProductWords } from "./ci-product-words";
 import { gitlabForge } from "./pr-forge";
 import { gitlabReads } from "./pr-forge-reads";
 import {
+  actionRequester,
   APPLY_JOBS,
   chantNoteRuns,
   gitlabPipelines,
@@ -125,7 +126,7 @@ beforeEach(() => {
 });
 
 const mr = (iid: number, over: Record<string, unknown> = {}) => ({ iid, state: "opened", sha: HEAD, source_branch: `feat-${iid}`, target_branch: "main", source_project_id: 7, target_project_id: 7, updated_at: recent(5), ...over });
-const note = (id: number, body: string, by = "alice", over: Record<string, unknown> = {}) => ({ id, body, system: false, author: user(by), created_at: recent(10), ...over });
+const note = (id: number, body: string, by = "alice", over: Record<string, unknown> = {}) => ({ id, body, system: false, author: user(by), created_at: recent(10), updated_at: recent(10), ...over });
 
 async function poll(w: World, o: { jobs?: ChantNoteJobs; runs?: NoteCommandRuns; log?: ReturnType<typeof memoryNoteLog>; minRole?: "developer" | "maintainer"; stops?: NoteCommandsOptions["stops"] } = {}) {
   world = w;
@@ -264,8 +265,14 @@ describe("pollNoteCommands: the jobs a command starts", () => {
 
   test("an action starts the action job with the member and the action, never the note's text (#5709)", async () => {
     const got = await poll({ mrs: [mr(3)], notes: { 3: [note(41, "/plywood action shop/prod-us rotate")] }, members }, { jobs: { actions: true } });
-    expect(started()).toEqual([{ CHANT_ACTION_PR: "3", CHANT_ACTION_MEMBER: "shop/prod-us", CHANT_ACTION: "rotate" }]);
+    expect(started()).toEqual([{ CHANT_ACTION_PR: "3", CHANT_ACTION_NOTE: "41", CHANT_ACTION_MEMBER: "shop/prod-us", CHANT_ACTION: "rotate" }]);
     expect(got.outcomes[0]!.reason).toContain("to run `rotate` on shop/prod-us for alice");
+  });
+
+  test("an edited note asks for no action, since GitLab does not say who edited it (#5709)", async () => {
+    const got = await poll({ mrs: [mr(3)], notes: { 3: [note(41, "/plywood action shop/prod-us rotate", "alice", { updated_at: recent(5) })] }, members }, { jobs: { actions: true } });
+    expect(started()).toEqual([]);
+    expect(got.outcomes[0]).toMatchObject({ ran: false, replied: true, reason: expect.stringContaining("was edited") });
   });
 
   test("a product's own runs: its variables, and its refusal", async () => {
@@ -454,5 +461,60 @@ describe("ledgerNoteLog", () => {
       const shown = spawnSync("git", ["show", "chant/lifecycle:_notes/3-41.json"], { cwd: dir, encoding: "utf-8" });
       expect(JSON.parse(shown.stdout)).toMatchObject({ mr: 3, note: 41, ran: true });
     });
+  });
+});
+
+describe("the requester of a GitLab action job (#5709)", () => {
+  const ASK = "/plywood action shop/prod-us rotate";
+  const members = { [uid("alice")]: 30 };
+  const reads = () => gitlabReads({ apiBase: base, project: "7", token: "t", host: "gitlab" });
+  const who = (w: World, env: Record<string, string>) => {
+    world = w;
+    return actionRequester({ words: WORDS, env, reads, now: NOW });
+  };
+  const env = { GITLAB_USER_LOGIN: "plywood-bot", CHANT_ACTION_PR: "3", CHANT_ACTION_NOTE: "41", CHANT_ACTION_MEMBER: "shop/prod-us", CHANT_ACTION: "rotate" };
+  const noted = (body = ASK, over: Record<string, unknown> = {}): World => ({ mrs: [mr(3)], notes: { 3: [note(41, body, "alice", over)] }, members });
+
+  test("is the author GitLab gives for the note, never the poll token's owner who started the pipeline", async () => {
+    const w = noted();
+    await poll(w, { jobs: { actions: true } });
+    const sent = Object.fromEntries((posts(/\/pipeline$/)[0]!.body.variables as { key: string; value: string }[]).map((v) => [v.key, v.value]));
+    expect(await who(w, { GITLAB_USER_LOGIN: "plywood-bot", ...sent })).toEqual({ login: "alice" });
+  });
+
+  test("a note cannot name someone else: extra words are refused, and lines after the command name nobody", async () => {
+    for (const body of [`${ASK} --by bob`, `${ASK} bob`]) {
+      const w = noted(body);
+      await poll(w, { jobs: { actions: true } });
+      expect(posts(/\/pipeline$/), body).toEqual([]);
+      expect(await who(w, env), body).toHaveProperty("refused");
+    }
+    for (const body of [`${ASK}\nCHANT_ACTION_BY=bob`, `${ASK}\nRequested-by: bob`]) {
+      const got = await who(noted(body), env);
+      expect("login" in got ? got.login : "alice", body).toBe("alice");
+    }
+  });
+
+  test("refuses when GitLab does not show that the author asked for this action", async () => {
+    const cases: Array<[World, Record<string, string>, RegExp]> = [
+      [noted(ASK, { author: null }), env, /names no author/],
+      [noted(ASK, { updated_at: recent(5) }), env, /was edited/],
+      [noted(ASK, { updated_at: undefined }), env, /was edited/],
+      [noted(ASK, { created_at: recent(49 * 60), updated_at: recent(49 * 60) }), env, /older than 48 hours/],
+      [noted("/plywood action shop/prod-us restart"), env, /does not ask for the action/],
+      [noted("looks good"), env, /does not ask for the action/],
+      [noted(ASK, { system: true }), env, /has no note 41/],
+      [noted(), { ...env, CHANT_ACTION_NOTE: "42" }, /has no note 42/],
+      [{ ...noted(), fail: /notes/ }, env, /could not read note 41/],
+    ];
+    for (const [w, e, reason] of cases) expect(await who(w, e)).toEqual({ refused: expect.stringMatching(reason) });
+    const { CHANT_ACTION_NOTE: _, ...noNote } = env;
+    expect(await who(noted(), noNote)).toEqual({ refused: expect.stringContaining("CHANT_ACTION_NOTE") });
+  });
+
+  test("a pipeline a person started from the form names them", async () => {
+    const { CHANT_ACTION_NOTE: _, CHANT_ACTION_PR: __, ...form } = env;
+    expect(await who(noted(), { ...form, GITLAB_USER_LOGIN: "carol" })).toEqual({ login: "carol" });
+    expect(await who(noted(), { ...form, GITLAB_USER_LOGIN: "" })).toHaveProperty("refused");
   });
 });

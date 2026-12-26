@@ -683,6 +683,8 @@ export function prCommentLockJobs(forge: ForgeKind, options: Pick<PrLoopPipeline
 export const PR_ACTION_JOB = "action";
 /** The merge request whose note asked for an action (#5709), beside {@link PRODUCT_ACTION_ENV}'s member and action. */
 export const GITLAB_ACTION_PR_VAR = "CHANT_ACTION_PR";
+/** The id of the note that asked for an action (#5709): the action job reads the note from GitLab again, and its author is the requester. */
+export const GITLAB_ACTION_NOTE_VAR = "CHANT_ACTION_NOTE";
 
 /** The action job's settings (#4654). */
 export interface PrActionJobOptions {
@@ -726,7 +728,12 @@ const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
  * {@link PRODUCT_ACTION_ENV}'s variables: by the note poll (`noteCommands`),
  * which read them from the note and checked its author's role, or by a
  * person from the pipeline form. Those variables are the inputs, so
- * `inputs` names nothing there.
+ * `inputs` names nothing there. The poll's token starts the pipeline, so
+ * `GITLAB_USER_LOGIN` names the token's owner. The job's first line asks
+ * GitLab who wrote the note ({@link GITLAB_ACTION_NOTE_VAR}, `chant
+ * components pr-notes --requester`) and puts that login in its place, so
+ * the note's author is the requester, whose own approval never counts. The
+ * job stops when GitLab does not name the author.
  *
  * Undefined without `actionJob`. Throws on Azure DevOps; for words that name
  * no `action` command or no `bin`, since
@@ -755,6 +762,8 @@ export function prActionJob(forge: ForgeKind, options: Pick<PrLoopPipelineOption
       command,
       // The runner's shell stops at a failed line, so the exit is taken in one.
       script: [
+        `CHANT_ACTION_BY="$(${withProductBin("chant components pr-notes --forge gitlab --requester", words.bin)})" || exit 1`,
+        `export GITLAB_USER_LOGIN="$CHANT_ACTION_BY"; unset GITHUB_ACTOR GITHUB_TRIGGERING_ACTOR`,
         `if [ -n "\${${GITLAB_ACTION_PR_VAR}:-}" ]; then export PR_NUMBER="$${GITLAB_ACTION_PR_VAR}"; fi`,
         `code=0; ${command} || code="$?"; if [ "$code" -eq ${CHANT_EXIT.waiting} ]; then echo "The action waits for an approval."; exit 0; fi; exit "$code"`,
       ].join("\n"),

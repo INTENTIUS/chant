@@ -6,6 +6,10 @@
  * what was asked with `productActionFromEnv`.
  */
 import { describe, expect, test } from "vitest";
+import { spawnSync } from "node:child_process";
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { withTestDir } from "@intentius/chant-test-utils";
 import { productPipelineJobs } from "./product-pipeline";
 import { prActionJob, prLoopJobStage, PR_ACTION_JOB } from "./pr-pipeline";
 import { assertProductWords, productActionFromEnv, PRODUCT_ACTION_ENV, PRODUCT_ACTION_EVENT_FLAG } from "../ci-product-words";
@@ -46,6 +50,30 @@ describe("the action command in the product pipeline (#4654)", () => {
     expect(() => prActionJob("github", { words: { ...PW, bin: undefined }, actionJob: true })).toThrow(/no bin/);
     expect(() => prActionJob("github", { words: PW, actionJob: { inputs: { member: "a b" } } })).toThrow(/plain name/);
     expect(() => prActionJob("github", { words: PW, actionJob: { inputs: { member: "action" } } })).toThrow(/two names/);
+  });
+});
+
+describe("the GitLab action job's requester (#5709)", () => {
+  const run = async (requester: string) => {
+    let out = "";
+    let status: number | null = null;
+    await withTestDir(async (dir) => {
+      const npx = join(dir, "npx");
+      writeFileSync(npx, `#!/bin/sh\ncase "$*" in *--requester*) ${requester} ;; *) echo "by=$GITLAB_USER_LOGIN github=$GITHUB_ACTOR" ;; esac\n`);
+      chmodSync(npx, 0o755);
+      const r = spawnSync("sh", ["-e", "-c", prActionJob("gitlab", { words: PW, actionJob: true })!.script], { encoding: "utf8", env: { PATH: `${dir}:/usr/bin:/bin`, GITLAB_USER_LOGIN: "plywood-bot", GITHUB_ACTOR: "mallory" } });
+      out = r.stdout;
+      status = r.status;
+    });
+    return { out, status };
+  };
+
+  test("the action verb sees the note's author as the forge's actor, not the token's owner", async () => {
+    expect(await run("echo alice")).toEqual({ out: "by=alice github=\n", status: 0 });
+  });
+
+  test("with no requester the action verb never runs", async () => {
+    expect(await run("exit 1")).toEqual({ out: "", status: 1 });
   });
 });
 

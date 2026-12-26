@@ -76,6 +76,8 @@ export interface PullRequestNote {
   /** GitLab's own note ("approved this merge request", "added 1 commit"). Always false on GitHub and Forgejo. */
   system: boolean;
   created?: string;
+  /** When the note was last changed. GitLab only: anyone who maintains the project may edit another person's note there, and the author stays. */
+  updated?: string;
 }
 
 /** A GitHub check run on a commit. */
@@ -839,7 +841,8 @@ export function gitlabReads(opts: GitlabForgeOptions): ForgeReads {
         const author = isObject(n.author) ? str(n.author.username) : undefined;
         const authorId = isObject(n.author) ? num(n.author.id) : undefined;
         const created = str(n.created_at);
-        out.push({ id, body: str(n.body) ?? "", ...(author ? { author } : {}), ...(authorId !== undefined ? { authorId } : {}), system: n.system === true, ...(created ? { created } : {}) });
+        const updated = str(n.updated_at);
+        out.push({ id, body: str(n.body) ?? "", ...(author ? { author } : {}), ...(authorId !== undefined ? { authorId } : {}), system: n.system === true, ...(created ? { created } : {}), ...(updated ? { updated } : {}) });
       }
       return out;
     },

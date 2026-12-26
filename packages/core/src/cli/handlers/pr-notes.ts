@@ -8,6 +8,10 @@
  * pipeline has, as `chant build --pr-loop --note-commands` wrote them. Each
  * answered note is recorded on `chant/lifecycle`.
  *
+ * `--requester` (#5709) is the action job's first line: it prints the login
+ * of whoever asked for the action, the note's author as GitLab gives it, and
+ * exits 1 when GitLab does not say.
+ *
  * `--forge azure-devops` (#5350): Azure Pipelines starts no run on a
  * comment either, so a scheduled run of the target branch reads the pull
  * requests' threads the same way, answers a command from an identity with
@@ -17,7 +21,7 @@
 
 import { resolve } from "node:path";
 import { activeProductWords } from "../../ci-product-words";
-import { AZURE_DEVOPS_ROLES, azureDevOpsPipelines, azureNoteRuns, chantNoteRuns, gitlabPipelines, ledgerNoteLog, pollNoteCommands } from "../../ci-note-commands";
+import { AZURE_DEVOPS_ROLES, azureDevOpsPipelines, actionRequester, azureNoteRuns, chantNoteRuns, gitlabPipelines, ledgerNoteLog, pollNoteCommands } from "../../ci-note-commands";
 import { COMMENT_JOBS_ENV, type CommentJobs } from "../../ci-comment-commands";
 import { beforeMergeDeps, commentJobsFromEnv } from "./pr-comment";
 import { forgeFromEnv, forgeTargetFromEnv, type PrForge } from "../../pr-forge";
@@ -33,9 +37,16 @@ const fail = (message: string): number => {
 
 export async function runComponentsPrNotes(ctx: CommandContext): Promise<number> {
   const { args } = ctx;
+  if (args.requester && args.forge !== "gitlab") return fail("pr-notes --requester names who asked for a GitLab action job's action: --forge gitlab");
   if (args.forge === "azure-devops") return runAzurePrNotes(ctx);
   if (args.forge !== "gitlab") return fail("pr-notes polls GitLab's merge request notes and Azure DevOps's pull request threads: --forge gitlab or --forge azure-devops (GitHub and Forgejo start a workflow on a comment)");
   const env = process.env;
+  if (args.requester) {
+    const who = await actionRequester({ words: activeProductWords(), env, reads: () => forgeReadsFor(forgeTargetFromEnv(env, { kind: "gitlab" })) });
+    if ("refused" in who) return fail(`nobody is named as the requester, so the action does not run: ${who.refused}`);
+    process.stdout.write(`${who.login}\n`);
+    return 0;
+  }
   const base = args.branch ?? env.CI_DEFAULT_BRANCH;
   if (!base) return fail("pr-notes needs the target branch: --branch <name>, or CI_DEFAULT_BRANCH in the environment");
   let forge: PrForge;

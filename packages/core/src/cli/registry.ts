@@ -522,6 +522,8 @@ export interface ParsedArgs {
   previewComment?: boolean;
   /** `chant build --pr-loop --action-job` (#4654): a job answers `/<product> <action word> <member> <action>` and a dispatch with the two inputs by running the product's action verb. */
   actionJob?: boolean;
+  /** `chant components pr-notes --requester` (#5709): print who asked for the action a GitLab action job runs. */
+  requester?: boolean;
   /** `chant build --pr-loop --pr-build` (#4088) — build and lint before pr-plan and pr-apply. */
   prBuild?: boolean;
   /** `chant build --pr-loop --pr-runner <stage>=<label>[,<label>...]` (#4625), repeatable: a stage's runner, plan, apply or default. */

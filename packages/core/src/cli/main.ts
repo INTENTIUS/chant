@@ -1418,7 +1418,9 @@ Component release ledger + status:
                             it (--forge gitlab [--branch <b>]
                             [--preview-comment] [--apply-before-merge]
                             [--apply-on-merge] [--locks] [--action-job]); each answered
-                            note is recorded on chant/lifecycle. Azure
+                            note is recorded on chant/lifecycle.
+                            --requester prints who asked for the action a
+                            GitLab action job runs, the note's author. Azure
                             DevOps (#5350): --forge azure-devops reads the
                             pull requests' threads, and a plan comment
                             from an identity with Contribute runs the
