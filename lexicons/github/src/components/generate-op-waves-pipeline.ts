@@ -155,6 +155,7 @@ import {
   opWavesSummaryEnv,
   opWaveChecksDir,
   opWaveGroupOf,
+  opWaveJobCloud,
   opWaveJobs,
   opWaveJobArtifactName,
   opWaveJobArtifactPaths,
@@ -381,8 +382,7 @@ export function buildGithubOpWavesDoc(
 
   // #4926: how each wave job signs its checks, and the evidence jobs a later wave's evidence.requires waits for.
   const evidenceOf = (job: (typeof jobs)[number]) => {
-    const wave = spec.waves[job.wave - 1]!;
-    const cloud = opWaveGroupOf(spec, job)?.cloud ?? wave.cloud;
+    const cloud = opWaveJobCloud(spec, job);
     const signs = options.evidence !== undefined && (job.kind === "wave" || job.kind === "decide");
     return names.evidence(job, opWaveEvidencePlan(spec, job, { signs, keylessCloud: signs && evidenceKeyless(options.evidence) && cloud !== undefined }));
   };
@@ -398,7 +398,7 @@ export function buildGithubOpWavesDoc(
     // #3914: a job group's job runs with the group's settings over the wave's.
     const group = opWaveGroupOf(spec, job);
     // #4332: the job's cloud identities, traded before the checkout.
-    const cloud = group?.cloud ?? wave.cloud;
+    const cloud = opWaveJobCloud(spec, job);
     const environment = group?.environment ?? wave.environment;
     const idTokens = group?.idTokens ?? wave.idTokens;
     // #4870: the deciding job's command signs the wave's checks; #4869: keyless, from the job's own OIDC token.
@@ -740,7 +740,7 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
     }
     // The plan and apply jobs: the change's code, with no write token.
     const group = opWaveGroupOf(spec, job);
-    const cloud = group?.cloud ?? wave.cloud;
+    const cloud = opWaveJobCloud(spec, job);
     // #4992: the applying job is the deployment, so the wave's environment (and its reviewers) is on it alone; the plan
     // job names the wave's `planEnvironment`, one with no reviewers, when the plan needs an environment's secrets or claim.
     const environment = job.phase === "plan" ? wave.planEnvironment : (group?.environment ?? wave.environment);

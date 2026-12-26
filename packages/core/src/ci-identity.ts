@@ -455,7 +455,8 @@ export function cloudIdentityGroups(decl: CloudIdentityDeclaration | undefined, 
  * `OpWave.cloud` and `OpWave.jobs` (./op/op-waves.ts) take them. With two
  * or more {@link cloudIdentityGroups}, the deciding job trades for every
  * plan identity of the targets and each group's job for its group's apply
- * identities alone. With one group, the wave's one job trades for that
+ * identities alone; the job of a group no rule covers gets `"none"`, so it
+ * does not take the deciding job's. With one group, the wave's one job trades for that
  * group's apply identities, and `jobs` is absent. Neither, when no rule
  * covers a target.
  */
@@ -464,14 +465,14 @@ export function cloudIdentityWave(
   env: string,
   member: string | undefined,
   targets: readonly string[],
-): { cloud?: CloudTradeSpec; jobs?: Array<{ name: string; runs: string[]; cloud?: CloudTradeSpec }> } {
+): { cloud?: CloudTradeSpec; jobs?: Array<{ name: string; runs: string[]; cloud: CloudTradeSpec | "none" }> } {
   const groups = cloudIdentityGroups(decl, env, member, targets);
   if (groups.length === 0) return {};
   if (groups.length === 1) return groups[0]!.identity ? { cloud: groups[0]!.identity.apply } : {};
   const plan = resolveCloudIdentity(decl, env, member)?.plan;
   return {
     ...(plan ? { cloud: plan } : {}),
-    jobs: groups.map((g) => ({ name: g.name, runs: [...g.targets], ...(g.identity ? { cloud: g.identity.apply } : {}) })),
+    jobs: groups.map((g) => ({ name: g.name, runs: [...g.targets], cloud: g.identity?.apply ?? "none" })),
   };
 }
 

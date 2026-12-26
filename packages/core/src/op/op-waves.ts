@@ -358,9 +358,11 @@ export interface OpWaveJobGroup {
    * The cloud identities the group's jobs trade the job's OIDC token for
    * (#4332), in place of the wave's: a {@link CloudTradeSpec}, as
    * `cloudIdentityWave` in ../ci-identity.ts gives a group its apply
-   * identities. The trade runs before the checkout.
+   * identities. The trade runs before the checkout. `"none"` gives the
+   * group's jobs no identity, where a group that names none takes the
+   * wave's, which with `jobs` is the deciding job's plan identities.
    */
-  cloud?: CloudTradeSpec;
+  cloud?: CloudTradeSpec | "none";
 }
 
 /** One wave: runs that apply together, behind one gate. */
@@ -1434,7 +1436,7 @@ function assertOpWaveJobGroups(where: string, wave: OpWave): void {
     if (!Number.isInteger(shares) || shares < 1) throw new Error(`${where}: ${field} has shares ${group.shares}; use a whole number from 1.`);
     if (group.runner !== undefined) assertOpWaveRunner(where, `${field} runner`, group.runner);
     if (group.idTokens !== undefined) assertOpWaveIdTokens(where, `${field} idTokens`, group.idTokens);
-    if (group.cloud !== undefined) assertOpWaveCloud(where, `${field} cloud`, group.cloud);
+    if (group.cloud !== undefined && group.cloud !== "none") assertOpWaveCloud(where, `${field} cloud`, group.cloud);
     if (group.variables !== undefined && (group.variables === null || typeof group.variables !== "object" || Array.isArray(group.variables) || !Object.values(group.variables).every((v) => typeof v === "string"))) {
       throw new Error(`${where}: ${field} variables must be { "<name>": "<value>" }.`);
     }
@@ -1693,6 +1695,12 @@ export function opWaveJobs(spec: OpWavesSpec, specFile: string, options: { bin?:
 /** The job group a job applies (#3914), or undefined for a wave's own jobs. */
 export function opWaveGroupOf(spec: OpWavesSpec, job: Pick<OpWaveJob, "wave" | "group">): OpWaveJobGroup | undefined {
   return job.group === undefined ? undefined : spec.waves[job.wave - 1]?.jobs?.find((g) => g.name === job.group);
+}
+
+/** The cloud identities a job trades for (#4332): its group's, else its wave's. Undefined for a job with none, a group's `"none"` included. */
+export function opWaveJobCloud(spec: OpWavesSpec, job: Pick<OpWaveJob, "wave" | "group">): CloudTradeSpec | undefined {
+  const cloud = opWaveGroupOf(spec, job)?.cloud ?? opWaveAt(spec, job.wave)?.cloud;
+  return cloud === "none" ? undefined : cloud;
 }
 
 /** Wave `k` of the spec, or past its waves the `rest` wave, which stands for each wave its plan found (#3821, #4992); undefined when there is none. */

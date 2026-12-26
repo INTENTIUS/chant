@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { EMULATED_JWT_PREFIX, EMULATED_REQUEST_TOKEN, startOidcEmulator, type OidcEmulator } from "@intentius/chant/__fixtures__/oidc-emulator";
+import { cloudIdentityWave } from "@intentius/chant/ci-identity";
 import type { DriverComponent } from "@intentius/chant/components/driver";
 import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
 import type { OpWavesSpec } from "@intentius/chant/op/op-waves";
@@ -187,6 +188,26 @@ describe("the plans job of a pull request", () => {
     const job = plansJob(forge, {});
     expect(asksForToken(job)).toBe(false);
     expect(JSON.stringify(job)).not.toContain("CHANT_CLOUD_TRADE");
+  });
+});
+
+describe("a job group no identity rule covers", () => {
+  const decl = { aws: { rules: [{ targets: ["shop/*"], plan: "arn:aws:iam::123456789012:role/shop-plan", apply: "arn:aws:iam::123456789012:role/shop-apply" }] } };
+  const spec: OpWavesSpec = { name: "ship", op: "ship", plan: ["true", "{plan}"], apply: ["true"], waves: [{ name: "all", runs: [{ target: "shop/prod" }, { target: "docs/site" }], gate: "always", ...cloudIdentityWave(decl, "prod", undefined, ["shop/prod", "docs/site"]) }] };
+
+  test.each(FORGES.flatMap((forge) => (["on merge", "before merge"] as const).map((when) => [forge, when] as const)))("%s, %s: its job trades for nothing, and the deciding job's identities stay in the deciding job", (forge, when) => {
+    const options = { specFile: "waves.json", ...(when === "before merge" ? { beforeMerge: { merge: "manual" as const } } : {}) };
+    const yaml = (forge === "github" ? generateGithubOpWavesPipeline : generateForgejoOpWavesPipeline)(spec, options).files.map((f) => f.yaml);
+    const jobs = Object.assign({}, ...yaml.map((y) => (parseYAML(y) as unknown as Doc).jobs)) as Record<string, Job & { permissions?: Record<string, string>; "enable-openid-connect"?: boolean }>;
+    const uncovered = Object.entries(jobs).filter(([name]) => /-default(-|$)/.test(name));
+    expect(uncovered.length).toBeGreaterThan(0);
+    for (const [name, job] of uncovered) {
+      expect(job.steps.filter((s) => s.env?.CHANT_CLOUD_TRADE !== undefined), name).toEqual([]);
+      expect(JSON.stringify(job), name).not.toContain("role/");
+      expect(job.permissions?.["id-token"], name).toBeUndefined();
+      expect(job["enable-openid-connect"], name).toBeUndefined();
+    }
+    expect(Object.entries(jobs).some(([name, job]) => !/-default(-|$)/.test(name) && JSON.stringify(job).includes("role/shop-apply"))).toBe(true);
   });
 });
 

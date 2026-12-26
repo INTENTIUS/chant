@@ -47,7 +47,7 @@
 import { CI_IMAGE, wavesNamedBranches } from "@intentius/chant/ci-jobs";
 import { JOB_GUARD_ENV, jobGuardLine, jobGuardSpec, opWaveJobLabel } from "@intentius/chant/ci-job-guard";
 import { resolveProductWords } from "@intentius/chant/ci-product-words";
-import { notifyVariables, opWaveGroupOf, opWaveJobs, opWaveJobTimeout, opWaveOf, type OpWaveJob, type OpWavesSpec } from "@intentius/chant/op/op-waves";
+import { notifyVariables, opWaveGroupOf, opWaveJobCloud, opWaveJobs, opWaveJobTimeout, opWaveOf, type OpWaveJob, type OpWavesSpec } from "@intentius/chant/op/op-waves";
 import { opWavesWorkflowFile } from "@intentius/chant/op/op-waves-names";
 import type { OpWavesPipelineOptions, OpWavesPipelineResult } from "@intentius/chant/lexicon";
 import { emitPipelineYAML } from "../serializer";
@@ -138,7 +138,7 @@ export function buildAzureDevOpsOpWavesDoc(spec: OpWavesSpec, options: OpWavesPi
     const jobsDoc = waveJobs.map((job) => {
       const group = opWaveGroupOf(spec, job);
       const where = group ? `${subject} wave "${wave.name}" job group "${group.name}"` : `${subject} wave "${wave.name}"`;
-      const cloud = job.kind === "decide" ? wave.cloud : (group?.cloud ?? wave.cloud);
+      const cloud = opWaveJobCloud(spec, job);
       const trade = cloud ? adoTradeLines(where, cloud, options.azureDevOps) : [];
       const environment = job.kind === "decide" ? undefined : (group?.environment ?? wave.environment);
       // The guard first, before the checkout and the trade.

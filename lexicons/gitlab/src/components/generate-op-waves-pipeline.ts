@@ -149,6 +149,7 @@ import {
 import {
   opWaveChecksDir,
   opWaveGroupOf,
+  opWaveJobCloud,
   opWaveJobs,
   opWaveJobArtifactName,
   opWaveJobArtifactPaths,
@@ -380,7 +381,7 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
   }
   // #4926: how each wave job signs its checks, and the evidence jobs a later wave's evidence.requires waits for.
   const evidenceOf = (job: (typeof jobs)[number]) => {
-    const cloud = opWaveGroupOf(spec, job)?.cloud ?? spec.waves[job.wave - 1]!.cloud;
+    const cloud = opWaveJobCloud(spec, job);
     const signs = options.evidence !== undefined && (job.kind === "wave" || job.kind === "decide");
     // #4964: with a runner key, no wave job holds it; each wave's evidence job, in the chant-evidence environment, signs.
     return evidenceNamed(job, opWaveEvidencePlan(spec, job, { signs, keylessCloud: signs && evidenceKeyless(options.evidence) && cloud !== undefined, keyOutOfWave: signs && !evidenceKeyless(options.evidence) }));
@@ -396,7 +397,7 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
     const tags = gitlabTags(group?.runner ?? wave.runner ?? spec.runner);
     const environment = group?.environment ?? wave.environment;
     // #4332: the job's cloud identities, traded first.
-    const cloud = group?.cloud ?? wave.cloud;
+    const cloud = opWaveJobCloud(spec, job);
     const declared = gitlabIdTokensDoc(group?.idTokens ?? wave.idTokens);
     // #4870: the deciding job signs the wave's checks; #4869: signing keyless, it requests the signing token too.
     // #4926: a keyless wave that trades cloud credentials signs in its evidence job, as on GitHub and Forgejo, and a
@@ -830,7 +831,7 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
     // #4992: the plan job names the wave's planEnvironment when it has one, else its environment, with `action: prepare`
     // below either way: it deploys nothing, so the environment's approval is asked of the applying job alone.
     const environment = job.phase === "plan" ? (wave.planEnvironment ?? wave.environment) : (group?.environment ?? wave.environment);
-    const cloud = group?.cloud ?? wave.cloud;
+    const cloud = opWaveJobCloud(spec, job);
     const declared = gitlabIdTokensDoc(group?.idTokens ?? wave.idTokens);
     const idTokens = cloud ? { ...declared, ...gitlabTradeIdTokens(cloud) } : declared;
     const runner = group?.runner ?? wave.runner ?? spec.runner;
