@@ -12,6 +12,7 @@ import { greenFeature } from "./green";
 import { imagesFeature } from "./images";
 import { nfpmFeature } from "./nfpm";
 import { nugetFeature } from "./nuget";
+import { publishEnvFeature } from "./publish-env";
 import { pullFeature } from "./pull";
 import { pypiFeature } from "./pypi";
 import { qemuFeature } from "./qemu";
@@ -35,6 +36,7 @@ export const RELEASE_WORKFLOW_FEATURES: readonly ReleaseWorkflowFeature[] = [
   imagesFeature,
   nfpmFeature,
   nugetFeature,
+  publishEnvFeature,
   pullFeature,
   pypiFeature,
   qemuFeature,

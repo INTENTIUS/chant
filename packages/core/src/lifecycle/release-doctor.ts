@@ -57,6 +57,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { parseYAML } from "../yaml";
 import { createRedactor, readCredential, type Redactor } from "./publish-credentials";
+import { RELEASE_PUBLISH_ENV_VAR } from "../workspace/release-steps/publish-env";
 import { unpinnedFroms } from "./dockerfile-pins";
 import { releaseImagePulls } from "./release-images";
 import type {
@@ -505,8 +506,17 @@ function checkPullLogin(ctx: Ctx, images: readonly import("./release-images").Re
   return { kind: "pull", name: "image pull logins", checks };
 }
 
-/** A credential the publish needs and this environment lacks: a failure in CI, a warning on a workstation. */
+/**
+ * A credential the publish needs and this environment lacks: a failure in
+ * CI, a warning on a workstation. One the release workflow gives the publish
+ * alone (`release.workflow.publishEnv`, named in
+ * {@link RELEASE_PUBLISH_ENV_VAR}) is neither: this step can't see it.
+ */
 function missing(ctx: Ctx, check: string, what: string, fix: string): DoctorCheck {
+  const held = (ctx.env[RELEASE_PUBLISH_ENV_VAR] ?? "").split(",").filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n) && !ctx.env[n] && new RegExp(`\\b${n}\\b`).test(`${what} ${fix}`));
+  if (ctx.environment.ci && held.length > 0) {
+    return { check, status: "unknown", message: `${what}; release.workflow.publishEnv gives ${held.join(" and ")} to the publish alone, so only a run of the publish can test this` };
+  }
   return ctx.environment.ci
     ? { check, status: "fail", message: `${what}, so a publish from this job fails`, fix }
     : { check, status: "warn", message: `${what} in this shell; the release job needs it in its environment`, fix };

@@ -473,6 +473,13 @@ describe("pypi and cargo (#5167)", () => {
     expect(local.targets[0]!.name).toBe("pypi PyPI Acme_Kit");
     expect(status(local.targets[0]!.checks, "pypi-project")).toBe("warn");
     expect(status(local.targets[0]!.checks, "pypi-token")).toBe("warn");
+    // The cut job lacks a token the release workflow gives the publish alone; one it does not name still fails.
+    const token: PublishDeclaration[] = [{ type: "pypi", files: ["dist"], auth: "token" }];
+    const cutEnv = { GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "acme/kit" };
+    const held = await releaseDoctor({ cwd: dir, publish: token, env: { ...cutEnv, CHANT_RELEASE_PUBLISH_ENV: "PYPI_TOKEN" }, releaseWorkflow: WORKFLOW, from: "cut", deps: { fetch } });
+    expect(held.targets[0]!.checks.find((c) => c.check === "pypi-token")).toMatchObject({ status: "unknown", message: expect.stringContaining("publishEnv gives PYPI_TOKEN to the publish alone") });
+    const other = await releaseDoctor({ cwd: dir, publish: token, env: { ...cutEnv, CHANT_RELEASE_PUBLISH_ENV: "VSCE_PAT" }, releaseWorkflow: WORKFLOW, from: "cut", deps: { fetch } });
+    expect(status(other.targets[0]!.checks, "pypi-token")).toBe("fail");
     const ci = await releaseDoctor({ cwd: dir, publish, env: GHA, releaseWorkflow: WORKFLOW, deps: { fetch } });
     expect(status(ci.targets[0]!.checks, "pypi-trusted-publisher")).toBe("ok");
     expect(JSON.stringify(ci)).not.toContain("pypi-minted");

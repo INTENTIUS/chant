@@ -38,7 +38,7 @@ A CI product whose image is built with `base: { registry: "cgr.dev/<org>" }` (se
 
 When the publish scans before the stage (`release.scan`, or `supply-chain` with an `oci`, `forge` or `npm` target), the cut and publish jobs download grype and syft pinned by SHA-256 and set `CHANT_GRYPE` and `CHANT_SYFT` to them, unless `release.workflow` sets either itself. The cut's doctor checks them, the cut scans with them before it tags the release, and the publish scans with them again. See [The scan before the stage](/chant/guide/security-supply-chain/#the-scan-before-the-stage).
 
-[`release.verify`](/chant/cli/release/publish/#verifying-the-staged-release) runs inside the publish job, as part of `chant release publish`, so the commands have the toolchains below, the install step's dependencies and the job's `release.workflow.env`.
+[`release.verify`](/chant/cli/release/publish/#verifying-the-staged-release) runs inside the publish job, as part of `chant release publish`, so the commands have the toolchains below, the install step's dependencies, the job's `release.workflow.env` and the step's `release.workflow.publishEnv`.
 
 | Flag | Description |
 |---|---|
@@ -94,6 +94,7 @@ release: {
 | `after` | Shell lines run once the release is published, with `CHANT_RELEASE_LABEL` set |
 | `permissions` | Scopes added to the cut and publish jobs, such as `{ issues: "read" }`. `contents` and `id-token` are refused, since chant grants them to the jobs that need them: the publish job has `contents: write` and `id-token: write`, and the cut `contents: write`, plus `id-token: write` when it runs the doctor for a release that signs. A `packages: read` reaches the cut too, and does not lower the `packages: write` a `ghcr.io` target adds to the publish job. GitHub and Forgejo only ([#4751](https://github.com/INTENTIUS/chant/issues/4751)) |
 | `env` | Variables for the cut and publish jobs. A forge expression stays in the job's `env:` (GitLab: `variables:`), off every `run:` line |
+| `publishEnv` | Variables for the publish alone, such as `{ NPM_TOKEN: "${{ secrets.NPM_TOKEN }}" }`. Put registry tokens here: the cut runs the project's build and tests without them. On GitHub and Forgejo the step that publishes gets them. On GitLab the publish job gets them, and every other job unsets them before its first command; name a CI/CD variable of the project as `{ NPM_TOKEN: "$NPM_TOKEN" }`. `chant release doctor` in the cut reports these credentials as `unknown` |
 | `setup` | Steps the cut and publish jobs run after the install: `{ run }`, or `{ uses, with }` on GitHub and Forgejo, such as a newer npm. GitLab refuses `uses` |
 | `file` | Where the workflow is written, from the repository root, such as `.github/workflows/publish.yml` when npm's trusted publisher names that file |
 | `doctor` | [`chant release doctor`](/chant/cli/release/doctor/) before anything is published. With `trigger: "dispatch"` the cut job runs it before the cut, unless `doctor: false`. With `trigger: "tag"` the cut already happened, and `doctor: true` runs it in the publish job before the build |

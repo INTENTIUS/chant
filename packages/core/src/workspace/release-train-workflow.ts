@@ -267,7 +267,7 @@ export function renderTrainWorkflow(o: TrainWorkflowInput): string {
       ...defaults,
       "    outputs:",
       "      train: ${{ steps.cut.outputs.train }}",
-      ...o.extra.githubEnv(["      CHANT_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}", "      CHANT_RELEASE_LEVELS: ${{ inputs.levels }}", ...(builds.length > 0 ? ["      CHANT_TRAIN_PLANNED: ${{ needs.gate.outputs.planned }}"] : []), ...new Set([...(o.cutToken ?? []), ...(o.doctor ? o.forgeToken : [])]), ...(o.files ? GIT_TOKEN_ENV : [])]),
+      ...o.extra.githubEnv(["      CHANT_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}", "      CHANT_RELEASE_LEVELS: ${{ inputs.levels }}", ...(builds.length > 0 ? ["      CHANT_TRAIN_PLANNED: ${{ needs.gate.outputs.planned }}"] : []), ...new Set([...(o.cutToken ?? []), ...(o.doctor ? o.forgeToken : [])]), ...(o.doctor ? o.extra.doctorPublishEnv : []), ...(o.files ? GIT_TOKEN_ENV : [])]),
       "    steps:",
       // #5268: a cut that hands files on keeps no token in .git/config.
       ...githubSetup("${{ needs.gate.outputs.commit }}", o.fullSetup, !o.files),
@@ -431,6 +431,7 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
       "    expire_in: 1 day",
       "  script:",
       ...[
+        ...o.extra.gitlabUnset,
         `export CHANT_RELEASE_LABEL="$${labelVariable(b)}"`,
         `if [ -z "$CHANT_RELEASE_LABEL" ]; then echo "${b.member} is not in this train, so build-${b.name} builds nothing"; exit 0; fi`,
         'git checkout --detach "$CHANT_RELEASE_COMMIT"',
@@ -457,6 +458,7 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
       "      dotenv: chant-release-gate.env",
       "  script:",
       ...[
+        ...o.extra.gitlabUnset,
         ...cd,
         ...install,
         ciFetch,
@@ -476,7 +478,7 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
       "chant-release-cut:",
       "  rules:",
       `    - if: ${cutRule}`,
-      ...variables(o.extra.gitlabVariables),
+      ...variables([...o.extra.gitlabVariables, ...(o.doctor ? o.extra.doctorPublishEnv : [])]),
       `  needs: [chant-release-gate${builds.map((b) => `, chant-release-build-${b.name}`).join("")}]`,
       "  artifacts:",
       ...(o.files ? ["    paths:", '      - ".chant-release-artifacts/"', "    expire_in: 1 day"] : []),
@@ -485,6 +487,7 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
       ...(o.doctor && o.signing ? ["  id_tokens:", "    SIGSTORE_ID_TOKEN:", "      aud: sigstore"] : []),
       "  script:",
       ...[
+        ...o.extra.gitlabUnset,
         'git checkout --detach "$CHANT_RELEASE_COMMIT"',
         ...cd,
         ...install,
@@ -530,7 +533,7 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
     "chant-release-publish:",
     "  rules:",
     ...publishRules,
-    ...variables(o.extra.gitlabVariables),
+    ...variables(o.extra.gitlabPublishVariables),
     ...publishNeeds,
     "  resource_group: chant-release",
     "  id_tokens:",
@@ -549,7 +552,7 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
       ...variables([]),
       ...(dispatch ? ["  needs:", "    - job: chant-release-cut", "      optional: true", "    - job: chant-release-publish"] : ["  needs: [chant-release-publish]"]),
       "  script:",
-      ...[...trainLines, ...cd, ...install].map(q),
+      ...[...o.extra.gitlabUnset, ...trainLines, ...cd, ...install].map(q),
       ...o.after.map((l) => `    - ${l}`),
     );
   }

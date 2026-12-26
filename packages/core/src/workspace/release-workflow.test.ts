@@ -1431,6 +1431,69 @@ describe("the pull login for release.images (#5457)", () => {
   });
 });
 
+describe("release.workflow.publishEnv: the registry token is the publish's alone", () => {
+  type Job = { env?: Record<string, string>; steps: Array<{ run?: string; env?: Record<string, string> }> };
+  type GlJob = { variables?: Record<string, string>; script: string[] };
+  const builds = [{ name: "arm", runner: "arm", build: "make", outputs: ["dist/arm"] }];
+  const TRAIN = { env: "npm" };
+
+  for (const forge of ["github", "forgejo"] as const) {
+    for (const train of [undefined, TRAIN]) {
+      test(`${forge}${train ? ", a train" : ""}: one step of the publish job holds it, and the cut names it for the doctor`, () => {
+        const text = renderReleaseWorkflow({ forge, groups: new Set(), pipeline: { trigger: "dispatch", after: ["echo done"], env: { KEEP: "1" }, publishEnv: { NPM_TOKEN: "${{ secrets.NPM_TOKEN }}" } }, ...(train ? { train } : {}) });
+        const jobs = (parseYAML(text) as { jobs: Record<string, Job> }).jobs;
+        const holding = Object.entries(jobs).flatMap(([name, j]) => [...(j.env?.NPM_TOKEN ? [`${name} job`] : []), ...j.steps.filter((s) => s.env?.NPM_TOKEN).map((s) => `${name}: ${s.run}`)]);
+        expect(holding).toEqual([expect.stringMatching(train ? /^publish: .*workspace train publish npm/ : /^publish: .*release publish "\$CHANT_RELEASE_LABEL"/)]);
+        expect(text.match(/secrets\.NPM_TOKEN/g)).toHaveLength(1);
+        expect(jobs.cut!.env).toMatchObject({ KEEP: "1", CHANT_RELEASE_PUBLISH_ENV: "NPM_TOKEN" });
+        expect(jobs.publish!.env).toMatchObject({ KEEP: "1" });
+      });
+    }
+
+    test(`${forge}: on a release tag the build of the one job runs without it`, () => {
+      const text = renderReleaseWorkflow({ forge, groups: new Set(), pipeline: { publishEnv: { NPM_TOKEN: "${{ secrets.NPM_TOKEN }}" } } });
+      const publish = (parseYAML(text) as { jobs: Record<string, Job> }).jobs.publish!;
+      expect(publish.env?.NPM_TOKEN).toBeUndefined();
+      expect(publish.steps.filter((s) => s.env?.NPM_TOKEN).map((s) => s.run)).toEqual([expect.stringContaining("release publish")]);
+    });
+  }
+
+  for (const train of [undefined, TRAIN]) {
+    test(`gitlab${train ? ", a train" : ""}: the publish job has the variable, and every other job unsets it and what it reads before any command`, () => {
+      const text = renderReleaseWorkflow({ forge: "gitlab", groups: new Set(), pipeline: { trigger: "dispatch", after: ["echo done"], ...(train ? {} : { builds }), publishEnv: { NPM_TOKEN: "$ACME_NPM_TOKEN", PYPI_TOKEN: "$PYPI_TOKEN", JOB: "$CI_JOB_TOKEN" } }, ...(train ? { train } : {}) });
+      const doc = parseYAML(text) as Record<string, GlJob>;
+      const publish = doc["chant-release-publish"]!;
+      expect(publish.variables).toMatchObject({ NPM_TOKEN: "$ACME_NPM_TOKEN", JOB: "$CI_JOB_TOKEN" });
+      // GitLab gives the job the project's variable of that name as it is.
+      expect(publish.variables).not.toHaveProperty("PYPI_TOKEN");
+      expect(publish.script.join("\n")).not.toContain("unset NPM_TOKEN");
+      const others = Object.entries(doc).filter(([name]) => name !== "chant-release-publish");
+      expect(others.map(([name]) => name)).toEqual(["chant-release-gate", ...(train ? [] : ["chant-release-build-arm"]), "chant-release-cut", "chant-release-after"]);
+      for (const [name, j] of others) {
+        expect(j.variables ?? {}, name).not.toHaveProperty("NPM_TOKEN");
+        const at = j.script.indexOf("unset NPM_TOKEN ACME_NPM_TOKEN PYPI_TOKEN JOB");
+        expect(at, name).toBeGreaterThanOrEqual(0);
+        expect(j.script.slice(0, at).every((l) => l.startsWith("export CHANT_RELEASE_LABEL=")), name).toBe(true);
+      }
+      expect(doc["chant-release-cut"]!.variables).toMatchObject({ CHANT_RELEASE_PUBLISH_ENV: "NPM_TOKEN,PYPI_TOKEN,JOB" });
+    });
+  }
+
+  test("a name in env as well, a bad name and an image pull's login are refused", () => {
+    const render = (pipeline: ReleasePipelineConfig, over: Partial<ReleaseWorkflowInput> = {}) => () => renderReleaseWorkflow({ forge: "github", groups: new Set(), ...over, pipeline });
+    expect(render({ env: { T: "1" }, publishEnv: { T: "2" } })).toThrow("release.workflow.publishEnv: T is in release.workflow.env as well");
+    expect(render({ publishEnv: { "a-b": "2" } })).toThrow('publishEnv: "a-b" is not a variable name');
+    expect(render({ publishEnv: { P: "2" } }, { images: true, pullRegistries: [{ registry: "cgr.dev", usernameEnv: "U", passwordEnv: "P" }] })).toThrow("publishEnv: P logs the cut job in");
+  });
+
+  test("a ghcr.io target's credentials named there are not also the jobs'", () => {
+    const text = renderReleaseWorkflow({ forge: "github", groups: new Set(), publish: [{ type: "oci", repository: "ghcr.io/acme/app" }], pipeline: { trigger: "dispatch", publishEnv: { OCI_USERNAME: "bot", OCI_PASSWORD: "${{ secrets.GHCR }}" } } });
+    const jobs = (parseYAML(text) as { jobs: Record<string, Job> }).jobs;
+    expect(jobs.cut!.env).not.toHaveProperty("OCI_PASSWORD");
+    expect(jobs.publish!.env).not.toHaveProperty("OCI_PASSWORD");
+  });
+});
+
 describe("the cut's own scopes (#5486, #5491)", () => {
   const ghcrPull = { registry: "ghcr.io", usernameEnv: "PULL_USERNAME", passwordEnv: "PULL_PASSWORD" };
   const runToken = { PULL_USERNAME: "${{ github.actor }}", PULL_PASSWORD: "${{ github.token }}" };

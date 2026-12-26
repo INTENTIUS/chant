@@ -19,14 +19,14 @@ export function cosignSetup(forge: ReleaseWorkflowForge, p: ReleasePipelineConfi
 /**
  * The publish step's own variables for signing (#5458) on GitHub and
  * Forgejo: each of `vars` from the repository's secret of the same name,
- * unless `release.workflow.env` sets it for the job already. Signing runs
+ * unless `release.workflow.env` or `publishEnv` sets it already. Signing runs
  * inside `chant release publish`, so that step is the signing step, and no
  * other step or job gets them. GitLab gets none: there they are the
  * project's CI/CD variables, which the platform hands to every job.
  */
 export function signingStepEnv(forge: ReleaseWorkflowForge, p: ReleasePipelineConfig, vars: readonly string[]): string[] {
   if (forge === "gitlab") return [];
-  return [...new Set(vars)].filter((v) => p.env?.[v] === undefined).map((v) => `${v}: \${{ secrets.${v} }}`);
+  return [...new Set(vars)].filter((v) => p.env?.[v] === undefined && p.publishEnv?.[v] === undefined).map((v) => `${v}: \${{ secrets.${v} }}`);
 }
 
 /**
