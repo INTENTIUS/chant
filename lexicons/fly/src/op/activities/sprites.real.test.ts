@@ -92,7 +92,8 @@ describe("real Sprites on either version (#5721, gated on SPRITES_API_TOKEN)", (
         const svc = await spriteServiceCreate({ id, name: "nap", cmd: "sleep", args: ["300"] });
         expect(svc.state.status).toBe("running");
         expect((await spriteServiceList({ id })).map((s) => s.name)).toContain("nap");
-        expect((await spriteServiceStop({ id, name: "nap" })).state.status).toBe("stopped");
+        // Sprites reports a service whose process ended on the stop signal as `failed` (seen 2026-12-25 on a sprites_1 backend); spritzer reports `stopped`.
+        expect(["stopped", "failed"]).toContain((await spriteServiceStop({ id, name: "nap" })).state.status);
         await spriteServiceDelete({ id, name: "nap" });
       }),
     180_000,

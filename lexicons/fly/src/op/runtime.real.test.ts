@@ -32,6 +32,12 @@ const ISSUER = `oidc.fly.io/${ORG}`;
 
 const exec = promisify(execFile);
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+// The unit project points the AWS config files at nothing (test/aws-credential-isolation.setup.ts).
+// This test is the one that signs in: the aws CLI, and git's CodeCommit helper, read the real files.
+if (TOKEN && ORG && REGION && PACKS) {
+  delete process.env.AWS_CONFIG_FILE;
+  delete process.env.AWS_SHARED_CREDENTIALS_FILE;
+}
 const aws = async (...args: string[]) => {
   const { stdout } = await exec("aws", ["--region", REGION!, "--output", "json", ...args]);
   return (stdout.trim() ? JSON.parse(stdout) : {}) as Record<string, never>;
