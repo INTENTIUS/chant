@@ -1541,6 +1541,13 @@ export interface PipelinePromoteInput {
    */
   recheck?: { schedule: string };
   /**
+   * One shell line each promote and recheck job runs on the release's commit
+   * before the stage's waves (`--after-checkout`), for a project whose roots
+   * are synthesised, such as `npm ci && npx cdktf synth`. Absent: none, and
+   * the file is as before.
+   */
+  afterCheckout?: string;
+  /**
    * The verify-failed agent's facts (#5339): each promote and recheck job's
    * command step gets `CHANT_AGENT_FACTS=verify-failed` and the relay key
    * from `relayKeyEnv`'s secret (GitHub, Forgejo) or variable (GitLab),

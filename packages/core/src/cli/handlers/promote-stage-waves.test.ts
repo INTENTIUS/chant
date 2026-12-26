@@ -17,7 +17,7 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createTestDir } from "@intentius/chant-test-utils";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CapabilityRegistry, type DeployContext } from "../../components/capability";
 import type { ParsedArgs } from "../registry";
@@ -223,8 +223,35 @@ describe("a promote by a stage's op waves, for a member with no components", () 
     );
     expect(await runComponentsPromote(ctx("late", "run-late-1", { release: undefined, pendingPromotion: true }))).toBe(1);
     expect(heads).toEqual([]);
-    expect(await runComponentsPromote(ctx("late", "run-late-2", { release: undefined, pendingPromotion: true, checkoutRelease: true }))).toBe(0);
+    // A project whose roots are synthesised passes the command that writes them, which runs on that commit too.
+    const seen = join(dir, ".git", "recheck.txt");
+    expect(await runComponentsPromote(ctx("late", "run-late-2", { release: undefined, pendingPromotion: true, checkoutRelease: true, afterCheckout: `git rev-parse HEAD > '${seen}'` }))).toBe(0);
+    expect(readFileSync(seen, "utf-8")).toBe(`${cut.commit}\n`);
     expect(heads).toEqual([{ commit: cut.commit, later: false }]);
+  });
+
+  // A project whose roots are synthesised: the waves plan files that only a command run on the release's commit writes.
+  test("--after-checkout runs on the release's commit before the waves", async () => {
+    listen();
+    heads.length = 0;
+    const seen = join(dir, ".git", "seen.txt");
+    const line = `git rev-parse HEAD > '${seen}'; test -e later.txt && echo later >> '${seen}' || true`;
+    expect(await runComponentsPromote(ctx("staging", "run-ac-1", { checkoutRelease: true, afterCheckout: line }))).toBe(0);
+    expect(readFileSync(seen, "utf-8")).toBe(`${cut.commit}\n`);
+    expect(heads).toEqual([{ commit: cut.commit, later: false }]);
+    expect(git(dir, "symbolic-ref", "--short", "HEAD")).toBe("main");
+  });
+
+  test("an --after-checkout command that fails applies nothing and puts the branch back", async () => {
+    listen();
+    applied.length = 0;
+    expect(await runComponentsPromote(ctx("staging", "run-ac-3", { checkoutRelease: true, afterCheckout: "exit 7" }))).toBe(1);
+    expect(said.join("\n")).toContain("--after-checkout ended with exit 7");
+    expect(applied).toEqual([]);
+    expect(git(dir, "symbolic-ref", "--short", "HEAD")).toBe("main");
+    expect(await runComponentsPromote(ctx("staging", "run-ac-4", { afterCheckout: "true" }))).toBe(1);
+    expect(said.join("\n")).toContain("it needs --checkout-release");
+    expect(applied).toEqual([]);
   });
 
   test("--checkout-release still reads the waves' gates at the default branch", async () => {

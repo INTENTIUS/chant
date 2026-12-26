@@ -67,6 +67,13 @@ describe("github pipeline promote", () => {
     expect(yaml(input)).not.toContain("recheck-");
   });
 
+  test("afterCheckout: each promote and recheck job runs the line on the release's commit; without it the file is as before", () => {
+    const recheck = { schedule: "0 * * * *" };
+    const out = yaml({ ...input, recheck, afterCheckout: "npx cdktf synth" });
+    expect(out.split("--checkout-release --after-checkout 'npx cdktf synth'").length - 1).toBe(input.stages.length * 2);
+    expect(out.replaceAll(" --after-checkout 'npx cdktf synth'", "")).toBe(yaml({ ...input, recheck }));
+  });
+
   test("the plugin exposes it", () => {
     expect(githubPlugin.generatePipelinePromote!(input)).toHaveLength(1);
   });

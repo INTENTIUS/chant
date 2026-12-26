@@ -91,7 +91,7 @@ import { failureDetail, memberStatesOf, soakFailureOf, requestedRollbackGate, re
 import { activeProductWords } from "../../ci-product-words";
 
 const PROMOTE_USAGE =
-  "chant components promote --to <env> [--from <env>] [--allow-skip] [--pending] [--checkout-release] [--release <label|digest> [--plan-only]] [--urgent --reason <text>] [--component <name> [--digest <sha256:...>] | --digest <component>=<sha256:...> ...] [--wave-gate <gate>] [--resume <file>] [--dry-run] [--json]";
+  "chant components promote --to <env> [--from <env>] [--allow-skip] [--pending] [--checkout-release [--after-checkout <command>]] [--release <label|digest> [--plan-only]] [--urgent --reason <text>] [--component <name> [--digest <sha256:...>] | --digest <component>=<sha256:...> ...] [--wave-gate <gate>] [--resume <file>] [--dry-run] [--json]";
 const ROLLBACK_USAGE =
   "chant components rollback <env> (--component <name> [--digest <sha256:...>] | --release <label|digest> | --requested) [--dry-run] [--json]";
 const REDEPLOY_USAGE =
@@ -1105,6 +1105,10 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
     console.error(formatError({ message: "--plan-only plans a release's change set: it needs --release <label|digest>", hint: PROMOTE_USAGE }));
     return 1;
   }
+  if (args.afterCheckout !== undefined && args.checkoutRelease !== true) {
+    console.error(formatError({ message: "--after-checkout runs a command on the release's commit: it needs --checkout-release", hint: PROMOTE_USAGE }));
+    return 1;
+  }
   if (args.pendingPromotion) return runPendingPromotion(ctx, to);
   const who = actorOrRefuse(ctx);
   if (typeof who === "number") return who;
@@ -1360,7 +1364,7 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
     // #5677: under promote.approval "promotion" every wave is planned here, and the stage's gate binds those plans.
     let gatePlan: PromotionGatePlan | undefined;
     if (waves && under && promoteApprovalOf(pipeline) === "promotion") {
-      const got = await withReads(() => planPromotionWaves(project.projectPath, pipeline, to, under!, who.actor, args.checkoutRelease === true));
+      const got = await withReads(() => planPromotionWaves(project.projectPath, pipeline, to, under!, who.actor, releaseCheckoutOf(args)));
       if (typeof got === "number") return got;
       gatePlan = got.gate;
       promotionWaves = got.waves;
@@ -1490,6 +1494,16 @@ async function productWaveOptions(): Promise<Pick<import("../../op/op-waves-run"
   };
 }
 
+/** How a promote puts the checkout on the release's commit: `--checkout-release`, and `--after-checkout`'s shell line. */
+interface ReleaseCheckout {
+  move: boolean;
+  after?: string;
+}
+
+function releaseCheckoutOf(args: Pick<CommandContext["args"], "checkoutRelease" | "afterCheckout">): ReleaseCheckout {
+  return { move: args.checkoutRelease === true, ...(args.afterCheckout !== undefined ? { after: args.afterCheckout } : {}) };
+}
+
 /**
  * Run `waves` with this checkout on the commit release `under` was cut from,
  * since a stage's waves plan and apply the files checked out. Any other
@@ -1497,8 +1511,13 @@ async function productWaveOptions(): Promise<Pick<import("../../op/op-waves-run"
  * checkout on that commit for the waves and back afterwards. `waves` gets
  * the commit the gates are read at, resolved before the checkout moves, so
  * the pipeline as the default branch has it still judges an older release.
+ *
+ * With `after` (`--after-checkout`) that shell line runs on the release's
+ * commit before the waves, whether or not the checkout had to move: a
+ * project whose roots are synthesised writes the release's own. A line that
+ * fails applies nothing (exit 1). Its output goes to stderr.
  */
-async function onReleaseCommit<T>(projectPath: string, to: string, under: UnderRelease, move: boolean, waves: (base: string) => Promise<T>): Promise<T | number> {
+async function onReleaseCommit<T>(projectPath: string, to: string, under: UnderRelease, { move, after }: ReleaseCheckout, waves: (base: string) => Promise<T>): Promise<T | number> {
   const name = under.label ?? under.release.releaseDigest;
   const base = promoteBase(projectPath);
   if (!base) {
@@ -1511,8 +1530,16 @@ async function onReleaseCommit<T>(projectPath: string, to: string, under: UnderR
     return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
   };
   const { commit } = under.release;
+  const run = async (): Promise<T | number> => {
+    if (after === undefined) return waves(base);
+    console.error(formatInfo(`running on ${commit.slice(0, 12)}: ${after}`));
+    const r = spawnSync("sh", ["-e", "-c", after], { cwd: projectPath, stdio: ["ignore", 2, 2] });
+    if (r.status === 0) return waves(base);
+    console.error(formatError({ message: `--after-checkout ended with ${r.status !== null ? `exit ${r.status}` : r.signal ?? r.error?.message ?? "no exit code"} on ${commit.slice(0, 12)}, so stage "${to}"'s waves did not run and nothing was applied` }));
+    return 1;
+  };
   const head = git("rev-parse", "HEAD").out;
-  if (head === commit) return waves(base);
+  if (head === commit) return run();
   if (!git("merge-base", "--is-ancestor", commit, "HEAD").ok) {
     console.error(formatError({
       message: `release ${name} was cut from ${under.release.commit.slice(0, 12)}, which this checkout does not hold, so stage "${to}"'s waves would not apply it; nothing was applied`,
@@ -1536,7 +1563,7 @@ async function onReleaseCommit<T>(projectPath: string, to: string, under: UnderR
   }
   console.error(formatInfo(`checked out ${commit.slice(0, 12)}, which release ${name} was cut from, for stage "${to}"'s waves`));
   try {
-    return await waves(base);
+    return await run();
   } finally {
     const back = git("checkout", "--quiet", ...(was === head ? ["--detach"] : []), was);
     if (!back.ok) console.error(formatWarning({ message: `the checkout stays at ${commit.slice(0, 12)}: it could not be put back on ${was}: ${back.err}` }));
@@ -1548,12 +1575,12 @@ async function onReleaseCommit<T>(projectPath: string, to: string, under: UnderR
  * record the plans with the release and the stage: what one approval of the
  * promotion binds. Returns the exit code when a wave could not be planned.
  */
-async function planPromotionWaves(projectPath: string, pipeline: import("../../pipeline/spec").PipelineSpec, to: string, under: UnderRelease, actor: string | undefined, move: boolean): Promise<{ gate: PromotionGatePlan; waves: { wave: number; digest: string }[] } | number> {
+async function planPromotionWaves(projectPath: string, pipeline: import("../../pipeline/spec").PipelineSpec, to: string, under: UnderRelease, actor: string | undefined, checkout: ReleaseCheckout): Promise<{ gate: PromotionGatePlan; waves: { wave: number; digest: string }[] } | number> {
   const name = under.label ?? under.release.releaseDigest;
   const { planStagePromotion } = await import("../../pipeline/stage-waves");
   const { opWaveNeedsApproval } = await import("../../op/op-waves-run");
   const options = await productWaveOptions();
-  const got = await onReleaseCommit(projectPath, to, under, move, (base) =>
+  const got = await onReleaseCommit(projectPath, to, under, checkout, (base) =>
     planStagePromotion({
       spec: pipeline,
       stage: to,
@@ -1609,7 +1636,7 @@ async function promoteByStageWaves(ctx: CommandContext, projectPath: string, pip
   const { dirname, join } = await import("node:path");
   const commitFile = join(projectPath, opWaveReleaseCommitPath(shape));
   const options = await productWaveOptions();
-  const ran = await onReleaseCommit(projectPath, to, under, args.checkoutRelease === true, (base) => {
+  const ran = await onReleaseCommit(projectPath, to, under, releaseCheckoutOf(args), (base) => {
     mkdirSync(dirname(commitFile), { recursive: true });
     writeFileSync(commitFile, `${under.release.commit}\n`);
     return runStageWaves({

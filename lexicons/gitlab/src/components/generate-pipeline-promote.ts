@@ -42,7 +42,7 @@
  */
 
 import { assertGitlabEnvironment, assertRunnerLabels, CI_IMAGE, environmentDoc, GITLAB_FULL_HISTORY, gitlabIdTokensDoc, gitlabTags, idTokensProblem } from "@intentius/chant/ci-jobs";
-import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitPath, opWavesControlTarget, opWavesOutcomeCommand } from "@intentius/chant/op/op-waves";
+import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitPath, opWavesControlTarget, opWavesOutcomeCommand, promoteCheckoutFlags } from "@intentius/chant/op/op-waves";
 import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, CONTROL_TOKEN_VARS, controlDispatchJob } from "@intentius/chant/control/dispatch";
 import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
 import { emitGitlabFile } from "./ci-jobs";
@@ -131,9 +131,9 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     const after = agent ? { job: agentJob, record: `${bin} pipeline agent record --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --from ${dir}` } : undefined;
     return [
       ...agentEntry,
-      [`promote-${stage.name}`, job(stage, rule(stage.name), `${bin} components promote --to ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --checkout-release`, after)],
+      [`promote-${stage.name}`, job(stage, rule(stage.name), `${bin} components promote --to ${stage.name} --release "$CHANT_PROMOTE_RELEASE" ${promoteCheckoutFlags(input.afterCheckout)}`, after)],
       // #5326: the promotion a soak holds, tried again on a scheduled pipeline, in the stage's resource group.
-      ...(input.recheck ? [[`recheck-${stage.name}`, job(stage, `$CI_PIPELINE_SOURCE == "schedule"`, `${bin} components promote --to ${stage.name} --pending --checkout-release`)] as const] : []),
+      ...(input.recheck ? [[`recheck-${stage.name}`, job(stage, `$CI_PIPELINE_SOURCE == "schedule"`, `${bin} components promote --to ${stage.name} --pending ${promoteCheckoutFlags(input.afterCheckout)}`)] as const] : []),
     ];
   });
   if (control && target) {

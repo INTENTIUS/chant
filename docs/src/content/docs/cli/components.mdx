@@ -684,6 +684,7 @@ When a promote fails partway, the component's in-run unwind undoes the steps it 
 | `--allow-skip` | Promote past a step of the promotion order, for example dev straight to prod. |
 | `--release <label\|digest>` | Deploy under this release: the templates come from its target for `--to`, checked against their digests, and each record names the release in `releaseDigest`. See [Promoting a release](#promoting-a-release). |
 | `--checkout-release` | For a stage that applies through its [op waves](/chant/reference/pipeline/#promote): run the waves on the commit the release was cut from, then put the checkout back. |
+| `--after-checkout <command>` | With `--checkout-release`: run a shell line on the release's commit before the waves, such as `npm ci && npx cdktf synth` in a project whose roots are synthesised. A line that fails applies nothing. |
 | `--component <name>` | Promote only this component. |
 | `--digest <sha256:...>` | With `--component`, promote this recorded digest rather than the latest one. |
 | `--digest <component>=<sha256:...>` | Without `--component`, promote only the named components, each at this recorded digest. Repeatable. [`chant run --components --digest-file`](/chant/cli/run/#the-recorded-digest---digest-file) writes the value. |

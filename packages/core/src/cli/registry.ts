@@ -187,6 +187,8 @@ export interface ParsedArgs {
   pendingPromotion?: boolean;
   /** `chant components promote --checkout-release`: put this checkout on the commit the release was cut from while the stage's waves plan and apply, then back. */
   checkoutRelease?: boolean;
+  /** `chant components promote --checkout-release --after-checkout <command>`: a shell line run on the release's commit before the stage's waves, such as one that synthesises the files they plan. */
+  afterCheckout?: string;
   /** `chant components rollback <stage> --requested` (#5328): carry out the rollback the stage requested when its verify or soak failed, once its gate passes. */
   rollbackRequested?: boolean;
   /** `chant release publish --allow-unsigned` (#4049): publish a release with no signature that verifies, with a warning. Never overrides identity.gates.release. */

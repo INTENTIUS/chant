@@ -65,6 +65,16 @@ describe("gitlab pipeline promote", () => {
     expect(yaml(input)).not.toContain("recheck-");
   });
 
+  test("afterCheckout: each promote and recheck job runs the line on the release's commit; without it the file is as before", () => {
+    const recheck = { schedule: "0 * * * *" };
+    const out = yaml({ ...input, recheck, afterCheckout: "npm ci && npx cdktf synth --output 'out dir'" });
+    const flag = `--after-checkout 'npm ci && npx cdktf synth --output '\\''out dir'\\'''`;
+    expect(out.split("--after-checkout").length - 1).toBe(input.stages.length * 2);
+    expect(out).toContain(`--pending --checkout-release ${flag}`);
+    expect(out.replaceAll(` ${flag}`, "")).toBe(yaml({ ...input, recheck }));
+    expect(() => yaml({ ...input, afterCheckout: "a\nb" })).toThrow(/one shell line/);
+  });
+
   test("the plugin exposes it", () => {
     expect(gitlabPlugin.generatePipelinePromote!(input)).toHaveLength(1);
   });

@@ -930,6 +930,18 @@ export function opWaveBinArgv(bin?: string): string[] {
 }
 
 /**
+ * The end of a promote or recheck job's command, every forge's the same:
+ * `--checkout-release`, and with `afterCheckout` the shell line
+ * `--after-checkout` runs on the release's commit before the waves.
+ */
+export function promoteCheckoutFlags(afterCheckout?: string): string {
+  if (afterCheckout === undefined) return "--checkout-release";
+  const line = afterCheckout.trim();
+  if (line === "" || /[\r\n]/.test(line) || line.startsWith("-")) throw new Error(`afterCheckout is one shell line, such as "npx cdktf synth"; got ${JSON.stringify(afterCheckout)}`);
+  return `--checkout-release --after-checkout '${line.replaceAll("'", "'\\''")}'`;
+}
+
+/**
  * A product's inputs for each wave's jobs (#4791, `OpWavesPipelineOptions.waveJobs`),
  * by wave index from 0. Throws on a key that names none of the spec's waves,
  * so a renamed wave cannot drop its login or report without a word.
