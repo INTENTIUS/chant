@@ -4,6 +4,7 @@
 // the source puts this module in place of ./index.ts (@intentius/chant/browser-project). No Node import.
 //
 // Left out of ./index.ts:
+//   ./config: awsConfigSchema, awsProfileSchema
 //   ./receipt-store: awsReceiptStore, observeReceiptRows, ssmGetParameter, ssmPutParameter
 //   ./serializer: awsSerializer
 //   ./plugin: awsPlugin
