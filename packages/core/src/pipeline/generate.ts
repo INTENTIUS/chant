@@ -127,6 +127,30 @@ function mergeCutJobs(shape: OpWavesSpec, lexicon: string, jobs: readonly OpWave
   return [opWavesNamer(shape, lexicon, options.jobNames).name({ role: "stale-notes", name: PR_STALE_JOB })];
 }
 
+/** What the merge's release cut reads under `release.green: forge-checks`: check runs, commit statuses, and the workflow runs behind them. */
+const CUT_READS = { actions: "read", checks: "read", statuses: "read" } as const;
+
+const FORGE_TOKEN_VARIABLES = ["CHANT_FORGE_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"];
+
+/**
+ * The token of the merge's wave jobs (#5677). Their last wave cuts the
+ * release, and `forge-checks`, the default where no `ci/green` tag is
+ * written, asks the forge for the commit's checks, which takes a token, and
+ * in a private repository these scopes. So a pipeline that cuts a release
+ * has a `commandToken` with them, under the product's own permissions. A
+ * wave whose variables name a forge token keeps that one: with no
+ * `commandToken` of the product's, none is added.
+ */
+function cutCommandToken(shape: OpWavesSpec, stage: string, lexicon: string, options: PipelineGenerateOptions): Pick<OpWavesPipelineOptions, "commandToken"> {
+  if (lexicon !== "github" && lexicon !== "forgejo") return {};
+  if (options.commandToken === undefined) {
+    const set = options.environmentSets ? environmentSetForgeVariables(resolveEnvironmentSet(options.environmentSets, stage), lexicon) : undefined;
+    const sets = [options.variables, set, ...shape.waves.flatMap((w) => [w.variables, ...(w.jobs ?? []).map((g) => g.variables)])];
+    if (sets.some((vars) => vars !== undefined && FORGE_TOKEN_VARIABLES.some((name) => name in vars))) return {};
+  }
+  return { commandToken: { ...options.commandToken, permissions: { ...CUT_READS, ...options.commandToken?.permissions } } };
+}
+
 /** The file the first stage's wave jobs write their rendered spec over. */
 export function pipelineStageSpecFile(spec: Pick<PipelineSpec, "name">, stage: string): string {
   return `.chant/op-waves/${spec.name}-${stage}.spec.json`;
@@ -146,6 +170,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
     const render = (ownRunJobs: readonly string[]) =>
       generate(withStageIdentity(stageWavesSpec(spec, first, { ownRunJobs }), first, identity, member), {
         ...waveOptions,
+        ...(spec.release?.cut === false ? {} : cutCommandToken(stageWavesSpec(spec, first), first, lexicon, options)),
         ...(bin ? { bin } : {}),
         specFile: pipelineStageSpecFile(spec, first),
         renderSpec: { command: pipelineSpecCommand(first, bin, ownRunJobs) },
