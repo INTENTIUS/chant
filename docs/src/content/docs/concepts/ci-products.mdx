@@ -168,6 +168,8 @@ The product plan takes the pull request loop's settings too, so a product whose 
 
 `member` names the workspace member a project at the repository's root is. With `productPlan` and no targets, the plan note, the status, the signed checks and the review stack are recorded under that name, and the other jobs' concurrency groups carry it. The workflow is `chant-pr.<member>.<env>`. On GitLab the jobs start with the name, such as `shop-plan`, except `note-commands` and `action`. `jobNames` and `workflow` are used as written, and a target keeps its own name.
 
+GitLab reads one root file, and its `workflow` rules decide for the files it includes. With waves on merge, the product plan's rules admit a push to the target branch and to each branch the waves run from, so the waves file included from the root runs on a merge.
+
 A product's `ci.hooks` run in chant's jobs. `pr-plan` and `pr-apply` read them from the declaration at base, and a wave job runs the spec's own `hooks`. `withDeclarationHooks` in `@intentius/chant/components/product-hooks` copies them into the waves spec, and `nameOf` maps a run's target to the component name a hook's `targets` match.
 
 A product's review of a plan by a model comes from `components/product-review-jobs` in the GitHub, Forgejo and GitLab lexicons. The product gives three lines: one writes the prompt, one runs the model, one posts the note. The `review` job runs from the default branch, and the model's command gets the model's key and none of the forge's tokens. `review-note`, a job of its own, posts what the review job kept.

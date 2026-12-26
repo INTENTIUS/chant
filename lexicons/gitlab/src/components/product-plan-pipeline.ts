@@ -53,7 +53,7 @@
  * `comment-lock` or `comment-unlock` job keeps or releases them.
  */
 
-import { assertGitlabBranch, CI_IMAGE, GITLAB_FULL_HISTORY, GITLAB_MERGE_REQUEST_SOURCE, gitlabPushRule, gitlabTags } from "@intentius/chant/ci-jobs";
+import { assertGitlabBranch, CI_IMAGE, GITLAB_FULL_HISTORY, GITLAB_MERGE_REQUEST_SOURCE, gitlabPushRule, gitlabWavesBranches, gitlabTags } from "@intentius/chant/ci-jobs";
 import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
 import { LOCK_REACH_ENV } from "@intentius/chant/lifecycle/reach-locks";
 import { gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
@@ -161,6 +161,17 @@ function gitlabSideEntries(
   return { stages, rules, entries };
 }
 
+/**
+ * The pushes that start the waves on a merge (#5709), which the root file's
+ * `workflow: rules` admit: GitLab reads one root file, and its rules decide
+ * for the waves file it includes too. The target branch, and each branch
+ * the waves run from. None when no waves run on a merge.
+ */
+function mergePushRules(options: GitlabProductPlanPipelineOptions, jobs: ProductPipelineJobs, target: string): string[] {
+  if (!jobs.waves || options.applyMode === "release") return [];
+  return [...new Set([target, ...gitlabWavesBranches(jobs.waves.spec).map((b) => b.operand)])].map(gitlabPushRule);
+}
+
 /** The product plan pipeline on GitLab CI (#4799): a plan job and a plan-note job per target. */
 export function generateGitlabProductPlanPipeline(env: string, options: GitlabProductPlanPipelineOptions): GitlabProductPlanPipeline {
   const { image: given, beforeScript = [], extraScript = [], header = [], cache, ...pipeline } = options;
@@ -232,8 +243,9 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
     ...(replans.length > 0 ? [REPLAN_JOB, REPLAN_NOTE_JOB] : []),
     ...side.stages,
   ];
+  const onMerge = mergePushRules(options, jobs, target);
   const entries: Array<[string, unknown]> = [
-    ["workflow", { name: plan.workflow ?? productPlanWorkflowName(env, options.member), rules: [{ if: onMergeRequest }, { if: onPlanNotes }, ...(onReplan ? [{ if: onReplan }] : []), ...(onNotes ? [{ if: onNotes }] : []), ...commentLocks.map((c) => ({ if: c.rule })), ...side.rules.map((rule) => ({ if: rule }))] }],
+    ["workflow", { name: plan.workflow ?? productPlanWorkflowName(env, options.member), rules: [{ if: onMergeRequest }, ...onMerge.map((rule) => ({ if: rule })), { if: onPlanNotes }, ...(onReplan ? [{ if: onReplan }] : []), ...(onNotes ? [{ if: onNotes }] : []), ...commentLocks.map((c) => ({ if: c.rule })), ...side.rules.filter((rule) => !onMerge.includes(rule)).map((rule) => ({ if: rule }))] }],
     // #4870: the evidence jobs sign each plan job's checks, in a stage of their own after the plans.
     ["stages", withCheckStages(stagesBefore, checkEntries, PR_PLAN_NOTE_JOB)],
     ["variables", { CHANT_ENV: env, ...GITLAB_FULL_HISTORY }],
