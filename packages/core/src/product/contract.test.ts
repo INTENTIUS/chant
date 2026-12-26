@@ -21,6 +21,15 @@ describe("the product contract's module (#5708)", () => {
   });
 });
 
+describe("delivery", () => {
+  test("every product publishes, lists, requests and rolls out; what one engine forces names the concept", () => {
+    const delivery = PRODUCT_CONTRACT.filter((c) => /^(command|config)\.(publish|packages|templates|request|rollout|registry|image recipe|provider|unit)/.test(c.id));
+    const shared = delivery.filter((c) => !c.engineConcept).map((c) => c.id);
+    expect(shared).toEqual(expect.arrayContaining(["command.publish", "command.packages", "command.packages yank", "command.templates", "command.request", "command.rollout", "config.packages require"]));
+    expect(delivery.filter((c) => c.engineConcept).map((c) => c.id)).toEqual(["command.rollout --provider", "command.registry edge", "command.image recipe", "config.registry protocol", "config.provider mirror", "config.unit versions"]);
+  });
+});
+
 describe("when a change applies", () => {
   test("a release where promotion is set and the merge otherwise, with each selectable by name", () => {
     const entry = PRODUCT_CONFIG_DEFAULTS["apply.when"]!;

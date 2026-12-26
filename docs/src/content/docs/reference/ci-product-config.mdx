@@ -339,6 +339,19 @@ The relay has two settings, a secret key and a plain name, so each has its own k
 | `image` | the image every job runs in | an image reference, or a map with `name` | the jobs' container |
 | `image.base` | the family of the product's own CI images | `debian`, `chainguard` | the jobs' container |
 
+## Templates and rollouts
+
+The [release catalog](/chant/reference/release-catalog/#templates-and-requests) says what a template and a rollout do.
+
+| Key | Sets | Value | chant |
+|---|---|---|---|
+| `templates.registry` | the registry whose release catalog lists the templates | a URL | `readReleaseCatalog`'s registry |
+| `templates.apps` | where a requested app's root goes | a path with `{name}` in it, `apps/{name}` by default | `requestFromTemplate`'s `apps` |
+| `templates.require` | the least attestation a template's version needs before a request or an upgrade names it | `signed`, `any` | `requestFromTemplate`'s `require` |
+| `rollouts.schedule` | when a job continues each rollout in flight and starts the watched ones | a five-field cron | `continueRollouts`, on the job's schedule |
+| `rollouts.watch` | the packages a newer release of which starts a rollout, with the bumps to follow and the least age | a list of rules | `watchReleases`' subjects |
+| `rollouts.soak` | how long a rollout's wave stays applied before the next one opens, and the checks that hold it | a duration, or a map with `duration`, `checks` and `overrides` | `runRollout`'s `soak` |
+
 ## Stage words
 
 The stage and verb words a product shows people (`plan` or `preview`, `apply` or `up`, the comment commands, the status prefix) are its `CiProductWords`, passed to chant with each command; see `@intentius/chant/ci-product`. A config key never spells a stage word into its name: `identity` holds a role per stage word, as `runner` and `locks.when` hold one.

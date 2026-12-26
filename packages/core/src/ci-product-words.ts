@@ -845,7 +845,8 @@ export type ProductConfigSection =
   | "secrets"
   | "notify"
   | "agents"
-  | "jobs";
+  | "jobs"
+  | "delivery";
 
 /**
  * The shape an alias's value has when it reads as the vocabulary key. A key
@@ -2057,6 +2058,55 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     chant: "the jobs' container",
     products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "image_base" }],
+  },
+  {
+    key: "templates.registry",
+    concept: "the registry whose release catalog lists the templates",
+    section: "delivery",
+    value: "a URL",
+    chant: "`readReleaseCatalog`'s registry",
+    products: ["terragucci"],
+  },
+  {
+    key: "templates.apps",
+    concept: "where a requested app's root goes",
+    section: "delivery",
+    value: "a path with `{name}` in it, `apps/{name}` by default",
+    chant: "`requestFromTemplate`'s `apps`",
+    products: ["terragucci"],
+  },
+  {
+    key: "templates.require",
+    concept: "the least attestation a template's version needs before a request or an upgrade names it",
+    section: "delivery",
+    values: ["signed", "any"],
+    chant: "`requestFromTemplate`'s `require`",
+    products: ["terragucci"],
+  },
+  {
+    key: "rollouts.schedule",
+    concept: "when a job continues each rollout in flight and starts the watched ones",
+    section: "delivery",
+    pattern: CRON,
+    value: "a five-field cron",
+    chant: "`continueRollouts`, on the job's schedule",
+    products: ["terragucci"],
+  },
+  {
+    key: "rollouts.watch",
+    concept: "the packages a newer release of which starts a rollout, with the bumps to follow and the least age",
+    section: "delivery",
+    value: "a list of rules",
+    chant: "`watchReleases`' subjects",
+    products: ["terragucci"],
+  },
+  {
+    key: "rollouts.soak",
+    concept: "how long a rollout's wave stays applied before the next one opens, and the checks that hold it",
+    section: "delivery",
+    value: "a duration, or a map with `duration`, `checks` and `overrides`",
+    chant: "`runRollout`'s `soak`",
+    products: ["terragucci"],
   },
 ] satisfies ProductConfigWord[]);
 

@@ -246,6 +246,11 @@ const configFlag = { id: "--config", title: "the config file to read", names: va
 const defaultBranchFlag = { id: "--default-branch", title: "the branch applies run on", names: value("--default-branch", { plywood: "--branch" }) };
 const jsonField = (field: string, title: string, names: Ruled<string> = value(field)): Capability => ({ id: `json.${field}`, area: "json", title, names });
 
+/** The word a product calls its packages by, in commands and config keys. A product without the commands is held to the word recorded here once it has them. */
+const PACKAGES = ["modules", "packages"] as const;
+const PACKAGES_TODAY: PerProduct<string> = { terragucci: "modules", plywood: "packages" };
+const packagesToday = (verb: string): PerProduct<string> => ({ terragucci: `modules ${verb}`, plywood: `packages ${verb}` });
+
 /** Config that cuts releases and moves them through two environments. */
 const STAGED: Readonly<Record<string, unknown>> = { environments: { dev: {}, prod: {} }, promotion: ["dev", "prod"] };
 
@@ -306,7 +311,28 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "command.audit", area: "command", title: "the audit record", names: value("audit"), default: ruling("3", ["reads", "writes"], { terragucci: "writes", plywood: "reads" }, "3.5") },
   ...command(ruling("3", ["guard check", "guard"], { terragucci: "guard", plywood: "guard check" }, "3.10"), "keep a coding agent from applying", [], "guard"),
 
+  // Delivery: packages other repositories use, templates, and a version moved across many roots
+  ...command(ruling("3", ["publish", "release publish"], { terragucci: "publish", plywood: "release publish" }), "publish the packages the repository holds, and the catalog that lists them", ["--dry-run"], "publish"),
+  ...command(ruling("3", PACKAGES, PACKAGES_TODAY), "the packages in the registry's catalog", ["--registry"], "packages"),
+  ...command(ruling("3", PACKAGES.map((p) => `${p} deprecate`), packagesToday("deprecate")), "mark a version deprecated, with the reason", ["--reason", "--use"], "packages deprecate"),
+  ...command(ruling("3", PACKAGES.map((p) => `${p} yank`), packagesToday("yank")), "mark a version yanked, with the reason", ["--reason", "--use"], "packages yank"),
+  ...command(ruling("3", PACKAGES.map((p) => `${p} restore`), packagesToday("restore")), "make a deprecated or yanked version active again", [], "packages restore"),
+  ...command(ruling("3", PACKAGES.map((p) => `${p} consumers`), packagesToday("consumers")), "write the versions this repository's roots pin, for the publisher's catalog", ["--check"], "packages consumers"),
+  ...command("templates", "the templates a request may name", ["--registry"]),
+  ...command("templates apps", "the apps made from a template, with the upgrade each has", ["--template"]),
+  ...command("request", "open a pull request that adds an app, or an add-on to one, from a template", ["--name", "--app", "--version", "--input", "--dry-run"]),
+  ...command("rollout", "move a package's version as one pull request per wave", ["--from", { id: "write", title: "the flag that opens the pull requests", names: ruling("3", ["--apply", "--mode"], { terragucci: "--mode" }) }]),
+  { id: "command.rollout --provider", area: "command", title: "a rollout of a provider", of: "command.rollout", names: value("--provider"), engineConcept: "the providers a root locks at one version, apart from the packages it uses" },
+  { id: "command.registry edge", area: "command", title: "write the function that checks a token in front of the registry", names: value("registry edge"), engineConcept: "the registry protocol the engine reads packages over, which static files serve" },
+  { id: "command.image recipe", area: "command", title: "write the build of an image that holds the providers", names: value("image recipe"), engineConcept: "the providers a root downloads when it initialises, which a mirror in the image holds" },
+
   // Config: a key two products spell differently, or a behaviour of the config file
+  { id: "config.packages publish", area: "config", title: "where the repository's packages are published", names: ruling("3", PACKAGES.map((p) => `${p}.publish`), { terragucci: "modules.publish", plywood: "packages.publish" }) },
+  { id: "config.packages attest", area: "config", title: "the signature, provenance and SBOM of each release", names: ruling("3", PACKAGES.map((p) => `${p}.attest`), { terragucci: "modules.attest", plywood: "packages.attest" }) },
+  { id: "config.packages require", area: "config", title: "the refusal of a root that uses an unsigned release of a listed publisher", names: ruling("3", PACKAGES.map((p) => `${p}.require`), { terragucci: "modules.require", plywood: "packages.require" }) },
+  { id: "config.registry protocol", area: "config", title: "the registry written as static files", names: value("modules.registry"), engineConcept: "the registry protocol the engine reads packages over, which static files serve" },
+  { id: "config.provider mirror", area: "config", title: "the directory of the image that holds the providers", names: value("image.mirror"), engineConcept: "the providers a root downloads when it initialises, which a mirror in the image holds" },
+  { id: "config.unit versions", area: "config", title: "the release of the engine each unit runs, by glob", names: value("version"), engineConcept: "a unit that pins the release of the binary that runs it" },
   { id: "config.control token", area: "config", title: "the token that reaches the control repo", names: ruling("3", ["control.token_secret", "control.token_env"], { terragucci: "control.token_env", plywood: "control.token_secret" }, "3.6") },
   { id: "config.identity roles", area: "config", title: "the identity of a stage", names: ruling("3", ["identity.{plan}.<cloud>", "identity.{plan}_role"], { terragucci: "identity.{plan}_role", plywood: "identity.{plan}.<cloud>" }, "3.7") },
   { id: "config.apply runtime", area: "config", title: "the key that names the runtime a merge's waves apply on", names: ruling("3", ["apply.runtime.on", "apply.runtime.name"], { terragucci: "apply.runtime.name", plywood: "apply.runtime.on" }) },
@@ -403,6 +429,8 @@ export const PRODUCT_CONFIG_DEFAULTS: Readonly<Record<string, Ruled<unknown>>> =
   "review.key_secret": value("ANTHROPIC_API_KEY"),
   "review.timeout": value(10),
   "agent.key_secret": value("ANTHROPIC_API_KEY"),
+  "templates.apps": value("apps/{name}"),
+  "templates.require": value("signed"),
 });
 
 /** The config keys one engine's concept forces, with that concept. */
