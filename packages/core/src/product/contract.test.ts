@@ -72,9 +72,10 @@ describe("the alias table", () => {
     expect(rows("plywood", plywood)).toEqual([
       "flag | config check | --file | --config",
       "flag | config identities | --file | --config",
+      "flag | config identities | --branch | --default-branch",
+      "flag | forge check | --file | --config",
       "flag | forge check | --branch | --default-branch",
       "command | approve review | approve ephemeral",
-      "config | image_base | image.base",
     ]);
   });
 
@@ -88,5 +89,18 @@ describe("the alias table", () => {
     expect(rewriteProductArgv(["control", "put", "--file", "x.yml"], pw).notices).toEqual([]);
     expect(rewriteProductArgv(["config", "check", "--", "--file"], pw).notices).toEqual([]);
     expect(rewriteProductArgv(["notify", "relay"], tg)).toEqual({ argv: ["notify", "relay"], notices: [] });
+  });
+
+  test("approve review stays the approval of a stage named review", () => {
+    const pw = productAliases("plywood", plywood);
+    const line = ["approve", "review", "--plan", "sha256:1"];
+    expect(rewriteProductArgv(line, pw)).toEqual({ argv: ["approve", "ephemeral", "--plan", "sha256:1"], notices: ["'approve review' is now 'approve ephemeral'"] });
+    expect(rewriteProductArgv(line, pw, { stages: ["dev", "prod"] }).argv[1]).toBe("ephemeral");
+    expect(rewriteProductArgv(line, pw, { stages: ["review", "prod"] })).toEqual({ argv: line, notices: [] });
+    // The stages are read only when the line could name one.
+    const stages = (): string[] => {
+      throw new Error("read the config");
+    };
+    expect(rewriteProductArgv(["approve", "prod"], pw, { stages }).argv).toEqual(["approve", "prod"]);
   });
 });

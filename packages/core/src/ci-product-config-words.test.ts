@@ -238,10 +238,9 @@ describe("productConfigProblems", () => {
 
   test("a key the product does not support is a warning, at the outermost place it is set (#5708)", () => {
     const check = (config: unknown, product: string) => productConfigProblems(config, { product }).map((p) => [p.level, p.path, p.message]);
-    expect(check({ locks: { when: "apply", grain: "stack" }, labels: { hotfix: ["envs/*"] } }, "terragucci")).toEqual([
-      ["warning", "labels.hotfix", "is not supported by terragucci"],
-      ["warning", "locks.grain", "is not supported by terragucci"],
-    ]);
+    expect(check({ locks: { when: "apply", grain: "stack" }, labels: { hotfix: ["envs/*"] } }, "terragucci")).toEqual([["warning", "locks.grain", "is not supported by terragucci"]]);
+    expect(check({ image_base: "chainguard" }, "plywood")).toEqual([["warning", "image_base", expect.stringContaining("image.base")]]);
+    expect(productConfigProblems({ image_base: "debian", image: { base: "debian" } }, { product: "plywood" }).map((p) => p.level)).toContain("error");
     expect(check({ environments: { dev: { canary: true } } }, "plywood")).toEqual([["warning", "environments.dev.canary", "is not supported by plywood"]]);
     // Keys both products read give no warning in either.
     const both = {

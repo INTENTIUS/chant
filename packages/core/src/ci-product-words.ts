@@ -1244,7 +1244,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     values: ["infracost", "chant"],
     chant: "`ci.cost.format` and `holds.cost.format`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "cost.currency",
@@ -1253,7 +1253,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: "^[A-Z]{3}$",
     value: "a three-letter currency code such as `USD`",
     chant: "`ci.cost.currency` and `holds.cost.currency`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "cost.approve_above",
@@ -1355,7 +1355,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a list or a map of rules and groups",
     chant: "`{ all: [...] }` in a quorum (`GateQuorumAll`, #5354)",
     also: ["approval_rules[].all"],
-    products: ["plywood", "sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "approval_rules.<rule>.any",
@@ -1364,7 +1364,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a list or a map of rules and groups",
     chant: "`{ any: [...] }` in a quorum (`GateQuorumAny`, #5354)",
     also: ["approval_rules[].any"],
-    products: ["plywood", "sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.hold.description",
@@ -1482,7 +1482,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "apply",
     value: "a list of globs",
     chant: "`ci.labels`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "locks.when",
@@ -1694,7 +1694,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "reports",
     value: "a URL",
     chant: "`OTEL_EXPORTER_OTLP_ENDPOINT`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "telemetry.headers_secret",
@@ -2023,6 +2023,15 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "an image reference, or a map with `name`",
     chant: "the jobs' container",
     products: ["terragucci", "plywood", "sql-yodeler"],
+  },
+  {
+    key: "image.base",
+    concept: "the family of the product's own CI images",
+    section: "jobs",
+    values: ["debian", "chainguard"],
+    chant: "the jobs' container",
+    products: ["terragucci", "plywood"],
+    aliases: [{ product: "plywood", key: "image_base" }],
   },
 ] satisfies ProductConfigWord[]);
 

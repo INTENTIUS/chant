@@ -243,6 +243,7 @@ const command = (name: string | Ruled<string>, title: string, flags: readonly (s
 };
 
 const configFlag = { id: "--config", title: "the config file to read", names: value("--config", { plywood: "--file" }) };
+const defaultBranchFlag = { id: "--default-branch", title: "the branch applies run on", names: value("--default-branch", { plywood: "--branch" }) };
 const jsonField = (field: string, title: string, names: Ruled<string> = value(field)): Capability => ({ id: `json.${field}`, area: "json", title, names });
 
 /** Config that cuts releases and moves them through two environments. */
@@ -272,8 +273,8 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   // Commands and flags
   ...command("init", "set the repository up", ["--forge", "--gate", "--dry-run", "--no-bucket-check"]),
   ...command("config check", "check the config file", [configFlag]),
-  ...command("config identities", "the cloud identity of each stage", [configFlag, { id: "narrow", title: "the flag that narrows it", names: ruling("3", ["--project", "--env"], { terragucci: "--project", plywood: "--env" }) }]),
-  ...command("forge check", "the identities beside the forge and the clouds", ["--forge", "--repo", { id: "--default-branch", title: "the branch applies run on", names: value("--default-branch", { plywood: "--branch" }) }, "--require-clouds"]),
+  ...command("config identities", "the cloud identity of each stage", [configFlag, defaultBranchFlag, { id: "narrow", title: "the flag that narrows it", names: ruling("3", ["--project", "--env"], { terragucci: "--project", plywood: "--env" }) }]),
+  ...command("forge check", "the identities beside the forge and the clouds", [configFlag, "--forge", "--repo", defaultBranchFlag, "--require-clouds"]),
   ...command("approve", "approve a waiting plan", ["--plan"]),
   ...command(value("approve ephemeral", { plywood: "approve review" }), "approve an ephemeral environment", [], "approve ephemeral"),
   ...command("override", "override a policy denial", ["--rule", "--reason"]),
@@ -306,7 +307,6 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   ...command(ruling("3", ["guard check", "guard"], { terragucci: "guard", plywood: "guard check" }, "3.10"), "keep a coding agent from applying", [], "guard"),
 
   // Config: a key two products spell differently, or a behaviour of the config file
-  { id: "config.image base", area: "config", title: "the family of the CI image", names: value("image.base", { plywood: "image_base" }) },
   { id: "config.control token", area: "config", title: "the token that reaches the control repo", names: ruling("3", ["control.token_secret", "control.token_env"], { terragucci: "control.token_env", plywood: "control.token_secret" }, "3.6") },
   { id: "config.identity roles", area: "config", title: "the identity of a stage", names: ruling("3", ["identity.{plan}.<cloud>", "identity.{plan}_role"], { terragucci: "identity.{plan}_role", plywood: "identity.{plan}.<cloud>" }, "3.7") },
   { id: "config.audit log", area: "config", title: "the cloud audit log drift attribution reads", names: ruling("3", ["drift.audit_log", "audit_region"], { terragucci: "audit_region", plywood: "drift.audit_log" }) },
@@ -458,14 +458,24 @@ export interface RewrittenArgv {
  * Reads a command line's older spellings: `relay` as `notify relay`, and
  * `--file` on `config check` as `--config`. The product runs the returned
  * line and prints the notices. Words after `--` are left as they are.
+ *
+ * `stages` names the promotion's stages. `approve <stage>` approves one, so
+ * with a stage named `review`, `approve review` is that stage's approval and
+ * stays as it is. A function is called only when a line could be either.
  */
-export function rewriteProductArgv(argv: readonly string[], aliases: readonly ProductNameAlias[]): RewrittenArgv {
+export function rewriteProductArgv(argv: readonly string[], aliases: readonly ProductNameAlias[], options: { stages?: readonly string[] | (() => readonly string[]) } = {}): RewrittenArgv {
   let out = [...argv];
   const notices: string[] = [];
   const starts = (line: readonly string[], name: string): boolean => name.split(" ").every((w, i) => line[i] === w);
   const longest = (a: { old: string }, b: { old: string }): number => b.old.split(" ").length - a.old.split(" ").length;
   const moved = aliases.filter((a) => a.kind === "command" && starts(out, a.old)).sort(longest)[0];
-  if (moved && !starts(out, moved.name)) {
+  const namesStage = (a: ProductNameAlias): boolean => {
+    const [verb, stage, ...rest] = a.old.split(" ");
+    if (verb !== "approve" || stage === undefined || rest.length > 0) return false;
+    const stages = typeof options.stages === "function" ? options.stages() : options.stages;
+    return stages?.includes(stage) === true;
+  };
+  if (moved && !starts(out, moved.name) && !namesStage(moved)) {
     out = [...moved.name.split(" "), ...out.slice(moved.old.split(" ").length)];
     notices.push(`'${moved.old}' is now '${moved.name}'`);
   }

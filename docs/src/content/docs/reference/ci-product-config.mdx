@@ -334,6 +334,7 @@ The relay has two settings, a secret key and a plain name, so each has its own k
 | `parallelism`, `environments.<name>.parallelism` | how many members one job applies at once | a whole number | the wave job's parallelism |
 | `runner`, `environments.<name>.runner` | the runner every job runs on, or one per stage word | a label, a list of labels, a runner group, or a map of `default` and the stage words | a wave's `runner` |
 | `image` | the image every job runs in | an image reference, or a map with `name` | the jobs' container |
+| `image.base` | the family of the product's own CI images | `debian`, `chainguard` | the jobs' container |
 
 ## Stage words
 
@@ -394,6 +395,7 @@ Where a product spelled a setting another way, it keeps reading its spelling bes
 | plywood | `review.key_env` | `review.key_secret` |
 | plywood | `agent.key_env` | `agent.key_secret` |
 | plywood | `runners` | `runner` |
+| plywood | `image_base` | `image.base` |
 | plywood | `rollback --env <env>` | `rollback <env>` |
 | sql-yodeler | `ci.login` | `identity` |
 | sql-yodeler | `notify.key` | `notify.webhook_key` |
