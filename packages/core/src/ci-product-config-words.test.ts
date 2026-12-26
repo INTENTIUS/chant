@@ -12,6 +12,8 @@ import {
   productConfigProblems,
   productConfigWord,
 } from "./ci-product";
+import { PROMOTE_APPROVALS } from "./pipeline/spec";
+import { PRODUCT_CONFIG_DEFAULTS } from "./product/contract";
 import { NEXT_RELEASE } from "./release-floors";
 
 const PAGE = readFileSync(fileURLToPath(new URL("../../../docs/src/content/docs/reference/ci-product-config.mdx", import.meta.url)), "utf8");
@@ -60,6 +62,14 @@ describe("the vocabulary (#5343)", () => {
     expect(word?.section).toBe("stage");
     expect(word?.chant).toContain("`canary`");
     expect(PAGE).toContain("| `environments.<name>.canary` |");
+  });
+
+  test("release mode's words (#5677): plywood's config takes them, and what one approval covers has three values and no default", () => {
+    const config = { promotion: ["dev", "prod"], apply: { when: "release" }, promote: { approval: "promotion" }, release: { first: "1.0.0" } };
+    expect(productConfigProblems(config, { product: "plywood" })).toEqual([]);
+    expect(paths(productConfigProblems({ ...config, promote: { approval: "both" }, apply: { when: "later" } }, { product: "plywood" }))).toEqual(["apply.when", "promote.approval"]);
+    expect(productConfigWord("promote.approval")?.values).toEqual([...PROMOTE_APPROVALS]);
+    expect(Object.keys(PRODUCT_CONFIG_DEFAULTS)).not.toContain("promote.approval");
   });
 
   test("the floor names the next release", () => {

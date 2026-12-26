@@ -1047,7 +1047,16 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a version such as `0.1.0`; `0.1.0` when unset",
     chant: "`release.first` in `.chant/pipeline.ts`, `chant release cut auto --first <version>`",
-    products: [],
+    products: ["plywood"],
+  },
+  // #5677: the approval of a promotion that runs the stage's waves. No default until its ruling.
+  {
+    key: "promote.approval",
+    concept: "the plans one approval of a promotion covers: each wave's, the merged pull request's, or every wave's at once",
+    section: "stage",
+    values: ["per-wave", "pull-request", "promotion"],
+    chant: "`promote.approval` in `.chant/pipeline.ts`",
+    products: ["plywood"],
   },
   {
     key: "environments.<name>.targets.<member>",
@@ -1419,8 +1428,8 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     key: "apply.when",
     concept: "when a change applies",
     section: "apply",
-    values: ["merge", "pull-request"],
-    chant: "`ci.workflow`",
+    values: ["merge", "pull-request", "release"],
+    chant: "`ci.workflow`; `release` is `promote.first` in `.chant/pipeline.ts` as well",
     products: ["terragucci", "plywood"],
   },
   {
