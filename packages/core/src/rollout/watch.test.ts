@@ -75,7 +75,7 @@ describe("watchReleases", () => {
 });
 
 test("rolloutForge counts a skip-soak only from a person who may write, and that the product lets", async () => {
-  const pr = { number: 4, title: "t", body: "b", state: "closed", merged_at: "2026-01-02T00:00:00Z", merge_commit_sha: "m", html_url: "https://github.com/acme/infra/pull/4", head: { ref: "acme/rollout/x/wave-1", sha: "s", repo: { full_name: "acme/infra" } }, base: { ref: "main" }, updated_at: "2026-01-02T00:00:00Z" };
+  const pr = { number: 4, title: "t", body: "b", state: "closed", merged_at: "2026-01-02T00:00:00Z", merge_commit_sha: "m", html_url: "https://github.com/acme/infra/pull/4", head: { ref: "acme/rollout/x/wave-1", sha: "s", repo: { full_name: "acme/infra" } }, base: { ref: "main" }, updated_at: "2026-01-09T00:00:00Z" }; // the skip-soak note below came after the merge
   const note = (id: number, login: string, body: string) => ({ id, body, user: { login, id }, created_at: "2026-01-03T00:00:00Z" });
   const role: Record<string, string> = { ana: "write", rob: "read", cy: "admin" };
   const fetch: ForgeFetch = async (url) => {

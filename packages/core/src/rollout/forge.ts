@@ -13,7 +13,7 @@ export interface WavePullRequest {
   body: string;
   /** The commit the merge made on the base branch, once merged. */
   mergeCommit?: string;
-  /** Once merged: when the pull request last changed (ISO 8601), which the soak counts from. */
+  /** Once merged: when it merged (ISO 8601), which the soak counts from. */
   mergedAt?: string;
 }
 
@@ -93,7 +93,7 @@ export function rolloutForge(target: ForgeTarget, options: RolloutForgeOptions =
     async findPullRequest(branch) {
       const pr = await newest(branch);
       if (!pr) return null;
-      return { url: pr.url ?? "", state: pr.state, body: pr.body, ...(pr.mergeCommit ? { mergeCommit: pr.mergeCommit } : {}), ...(pr.state === "merged" && pr.updated ? { mergedAt: pr.updated } : {}) };
+      return { url: pr.url ?? "", state: pr.state, body: pr.body, ...(pr.mergeCommit ? { mergeCommit: pr.mergeCommit } : {}), ...(pr.state === "merged" && pr.mergedAt ? { mergedAt: pr.mergedAt } : {}) };
     },
 
     async createPullRequest(pr) {

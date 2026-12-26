@@ -63,6 +63,8 @@ export interface PullRequestDetail {
    * squash commit, or on GitLab the head itself after a fast-forward merge.
    */
   mergeCommit?: string;
+  /** Once merged, when it merged (ISO 8601). A later comment or label moves `updated` and leaves this. */
+  mergedAt?: string;
   /** When it last changed (ISO 8601). */
   updated?: string;
 }
@@ -442,6 +444,7 @@ function githubShapedReads(kind: "github" | "forgejo", opts: GithubForgeOptions)
       base: isObject(v.base) ? str(v.base.ref) : undefined,
       author: isObject(v.user) ? str(v.user.login) : undefined,
       mergeCommit,
+      mergedAt: merged ? str(v.merged_at) : undefined,
       updated: str(v.updated_at),
     };
     const out: PullRequestDetail = { number, title: str(v.title) ?? "", body: str(v.body) ?? "", state: merged ? "merged" : v.state === "open" ? "open" : "closed", head: str(head.ref) ?? "", sameRepo: sameRepo(v) };
@@ -827,6 +830,7 @@ export function gitlabReads(opts: GitlabForgeOptions): ForgeReads {
       base: str(v.target_branch),
       author: isObject(v.author) ? str(v.author.username) : undefined,
       mergeCommit,
+      mergedAt: state === "merged" ? str(v.merged_at) : undefined,
       updated: str(v.updated_at),
     };
     const out: PullRequestDetail = { number, title: str(v.title) ?? "", body: str(v.description) ?? "", state, head: str(v.source_branch) ?? "", sameRepo: own(v) };
@@ -974,6 +978,7 @@ export function azureDevOpsReads(opts: { collectionUri: string; project: string;
     const merge = p.status === "completed" ? s(o(p.lastMergeCommit).commitId) : undefined;
     const base = branch(p.targetRefName);
     const author = s(o(p.createdBy).uniqueName) ?? s(o(p.createdBy).displayName);
+    const mergedAt = p.status === "completed" ? s(p.closedDate) : undefined;
     const updated = s(p.closedDate) ?? s(p.creationDate);
     return {
       number,
@@ -987,6 +992,7 @@ export function azureDevOpsReads(opts: { collectionUri: string; project: string;
       ...(author ? { author } : {}),
       sameRepo: p.forkSource === undefined || p.forkSource === null,
       ...(merge ? { mergeCommit: merge } : {}),
+      ...(mergedAt ? { mergedAt } : {}),
       ...(updated ? { updated } : {}),
     };
   };
