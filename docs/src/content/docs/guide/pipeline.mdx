@@ -18,6 +18,8 @@ A stage is an environment in promotion order: `dev`, then `staging`, then `prod`
 3. Once the first stage's last wave applied, the merge cuts a release from the applied commit with `chant release cut auto --first 0.1.0 --yes --wait-checks`, which follows the member's `release.green` setting. Under `forge-checks` the cut waits for the other push workflows still running on the merge commit, and counts the jobs of its own run that its wave depended on (the product's `firstWaveNeeds` jobs, such as its check, and the earlier waves' jobs) through `--own-run-jobs`, so a merge commit that only this run checks still gets its release. A follow-on run of a later wave, or a run that is started again for the commit, has none of those jobs, so the cut there names none and waits for a check from another workflow. The member's first merge cuts its first release at `0.1.0`, or at the version `release.first` names, and each later merge bumps the previous release.
 4. Each later stage takes that release through `chant components promote --to <stage> --release <label>`, behind that stage's gate. A person runs it, or starts the generated promote job.
 
+With [`promote.first`](#apply-every-stage-from-a-release) the merge applies nothing, and the first stage takes a release as the later ones do.
+
 The control repo's `<product>-applied` dispatch goes out after the first stage, the one a merge applies.
 
 ## Write the declaration
@@ -91,6 +93,75 @@ A component run into a stage, `chant run --components all --env staging`, waits 
 A member whose `defaults.step` applies each stage, such as a SQL project's `sql-migrate`, and whose work is its op waves rather than `*.component.ts` files, promotes by the stage's own op waves. Once the stage's gate passes for the release, the promote writes the stage's spec to `.chant/op-waves/shop-staging.spec.json`, with a step input named `spec` pointing at that file, and runs each wave in order as `chant run wave` runs it. Each wave plans, decides its gate on its plan digest under the op `shop-staging`, and applies the plan it decided. A wave that waits exits 3 with its `chant approve` line, and the same promote carries on from there once it is approved. The gates of the waves are read from the pipeline at the tip, through `pipelineStageShow`, which an engine that checks chant's decision again passes to `readOpWavePolicy`.
 
 Such a promote takes `--release`, and the checkout must hold the commit the release was cut from. The release records it writes name the release. When a stage's run targets name its environments (`dev`, `staging`), every stage records under the pipeline's name as the component, or under `defaults.release.component`.
+
+## Apply every stage from a release
+
+In release mode a merge changes the source and a release changes the environments. The `promote` key sets it up:
+
+```typescript
+export default pipeline({
+  name: "shop",
+  defaults: { op: "shop", step },
+  promote: { through: "waves", first: true, approval: "per-wave" },
+  stages: [
+    { name: "dev", gate: { policy: "never" }, waves: [
+      { name: "net", runs: [{ target: "net/dev", release: { component: "net" } }] },
+      { name: "app", runs: [{ target: "app/dev", release: { component: "app" } }] },
+    ] },
+    { name: "prod", waves: [
+      { name: "net", runs: [{ target: "net/prod", release: { component: "net" } }] },
+      { name: "app", runs: [{ target: "app/prod", release: { component: "app" } }] },
+    ] },
+  ],
+});
+```
+
+- `through: "waves"` runs a stage's own op waves for a member that declares components too. The waves run in order, with the holds, hooks and locks they have on a merge.
+- `first: true` promotes into the first stage as well. `chant pipeline generate` then writes the promote workflow alone, with a job for every stage. Cut the release with [`chant release cut`](/chant/guide/release-from-workstation/), and promote it to the first stage straight from its cut.
+- `approval` names the approval that covers the plans a promotion makes.
+
+```bash
+chant release cut auto --yes
+chant components promote --to dev --release v1.4.0
+chant components promote --to prod --release v1.4.0
+```
+
+A promote with waves applies the stage as a whole, so it takes no `--component`.
+
+### Approvals and moved plans
+
+A promotion plans the stage again, against the state the stage has now. `approval` sets which approval those plans are held to:
+
+| `approval` | The approval covers | The gate |
+|---|---|---|
+| `per-wave` | one wave's plan | each wave's own, `shop-prod-wave-<k>`, as the promote reaches it |
+| `pull-request` | the plans the pull request showed | the pull request's; needs `defaults.approvals.pullRequest` |
+| `promotion` | the release, the environment and the plans of all the stage's waves | the stage's, once, before the first wave |
+
+When a plan differs from the one approved, the promote exits 4, applies nothing more, and names both digests. Read the new plans, approve them with the `chant approve` line it prints, and run the same promote again. With no `approval` key, a wave whose plan moved waits at its gate with exit 3.
+
+Each plan goes on `_gates/shop/promotions.jsonl` on `chant/lifecycle`, with the release and the stage it was made for.
+
+With `promotion`, every wave is planned before the first applies. A wave that reads an output of an earlier wave is planned against the output the stage has at that time. If the earlier wave changes that output, the later wave stops with exit 4 and its new plan needs an approval. Choose `per-wave` for a stage whose waves feed each other. `promotion` takes stages whose waves are all written in the pipeline: a `rest` wave and a wave with decision points need `per-wave`.
+
+### Targets per environment
+
+A release carries components, and each stage has its own target for each one: a Terraform root or a Pulumi stack. The two lexicons map them through one function, `releaseTargets`, in their `./release-targets` module:
+
+```typescript
+import { releaseTargetRun, wavesPerStage } from "@intentius/chant/pipeline";
+import { releaseTargets } from "@intentius/chant-lexicon-terraform/release-targets";
+
+const map = releaseTargets({ environments: ["dev", "prod"], units: ["live/dev/net", "live/prod/net"] });
+const perStage = wavesPerStage({ stages: ["dev", "prod"], waves, empty: "keep", run: releaseTargetRun(map, { moveFrom: "dev" }) });
+```
+
+| Lexicon | Component | Target in an environment |
+|---|---|---|
+| terraform | the root's path without the environment, `live-net` | the root whose path has the environment as a segment, or that `environmentOf` puts there |
+| pulumi | the project | the stack named after the environment, else the one whose name starts with it, such as `prod-east` |
+
+`targets` names a target outright, as `{ prod: { shop: "blue" } }`. `problems` lists each component with two targets in one environment, each environment with none, and each Pulumi stack or project that is left over. `releaseTargetRun` moves the first stage's waves onto each later stage's targets and names the component on each run, so `chant components rollback` finds its record.
 
 ## Reject a release
 

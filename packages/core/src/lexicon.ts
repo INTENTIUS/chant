@@ -1516,7 +1516,7 @@ export interface OpWavesRecordPlansInputs {
 export interface PipelinePromoteInput {
   /** The pipeline's name: the workflow is `<name>-promote`. */
   pipeline: string;
-  /** The stages a promote reaches, in order: every stage after the first. */
+  /** The stages a promote reaches, in order: every stage after the first, and the first too under `promote.first`. */
   stages: Array<{ name: string; environment?: OpEnvironment } & PipelinePromoteStageInputs>;
   /** The command each job runs in place of `chant`, such as `npx --no-install plywood`. Absent: `chant`. */
   bin?: string;
@@ -2196,7 +2196,7 @@ export interface LexiconPlugin {
 
   /**
    * Render a pipeline's promote jobs (#5324, `./pipeline.ts`): one manual
-   * job per stage after the first, each running `components promote --to
+   * job per stage it is given (after the first, or every one under `promote.first`), each running `components promote --to
    * <stage> --release <release>` behind that stage's gate, started by a
    * person with the stage and the release as inputs. The first stage's
    * waves render through {@link generateOpWavesPipeline}. Only CI-provider
