@@ -801,9 +801,10 @@ export const GITLAB_NOTE_COMMANDS_VAR = "CHANT_NOTE_COMMANDS";
  * starts. Azure Pipelines (#5350) starts no run on a pull request comment
  * either, so it polls with `--forge azure-devops`. Undefined without
  * `noteCommands`; refused on GitHub and Forgejo, which start a workflow on
- * a comment.
+ * a comment. `agentJob` is the product pipeline's `agent` on GitLab: the poll
+ * starts its jobs with the note's id, whose author is the requester.
  */
-export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "noteCommands" | "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "waveGate" | "locks" | "actionJob" | "branch" | "words"> = {}): { command: string } | undefined {
+export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "noteCommands" | "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "waveGate" | "locks" | "actionJob" | "branch" | "words"> & { agentJob?: boolean } = {}): { command: string } | undefined {
   if (!options.noteCommands) return undefined;
   if (forge !== "gitlab" && forge !== "azure-devops") throw new Error(`--note-commands polls the merge request notes of GitLab and the pull request threads of Azure DevOps, and ${forge} starts a workflow on a comment; drop --note-commands`);
   const words = resolveProductWords(options.words);
@@ -815,6 +816,7 @@ export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipeline
     ...(options.applyOnMerge || options.waveGate ? ["--apply-on-merge"] : []),
     ...(options.locks === "plan" ? ["--locks"] : []),
     ...(options.actionJob ? ["--action-job"] : []),
+    ...(options.agentJob ? ["--agent-job"] : []),
   ].join(" ");
   return { command: withProductBin(command, words.bin) };
 }

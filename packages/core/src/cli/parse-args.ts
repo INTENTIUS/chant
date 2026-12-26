@@ -765,6 +765,9 @@ export function parseArgs(args: string[]): ParsedArgs {
     } else if (arg === "--action-job") {
       // `chant build --pr-loop --action-job` (#4654): the job that answers the action comment and the action dispatch. `chant components pr-notes --action-job` (#5709): the pipeline has it.
       result.actionJob = true;
+    } else if (arg === "--agent-job") {
+      // `chant components pr-notes --forge gitlab --agent-job`: the pipeline has the agent's jobs, which an agent note starts.
+      result.agentJob = true;
     } else if (arg === "--requester") {
       // `chant components pr-notes --requester` (#5709): print who asked for the action.
       result.requester = true;

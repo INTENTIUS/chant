@@ -642,7 +642,7 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   if (stale) out.stale = { ...stale, ...defaultRunner };
   // #4785: GitLab's comment commands, polled from the notes; waves on merge are retried by an apply on a merged merge request.
   // #4899: the product plan's comment re-plan runs in the preview's pipeline, so the poll starts it as it starts a preview.
-  const notes = prNoteCommandsJob(forge, { ...prLoop, ...(wavesOnMerge ? { applyOnMerge: true } : {}), ...(productPlan?.replan ? { previewComment: true } : {}) });
+  const notes = prNoteCommandsJob(forge, { ...prLoop, ...(wavesOnMerge ? { applyOnMerge: true } : {}), ...(productPlan?.replan ? { previewComment: true } : {}), ...(options.agent && comments.agent && forge === "gitlab" ? { agentJob: true } : {}) });
   if (notes) out.noteCommands = { ...notes, ...(commentAllow ? { command: `${noteAllowPrefix(commentAllow)} ${notes.command}` } : {}), ...defaultRunner, ...noteCommandsNames(forge, noteCommandsJob) };
   else if (noteCommandsJob !== undefined) throw new Error(forge === "gitlab" ? "noteCommandsJob names the note poll, and there is none: set noteCommands" : `noteCommandsJob names GitLab's note poll; on ${forge} the comment job (commentJob) answers comments`);
   const preview = prCommentPreviewJob(forge, env, prLoop, member);

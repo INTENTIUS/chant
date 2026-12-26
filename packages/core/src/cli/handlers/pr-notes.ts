@@ -21,7 +21,7 @@
 
 import { resolve } from "node:path";
 import { activeProductWords } from "../../ci-product-words";
-import { AZURE_DEVOPS_ROLES, azureDevOpsPipelines, actionRequester, azureNoteRuns, chantNoteRuns, gitlabPipelines, ledgerNoteLog, pollNoteCommands } from "../../ci-note-commands";
+import { AZURE_DEVOPS_ROLES, azureDevOpsPipelines, actionRequester, azureNoteRuns, chantNoteRuns, gitlabPipelines, ledgerNoteLog, pollNoteCommands, type ChantNoteJobs } from "../../ci-note-commands";
 import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_TOKEN_ENV, commentAllowFromEnv, type CommentAllow } from "../../ci-comment-allow";
 import { COMMENT_JOBS_ENV, type CommentJobs } from "../../ci-comment-commands";
 import { beforeMergeDeps, commentJobsFromEnv } from "./pr-comment";
@@ -35,6 +35,20 @@ const fail = (message: string): number => {
   console.error(formatError({ message }));
   return 1;
 };
+
+/** The jobs a note may start, as the generated command's flags and `CHANT_COMMENT_JOBS` name them. */
+export function noteJobsOf(args: Pick<CommandContext["args"], "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "locks" | "actionJob" | "agentJob">, more: CommentJobs = {}): ChantNoteJobs {
+  return {
+    ...(args.previewComment ? { preview: true } : {}),
+    ...(args.applyBeforeMerge ? { applyBeforeMerge: true } : {}),
+    ...(args.applyOnMerge ? { applyOnMerge: true } : {}),
+    ...(args.locks ? { locks: true } : {}),
+    ...(args.actionJob ? { actions: true } : {}),
+    ...(args.agentJob ? { agent: true } : {}),
+    ...(more.waves ? { waves: more.waves } : {}),
+    ...(more.wavesBeforeMerge ? { wavesBeforeMerge: more.wavesBeforeMerge } : {}),
+  };
+}
 
 export async function runComponentsPrNotes(ctx: CommandContext): Promise<number> {
   const { args } = ctx;
@@ -86,15 +100,7 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
     words,
     base,
     runs: chantNoteRuns(
-      {
-        ...(args.previewComment ? { preview: true } : {}),
-        ...(args.applyBeforeMerge ? { applyBeforeMerge: true } : {}),
-        ...(args.applyOnMerge ? { applyOnMerge: true } : {}),
-        ...(args.locks ? { locks: true } : {}),
-        ...(args.actionJob ? { actions: true } : {}),
-        ...(more.waves ? { waves: more.waves } : {}),
-        ...(more.wavesBeforeMerge ? { wavesBeforeMerge: more.wavesBeforeMerge } : {}),
-      },
+      noteJobsOf(args, more),
       { ...(beforeMerge ? { beforeMerge } : {}), ...(reject ? { reject } : {}) },
     ),
     log: ledgerNoteLog({ cwd }),
@@ -130,7 +136,7 @@ function report(polled: Awaited<ReturnType<typeof pollNoteCommands>>, at: (mr: n
 /** `--forge azure-devops` (#5350): the pull requests' threads, read on a schedule. */
 async function runAzurePrNotes(ctx: CommandContext): Promise<number> {
   const { args } = ctx;
-  if (args.previewComment || args.applyBeforeMerge || args.applyOnMerge || args.locks || args.actionJob) return fail("pr-notes --forge azure-devops answers the plan and reject comments of a loop that records on merge; it takes no --preview-comment, --apply-before-merge, --apply-on-merge, --locks or --action-job");
+  if (args.previewComment || args.applyBeforeMerge || args.applyOnMerge || args.locks || args.actionJob || args.agentJob) return fail("pr-notes --forge azure-devops answers the plan and reject comments of a loop that records on merge; it takes no --preview-comment, --apply-before-merge, --apply-on-merge, --locks, --action-job or --agent-job");
   const env = process.env;
   let forge: PrForge;
   let target: ReturnType<typeof forgeTargetFromEnv>;

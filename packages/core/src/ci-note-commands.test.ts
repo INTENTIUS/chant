@@ -31,6 +31,10 @@ import {
   type NoteCommandRuns,
   type NoteCommandsOptions,
 } from "./ci-note-commands";
+import { commentRequester } from "./ci-note-requester";
+import { noteJobsOf } from "./cli/handlers/pr-notes";
+import { parseArgs } from "./cli/parse-args";
+import { productPipelineJobs } from "./components/product-pipeline";
 import { beforeMergeDigest } from "./op/before-merge";
 
 const NOW = new Date("2026-10-07T12:00:00Z");
@@ -320,6 +324,61 @@ describe("pollNoteCommands: the jobs a command starts", () => {
     expect(started()).toEqual([]);
     expect(got.outcomes.map((o) => [o.ran, o.replied])).toEqual([[false, true], [false, true]]);
     for (const o of got.outcomes) expect(o.reason).toMatch(/was edited after it was written.*write a new one/);
+  });
+
+  describe("the agent, from the command the product pipeline writes", () => {
+    // A command needs its job, so the words name the agent's only where the pipeline has it.
+    const words = (agent?: true) => ({ product: "plywood", noun: WORDS.noun, verbs: WORDS.verbs, commands: { lock: "lock" as const, unlock: "unlock" as const, ...(agent ? { agent: "agent" as const } : {}) } });
+    const command = (o: { agent?: true; commentAllow?: { allow: { agent: string[] } } } = {}) => productPipelineJobs("gitlab", "production", { words: words(o.agent), locks: "plan", noteCommands: true, ...o } as Parameters<typeof productPipelineJobs>[2]).noteCommands!.command;
+    // The rendered line as the job runs it: the list in its environment, then chant's own flags.
+    const read = (line: string) => {
+      const allow = /CHANT_COMMENT_ALLOW='([^']*)'/.exec(line)?.[1];
+      return { jobs: noteJobsOf(parseArgs(line.slice(line.indexOf("chant ") + 6).split(" "))), ...(allow ? { allow: JSON.parse(allow) as NoteCommandsOptions["allow"] } : {}) };
+    };
+    const asked = (by: string, over: Record<string, unknown> = {}): World => ({ mrs: [mr(3)], notes: { 3: [note(44, "/plywood agent fix the bucket", by, over)] }, members: { ...members, [uid("bo")]: 40 } });
+    const requester = (sent: Record<string, string>, w: World) => {
+      world = w;
+      return commentRequester({
+        env: { GITLAB_CI: "true", CI_PIPELINE_SOURCE: "api", GITLAB_USER_LOGIN: "plywood-bot", ...sent },
+        vars: { pr: "CHANT_AGENT_PR", note: "CHANT_AGENT_NOTE" },
+        reads: () => gitlabReads({ apiBase: base, project: "7", token: "t", host: "gitlab" }),
+        asks: (text) => text.startsWith("/plywood agent "),
+        what: "the agent run",
+        now: NOW,
+      });
+    };
+
+    test("a note starts the agent, whose requester is the note's author and never the poll token's owner", async () => {
+      const got = await poll(asked("alice"), read(command({ agent: true })));
+      expect(got.outcomes[0]).toMatchObject({ ran: true, author: "alice" });
+      expect(started()).toEqual([{ CHANT_AGENT_PR: "3", CHANT_AGENT_NOTE: "44", CHANT_AGENT_ASK: "fix the bucket" }]);
+      expect(await requester(started()[0]!, asked("alice"))).toEqual({ login: "alice" });
+    });
+
+    test("commentAllow.agent is judged against the note's author", async () => {
+      const line = command({ agent: true, commentAllow: { allow: { agent: ["alice", "plywood-bot"] } } });
+      const refused = await poll(asked("bo"), read(line));
+      expect(refused.outcomes[0]).toMatchObject({ ran: false, replied: true, author: "bo", reason: expect.stringContaining("bo may not run `agent` here") });
+      expect(started()).toEqual([]);
+      expect((await poll(asked("alice"), read(line))).outcomes[0]).toMatchObject({ ran: true });
+    });
+
+    test("an edited note is refused by the poll, and by the agent's job when it is edited after the poll read it", async () => {
+      const edited = { updated_at: recent(5) };
+      for (const o of [{ agent: true as const }, { agent: true as const, commentAllow: { allow: { agent: ["alice"] } } }]) {
+        const got = await poll(asked("alice", edited), read(command(o)));
+        expect(got.outcomes[0]).toMatchObject({ ran: false, replied: true, reason: expect.stringContaining("was edited after it was written") });
+      }
+      expect(started()).toEqual([]);
+      expect(await requester({ CHANT_AGENT_PR: "3", CHANT_AGENT_NOTE: "44" }, asked("alice", edited))).toEqual({ refused: expect.stringMatching(/was edited/) });
+    });
+
+    test("a pipeline with no agent starts none, and its command is as before", async () => {
+      expect(command()).toBe("chant components pr-notes --forge gitlab --locks");
+      expect(command({ agent: true })).toBe(`${command()} --agent-job`);
+      expect((await poll(asked("alice"), read(command()))).outcomes[0]).toMatchObject({ ran: false, replied: true, reason: "the agent command is off in this project" });
+      expect(started()).toEqual([]);
+    });
   });
 
   test("a product's own poll reads the edited check from this entry", () => {
