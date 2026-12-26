@@ -323,9 +323,10 @@ export interface PrPlanNote {
   /**
    * Where the report is: `report`, report.html or the run's page when
    * `artifacts`; `run`, the run's page when the run keeps no report;
-   * `expires`, when presigned links stop working.
+   * `expires`, when presigned links stop working; `trace`, where the plan
+   * run's trace is read (`traceLink` in ./otlp.ts).
    */
-  links?: { report?: string; artifacts?: boolean; run?: string; expires?: string };
+  links?: { report?: string; artifacts?: boolean; run?: string; expires?: string; trace?: string };
   /** A waiting wave's approve line and an override line ask for a signature. */
   sealed?: boolean;
 }
@@ -542,6 +543,8 @@ export function renderPlanNote(report: PrPlanNote, options: PlanNoteOptions = {}
   const full = url === undefined
     ? w.noReport.replace("{run}", links.run ?? "")
     : artifacts ? `The full report is \`${w.page}\` in the \`${w.artifact}\` artifact of [this run](${url}).` : `[Full report](${url})${until}`;
+  // A viewer's address may hold parentheses, which would end the markdown link.
+  const trace = links.trace ? ` [Trace](${links.trace.replaceAll("(", "%28").replaceAll(")", "%29")})` : "";
   const fullReport = url === undefined ? "The full report" : artifacts ? `The full report, in the artifacts of [this run](${url}),` : `[The full report](${url})`;
   const limit = options.limit ?? GITHUB_COMMENT_LIMIT;
   const unitWord = report.unit === "instance" ? "instance" : one;
@@ -551,7 +554,7 @@ export function renderPlanNote(report: PrPlanNote, options: PlanNoteOptions = {}
   const head: string[] = [`### ${words.product} ${report.stage}${report.wave !== undefined ? `, wave ${report.wave}` : ""}: ${code(report.head.slice(0, 12))}`, ""];
   const parts = [plural(report.groups.length, "group"), plural(destroys, "destroy or replacement", "destroys or replacements")];
   if (refused > 0) parts.push(`${refused} refused`);
-  head.push(`${plural(report.units, unitWord, unitWords)}: ${parts.join(", ")}. ${full}`, "");
+  head.push(`${plural(report.units, unitWord, unitWords)}: ${parts.join(", ")}. ${full}${trace}`, "");
   const t0 = report.totals;
   if (t0 && t0.members > 0) {
     const counts = [`${t0.add} to add`, `${t0.change} to change`, `${t0.destroy} to destroy`];

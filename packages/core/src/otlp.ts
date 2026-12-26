@@ -34,7 +34,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { activeProductWords } from "./ci-product-words";
+import { TRACE_URL_PATTERN, activeProductWords } from "./ci-product-words";
 import { CHANT_VERSION } from "./chant-version";
 import type { RunEventBody, RunEventRun } from "./run-event";
 
@@ -317,9 +317,17 @@ import type { RunEventResource } from "./run-event";
 
 // ── the exporter, configured once ────────────────────────────────────────────
 
+/** `template` with `{trace_id}` filled in, or undefined when there is no trace or the template does not match {@link TRACE_URL_PATTERN}. */
+export function traceLink(template: string | undefined, traceId: string | undefined): string | undefined {
+  if (!template || !traceId || !new RegExp(TRACE_URL_PATTERN).test(template)) return undefined;
+  return template.replaceAll("{trace_id}", traceId);
+}
+
 /** The exporter a process uses: its settings and how it sends. */
 export interface OtlpExporter {
   readonly config: OtlpConfig;
+  /** Where a trace is read, with `{trace_id}` ({@link traceLink}). */
+  readonly traceUrl?: string;
   /** A new trace, under TRACEPARENT when the environment gave one. */
   trace(): OtlpTrace;
   /** Send a trace's spans. Returns the problem, or undefined. Never throws. */
@@ -329,9 +337,10 @@ export interface OtlpExporter {
 let configured: { exporter: OtlpExporter | undefined } | undefined;
 
 /** An exporter over `config`. */
-export function createOtlpExporter(config: OtlpConfig, fetchFn?: OtlpFetch): OtlpExporter {
+export function createOtlpExporter(config: OtlpConfig, fetchFn?: OtlpFetch, traceUrl?: string): OtlpExporter {
   return {
     config,
+    ...(traceUrl !== undefined ? { traceUrl } : {}),
     trace: () => new OtlpTrace(config.traceparent),
     async send(trace) {
       if (!config.traces) return config.skipped.join("; ") || undefined;
@@ -345,11 +354,12 @@ export function createOtlpExporter(config: OtlpConfig, fetchFn?: OtlpFetch): Otl
  * Configure the process's exporter once: a product's bin calls this before
  * it calls chant, with its prefix when its words are not set yet. Returns
  * the exporter, or undefined when the environment names no endpoint. A
- * later call replaces the earlier one.
+ * later call replaces the earlier one. With `traceUrl`, the product's
+ * `telemetry.trace_url`, each wave job prints the link to the trace it sent.
  */
-export function configureOtlp(opts: { prefix?: string; env?: NodeJS.ProcessEnv; fetch?: OtlpFetch } = {}): OtlpExporter | undefined {
+export function configureOtlp(opts: { prefix?: string; env?: NodeJS.ProcessEnv; fetch?: OtlpFetch; traceUrl?: string } = {}): OtlpExporter | undefined {
   const config = otlpFromEnv(opts.env ?? process.env, opts.prefix !== undefined ? { prefix: opts.prefix } : {});
-  configured = { exporter: config ? createOtlpExporter(config, opts.fetch) : undefined };
+  configured = { exporter: config ? createOtlpExporter(config, opts.fetch, opts.traceUrl) : undefined };
   return configured.exporter;
 }
 
@@ -399,6 +409,11 @@ export class RunEventTrace {
     this.trace = opts.trace ?? opts.exporter?.trace() ?? new OtlpTrace(undefined, { now: this.now });
     this.prefix = opts.prefix ?? opts.exporter?.config.prefix ?? activeProductWords().product;
     this.exporter = opts.exporter;
+  }
+
+  /** Where this trace is read, when the exporter sends traces and has a `traceUrl`. */
+  link(): string | undefined {
+    return this.exporter?.config.traces ? traceLink(this.exporter.traceUrl, this.trace.traceId) : undefined;
   }
 
   private attrs(a: OtlpAttrs): OtlpAttrs {

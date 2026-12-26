@@ -44,6 +44,7 @@ export type CiProductModule = Pick<
   | "approveLine"
   | "assertProductWords"
   | "configureOtlp"
+  | "traceLink"
   | "opWavesPostsApprovalStatus"
   | "parseRequiresList"
   | "pendingApprovals"

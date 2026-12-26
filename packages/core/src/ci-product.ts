@@ -742,6 +742,7 @@ export {
   configureOtlp,
   OTLP_EXPORTER_FLOOR,
   RunEventTrace,
+  traceLink,
   type CapabilityTraceFacts,
   type CapabilityTraceSpan,
   type OtlpExporter,

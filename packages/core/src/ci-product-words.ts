@@ -894,6 +894,9 @@ export interface ProductConfigWord {
 const SECRET_NAME = "^[A-Za-z_][A-Za-z0-9_]*$";
 const DURATION = "^\\d+[mhd]$";
 const STORAGE_URL = "^(s3|gs|az|file)://\\S+$";
+
+/** `telemetry.trace_url`: an http(s) URL holding `{trace_id}`, which `traceLink` in ./otlp.ts fills in. */
+export const TRACE_URL_PATTERN = "^https?://\\S*\\{trace_id\\}\\S*$";
 const CRON = "^\\S+(\\s+\\S+){4}$";
 
 /** The CI products this vocabulary was settled across. */
@@ -1706,8 +1709,9 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     key: "telemetry.trace_url",
     concept: "a link to one trace, with `{trace_id}`",
     section: "reports",
+    pattern: TRACE_URL_PATTERN,
     value: "a URL holding `{trace_id}`",
-    chant: "the trace link in the plan note",
+    chant: "the trace link in the plan note and in each wave job's log",
     products: ["terragucci"],
   },
   // Identity

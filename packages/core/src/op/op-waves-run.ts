@@ -2648,7 +2648,10 @@ async function closeOpWaveEvents(options: RunOpWaveOptions, events: OpWaveRunEve
   jobEvents.delete(options);
   events.finish(record, { ...(result ? { moved: result.moved } : {}), ...(result?.blocked ? { blocked: result.blocked } : {}) });
   const problem = await events.trace?.flush();
-  if (problem) (options.log ?? ((line: string) => console.error(line)))(`wave ${options.wave}: the trace was not sent: ${problem}`);
+  const log = options.log ?? ((line: string) => console.error(line));
+  if (problem) return log(`wave ${options.wave}: the trace was not sent: ${problem}`);
+  const link = events.trace?.link();
+  if (link) log(`wave ${options.wave}: trace: ${link}`);
 }
 
 /** A target's apply began (#4555): its start time for the record, and its `step-start`. */
