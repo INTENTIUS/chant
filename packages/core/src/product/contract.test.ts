@@ -21,6 +21,14 @@ describe("the product contract's module (#5708)", () => {
   });
 });
 
+describe("when a change applies", () => {
+  test("a release by default, with merge and before merge selectable by name", () => {
+    const entry = PRODUCT_CONFIG_DEFAULTS["apply.when"]!;
+    for (const product of ["terragucci", "plywood", "sql-yodeler"] as const) expect(heldValue(entry, product)).toBe("release");
+    expect(PRODUCT_CONFIG_WORDS.find((w) => w.key === "apply.when")!.values).toEqual(["merge", "pull-request", "release"]);
+  });
+});
+
 describe("a ruling", () => {
   test("holds a product to what it does today, and once made to the value", () => {
     const open = ruling("1c", ["apply", "plan"], { terragucci: "apply", plywood: "plan" });

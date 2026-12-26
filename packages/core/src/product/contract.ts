@@ -355,7 +355,8 @@ export const PRODUCT_CONFIG_DEFAULTS: Readonly<Record<string, Ruled<unknown>>> =
   approval: value("ledger"),
   "approval_rules.<rule>.count": value(1),
   "approval_rules.<rule>.not_author": ruling("1b", [true, false], { terragucci: false, plywood: true }),
-  "apply.when": value("merge"),
+  // Release mode is each product's default; `merge` and `pull-request` are selected by name.
+  "apply.when": value("release"),
   "apply.merge": value("manual"),
   "locks.when": ruling("1c", ["apply", "plan"], { terragucci: "apply", plywood: "plan" }),
   "policy.engine": value("conftest"),
