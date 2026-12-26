@@ -278,11 +278,12 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
   // deleted at `.../certificates/{hostname}`. A POST to the bare list path is
   // the 404 flaps gives, so an applier that posts there fails here too.
   // The list pages like Fly's (#3224): `limit` defaults to 25 and is capped at
-  // 500, and `next_cursor` is present while certificates remain. mudflaps
-  // returns the whole list in one page (INTENTIUS/mudflaps#71).
+  // 500, and `next_cursor` is present while certificates remain. The pinned
+  // mudflaps returns the whole list in one page (INTENTIUS/mudflaps#71).
   function certificates(app: string, method: string, rest: string[], b: Record<string, unknown>, q: URLSearchParams) {
     const hostnames = certs.get(app) ?? [];
-    const detail = (hostname: string) => ({ hostname, acme_requested: true, configured: false, status: "pending" });
+    const summary = (hostname: string) => ({ hostname, acme_requested: true, configured: false, status: "pending_validation" });
+    const detail = (hostname: string) => ({ ...summary(hostname), certificates: [] });
     if (rest.length === 0) {
       if (method !== "GET") return { status: 404, text: "404 page not found" };
       const limit = Math.min(CERT_PAGE_MAX, Math.max(1, Number(q.get("limit")) || CERT_PAGE_DEFAULT));
@@ -292,7 +293,7 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
       const page = hostnames.slice(from, from + limit);
       const more = from + limit < hostnames.length;
       return json(200, {
-        certificates: page.map(detail),
+        certificates: page.map(summary),
         ...(more ? { next_cursor: offsetCursor(from + limit) } : {}),
         total_count: hostnames.length,
       });
