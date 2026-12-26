@@ -178,7 +178,7 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
 
   let defaults: Readonly<Record<string, unknown>> = {};
   try {
-    defaults = d.defaults();
+    defaults = d.defaults({});
   } catch (e) {
     checks.config.push(`defaults() threw: ${messageOf(e)}`);
   }
@@ -194,16 +194,23 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
   };
 
   /** The default a product reports, or that its words already say. */
-  const defaultOf = (c: Capability): unknown => {
+  const defaultOf = (c: Capability, from = defaults): unknown => {
     if (c.id === "stage.approval coverage") return words.approval;
     if (c.id === "verb.wave label") return words.notify.wave;
     const key = configWords.has(c.id) ? c.id.slice(CONFIG.length) : c.id;
-    const v = defaults[key];
+    const v = from[key];
     // The value names a stage in the product's own word: plywood's `preview` is `plan`.
     if (key === "locks.when") return v === words.stages.plan ? "plan" : v === words.stages.apply ? "apply" : v;
     return v;
   };
-  const defaultProblems = (c: Capability): string[] => (c.default ? compare(c, c.default, defaultOf(c), "the default") : []);
+  /** The default with a config that sets nothing, and with one that sets the key the default depends on. */
+  const defaultProblems = (c: Capability): string[] => {
+    if (!c.default) return [];
+    const out = compare(c, c.default, defaultOf(c), "the default");
+    if (isWaiting(c.default) || !c.default.where) return out;
+    const { key, value, config } = c.default.where;
+    return [...out, ...compare(c, { value }, defaultOf(c, d.defaults(config)), `the default where ${key} is set`)];
+  };
 
   const takes = (key: string): boolean => schemaTakesKey(d.configSchema, key, { case: d.configCase, scopes: d.configScopes });
 

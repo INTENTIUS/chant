@@ -230,6 +230,8 @@ The mechanism ships as `resolveEnvironmentSet` and `environmentSetJobInputs` fro
 | `waves.canary` | the members that apply first, in a wave of their own | a list of member names or globs | the first wave of the op-waves spec, marked `canary`: its soak, the environment's soak unless the wave has its own, holds every wave after it |
 | `waves.after.<name>` | the members one member applies after | a list of member names | the wave order of the op-waves spec |
 
+In terragucci and plywood, `apply.when` is `release` where the config sets `promotion`, and `merge` where it does not.
+
 ## Approval and policy
 
 | Key | Sets | Value | chant |

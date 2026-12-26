@@ -22,10 +22,25 @@ describe("the product contract's module (#5708)", () => {
 });
 
 describe("when a change applies", () => {
-  test("a release by default, with merge and before merge selectable by name", () => {
+  test("a release where promotion is set and the merge otherwise, with each selectable by name", () => {
     const entry = PRODUCT_CONFIG_DEFAULTS["apply.when"]!;
-    for (const product of ["terragucci", "plywood", "sql-yodeler"] as const) expect(heldValue(entry, product)).toBe("release");
+    for (const product of ["terragucci", "plywood", "sql-yodeler"] as const) {
+      expect(heldValue(entry, product)).toBe("merge");
+      expect(heldValue(entry, product, { environments: { dev: {} } })).toBe("merge");
+      expect(heldValue(entry, product, { promotion: ["dev", "prod"] })).toBe("release");
+    }
     expect(PRODUCT_CONFIG_WORDS.find((w) => w.key === "apply.when")!.values).toEqual(["merge", "pull-request", "release"]);
+  });
+});
+
+describe("a default that depends on another key", () => {
+  test("names a key of the vocabulary, with a config that sets it and leaves the default out", () => {
+    for (const [key, ruled] of Object.entries(PRODUCT_CONFIG_DEFAULTS)) {
+      if (!("where" in ruled) || !ruled.where) continue;
+      expect(PRODUCT_CONFIG_WORDS.map((w) => w.key)).toContain(ruled.where.key);
+      expect(ruled.where.config[ruled.where.key], key).toBeDefined();
+      expect(ruled.where.config, key).not.toHaveProperty(key.split("."));
+    }
   });
 });
 

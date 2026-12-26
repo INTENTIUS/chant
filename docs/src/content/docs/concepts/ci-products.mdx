@@ -61,7 +61,7 @@ The declaration is a `ProductDeclaration`:
 |---|---|
 | `product`, `words` | the product's name in the vocabulary, and the words it passes to the pipeline |
 | `support` | an entry per capability id; `configSupport(product)` fills in the keys the vocabulary lists the product under |
-| `configSchema`, `defaults()` | the JSON Schema of the config file, and the value of each setting a config leaves out |
+| `configSchema`, `defaults(config)` | the JSON Schema of the config file, and the value of each setting `config` leaves out |
 | `cli(argv, { cwd })` | runs one command line and returns `{ code, stdout, stderr }` |
 | `render(forge, scenario)` | renders the pipeline for a scenario and returns its jobs, statuses, files and each job's identity |
 | `choices` | the other values the product can run, for a setting where the products differ |
@@ -70,7 +70,7 @@ The declaration is a `ProductDeclaration`:
 The suite runs four command lines in an empty directory: `--help`, no arguments, an unknown command, and `config check --json`. It then renders the pipeline on each forge the product supports. The checks cover:
 
 - the words, and a comment command for each command chant answers
-- each config key and its default against the schema and `defaults()`
+- each config key and its default against the schema and `defaults(config)`. `config` is empty, except for `apply.when`, which is also read with `promotion` set
 - each command and flag against the help
 - the exit codes, and the meaning the help gives each one, against the [exit-code table](/chant/reference/exit-codes/)
 - the fields of the JSON output

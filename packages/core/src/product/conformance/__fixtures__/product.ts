@@ -108,12 +108,12 @@ export function fixtureProduct(product: "plywood" | "terragucci" = "plywood", op
     words: input,
     support,
     configSchema: schemaOf(keys),
-    defaults: () =>
+    defaults: (config) =>
       Object.fromEntries(
         capabilities.flatMap((c) => {
           if (!c.default) return [];
           const key = PRODUCT_CONFIG_WORDS.some((w) => c.id === `config.${w.key}`) ? c.id.slice("config.".length) : c.id;
-          const held = heldValue(c.default, product);
+          const held = heldValue(c.default, product, config);
           return [[key, key === "locks.when" ? words.stages[held as "plan" | "apply"] : held]];
         }),
       ),

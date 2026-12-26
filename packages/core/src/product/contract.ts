@@ -52,10 +52,21 @@ export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
 /** A value per product, for the products that have one. */
 export type PerProduct<T> = Readonly<Partial<Record<CiProduct, T>>>;
 
+/** The default a config key has where another key is set: `value` in place of the default, once the config sets `key`. */
+export interface DefaultWhere<T> {
+  /** The other key, one at the top of the config, such as `promotion`. */
+  key: string;
+  value: T;
+  /** A config that sets `key` and leaves the default out, which the suite passes to `defaults()`. */
+  config: Readonly<Record<string, unknown>>;
+}
+
 /** A settled choice. `was` holds the spelling a product used before, which it still reads. */
 export interface Settled<T> {
   value: T;
   was?: PerProduct<T>;
+  /** A config default that another key changes. */
+  where?: DefaultWhere<T>;
 }
 
 /** An open choice: the ruling it waits on, the values it may take and the value each product has today. */
@@ -85,9 +96,14 @@ export function isWaiting<T>(ruled: Ruled<T>): ruled is Waiting<T> {
   return "waiting" in ruled;
 }
 
-/** The value a product is held to: the settled one, else the one it has today. Undefined when none is recorded. */
-export function heldValue<T>(ruled: Ruled<T>, product: CiProduct): T | undefined {
-  return isWaiting(ruled) ? ruled.today[product] : ruled.value;
+/**
+ * The value a product is held to: the settled one, else the one it has today.
+ * Undefined when none is recorded. With `config`, a default that depends on
+ * another key is the one that config gives.
+ */
+export function heldValue<T>(ruled: Ruled<T>, product: CiProduct, config: Readonly<Record<string, unknown>> = {}): T | undefined {
+  if (isWaiting(ruled)) return ruled.today[product];
+  return ruled.where && config[ruled.where.key] !== undefined ? ruled.where.value : ruled.value;
 }
 
 /** The part of a product a capability belongs to. */
@@ -189,8 +205,12 @@ export interface ProductDeclaration {
   configCase?: "snake" | "camel";
   /** Maps the vocabulary's keys also sit under, such as `ci`. */
   configScopes?: readonly string[];
-  /** The value in force when a config sets nothing, by vocabulary key, or by capability id for a choice no key sets. */
-  defaults(): Readonly<Record<string, unknown>>;
+  /**
+   * The value in force where `config` leaves a key out, by vocabulary key, or
+   * by capability id for a choice no key sets. The suite reads it for an empty
+   * config, and for the config of each {@link DefaultWhere}.
+   */
+  defaults(config: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>>;
   /** For an open choice, by capability id: the values the product can run. Default: the value it has today. */
   choices?: Readonly<Record<string, readonly unknown[]>>;
   /** Runs one command line. */
@@ -355,8 +375,8 @@ export const PRODUCT_CONFIG_DEFAULTS: Readonly<Record<string, Ruled<unknown>>> =
   approval: value("ledger"),
   "approval_rules.<rule>.count": value(1),
   "approval_rules.<rule>.not_author": ruling("1b", [true, false], { terragucci: false, plywood: true }),
-  // Release mode is each product's default; `merge` and `pull-request` are selected by name.
-  "apply.when": value("release"),
+  // A release moves through the environments `promotion` lists, so a config without it applies on the merge.
+  "apply.when": { value: "merge", where: { key: "promotion", value: "release", config: STAGED } },
   "apply.merge": value("manual"),
   "locks.when": ruling("1c", ["apply", "plan"], { terragucci: "apply", plywood: "plan" }),
   "policy.engine": value("conftest"),

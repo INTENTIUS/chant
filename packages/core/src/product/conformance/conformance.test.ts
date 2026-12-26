@@ -110,10 +110,19 @@ describe("one broken part per check", () => {
 
   test("config: a default that is not the contract's, and one that moved before its ruling", async () => {
     const d = fixtureProduct();
-    const withDefault = (v: Record<string, unknown>): ProductDeclaration => ({ ...d, defaults: () => ({ ...d.defaults(), ...v }) });
+    const withDefault = (v: Record<string, unknown>): ProductDeclaration => ({ ...d, defaults: (config) => ({ ...d.defaults(config), ...v }) });
     expect(await brokenIn("config", withDefault({ gate: "never" }))).toEqual(["config.gate: the default is never; the contract says on-destructive"]);
     expect(await brokenIn("config", withDefault({ "locks.when": "up" }))).toEqual(["config.locks.when: the default is apply; the contract records plan for plywood until ruling 1c is made"]);
     expect((await brokenIn("config", withDefault({ "apply.merge": undefined }))).join()).toContain("is not known");
+  });
+
+  test("config: apply.when is release where promotion is set and merge otherwise, and one value for both is a problem", async () => {
+    for (const product of ["plywood", "terragucci"] as const) {
+      const d = fixtureProduct(product);
+      const always = (when: string): ProductDeclaration => ({ ...d, defaults: (config) => ({ ...d.defaults(config), "apply.when": when }) });
+      expect(await brokenIn("config", always("merge"))).toEqual(["config.apply.when: the default where promotion is set is merge; the contract says release"]);
+      expect(await brokenIn("config", always("release"))).toEqual(["config.apply.when: the default is release; the contract says merge"]);
+    }
   });
 
   test("commands: a command and a flag the help does not list", async () => {
