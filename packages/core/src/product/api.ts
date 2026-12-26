@@ -65,9 +65,11 @@ export type { CloudIdentityRule } from "../ci-identity";
 export type { PipelineEvidence } from "../ci-evidence-jobs";
 export type { WaveSummarySpec } from "../ci-respond-summary-env";
 export type { GatePolicyPack, GatePolicySettings, GatePolicySource } from "../gate-policy";
-export type { NotifyConfig, NotifyEventKind } from "../notify";
+export type { CiResponses } from "../ci-respond";
+export type { PrApplyRequire } from "../pr-requires";
+export type { NotifyConfig, NotifyEventKind, SendNotifyOptions } from "../notify";
 export type { GateQuorumAll, GateQuorumAny, GateQuorumNode, GateQuorumRule } from "../op/gate-quorum";
-export type { CiHooks, GateApprovalSource, OpWaveGatePolicy, OpWaveHook, OpWaveHookMoment, OpWaveHooks, OpWavesSpec } from "../op/op-waves";
+export type { CiHooks, GateApprovalSource, OpWave, OpWaveGatePolicy, OpWaveHook, OpWaveHookMoment, OpWaveHooks, OpWaveJobGroup, OpWavesSpec } from "../op/op-waves";
 
 // ── capabilities, waves and hooks ──────────────────────────────────────────
 
@@ -79,6 +81,10 @@ export type CheckHooksModule = Pick<typeof import("../components/check-hooks"), 
 
 /** `@intentius/chant/op/op-waves-capability`: the wave step contract. */
 export type OpWaveStepModule = Pick<typeof import("../op/op-waves-capability"), "applyOpWaveStep" | "opWaveHoldsProblems" | "opWaveStepProblems" | "planOpWaveStep">;
+
+// ── importing another tool's setup ─────────────────────────────────────────
+
+export type { ReadProblem } from "./import/files";
 
 // ── the control repo ───────────────────────────────────────────────────────
 
@@ -121,7 +127,7 @@ export type { GatedRequest } from "../lifecycle/gated-request-digest";
 export type { GatedRequestRead } from "../lifecycle/gated-request";
 export type { GatedOpAct, GatedOpInput, GatedOpResult } from "../lifecycle/gated-op";
 export type { AppliedGateRecord } from "../lifecycle/gate-applied";
-export type { GateAuditEntry, GateAuditGap, GateAuditInput, GateAuditLedger } from "../lifecycle/gate-audit";
+export type { GateAuditApply, GateAuditEntry, GateAuditGap, GateAuditInput, GateAuditLedger } from "../lifecycle/gate-audit";
 export type { GateLedgerPort } from "../op/gate";
 
 /** Where a gated request's stored attachment is (`lifecycle/gated-request`) and the reader of it (`lifecycle/git`). */
@@ -188,6 +194,7 @@ export type { ProductMcpContext, ProductMcpHook } from "../cli/mcp/product-tools
 // ── drift, attribution and notify ──────────────────────────────────────────
 
 export type { DriftIssueRecord } from "../drift-issue";
+export type { DriftRecord } from "../drift-record";
 export type { Attribution } from "../ci-audit/attribution";
 
 /** `@intentius/chant/ci-audit`: the audit log reads behind drift attribution. */
