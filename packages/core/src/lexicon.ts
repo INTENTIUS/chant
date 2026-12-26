@@ -1499,6 +1499,15 @@ export interface OpWaveJobArtifact {
 
 /** What a product adds to the plans job, `record-plans` (#4791, {@link OpWavesPipelineOptions.recordPlans}). */
 export interface OpWavesRecordPlansInputs {
+  /**
+   * The cloud identities the job plans with: the plan (preview) identities
+   * of the waves' targets, since the job runs the pull request's code. Never
+   * the identities the waves apply with. The job trades its OIDC token for
+   * them before the checkout. Every line after the trade, `before` included,
+   * starts without the variables a token is requested with and without the
+   * job's `idTokens`. Absent: the job trades nothing.
+   */
+  cloud?: import("./ci-identity").CloudTradeSpec;
   /** Steps run just before the job plans, after `beforeScript`, as {@link OpWaveJobInputs.before}. */
   before?: OpWaveRunStep[];
   /** The job's own variables: GitHub and Forgejo `env:`, GitLab `variables:`. */

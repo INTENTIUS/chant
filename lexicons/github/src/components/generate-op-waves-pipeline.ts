@@ -221,7 +221,7 @@ import { applyStatusCommand, applyStatusJobName, assertApplyStatusContext, type 
 import { PR_STALE_JOB } from "@intentius/chant/components/pr-pipeline";
 import { opWaveRunRecordFileName, opWaveSavedPlanDir, opWaveSavedPlanPath, opWaveSplitJobLabel, opWaveSplitJobs, type OpWaveSplitJob } from "@intentius/chant/op/op-waves-split";
 import { opWaveSplitResumeEnv } from "@intentius/chant/op/op-waves-split-resume";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, dropJobTokens, handoverOutputs, packJs, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, dropJobTokens, dropOidcRequest, handoverOutputs, packJs, takeOverScript } from "@intentius/chant/ci-handover";
 import {
   FOLLOW_ON_TOKEN_ENV,
   FORGE_TOKEN_VAR,
@@ -1116,13 +1116,20 @@ function buildResumeDoc(spec: OpWavesSpec, options: OpWavesPipelineOptions, name
  * change set, and the status reads the pull request's own approval of it.
  */
 function buildPlansDoc(spec: OpWavesSpec, options: OpWavesPipelineOptions, forge: "github" | "forgejo"): GithubOpPipelineDoc {
-  const steps: Array<Record<string, unknown>> = [checkoutStep(true), ...(spec.waves[0]?.setup ?? []).map(setupStepDoc), ...runSteps(options.beforeScript ?? [])];
+  const setup: Array<Record<string, unknown>> = [...(spec.waves[0]?.setup ?? []).map(setupStepDoc), ...runSteps(options.beforeScript ?? [])];
   // #4791: the product's steps before the job plans, its variables and its OIDC tokens.
   const add = options.recordPlans;
-  steps.push(...(add?.before ?? []).map(runStepDoc));
+  setup.push(...(add?.before ?? []).map(runStepDoc));
   const idTokens = add?.idTokens && Object.keys(add.idTokens).length > 0 ? add.idTokens : undefined;
   const env = { ...(add?.variables ?? {}), ...idTokenAudienceEnv(idTokens) };
-  steps.push({ name: "Plan every wave at the head and record its digests", run: opWavesRecordPlansCommand(options.specFile, options.bin).join(" ") });
+  setup.push({ name: "Plan every wave at the head and record its digests", run: opWavesRecordPlansCommand(options.specFile, options.bin).join(" ") });
+  // The preview identities, traded before the checkout. The pull request's code runs in the steps after it, so each starts again without the request variables.
+  const cloud = add?.cloud;
+  const steps: Array<Record<string, unknown>> = [
+    ...(cloud ? [tradeStep(cloud)] : []),
+    checkoutStep(true),
+    ...(cloud ? setup.map((step) => (typeof step.run === "string" ? { ...step, run: `${dropOidcRequest("sh")}\n${step.run}` } : step)) : setup),
+  ];
   const statusSteps: Array<Record<string, unknown>> = [checkoutStep(true), ...runSteps(options.beforeScript ?? [])];
   statusSteps.push({
     name: "Post the approval status on the head",
@@ -1147,7 +1154,7 @@ function buildPlansDoc(spec: OpWavesSpec, options: OpWavesPipelineOptions, forge
         if: "github.event_name == 'pull_request'",
         "runs-on": githubRunsOn(spec.runner),
         container: options.image ?? OP_WAVES_IMAGE,
-        ...(idTokens ? { permissions: { contents: "write", "id-token": "write" } } : {}),
+        ...(idTokens || cloud ? { permissions: { contents: "write", "id-token": "write" } } : {}),
         ...nonEmpty("env", env),
         steps,
       },

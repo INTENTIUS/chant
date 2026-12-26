@@ -163,6 +163,33 @@ describe("a before-merge wave's plan and apply jobs (#5715)", () => {
   });
 });
 
+describe("the plans job of a pull request", () => {
+  const plansJob = (forge: Forge, recordPlans: Record<string, unknown>): Job => {
+    const spec = { name: "w", op: "w", plan: ["product", "plan", "{target}", "--out", "{plan}"], apply: ["product", "apply", "{target}", "--plan", "{plan}"], waves: [{ name: "prod", runs: [{ target: "prod" }], approval: "pr-review", cloud: APPLY, setup: [{ run: "warm" }] }] } as unknown as OpWavesSpec;
+    const { files } = (forge === "github" ? generateGithubOpWavesPipeline : generateForgejoOpWavesPipeline)(spec, { specFile: "waves.json", beforeScript: ["warm-line"], recordPlans: { before: [{ name: "Probe", run: ["login"] }], ...recordPlans } });
+    const doc = parseYAML(files.find((f) => f.name === "w-plans.yml")!.yaml) as unknown as Doc;
+    return doc.jobs["record-plans"]!;
+  };
+  const APPLY = { aws: { role: "arn:aws:iam::111111111111:role/up", region: "us-east-1", audience: "sts.amazonaws.com" } };
+  const asksForToken = (job: Job): boolean => job.permissions?.["id-token"] === "write" || job["enable-openid-connect"] === true;
+
+  test.each(FORGES)("%s: with cloud it trades for that identity before the checkout, and no step after it can request a token", async (forge) => {
+    const job = plansJob(forge, { cloud: CLOUD });
+    expect(asksForToken(job)).toBe(true);
+    const [trade, checkout] = job.steps;
+    expect(JSON.parse(trade!.env!.CHANT_CLOUD_TRADE!)).toEqual(CLOUD);
+    expect(checkout!.uses).toMatch(/actions\/checkout@/);
+    expect(JSON.stringify(job)).not.toContain(APPLY.aws.role);
+    for (const command of ["warm", "warm-line", "login", "chant run"]) cannotRequest((await runStep(calls(job, command)))[command.split(" ")[0]!], true);
+  });
+
+  test.each(FORGES)("%s: without cloud it asks for no token", (forge) => {
+    const job = plansJob(forge, {});
+    expect(asksForToken(job)).toBe(false);
+    expect(JSON.stringify(job)).not.toContain("CHANT_CLOUD_TRADE");
+  });
+});
+
 describe("the pull request loop's apply before merge (#5715)", () => {
   const ESTATE: DriverComponent[] = [{ name: "net", dependsOn: [], deploy: [{ phase: "Apply", steps: [{ kind: "terraform-apply", root: "net" }] }] }];
 

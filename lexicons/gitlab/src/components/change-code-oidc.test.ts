@@ -73,6 +73,32 @@ describe("a product plan with its own idTokens on GitLab (#5715)", () => {
   });
 });
 
+describe("the plans job of a merge request on GitLab", () => {
+  const cloud = (role: string) => ({ aws: { role: `arn:aws:iam::111111111111:role/${role}`, region: "us-east-1", audience: "sts.amazonaws.com" } });
+  const plansJob = (recordPlans: Record<string, unknown>) => {
+    const spec = { name: "w", op: "w", plan: ["product", "plan", "{target}", "--out", "{plan}"], apply: ["product", "apply", "{target}", "--plan", "{plan}"], waves: [{ name: "prod", runs: [{ target: "prod" }], approval: "pr-review", cloud: cloud("up") }] } as unknown as OpWavesSpec;
+    const yaml = generateGitlabOpWavesPipeline(spec, { specFile: "waves.json", beforeScript: ["warm-line"], recordPlans: { before: [{ name: "Probe", run: ["login"] }], ...recordPlans } }).files[0]!.yaml;
+    return (parseYAML(yaml) as Record<string, Job & { variables: Record<string, string> }>)["w-record-plans"]!;
+  };
+
+  test("with cloud it trades for that identity first, and the merge request's code gets none of the job's id tokens", () => {
+    const job = plansJob({ cloud: cloud("preview"), idTokens: { CLOUD_TOKEN: "sts.example.com" } });
+    expect(job.id_tokens).toEqual({ CLOUD_TOKEN: { aud: "sts.example.com" }, CHANT_ID_TOKEN_AWS: { aud: "sts.amazonaws.com" } });
+    expect(JSON.parse(job.variables.CHANT_CLOUD_TRADE!)).toEqual(cloud("preview"));
+    expect(JSON.stringify(job)).not.toContain("role/up");
+    expect(job.script[0]).toMatch(/^CHANT_CLOUD_TRADE_VARS=/);
+    // From the unset on: the trade itself needs a cloud.
+    const seen = runScript(job.script.slice(1), { CHANT_ID_TOKEN_AWS: SECRETS.CHANT_ID_TOKEN_AWS, CLOUD_TOKEN: SECRETS.CLOUD_TOKEN });
+    for (const command of ["warm-line", "login", "chant"]) holdsNone(seen[command]);
+  });
+
+  test("without cloud it declares no id_tokens and trades nothing", () => {
+    const job = plansJob({});
+    expect(job.id_tokens).toBeUndefined();
+    expect(job.variables.CHANT_CLOUD_TRADE).toBeUndefined();
+  });
+});
+
 describe("a before-merge wave's plan and apply jobs on GitLab (#5715)", () => {
   const spec = { name: "w", op: "w", plan: ["product", "plan", "{target}", "--out", "{plan}"], apply: ["product", "apply", "{target}", "--plan", "{plan}"], waves: [{ name: "prod", runs: [{ target: "prod" }], setup: [{ run: "warm" }], idTokens: { CLOUD_TOKEN: "sts.example.com" } }] } as unknown as OpWavesSpec;
   const doc = parseYAML(

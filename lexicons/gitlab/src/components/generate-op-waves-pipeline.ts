@@ -341,7 +341,9 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
   // #4791: what the product adds to each wave's jobs, and to the plans job.
   const inputs = opWaveJobInputsByWave(spec, options.waveJobs);
   const plans = options.recordPlans;
-  const plansIdTokens = gitlabIdTokensDoc(plans?.idTokens);
+  // The preview identities the plans job trades for: the merge request's code runs in it.
+  const plansCloud = plans?.cloud;
+  const plansIdTokens = plansCloud ? { ...gitlabIdTokensDoc(plans?.idTokens), ...gitlabTradeIdTokens(plansCloud) } : gitlabIdTokensDoc(plans?.idTokens);
   const variables = nonEmpty("variables", options.variables).variables;
   if (variables) entries.push(["variables", variables]);
   if (byReview) {
@@ -352,9 +354,10 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
         image,
         ...(specTags ? { tags: specTags } : {}),
         ...(plansIdTokens ? { id_tokens: plansIdTokens } : {}),
-        variables: { ...GITLAB_FULL_HISTORY, ...(plans?.variables ?? {}) },
+        variables: { ...GITLAB_FULL_HISTORY, ...(plans?.variables ?? {}), ...(plansCloud ? { [TRADE_SPEC_ENV]: JSON.stringify(plansCloud) } : {}) },
         rules: [{ if: GITLAB_MERGE_REQUEST_SOURCE }],
         script: [
+          ...(plansCloud ? gitlabTradeLines(Object.keys(plans?.idTokens ?? {})) : []),
           ...dropControl,
           ...(options.beforeScript ?? []),
           ...(plans?.before ?? []).flatMap((st) => st.run),
