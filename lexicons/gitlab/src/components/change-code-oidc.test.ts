@@ -6,10 +6,10 @@
  * directories are left for the system to clear.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
 import type { OpWavesSpec } from "@intentius/chant/op/op-waves";
 import { parseYAML } from "@intentius/chant/yaml";
@@ -21,15 +21,20 @@ type Job = { id_tokens?: Record<string, unknown>; script: string[]; after_script
 const COMMANDS = ["chant", "warm", "warm-line", "product", "login", "report"];
 const SECRETS = { CI_JOB_TOKEN: "job-secret-5715", CHANT_ID_TOKEN_AWS: "jwt-aws-5715", CLOUD_TOKEN: "jwt-own-5715" };
 
+/** The probe under each command's name, written once: a system may check each new executable as it first runs. */
+let bin: string;
+beforeAll(() => {
+  bin = mkdtempSync(join(tmpdir(), "chant-change-oidc-gitlab-bin-5715-"));
+  writeFileSync(join(bin, "probe"), '#!/bin/sh\nenv >> "$SEEN/${0##*/}"\n');
+  chmodSync(join(bin, "probe"), 0o755);
+  for (const name of COMMANDS) symlinkSync("probe", join(bin, name));
+});
+
 /** Runs `lines` in one shell with the job token and `tokens` set. Returns what each command saw. */
 function runScript(lines: string[], tokens: Record<string, string> = SECRETS): Record<string, string> {
   const top = mkdtempSync(join(tmpdir(), "chant-change-oidc-gitlab-5715-"));
-  const [bin, seen, work] = ["bin", "seen", "work"].map((d) => join(top, d)) as [string, string, string];
-  for (const d of [bin, seen, work]) mkdirSync(d);
-  for (const name of COMMANDS) {
-    writeFileSync(join(bin, name), '#!/bin/sh\nenv >> "$SEEN/$(basename "$0")"\n');
-    chmodSync(join(bin, name), 0o755);
-  }
+  const [seen, work] = ["seen", "work"].map((d) => join(top, d)) as [string, string];
+  for (const d of [seen, work]) mkdirSync(d);
   execFileSync("bash", ["-e"], { input: `${lines.join("\n")}\n`, cwd: work, env: { PATH: `${bin}:${process.env.PATH!}`, HOME: top, SEEN: seen, ...tokens } });
   return Object.fromEntries(COMMANDS.filter((c) => existsSync(join(seen, c))).map((c) => [c, readFileSync(join(seen, c), "utf8")]));
 }

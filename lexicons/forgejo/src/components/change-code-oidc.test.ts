@@ -9,7 +9,7 @@
  * reached. The temp directories are left for the system to clear.
  */
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -38,17 +38,24 @@ const CLOUD = { aws: { role: "arn:aws:iam::111111111111:role/preview", region: "
 /** What a step's process sees, its shell's first environment where the system shows one, and what a token request answers. */
 const PROBE = [
   "#!/bin/sh",
-  'out="$SEEN/$(basename "$0")"',
+  'out="$SEEN/${0##*/}"',
   'env >> "$out"',
   'if [ -r "/proc/$PPID/environ" ]; then tr "\\0" "\\n" < "/proc/$PPID/environ" >> "$out"; fi',
-  `node -e 'const u=process.env.ACTIONS_ID_TOKEN_REQUEST_URL,k=process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;if(!u||!k){console.log("request:none");process.exit(0)}fetch(u+"&audience=x",{headers:{authorization:"bearer "+k}}).then(r=>r.text()).then(t=>console.log("request:"+t))' >> "$out"`,
+  'if [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ] || [ -z "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" ]; then echo "request:none" >> "$out"; exit 0; fi',
+  'echo "request:$(curl -sS -H "authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=x" 2>&1)" >> "$out"',
   "",
 ].join("\n");
 const COMMANDS = ["chant", "npm", "warm", "warm-line", "product", "login", "extra", "report"];
 
 let emu: OidcEmulator;
+/** The probe under each command's name, written once: a system may check each new executable as it first runs. */
+let bin: string;
 beforeAll(async () => {
   emu = await startOidcEmulator();
+  bin = mkdtempSync(join(tmpdir(), "chant-change-oidc-bin-5715-"));
+  writeFileSync(join(bin, "probe"), PROBE);
+  chmodSync(join(bin, "probe"), 0o755);
+  for (const name of COMMANDS) symlinkSync("probe", join(bin, name));
 });
 afterAll(async () => {
   await emu.close();
@@ -57,12 +64,8 @@ afterAll(async () => {
 /** Runs one rendered step with every token variable set. Returns what each command it called saw. */
 async function runStep(step: Step): Promise<Record<string, string>> {
   const top = mkdtempSync(join(tmpdir(), "chant-change-oidc-5715-"));
-  const [bin, seen, work, temp] = ["bin", "seen", "work", "temp"].map((d) => join(top, d)) as [string, string, string, string];
-  for (const d of [bin, seen, work, temp]) mkdirSync(d);
-  for (const name of COMMANDS) {
-    writeFileSync(join(bin, name), PROBE);
-    chmodSync(join(bin, name), 0o755);
-  }
+  const [seen, work, temp] = ["seen", "work", "temp"].map((d) => join(top, d)) as [string, string, string];
+  for (const d of [seen, work, temp]) mkdirSync(d);
   const file = join(top, "step.sh");
   writeFileSync(file, `${step.run!}\n`);
   await run("sh", ["-e", file], {
@@ -92,6 +95,8 @@ describe("the probe itself", () => {
     const { chant } = await runStep({ run: "chant" });
     expect(chant).not.toContain("request:none");
     expect(chant).toContain(EMULATED_REQUEST_TOKEN);
+    // The emulator minted a token for it.
+    expect(chant).toContain(EMULATED_JWT_PREFIX);
   });
 });
 
@@ -139,23 +144,21 @@ describe("a before-merge wave's plan and apply jobs (#5715)", () => {
     };
     return parseYAML((forge === "github" ? generateGithubOpWavesPipeline : generateForgejoOpWavesPipeline)(spec, options).files[0]!.yaml) as unknown as Doc;
   };
-  const JOBS = ["wave-1-prod-plan", "wave-1-prod"];
+  // One job per test: each step it runs starts several processes.
+  const JOBS = FORGES.flatMap((forge) => ["wave-1-prod-plan", "wave-1-prod"].map((name) => [forge, name] as const));
 
-  test.each(FORGES)("%s: with no idTokens no step can request a token", async (forge) => {
-    const doc = waves(forge, {});
-    for (const name of JOBS) for (const command of ["warm", "warm-line", "login", "product", "extra", "report"]) cannotRequest((await runStep(calls(doc.jobs[name]!, command)))[command]);
+  test.each(JOBS)("%s %s: with no idTokens no step can request a token", async (forge, name) => {
+    const job = waves(forge, {}).jobs[name]!;
+    for (const command of ["warm", "warm-line", "login", "product", "extra", "report"]) cannotRequest((await runStep(calls(job, command)))[command]);
   });
 
-  test.each(FORGES)("%s: with the wave's own idTokens the login and the command request them, and no other step can", async (forge) => {
-    const doc = waves(forge, { idTokens: { CLOUD_TOKEN: "sts.example.com" } });
-    for (const name of JOBS) {
-      const job = doc.jobs[name]!;
-      for (const command of ["warm", "warm-line", "extra", "report"]) cannotRequest((await runStep(calls(job, command)))[command]);
-      for (const command of ["login", "product"]) {
-        const seen = (await runStep(calls(job, command)))[command]!;
-        expect(seen, `${name}: ${command}`).toContain(EMULATED_REQUEST_TOKEN);
-        expect(seen, `${name}: ${command}`).not.toContain(FORGE_SECRET);
-      }
+  test.each(JOBS)("%s %s: with the wave's own idTokens the login and the command request them, and no other step can", async (forge, name) => {
+    const job = waves(forge, { idTokens: { CLOUD_TOKEN: "sts.example.com" } }).jobs[name]!;
+    for (const command of ["warm", "warm-line", "extra", "report"]) cannotRequest((await runStep(calls(job, command)))[command]);
+    for (const command of ["login", "product"]) {
+      const seen = (await runStep(calls(job, command)))[command]!;
+      expect(seen, command).toContain(EMULATED_REQUEST_TOKEN);
+      expect(seen, command).not.toContain(FORGE_SECRET);
     }
   });
 });
