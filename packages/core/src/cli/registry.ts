@@ -528,6 +528,8 @@ export interface ParsedArgs {
   actionJob?: boolean;
   /** `chant components pr-notes --forge gitlab --agent-job`: the pipeline has the agent's jobs, so an agent note starts them as its author. */
   agentJob?: boolean;
+  /** `chant components pr-notes --forge gitlab --commit-job <word>[=<pattern>]`: the words of the pipeline's commit jobs, each with the pattern of its argument when it takes one. */
+  commitJobs?: string[];
   /** `chant components pr-notes --requester` (#5709): print who asked for the action a GitLab action job runs. */
   requester?: boolean;
   /** `chant build --pr-loop --pr-build` (#4088) — build and lint before pr-plan and pr-apply. */

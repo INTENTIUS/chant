@@ -768,6 +768,11 @@ export function parseArgs(args: string[]): ParsedArgs {
     } else if (arg === "--agent-job") {
       // `chant components pr-notes --forge gitlab --agent-job`: the pipeline has the agent's jobs, which an agent note starts.
       result.agentJob = true;
+    } else if (arg === "--commit-job") {
+      // `chant components pr-notes --forge gitlab --commit-job <word>[=<pattern>]`, repeatable: the pipeline has the commit job that answers `/<product> <word>`.
+      const value = args[++i];
+      if (value === undefined || !/^[a-z][a-z0-9-]*(?:=.+)?$/.test(value)) throw new Error("--commit-job needs the word of a commit job, and the pattern of its argument when it takes one: --commit-job fmt, --commit-job generate=^[a-z]+$");
+      (result.commitJobs ??= []).push(value);
     } else if (arg === "--requester") {
       // `chant components pr-notes --requester` (#5709): print who asked for the action.
       result.requester = true;

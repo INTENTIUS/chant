@@ -569,8 +569,8 @@ export interface ChantNoteJobs {
   actions?: boolean;
   /** The agent's jobs, started with `CHANT_AGENT_PR`, `CHANT_AGENT_NOTE` and `CHANT_AGENT_ASK`. */
   agent?: boolean;
-  /** The commit jobs, started with `CHANT_COMMIT_PR`, `CHANT_COMMIT_NOTE`, `CHANT_COMMIT` and `CHANT_COMMIT_ARG`. */
-  commits?: boolean;
+  /** The commit jobs, started with `CHANT_COMMIT_PR`, `CHANT_COMMIT_NOTE`, `CHANT_COMMIT` and `CHANT_COMMIT_ARG`: the words the pipeline has one for, or `true` for every one. */
+  commits?: boolean | readonly string[];
   /**
    * The members the pipeline was written with (#4946), such as terragucci's
    * roots: a plan or an action naming any other gets the words' `member`
@@ -666,7 +666,7 @@ export function chantNoteRuns(jobs: ChantNoteJobs, opts: ChantNoteRunsOptions = 
         if (noteEdited(note)) return { kind: "reply", text: EDITED_NOTE };
         return { kind: "pipeline", ref: base, variables: { [GITLAB_AGENT_PR_VAR]: iid, [GITLAB_AGENT_NOTE_VAR]: String(note.id), [GITLAB_AGENT_ASK_VAR]: parsed.ask }, doing: `run the agent on ${at}` };
       case "commit":
-        if (!jobs.commits) return { kind: "reply", text: `\`/${words.product} ${parsed.word}\` does not run here` };
+        if (Array.isArray(jobs.commits) ? !jobs.commits.includes(parsed.word) : !jobs.commits) return { kind: "reply", text: `\`/${words.product} ${parsed.word}\` does not run here` };
         if (!open) return { kind: "reply", text: `${at} is not open, so \`/${words.product} ${parsed.word}\` does not run` };
         if (noteEdited(note)) return { kind: "reply", text: EDITED_NOTE };
         return { kind: "pipeline", ref: base, variables: { [GITLAB_COMMIT_PR_VAR]: iid, [GITLAB_COMMIT_NOTE_VAR]: String(note.id), [GITLAB_COMMIT_WORD_VAR]: parsed.word, ...(parsed.arg !== undefined ? { [GITLAB_COMMIT_ARG_VAR]: parsed.arg } : {}) }, doing: `run \`${parsed.word}\` on ${at}` };

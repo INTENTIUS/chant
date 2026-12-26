@@ -32,7 +32,7 @@ import {
   type NoteCommandsOptions,
 } from "./ci-note-commands";
 import { commentRequester } from "./ci-note-requester";
-import { noteJobsOf } from "./cli/handlers/pr-notes";
+import { noteCommitArgsOf, noteJobsOf } from "./cli/handlers/pr-notes";
 import { parseArgs } from "./cli/parse-args";
 import { productPipelineJobs } from "./components/product-pipeline";
 import { beforeMergeDigest } from "./op/before-merge";
@@ -134,7 +134,7 @@ beforeEach(() => {
 const mr = (iid: number, over: Record<string, unknown> = {}) => ({ iid, state: "opened", sha: HEAD, source_branch: `feat-${iid}`, target_branch: "main", source_project_id: 7, target_project_id: 7, updated_at: recent(5), ...over });
 const note = (id: number, body: string, by = "alice", over: Record<string, unknown> = {}) => ({ id, body, system: false, author: user(by), created_at: recent(10), updated_at: recent(10), ...over });
 
-async function poll(w: World, o: { jobs?: ChantNoteJobs; runs?: NoteCommandRuns; log?: ReturnType<typeof memoryNoteLog>; minRole?: "developer" | "maintainer"; stops?: NoteCommandsOptions["stops"]; allow?: NoteCommandsOptions["allow"]; teams?: NoteCommandsOptions["teams"]; words?: NoteCommandsOptions["words"] } = {}) {
+async function poll(w: World, o: { jobs?: ChantNoteJobs; runs?: NoteCommandRuns; log?: ReturnType<typeof memoryNoteLog>; minRole?: "developer" | "maintainer"; stops?: NoteCommandsOptions["stops"]; allow?: NoteCommandsOptions["allow"]; teams?: NoteCommandsOptions["teams"]; words?: NoteCommandsOptions["words"]; commitArgs?: NoteCommandsOptions["commitArgs"] } = {}) {
   world = w;
   const opts = { apiBase: base, project: "7", token: "t", host: "gitlab" };
   const log = o.log ?? memoryNoteLog();
@@ -151,6 +151,7 @@ async function poll(w: World, o: { jobs?: ChantNoteJobs; runs?: NoteCommandRuns;
     ...(o.stops ? { stops: o.stops } : {}),
     ...(o.allow ? { allow: o.allow } : {}),
     ...(o.teams ? { teams: o.teams } : {}),
+    ...(o.commitArgs ? { commitArgs: o.commitArgs } : {}),
   });
   return { ...got, log };
 }
@@ -388,6 +389,51 @@ describe("pollNoteCommands: the jobs a command starts", () => {
       expect(command()).toBe("chant components pr-notes --forge gitlab --locks");
       expect(command({ agent: true })).toBe(`${command()} --agent-job`);
       expect((await poll(asked("alice"), read(command()))).outcomes[0]).toMatchObject({ ran: false, replied: true, reason: "the agent command is off in this project" });
+      expect(started()).toEqual([]);
+    });
+  });
+
+  describe("the commit jobs, from the command the product pipeline writes", () => {
+    const words = { product: "plywood", noun: WORDS.noun, verbs: WORDS.verbs, commands: { fmt: "commit" as const, generate: "commit" as const, lint: "commit" as const } };
+    const line = productPipelineJobs("gitlab", "production", {
+      words,
+      noteCommands: true,
+      commits: [
+        { word: "fmt", command: ["make", "fmt"], allowed: ["src"], tokenEnv: "PUSH" },
+        { word: "generate", command: ["make", "gen"], allowed: ["src"], tokenEnv: "PUSH", commentArg: { pattern: "^[a-z']+$", position: 2 } },
+      ],
+    } as unknown as Parameters<typeof productPipelineJobs>[2]).noteCommands!.command;
+    // The rendered line through a shell, as the job runs it.
+    const args = parseArgs(spawnSync("bash", ["-c", `chant() { printf '%s\\n' "$@"; }; ${line}`], { encoding: "utf-8" }).stdout.trim().split("\n"));
+    const ask = (body: string, by = "alice", over: Record<string, unknown> = {}) =>
+      poll({ mrs: [mr(3)], notes: { 3: [note(44, body, by, over)] }, members: { ...members, [uid("bo")]: 40 } }, { jobs: noteJobsOf(args), commitArgs: noteCommitArgsOf(args), words: resolveProductWords(words) });
+
+    test("the poll starts each word's job with the note's id, and its argument when it matches", async () => {
+      expect(line).toContain("--commit-job fmt --commit-job 'generate=^[a-z'\\''");
+      expect((await ask("/plywood fmt")).outcomes[0]).toMatchObject({ ran: true, author: "alice" });
+      expect(started()).toEqual([{ CHANT_COMMIT_PR: "3", CHANT_COMMIT_NOTE: "44", CHANT_COMMIT: "fmt" }]);
+      await ask("/plywood generate models");
+      expect(started().at(-1)).toEqual({ CHANT_COMMIT_PR: "3", CHANT_COMMIT_NOTE: "44", CHANT_COMMIT: "generate", CHANT_COMMIT_ARG: "models" });
+    });
+
+    test("the job names the note's author as the requester, and never the poll token's owner", async () => {
+      await ask("/plywood fmt");
+      const who = await commentRequester({
+        env: { GITLAB_CI: "true", CI_PIPELINE_SOURCE: "api", GITLAB_USER_LOGIN: "plywood-bot", ...started()[0]! },
+        vars: { pr: "CHANT_COMMIT_PR", note: "CHANT_COMMIT_NOTE" },
+        reads: () => gitlabReads({ apiBase: base, project: "7", token: "t", host: "gitlab" }),
+        asks: (text) => text === "/plywood fmt",
+        what: "the commit",
+        now: NOW,
+      });
+      expect(who).toEqual({ login: "alice" });
+    });
+
+    test("an edited note, an argument off its pattern and a word with no job start nothing", async () => {
+      expect((await ask("/plywood fmt", "alice", { updated_at: recent(5) })).outcomes[0]).toMatchObject({ ran: false, replied: true, reason: expect.stringContaining("was edited after it was written") });
+      expect((await ask("/plywood generate Models9")).outcomes[0]).toMatchObject({ ran: false });
+      expect((await ask("/plywood fmt extra")).outcomes[0]).toMatchObject({ ran: false });
+      expect((await ask("/plywood lint")).outcomes[0]).toMatchObject({ ran: false, reason: "`/plywood lint` does not run here" });
       expect(started()).toEqual([]);
     });
   });

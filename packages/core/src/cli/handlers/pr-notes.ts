@@ -37,7 +37,7 @@ const fail = (message: string): number => {
 };
 
 /** The jobs a note may start, as the generated command's flags and `CHANT_COMMENT_JOBS` name them. */
-export function noteJobsOf(args: Pick<CommandContext["args"], "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "locks" | "actionJob" | "agentJob">, more: CommentJobs = {}): ChantNoteJobs {
+export function noteJobsOf(args: Pick<CommandContext["args"], "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "locks" | "actionJob" | "agentJob" | "commitJobs">, more: CommentJobs = {}): ChantNoteJobs {
   return {
     ...(args.previewComment ? { preview: true } : {}),
     ...(args.applyBeforeMerge ? { applyBeforeMerge: true } : {}),
@@ -45,9 +45,15 @@ export function noteJobsOf(args: Pick<CommandContext["args"], "previewComment" |
     ...(args.locks ? { locks: true } : {}),
     ...(args.actionJob ? { actions: true } : {}),
     ...(args.agentJob ? { agent: true } : {}),
+    ...(args.commitJobs?.length ? { commits: args.commitJobs.map((c) => c.split("=", 1)[0]!) } : {}),
     ...(more.waves ? { waves: more.waves } : {}),
     ...(more.wavesBeforeMerge ? { wavesBeforeMerge: more.wavesBeforeMerge } : {}),
   };
+}
+
+/** The pattern of each `--commit-job` word that takes an argument. Throws on one that is no regular expression. */
+export function noteCommitArgsOf(args: Pick<CommandContext["args"], "commitJobs">): Record<string, RegExp> {
+  return Object.fromEntries((args.commitJobs ?? []).filter((c) => c.includes("=")).map((c) => [c.slice(0, c.indexOf("=")), new RegExp(c.slice(c.indexOf("=") + 1))]));
 }
 
 export async function runComponentsPrNotes(ctx: CommandContext): Promise<number> {
@@ -81,10 +87,12 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
   // The comment limits (`commentAllow`), which the pipeline writes on the command line; a team is read with the token it names.
   let more: CommentJobs;
   let allow: CommentAllow | undefined;
+  let commitArgs: Record<string, RegExp>;
   const teamToken = env[COMMENT_ALLOW_TOKEN_ENV];
   try {
     allow = commentAllowFromEnv(env[COMMENT_ALLOW_ENV]);
     more = commentJobsFromEnv(env[COMMENT_JOBS_ENV]);
+    commitArgs = noteCommitArgsOf(args);
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));
   }
@@ -98,6 +106,7 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
     forge,
     pipelines: gitlabPipelines({ apiBase: target.apiBase, project: target.repo, token: target.token, host: target.host, ...(target.tokenHeader ? { tokenHeader: target.tokenHeader } : {}) }),
     words,
+    commitArgs,
     base,
     runs: chantNoteRuns(
       noteJobsOf(args, more),
@@ -136,7 +145,7 @@ function report(polled: Awaited<ReturnType<typeof pollNoteCommands>>, at: (mr: n
 /** `--forge azure-devops` (#5350): the pull requests' threads, read on a schedule. */
 async function runAzurePrNotes(ctx: CommandContext): Promise<number> {
   const { args } = ctx;
-  if (args.previewComment || args.applyBeforeMerge || args.applyOnMerge || args.locks || args.actionJob || args.agentJob) return fail("pr-notes --forge azure-devops answers the plan and reject comments of a loop that records on merge; it takes no --preview-comment, --apply-before-merge, --apply-on-merge, --locks, --action-job or --agent-job");
+  if (args.previewComment || args.applyBeforeMerge || args.applyOnMerge || args.locks || args.actionJob || args.agentJob || args.commitJobs) return fail("pr-notes --forge azure-devops answers the plan and reject comments of a loop that records on merge; it takes no --preview-comment, --apply-before-merge, --apply-on-merge, --locks, --action-job, --agent-job or --commit-job");
   const env = process.env;
   let forge: PrForge;
   let target: ReturnType<typeof forgeTargetFromEnv>;

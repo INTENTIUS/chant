@@ -1421,8 +1421,9 @@ Component release ledger + status:
                             it (--forge gitlab [--branch <b>]
                             [--preview-comment] [--apply-before-merge]
                             [--apply-on-merge] [--locks] [--action-job]
-                            [--agent-job]); each answered note is recorded
-                            on chant/lifecycle.
+                            [--agent-job] [--commit-job <word>[=<pattern>]
+                            for each commit job]); each answered note is
+                            recorded on chant/lifecycle.
                             --requester prints who asked for the action a
                             GitLab action job runs, the note's author. Azure
                             DevOps (#5350): --forge azure-devops reads the

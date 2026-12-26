@@ -803,8 +803,9 @@ export const GITLAB_NOTE_COMMANDS_VAR = "CHANT_NOTE_COMMANDS";
  * `noteCommands`; refused on GitHub and Forgejo, which start a workflow on
  * a comment. `agentJob` is the product pipeline's `agent` on GitLab: the poll
  * starts its jobs with the note's id, whose author is the requester.
+ * `commitJobs` is its `commits`, each word with the pattern of its argument.
  */
-export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "noteCommands" | "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "waveGate" | "locks" | "actionJob" | "branch" | "words"> & { agentJob?: boolean } = {}): { command: string } | undefined {
+export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "noteCommands" | "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "waveGate" | "locks" | "actionJob" | "branch" | "words"> & { agentJob?: boolean; commitJobs?: ReadonlyArray<{ word: string; pattern?: string }> } = {}): { command: string } | undefined {
   if (!options.noteCommands) return undefined;
   if (forge !== "gitlab" && forge !== "azure-devops") throw new Error(`--note-commands polls the merge request notes of GitLab and the pull request threads of Azure DevOps, and ${forge} starts a workflow on a comment; drop --note-commands`);
   const words = resolveProductWords(options.words);
@@ -817,6 +818,7 @@ export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipeline
     ...(options.locks === "plan" ? ["--locks"] : []),
     ...(options.actionJob ? ["--action-job"] : []),
     ...(options.agentJob ? ["--agent-job"] : []),
+    ...(options.commitJobs ?? []).flatMap((c) => ["--commit-job", c.pattern === undefined ? c.word : `'${`${c.word}=${c.pattern}`.replace(/'/g, `'\\''`)}'`]),
   ].join(" ");
   return { command: withProductBin(command, words.bin) };
 }
