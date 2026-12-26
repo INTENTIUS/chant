@@ -1213,7 +1213,9 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
     return 1;
   }
   if (args.decide && !hosted) {
-    console.error(formatError({ message: `--decide hands the waves of stage "${to}" to jobs that apply them on an op runtime, and none of its waves has one`, hint: "Set runtime on a wave of the stage, or leave --decide out." }));
+    console.error(formatError(waves
+      ? { message: `--decide hands the waves of stage "${to}" to jobs that apply them on an op runtime, and none of its waves has one`, hint: "Set runtime on a wave of the stage, or leave --decide out." }
+      : { message: `--decide hands a stage's op waves to the jobs that apply them, and this promote deploys the member's components`, hint: 'Set promote.through to "waves" in the pipeline.' }));
     return 1;
   }
   if (args.decide) await clearPromotionFile(project.projectPath, to);

@@ -40,15 +40,23 @@
  * runs when a step failed too, and runs `<bin> pipeline agent record`
  * before it promotes, so a failed step is recorded with its reason and the
  * promote holds on it.
+ *
+ * A stage whose `waves` apply on an op runtime is promoted by a chain of
+ * jobs. `promote-<stage>` and `recheck-<stage>` decide with the plan identity
+ * and keep the promotion file, the wave jobs plan, wait for approvals and
+ * start the machines, and `promote-<stage>-finish` writes the stage log. A
+ * job that starts a machine holds the runtime's start credentials alone,
+ * beside the job token that pushes the ledger.
  */
 
 import { assertGitlabEnvironment, assertRunnerLabels, CI_IMAGE, environmentDoc, GITLAB_FULL_HISTORY, gitlabIdTokensDoc, gitlabTags, idTokensProblem } from "@intentius/chant/ci-jobs";
-import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitPath, opWavesControlTarget, opWavesOutcomeCommand, promoteCheckoutFlags } from "@intentius/chant/op/op-waves";
+import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitPath, opWavesControlTarget, opWavesOutcomeCommand } from "@intentius/chant/op/op-waves";
+import { assertPromoteJobNames, promoteChain, promoteJobFlags, type PromoteChain } from "@intentius/chant/pipeline/promote-chain";
 import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, CONTROL_TOKEN_VARS, controlDispatchJob } from "@intentius/chant/control/dispatch";
 import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
 import { emitGitlabFile } from "./ci-jobs";
 import { gitlabRecheckRule } from "./workflow-rules";
-import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
+import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 
@@ -62,6 +70,11 @@ const PLAIN_REMOTE = 'git remote set-url origin "$CI_SERVER_URL/$CI_PROJECT_PATH
 /** Where a stage's agent answers are written and taken back (#5358), `chant pipeline agent`'s default. */
 export function gitlabAgentStepsDir(stage: string): string {
   return `.chant/agent-steps/${stage}`;
+}
+
+/** What a deciding job keeps for the jobs after it: the promotion file and the stage's rendered spec. */
+function promotionArtifacts(chain: PromoteChain): Record<string, unknown> {
+  return { artifacts: { when: "always", paths: [chain.outcomeDir, chain.specFile], expire_in: "7 days" } };
 }
 
 /** Render a pipeline's promote jobs as one GitLab CI file, `<pipeline>-promote.gitlab-ci.yml`. */
@@ -106,8 +119,68 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     // With agent steps, the promote runs when a step failed too, so it records why and holds.
     rules: [{ if: rule, ...(after ? { when: "always" } : {}) }],
     script: [...dropControl, ...(stage.cloud ? gitlabTradeLines() : []), ...install, ...(stage.setup ?? []), ...(after ? [after.record] : []), command],
-    ...(control?.stage === stage.name ? outcomes : {}),
+    ...(stage.waves ? promotionArtifacts(promoteChain(input, stage)!) : control?.stage === stage.name ? outcomes : {}),
   });
+  /**
+   * The jobs after a stage's deciding job, when its waves apply on an op
+   * runtime. Each runs once the jobs it needs succeeded, and the finish job
+   * however they ended; with no promotion file, no release entered the stage
+   * and each ends at once. GitLab hands a needed job's artifacts on by itself.
+   */
+  const chainEntries = (stage: PipelinePromoteInput["stages"][number], chain: PromoteChain): Array<readonly [string, unknown]> => {
+    const deciding = [`promote-${stage.name}`, ...(input.recheck ? [`recheck-${stage.name}`] : [])].map((job) => ({ job, artifacts: true, optional: true }));
+    const guard = `if [ ! -f ${chain.promotionFile} ]; then echo "no release entered ${stage.name} in this pipeline"; exit 0; fi`;
+    const rules = (when?: string) => [rule(stage.name), ...(input.recheck ? [onRecheck] : [])].map((line) => ({ if: line, ...(when ? { when } : {}) }));
+    const group = { resource_group: `${input.pipeline}-promote-${stage.name}` };
+    const tokens = (cloud: CloudTradeSpec | undefined, idTokens: Record<string, string> | undefined) =>
+      cloud || idTokens ? { id_tokens: { ...(cloud ? gitlabTradeIdTokens(cloud) : {}), ...(gitlabIdTokensDoc(idTokens) ?? {}) } } : {};
+    const waves = chain.jobs.map((job, i): readonly [string, unknown] => {
+      if (job.environment) assertGitlabEnvironment(`${input.pipeline}/${stage.name}`, job.environment);
+      assertRunnerLabels(subject, `job "${job.name}" runner`, job.runner, "GitLab");
+      const earlier = chain.jobs.slice(0, i).filter((j) => j.name === job.decidedBy || (j.kind !== "decide" && j.wave < job.wave));
+      const own = gitlabTags(job.runner);
+      return [
+        job.name,
+        {
+          needs: [...deciding, ...earlier.map((j) => ({ job: j.name, artifacts: true }))],
+          image,
+          ...(own ? { tags: own } : {}),
+          timeout: `${timeout.minutes} minutes`,
+          ...(job.environment ? { environment: environmentDoc(job.environment) } : {}),
+          // The applying jobs of one wave run side by side.
+          ...(job.kind === "share" ? {} : group),
+          ...tokens(job.cloud, job.idTokens),
+          variables: { ...GITLAB_FULL_HISTORY, ...job.variables, ...(job.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(job.cloud) } : {}) },
+          rules: rules(),
+          script: [...dropControl, guard, ...(job.cloud ? gitlabTradeLines() : []), ...install, ...job.setup, job.command],
+          artifacts: { when: "always", paths: [...(job.kind === "decide" ? [job.record!] : []), job.outcome], expire_in: "7 days" },
+        },
+      ];
+    });
+    // Artifacts are read with the stage's own credentials; the stage log takes the job token alone.
+    const { publishes } = chain.finish;
+    const cloud = publishes ? stage.cloud : undefined;
+    const own = gitlabTags(stage.runner ?? input.runner);
+    return [
+      ...waves,
+      [
+        chain.finish.name,
+        {
+          needs: [...deciding, ...chain.finish.needs.map((name) => ({ job: name, artifacts: true }))],
+          image,
+          ...(own ? { tags: own } : {}),
+          timeout: `${timeout.minutes} minutes`,
+          ...(publishes && stage.environment ? { environment: environmentDoc(stage.environment) } : {}),
+          ...group,
+          ...tokens(cloud, publishes ? stage.idTokens : undefined),
+          variables: { ...GITLAB_FULL_HISTORY, ...(publishes ? stage.variables : {}), ...(cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(cloud) } : {}) },
+          rules: rules("always"),
+          script: [...dropControl, guard, ...(cloud ? gitlabTradeLines() : []), ...install, ...(publishes ? (stage.setup ?? []) : []), chain.finish.command],
+          ...(control?.stage === stage.name ? outcomes : {}),
+        },
+      ],
+    ];
+  };
   const rule = (stage: string) => `$CI_PIPELINE_SOURCE == "web" && $CHANT_PROMOTE_STAGE == "${stage}"`;
   // A schedule that names another job runs that job alone: its variables, such as the note poll's team token, would reach these jobs.
   const onRecheck = gitlabRecheckRule(input.noteSchedule, input.recheckSchedule);
@@ -135,11 +208,14 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     const after = agent ? { job: agentJob, record: `${bin} pipeline agent record --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --from ${dir}` } : undefined;
     return [
       ...agentEntry,
-      [`promote-${stage.name}`, job(stage, rule(stage.name), `${bin} components promote --to ${stage.name} --release "$CHANT_PROMOTE_RELEASE" ${promoteCheckoutFlags(input.afterCheckout, input.afterCheckoutShell)}`, after)],
+      [`promote-${stage.name}`, job(stage, rule(stage.name), `${bin} components promote --to ${stage.name} --release "$CHANT_PROMOTE_RELEASE" ${promoteJobFlags(input, stage)}`, after)],
       // #5326: the promotion a soak holds, tried again on a scheduled pipeline, in the stage's resource group.
-      ...(input.recheck ? [[`recheck-${stage.name}`, job(stage, onRecheck, `${bin} components promote --to ${stage.name} --pending ${promoteCheckoutFlags(input.afterCheckout, input.afterCheckoutShell)}`)] as const] : []),
+      ...(input.recheck ? [[`recheck-${stage.name}`, job(stage, onRecheck, `${bin} components promote --to ${stage.name} --pending ${promoteJobFlags(input, stage)}`)] as const] : []),
+      // A stage on an op runtime: the jobs above decide, and these apply and finish.
+      ...(stage.waves ? chainEntries(stage, promoteChain(input, stage)!) : []),
     ];
   });
+  if (input.stages.some((s) => s.waves)) assertPromoteJobNames(input.pipeline, entries.map(([name]) => name));
   if (control && target) {
     const { settings } = control;
     const commitFile = opWaveReleaseCommitPath({ name: control.waves });
@@ -152,7 +228,8 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     entries.push([
       CONTROL_DISPATCH_JOB,
       {
-        needs: [`promote-${control.stage}`, ...(input.recheck ? [`recheck-${control.stage}`] : [])].map((name) => ({ job: name, artifacts: true, optional: true })),
+        // A first stage on an op runtime ends in its finish job, which keeps the outcomes of all its wave jobs.
+        needs: (input.stages.some((s) => s.name === control.stage && s.waves) ? [`promote-${control.stage}-finish`] : [`promote-${control.stage}`, ...(input.recheck ? [`recheck-${control.stage}`] : [])]).map((name) => ({ job: name, artifacts: true, optional: true })),
         image,
         ...(tags ? { tags } : {}),
         variables: { ...GITLAB_FULL_HISTORY },

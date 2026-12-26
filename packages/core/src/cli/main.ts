@@ -581,6 +581,8 @@ Ops:
                         --on <lexicon> [--profile <name>] with either starts
                         the apply on that lexicon's op runtime and waits for
                         it; the machine applies the decided plans.
+                        --promotion <file> runs the wave of a promoted stage
+                        under the file components promote --decide wrote.
                         --policy-only plans the wave and runs its policy
                         hold, applying nothing, and exits 0 only when the
                         policy ran and denied nothing: the wave job's
@@ -1535,6 +1537,7 @@ Component release ledger + status:
                              [--checkout-release [--after-checkout <command>
                              [--after-checkout-shell <sh|bash>]]]
                              [--release <label|digest> [--plan-only]]
+                             [--decide | --finish]
                              [--component <name> [--digest <sha256:...>]];
                              --from defaults to the environment before --to
                              in the config's environments; --dry-run prints

@@ -686,6 +686,8 @@ When a promote fails partway, the component's in-run unwind undoes the steps it 
 | `--checkout-release` | For a stage that applies through its [op waves](/chant/reference/pipeline/#promote): run the waves on the commit the release was cut from, then put the checkout back. |
 | `--after-checkout <command>` | With `--checkout-release`: run a shell line on the release's commit before the waves, such as `npm ci && npx cdktf synth` in a project whose roots are synthesised. A line that fails applies nothing. |
 | `--after-checkout-shell <sh\|bash>` | The shell that line runs in. `sh` runs it with `-e` and is the default. `bash` runs it with `-eo pipefail`. |
+| `--decide` | For a stage whose waves apply [on an op runtime](/chant/guide/op-waves/#a-promoted-stage): pass the stage's holds and gate, write the promotion file its wave jobs run under, and apply nothing. |
+| `--finish` | After those jobs: write the stage log, publish the stage's artifacts and exit with the promotion's result. |
 | `--component <name>` | Promote only this component. |
 | `--digest <sha256:...>` | With `--component`, promote this recorded digest rather than the latest one. |
 | `--digest <component>=<sha256:...>` | Without `--component`, promote only the named components, each at this recorded digest. Repeatable. [`chant run --components --digest-file`](/chant/cli/run/#the-recorded-digest---digest-file) writes the value. |

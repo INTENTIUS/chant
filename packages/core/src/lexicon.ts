@@ -1658,6 +1658,21 @@ export interface PipelinePromoteStageInputs {
    * reads the `CHANT_FORGE_TOKEN` CI/CD variable. Absent: no token.
    */
   forgeReads?: Array<"pull-requests" | "issues">;
+  /**
+   * The stage's op waves, given when one of them applies on an op runtime
+   * (`runtime`). The stage's promote and recheck jobs then decide only
+   * (`--decide`, with `cloud` the stage's plan identity), and the wave jobs
+   * and the finish job of `./pipeline/promote-chain.ts` follow them. Absent:
+   * the promote job applies the stage, and the file is as before.
+   */
+  waves?: {
+    /** The stage's spec, each wave with the identity of its own jobs. */
+    spec: import("./op/op-waves").OpWavesSpec;
+    /** The file each wave job writes it to. */
+    specFile: string;
+    /** The stage publishes artifacts, which the finish job reads with the plan identity. */
+    publishes?: boolean;
+  };
 }
 
 /** What a lexicon renders the release cut of a `promote.first` pipeline from (#5677, {@link LexiconPlugin.generatePipelineReleaseCut}). */

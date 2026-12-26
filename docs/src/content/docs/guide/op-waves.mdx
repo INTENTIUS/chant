@@ -1299,6 +1299,29 @@ The machine gets its environment from the runtime's profile. The wave's `variabl
 
 Hooks around the apply run on the machine. An `after.apply` hook with `"runsOn": "forge"` runs on the applying job instead, with that job's token, once the machine exits 0. The release cut of a pipeline's first stage is one, since it reads the commit's checks. If the hook fails, the job fails and the runs stay applied.
 
+### A promoted stage
+
+A stage a [promotion](/chant/reference/pipeline/#promote) reaches takes `runtime` on its waves too, when the pipeline applies through a `defaults.step`. The promote file then holds a chain of jobs for that stage:
+
+| Job | It does | It holds |
+|---|---|---|
+| `promote-<stage>`, `recheck-<stage>` | Passes the stage's holds, soaks and gate, and writes the promotion file | The stage's plan identity, variables and secrets |
+| `promote-<stage>-wave-<k>-<name>-decide` | Plans the wave and settles its gate | The same |
+| `promote-<stage>-wave-<k>-<name>-share-<i>` | Starts the machine and waits for it | The runtime's `variables` and `cloud` |
+| `promote-<stage>-finish` | Writes the stage log, publishes the stage's artifacts and gives the promotion its result | The job token. The plan identity as well when the stage has `publish` |
+
+Every job can push `chant/lifecycle`. A wave with no `runtime` in the same stage applies in the forge's job, with the stage's apply identity. The stage's `forgeEnvironment` is on each job that plans or applies, so a protection rule asks for each of them.
+
+The promotion file names the release, its commit, the commit the pipeline is read at and the stage's approval. With `promote.approval: "promotion"` it also holds the digest approved for each wave. A wave's decision records the file it was made for, and the machine gets both. An apply under another promotion's decision starts no machine and exits 4.
+
+A wave that waits exits 3 and starts no machine. Approve it, then run the same promote again. On GitHub you can re-run the failed jobs instead. A wave whose plan moved exits 4, and no later wave runs.
+
+With [`onVerifyFail: "rollback"`](/chant/ci/roll-back/#when-a-verify-or-soak-fails) on the stage, a run that fails on its machine requests the rollback, as a failed verify does.
+
+The machine runs the chant of the release's commit. Cut the release from a commit whose chant has `run wave --promotion`.
+
+Promote one release into a stage at a time. A second promote started meanwhile applies only what its own file names, and the target locks keep the two apart.
+
 ### Who can apply
 
 A person or job that can start a machine can use its identity. Protect the wave's `environment`, and give the start token to that environment alone. Keep an app, a namespace or a CodeBuild project for these runs.
@@ -1315,7 +1338,7 @@ Each runtime presents its own identity to the cloud:
 
 ### Limits
 
-- The apply runs after a merge. A pipeline with `beforeMerge` and a promoted stage refuse `runtime`. So does the last wave of a stage that publishes artifacts.
+- The apply runs after a merge or in a promotion. A pipeline with `beforeMerge` refuses `runtime`. So does the last wave of a first stage that publishes artifacts on a merge.
 - A `rest` wave cannot have a `runtime`. A job group takes no `cloud` or `idTokens` of its own beside it.
 - GitHub, GitLab and Forgejo render it. Azure Pipelines refuses it.
 - The decision and the script fit in 96 KB, compressed. Split a larger wave.

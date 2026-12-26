@@ -99,9 +99,17 @@ describe("the pipeline generator", () => {
     expect(rendered[0]!.waves.map((w) => w.cloud)).toEqual([want.plan, want.apply]);
   });
 
-  test("a promoted stage takes none", async () => {
-    const { got } = await render({ dev: [wave("dev")], prod: [wave("prod", { runtime })] });
-    expect(got.error).toMatch(/stage "prod" wave "prod" has runtime/);
+  test("a promoted stage hands its waves on and decides with the plan identity", async () => {
+    const promotes: Array<{ stages: Array<{ name: string; cloud?: unknown; waves?: { spec: OpWavesSpec; specFile: string } }> }> = [];
+    const plugin = { generateOpWavesPipeline: () => ({ files: [], jobs: [] }), generatePipelinePromote: (i: (typeof promotes)[number]) => (promotes.push(i), []) } as never;
+    const declared = asPipelineSpec(pipelineFromConfig({ name: "shop", promotion: ["dev", "test", "prod"], defaults: { op: "shop", step: { kind: "pulumi-up", stack: "{target}" } }, waves: { dev: [wave("dev")], test: [wave("test")], prod: [wave("prod", { runtime }), wave("after")] } as never }));
+    expect((await generatePipeline(declared, "github", { identity }, plugin)).error).toBeUndefined();
+    const [test, prod] = promotes[0]!.stages;
+    const want = resolveCloudIdentity(identity, "prod")!;
+    expect([test!.cloud, test!.waves]).toEqual([want.apply, undefined]);
+    expect(prod!.cloud).toEqual(want.plan);
+    expect(prod!.waves!.specFile).toBe(".chant/op-waves/shop-prod.spec.json");
+    expect(prod!.waves!.spec.waves.map((w) => w.cloud)).toEqual([want.plan, want.apply]);
   });
 });
 

@@ -104,6 +104,27 @@ function promoteStageInputs(stage: string, lexicon: string, options: PipelineGen
   return out;
 }
 
+/**
+ * What a stage promoted onto an op runtime adds: its waves, which the promote
+ * file runs in jobs of their own, and the plan identity in place of the
+ * apply identity for the job that decides. Nothing for any other stage.
+ */
+function hostedStageInputs(spec: PipelineSpec, stage: PipelineSpec["stages"][number], identity: CloudIdentityDeclaration | undefined, member: string | undefined): PipelinePromoteStageInputs {
+  const hosted = stage.waves.find((w) => w.runtime !== undefined);
+  if (!hosted) return {};
+  // A promote runs a stage's op waves when the pipeline applies through a step; else it deploys the member's components here.
+  if (spec.defaults?.step === undefined) throw new Error(`stage "${stage.name}" wave "${hosted.name}" has runtime, and a promotion applies a stage's waves only through defaults.step: set the step, or leave runtime out`);
+  const cloud = identity ? resolveCloudIdentity(identity, stage.name, member)?.plan : undefined;
+  return {
+    cloud,
+    waves: {
+      spec: withStageIdentity(stageWavesSpec(spec, stage.name), stage.name, identity, member),
+      specFile: pipelineStageSpecFile(spec, stage.name),
+      ...(stage.publish && Object.keys(stage.publish).length > 0 ? { publishes: true } : {}),
+    },
+  };
+}
+
 /** What {@link generatePipeline} rendered. */
 export interface PipelineGenerateResult {
   success: boolean;
@@ -203,10 +224,6 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
     const ownRunJobs = spec.release?.cut === false ? [] : mergeCutJobs(stageWavesSpec(spec, first), lexicon, waves.jobs, options);
     if (ownRunJobs.length > 0) waves = render(ownRunJobs);
     const later = promotesFirst ? spec.stages : spec.stages.slice(1);
-    for (const s of later) {
-      const wave = s.waves.find((w) => w.runtime !== undefined);
-      if (wave) throw new Error(`stage "${s.name}" wave "${wave.name}" has runtime, and a promotion applies its stage's waves in the promote job; only the waves a merge applies run on a runtime`);
-    }
     const promote = later.length === 0
       ? []
       : found.generatePipelinePromote({
@@ -216,6 +233,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
             ...(s.forgeEnvironment ? { environment: s.forgeEnvironment } : {}),
             ...promoteRunner(s),
             ...promoteStageInputs(s.name, lexicon, options),
+            ...hostedStageInputs(spec, s, identity, member),
             // #5677: the read scopes a review, the change's author or a drift soak needs, and the token to read with.
             ...(stagePromoteForgeReads(spec, s.name).length > 0 ? { forgeReads: stagePromoteForgeReads(spec, s.name) } : {}),
             // #5358: the stage's agent steps run in a job of their own before the promote.
