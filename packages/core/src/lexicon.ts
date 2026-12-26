@@ -1551,10 +1551,18 @@ export interface PipelinePromoteInput {
   /**
    * GitLab: the variable and value that start the note poll's schedule, the
    * product's `noteCommandsJob.schedule`. That schedule starts no recheck
-   * job, so a token among its variables reaches the poll job alone. Default
+   * job, so a token among its variables reaches the poll job alone. A
+   * product names each of its scheduled jobs with that variable, so a
+   * schedule that sets it to anything starts no recheck job either. Default
    * `CHANT_NOTE_COMMANDS` and `1`.
    */
   noteSchedule?: { variable: string; value: string };
+  /**
+   * GitLab: the variable and value of the one schedule that starts the
+   * recheck jobs, such as `{ variable: "TERRAGUCCI_SCHEDULE", value:
+   * "recheck" }`. Absent: any schedule that names no other job starts them.
+   */
+  recheckSchedule?: { variable: string; value: string };
   /**
    * One shell line each promote and recheck job runs on the release's commit
    * before the stage's waves (`--after-checkout`), for a project whose roots

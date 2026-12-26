@@ -62,6 +62,8 @@ export type PipelineGenerateOptions = Omit<OpWavesPipelineOptions, "specFile" | 
   promoteAfterCheckout?: string;
   /** GitLab: the product's own note poll schedule, `noteCommandsJob.schedule`, which starts no recheck or resume job (`PipelinePromoteInput.noteSchedule`). */
   noteSchedule?: { variable: string; value: string };
+  /** GitLab: the one schedule that starts the recheck jobs (`PipelinePromoteInput.recheckSchedule`). */
+  recheckSchedule?: { variable: string; value: string };
 };
 
 /** The forges a pipeline renders for, as the set's forge words spell them. */
@@ -178,7 +180,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
   try {
     const first = spec.stages[0]!.name;
     const bin = options.bin ?? activeProductWords().bin;
-    const { identity, member, releaseCut: cutOptions, promoteAfterCheckout, noteSchedule, ...waveOptions } = options;
+    const { identity, member, releaseCut: cutOptions, promoteAfterCheckout, noteSchedule, recheckSchedule, ...waveOptions } = options;
     const generate = found.generateOpWavesPipeline.bind(found);
     const render = (ownRunJobs: readonly string[]) =>
       generate(withStageIdentity(stageWavesSpec(spec, first, { ownRunJobs }), first, identity, member), {
@@ -230,6 +232,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
           // #5326: the scheduled re-run of the promotions a soak holds.
           ...(spec.recheck ? { recheck: { schedule: spec.recheck.schedule } } : {}),
           ...(noteSchedule ? { noteSchedule } : {}),
+          ...(recheckSchedule ? { recheckSchedule } : {}),
           ...(promoteAfterCheckout !== undefined ? { afterCheckout: promoteAfterCheckout } : {}),
           // #5339: with verify-failed among agentFacts' triggers, the promote jobs record failed verifies and soaks for the agent.
           ...(options.agentFacts?.triggers?.includes("verify-failed") ? { agentFacts: { ...(options.agentFacts.relayKeyEnv ? { relayKeyEnv: options.agentFacts.relayKeyEnv } : {}) } } : {}),

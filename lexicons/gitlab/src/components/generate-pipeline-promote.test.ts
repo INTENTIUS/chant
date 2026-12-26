@@ -69,8 +69,20 @@ describe("gitlab pipeline promote", () => {
     const out = yaml({ ...input, recheck: { schedule: "0 * * * *" }, noteSchedule: { variable: "TERRAGUCCI_SCHEDULE", value: "comments" } });
     const scheduled = out.split("\n").filter((l) => l.includes('"schedule"') && l.includes("if:"));
     expect(scheduled).toHaveLength(input.stages.length);
-    for (const line of scheduled) expect(line).toContain('&& $TERRAGUCCI_SCHEDULE != "comments"');
+    // The product names every scheduled job of its own with the variable (resume, rollouts, ephemeral), so none of their schedules starts a recheck.
+    for (const line of scheduled) {
+      expect(line).toContain("&& $TERRAGUCCI_SCHEDULE == null");
+      expect(line).not.toContain("$TERRAGUCCI_SCHEDULE !=");
+      expect(line).toContain('&& $CHANT_PLAN_NOTES != "1"');
+    }
     expect(() => yaml({ ...input, noteSchedule: { variable: "A B", value: "1" } })).toThrow(/note poll's schedule/);
+  });
+
+  test("recheckSchedule: the recheck jobs run on that one schedule alone", () => {
+    const at = { ...input, recheck: { schedule: "0 * * * *" }, noteSchedule: { variable: "TERRAGUCCI_SCHEDULE", value: "comments" } };
+    const doc = parseYAML(yaml({ ...at, recheckSchedule: { variable: "TERRAGUCCI_SCHEDULE", value: "recheck" } })) as Record<string, { rules: Array<{ if: string }> }>;
+    for (const name of ["recheck-staging", "recheck-prod"]) expect(doc[name]!.rules, name).toEqual([{ if: '$CI_PIPELINE_SOURCE == "schedule" && $TERRAGUCCI_SCHEDULE == "recheck"' }]);
+    expect(() => yaml({ ...at, recheckSchedule: { variable: "A B", value: "1" } })).toThrow(/recheck's schedule/);
   });
 
   test("afterCheckout: each promote and recheck job runs the line on the release's commit; without it the file is as before", () => {
