@@ -210,8 +210,12 @@ describe("release mode through a stage's waves", { timeout: 60_000 }, () => {
     expect((await gitPromotionLogPort({ cwd: dir }).read("estate")).filter((l) => l.releaseDigest === releaseOf("wave")).map((l) => [l.kind, l.stage, l.wave])).toEqual([["wave", "dev", 1], ["wave", "dev", 1]]);
   });
 
-  test("per-wave: a wave waits for its approval after the wave before it applied", async () => {
+  test("per-wave: the first wave waits for its approval", async () => {
     expect(await promote("dev", "two")).toBe(3);
+    expect(applied).toEqual([]);
+  });
+
+  test("per-wave: once it is approved the first wave applies, and the next waits for its own approval", async () => {
     await approve("estate-dev", "estate-dev-wave-1");
     expect(await promote("dev", "two")).toBe(3);
     expect(applied).toEqual(["dev/net"]);
