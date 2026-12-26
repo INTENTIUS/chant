@@ -40,7 +40,11 @@ import { stageAgentKeyEnvs, stageAgentSteps } from "./agent-steps";
  * that stage's apply identity, resolved for the stage and `member`. With
  * `environmentSets`, each stage's jobs take that stage's config and secret
  * set: the first stage's wave jobs through the op-waves generator, and each
- * later stage's promote job here.
+ * later stage's promote job here. With `staleNotes` the first stage's
+ * workflow, which a merge starts, marks the open pull requests' plan notes
+ * stale (#5709); the product plan's `mergeWorkflow` leaves the job out of
+ * the pull request workflow. It is refused with `promote.first`, where a
+ * merge starts no waves.
  */
 export type PipelineGenerateOptions = Omit<OpWavesPipelineOptions, "specFile" | "renderSpec"> & {
   identity?: CloudIdentityDeclaration;
@@ -125,6 +129,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
       });
     // #5677: with promote.first a merge applies nothing, so the first stage has a promote job like the others and there is no waves workflow.
     const promotesFirst = spec.promote?.first === true;
+    if (promotesFirst && options.staleNotes) throw new Error("staleNotes runs beside the first stage's waves on a merge, and with promote.first a merge starts none; leave the stale-notes job in the pull request workflow");
     let waves: ReturnType<typeof render> = promotesFirst ? { files: [], jobs: [] } : render([]);
     // terragucci#1531: the merge's release cut counts the jobs its wave depended on, named as this render named them.
     const ownRunJobs = spec.release?.cut === false ? [] : releaseCutOwnRunJobs(waves.jobs, waveOptions.firstWaveNeeds ?? []);

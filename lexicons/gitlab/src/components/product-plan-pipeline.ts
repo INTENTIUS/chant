@@ -165,9 +165,11 @@ function gitlabSideEntries(
  * The pushes that start the waves on a merge (#5709), which the root file's
  * `workflow: rules` admit: GitLab reads one root file, and its rules decide
  * for the waves file it includes too. The target branch, and each branch
- * the waves run from. None when no waves run on a merge.
+ * the waves run from; with `mergeWorkflow`, the target branch, for the
+ * promotion pipeline rendered elsewhere. None when no waves run on a merge.
  */
 function mergePushRules(options: GitlabProductPlanPipelineOptions, jobs: ProductPipelineJobs, target: string): string[] {
+  if (options.productPlan.mergeWorkflow) return [gitlabPushRule(target)];
   if (!jobs.waves || options.applyMode === "release") return [];
   return [...new Set([target, ...gitlabWavesBranches(jobs.waves.spec).map((b) => b.operand)])].map(gitlabPushRule);
 }

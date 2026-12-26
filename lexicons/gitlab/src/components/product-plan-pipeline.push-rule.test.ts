@@ -35,4 +35,10 @@ describe("the push rule in GitLab's root file (#5709)", () => {
     expect(made({ staleNotes: false, words: { ...words, commands: { preview: "plan" } }, waves, applyMode: "release" }).pushes).toEqual([]);
     expect(made({ words: { ...words, commands: { preview: "plan" } } }).pushes).toEqual([push("$CI_DEFAULT_BRANCH")]);
   });
+
+  test("mergeWorkflow keeps it for a merge workflow rendered elsewhere, which has the stale job", () => {
+    const { jobs, pushes } = made({ words: { ...words, commands: { preview: "plan" } }, productPlan: { ...productPlan, mergeWorkflow: true } });
+    expect(jobs).not.toContain("stale-notes");
+    expect(pushes).toEqual([push("$CI_DEFAULT_BRANCH")]);
+  });
 });

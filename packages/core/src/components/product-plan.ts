@@ -251,6 +251,16 @@ export interface ProductPlanOptions {
    * the waves record. Default off.
    */
   recordOnMerge?: boolean;
+  /**
+   * A merge runs a workflow this pipeline does not render (#5709), such as
+   * the first stage of a promotion pipeline (`generatePipeline`). That
+   * workflow marks the stale notes, given `staleNotes` there, so the
+   * plan's own has no `stale-notes` job, while the notes still carry the
+   * commit they were planned against. On GitLab the root file admits the
+   * push that starts the workflow. With waves here it is refused: they are
+   * the merge's workflow already. Default off.
+   */
+  mergeWorkflow?: boolean;
   /** One plan job per target. Absent: one plan job, named as the pull request loop's. */
   targets?: ProductPlanTarget[];
   /**

@@ -622,6 +622,7 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   // #4979: the product plan's reach says what the lock job locks.
   // #5061: with the waves before merge the reach line is the comment job's (the note poll's), so it needs no locks: "plan".
   if (productPlan?.recordOnMerge && wavesOnMerge) throw new Error("the product plan's recordOnMerge records a merge that applies nothing, and the waves apply on merge; drop recordOnMerge");
+  if (productPlan?.mergeWorkflow && wavesOnMerge) throw new Error("the product plan's mergeWorkflow is for a merge workflow rendered elsewhere, and these waves run on the merge; drop mergeWorkflow or the waves");
   const reachLock = productPlan ? productPlanReachLock(forge, { ...prLoop, plan: productPlan, ...(wavesBeforeMerge ? { beforeMerge: true } : {}) }, words) : undefined;
   if (reachLock) out.reachLock = reachLock;
   const action = prActionJob(forge, prLoop);
@@ -633,7 +634,7 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
     ? prStaleJob(forge, env, { ...prLoop, ...(productPlan.replan ? { previewComment: true } : {}) }, productPlan.targets?.map((t) => t.name) ?? member, planContexts)
     : undefined;
   // #5709: with no waves on merge there is no push run beside wave 1, so the plan's own workflow marks them on a push.
-  const stale = productPlan ? (wavesOnMerge ? undefined : planStale) : prStaleJob(forge, env, prLoop, member);
+  const stale = productPlan ? (wavesOnMerge || productPlan.mergeWorkflow ? undefined : planStale) : prStaleJob(forge, env, prLoop, member);
   if (stale) out.stale = { ...stale, ...defaultRunner };
   // #4785: GitLab's comment commands, polled from the notes; waves on merge are retried by an apply on a merged merge request.
   // #4899: the product plan's comment re-plan runs in the preview's pipeline, so the poll starts it as it starts a preview.

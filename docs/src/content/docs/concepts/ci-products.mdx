@@ -162,6 +162,7 @@ The product plan takes the pull request loop's settings too, so a product whose 
 | `applyBeforeMerge` | The `apply` job, started by the apply comment, and the `record` job on a merge. `pr-apply` plans through the component graph, so this is for a verb that runs `pr-plan`. A plan with `targets` takes `wavesBeforeMerge`. |
 | `recordOnMerge` | The `record` job alone, for a product that applies from a release. |
 | `staleNotes` | With waves on merge, the waves workflow marks the notes. Otherwise the plan's own workflow has the `stale-notes` job. |
+| `productPlan.mergeWorkflow` | For a promotion pipeline, whose first stage runs on a merge from a workflow of its own. Give `generatePipeline` the same `staleNotes` command and that workflow has the `stale-notes` job, in place of the plan's. On GitLab the root file admits the push that starts it. A pipeline with `promote.first` starts nothing on a merge, so its job stays in the plan's workflow. |
 | `actionJob` | The `action` job, described below. |
 
 `previewJobNames: "replan"` names the comment preview's jobs `replan` and `replan-note`, the product plan's names. The default is `comment-preview` and `comment-preview-note`.
