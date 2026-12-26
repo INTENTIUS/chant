@@ -1491,7 +1491,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "apply",
     value: "a role",
     chant: "`waves[].runtime.cloud`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "branches.<branch>",
@@ -2065,7 +2065,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "delivery",
     value: "a URL",
     chant: "`readReleaseCatalog`'s registry",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "templates.apps",
@@ -2073,7 +2073,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "delivery",
     value: "a path with `{name}` in it, `apps/{name}` by default",
     chant: "`requestFromTemplate`'s `apps`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "templates.require",
@@ -2081,7 +2081,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "delivery",
     values: ["signed", "any"],
     chant: "`requestFromTemplate`'s `require`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "rollouts.schedule",
@@ -2090,7 +2090,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: CRON,
     value: "a five-field cron",
     chant: "`continueRollouts`, on the job's schedule",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "rollouts.watch",
@@ -2098,7 +2098,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "delivery",
     value: "a list of rules",
     chant: "`watchReleases`' subjects",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "rollouts.soak",
@@ -2106,7 +2106,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "delivery",
     value: "a duration, or a map with `duration`, `checks` and `overrides`",
     chant: "`runRollout`'s `soak`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
 ] satisfies ProductConfigWord[]);
 
