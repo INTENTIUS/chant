@@ -156,9 +156,13 @@ describe("release mode through a stage's waves", { timeout: 60_000 }, () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  test("a release is promoted into the first stage from its cut, through its waves in order", async () => {
+  test("a release that has not applied in the first stage does not enter the next", async () => {
     expect(await promote("prod", "first")).toBe(1);
     expect(said.join("\n")).toContain("has not applied in \"dev\"");
+    expect(applied).toEqual([]);
+  });
+
+  test("a release is promoted into the first stage from its cut, through its waves in order", async () => {
     expect(await promote("dev", "first")).toBe(0);
     expect(applied).toEqual(["dev/net", "dev/app"]);
   });
