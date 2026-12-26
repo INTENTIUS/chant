@@ -195,7 +195,9 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
 
   /** The default a product reports, or that its words already say. */
   const defaultOf = (c: Capability, from = defaults): unknown => {
-    if (c.id === "stage.approval coverage") return words.approval;
+    // A promotion's binding is the config's; the words' approval is the merge's.
+    if (c.id === "stage.approval coverage") return from["promote.approval"];
+    if (c.id === "stage.merge approval coverage") return words.approval;
     if (c.id === "verb.wave label") return words.notify.wave;
     const key = configWords.has(c.id) ? c.id.slice(CONFIG.length) : c.id;
     const v = from[key];

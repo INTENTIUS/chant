@@ -35,10 +35,11 @@ import type { ForgeKind } from "../pr-forge";
 export type CiProduct = "terragucci" | "plywood" | "sql-yodeler";
 
 /** A ruling that is not made yet. Its rows are in {@link OPEN_RULINGS}. */
-export type OpenRuling = "1b" | "1c" | "1d" | "1e" | "1f" | "2" | "3";
+export type OpenRuling = "1a" | "1b" | "1c" | "1d" | "1e" | "1f" | "2" | "3";
 
 /** The open rulings, each as the question it answers. */
 export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
+  "1a": "whether an approval of a merged pull request covers one wave or the pull request; a promotion's covers one wave",
   "1b": "where an approval comes from when approval rules are set, and whether the author's counts",
   "1c": "whether a lock is taken at plan time or at apply time",
   "1d": "whether drift opens an issue or a pull request",
@@ -255,7 +256,8 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "stage.apply release", area: "stage", title: "a release applies, stage by stage", applyMode: "release", scenario: { applyMode: "release", config: STAGED } },
   { id: "stage.release plans", area: "stage", title: "a promotion plans the stage's waves again, and stops when an approved plan moved", release: "plans", scenario: { applyMode: "release", config: STAGED } },
   { id: "stage.release targets", area: "stage", title: "each component of a release has its own target in each stage", release: "targets", scenario: { applyMode: "release", config: STAGED } },
-  { id: "stage.approval coverage", area: "stage", title: "the changes one approval covers", default: value("per-wave") },
+  { id: "stage.approval coverage", area: "stage", title: "the plans one approval of a promotion covers", default: value("per-wave") },
+  { id: "stage.merge approval coverage", area: "stage", title: "the waves one approval of a merged pull request covers", default: ruling("1a", ["per-wave", "pull-request"], { terragucci: "per-wave", plywood: "pull-request", "sql-yodeler": "per-wave" }) },
   { id: "stage.approval source with rules", area: "stage", title: "where an approval comes from when approval_rules is set and approval is not", default: ruling("1b", ["pr-review", "ledger", "required"], { terragucci: "ledger", plywood: "pr-review" }) },
   { id: "stage.drift issue per", area: "stage", title: "the unit one drift issue covers", default: ruling("1f", ["repository", "target"], { terragucci: "repository", plywood: "target" }) },
   { id: "stage.wave order", area: "stage", title: "the order init gives the waves", default: ruling("1f", ["dependency", "environment"], { terragucci: "dependency", plywood: "environment" }) },

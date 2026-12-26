@@ -12,7 +12,7 @@ function held<T>(id: string, product: CiProduct): T {
   if (!ruled) throw new Error(`the product contract holds no default for ${id}`);
   return heldValue(ruled, product) as T;
 }
-const approval = (product: CiProduct) => held<"per-wave" | "pull-request">("stage.approval coverage", product);
+const approval = (product: CiProduct) => held<"per-wave" | "pull-request">("stage.merge approval coverage", product);
 
 export const PLYWOOD = {
   product: "plywood",

@@ -140,7 +140,7 @@ describe("the approve line's target and the merge sentence (#4601)", () => {
   });
 
   test("the merge sentence follows each product's apply mode", () => {
-    expect(prMergeSentence(report, assertProductWords({ ...PLYWOOD, approval: "pull-request" }))).toBe(
+    expect(prMergeSentence(report, plywood)).toBe(
       "On merge the waves are updated in order under this approval, each while its plan is one this approval covers. A wave whose plan moved waits at its own gate, `wave-<k>`, for an approval of its own.",
     );
     expect(prMergeSentence(report, terragucci)).toBe(

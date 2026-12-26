@@ -171,6 +171,21 @@ describe("one broken part per check", () => {
     expect(await brokenIn("support", { ...d, choices: { "stage.approval coverage": ["per-wave", "both"] } })).toEqual(['choices names both for stage.approval coverage; promote.approval is per-wave, pull-request, promotion']);
   });
 
+  test("a promotion's approval is per-wave by default in every product, and a merge's stays the one in its words", async () => {
+    const d = fixtureProduct("plywood");
+    expect(d.words.approval).toBe("pull-request");
+    const got = await checkProductConformance(pinned(d));
+    expect(got.problems).toEqual([]);
+    expect(got.waiting.filter((w) => w.includes("approval coverage"))).toEqual([expect.stringMatching(/^1a stage\.merge approval coverage .*pull-request today, of per-wave, pull-request/)]);
+    const other = { ...d, defaults: (config: Readonly<Record<string, unknown>>) => ({ ...d.defaults(config), "promote.approval": "pull-request" }) };
+    expect((await checkProductConformance(pinned(other))).problems.sort()).toEqual([
+      'config.promote.approval: the default is pull-request; the contract says per-wave',
+      'stage.approval coverage: the default is pull-request; the contract says per-wave',
+    ]);
+    const words = await checkProductConformance(pinned({ ...d, words: { ...d.words, approval: "per-wave" } }));
+    expect(words.problems).toEqual(["stage.merge approval coverage: the default is per-wave; the contract records pull-request for plywood until ruling 1a is made"]);
+  });
+
   test("pipeline: a render that throws is a problem, with its message", async () => {
     const d = fixtureProduct();
     const problems = await brokenIn("pipeline", { ...d, render: (forge, s) => (s.applyMode === "release" ? Promise.reject(new Error("no release mode")) : d.render(forge, s)) });
