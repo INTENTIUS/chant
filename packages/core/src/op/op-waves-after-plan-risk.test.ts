@@ -15,8 +15,8 @@ import { memoryGateLedgerPort } from "./gate";
 import { CapabilityRegistry, type Capability } from "../components/capability";
 import type { PolicyReview } from "../components/pr-policy";
 import type { ChangeSetPart } from "../change-set";
-import type { ChangeRisk } from "../change-risk";
-import { changeRiskLines } from "../change-risk";
+import type { ChangeRisk, ChangeRiskQuestion } from "../change-risk";
+import { changeRiskAnswers, changeRiskLines } from "../change-risk";
 import { renderPlanNote, type PrPlanNote } from "../pr-plan-note";
 import { OP_WAVE_AFTER_PLAN_RISK_FLOOR, type OpWaveAfterPlanRun, type OpWaveAfterPlanWave } from "./op-waves-after-plan";
 import { NEXT_RELEASE } from "../release-floors";
@@ -163,6 +163,39 @@ describe("ci.risk.questions under holds.risk", () => {
     const under = await wave(answered(0.1));
     expect(under.exitCode).toBe(0);
     expect(under.decision?.risk?.reasons.find((r) => r.id === "question.data")?.answer).toBe(0.1);
+    h.done();
+  });
+
+  test("a product's riskQuestions are asked after the workspace's, at the same base, and their answers are on the record", async () => {
+    const spec = specWith("never", {});
+    const h = repo(spec);
+    const { registry } = capability("create");
+    const bases: string[] = [];
+    const seen: Array<Record<string, number | "unknown">> = [];
+    const logged: string[] = [];
+    const wave = (answers: Record<string, number>, questions: ChangeRiskQuestion[]) =>
+      runOpWave({
+        spec, specFile: "waves.json", wave: 1, cwd: h.cwd, show: h.show, gates: memoryGateLedgerPort(), capabilities: registry, now: NOW, log: (l) => void logged.push(l),
+        review: async () => ({ found: true, risk: "low", head: "a".repeat(40), answers }),
+        riskQuestions: (base) => (bases.push(base), questions),
+        afterPlan: { name: "terragucci", run: () => {}, wave: (w) => void seen.push(changeRiskAnswers(w.risk!)) },
+      });
+    const network: ChangeRiskQuestion = { id: "network", text: "Does it open the network?", weight: 0.5, approveAbove: 0.3 };
+    const over = await wave({ data: 0.1, network: 0.8 }, [network]);
+    expect(bases).toEqual([git(h.cwd, "rev-parse", "HEAD^")]);
+    expect(over.exitCode).toBe(3);
+    expect(over.decision?.heldBy?.join()).toContain("question network was answered 0.8, above its threshold of 0.3");
+    expect(changeRiskAnswers(over.decision!.risk!)).toEqual({ data: 0.1, network: 0.8 });
+    expect(seen).toEqual([{ data: 0.1, network: 0.8 }]);
+    const open = await wave({ data: 0.1 }, [network]);
+    expect(open.decision?.risk?.unanswered).toEqual(["network"]);
+    expect(changeRiskAnswers(open.decision!.risk!)).toEqual({ data: 0.1, network: "unknown" });
+    // The workspace's own question can't be replaced by a lighter one, and a malformed one is no question.
+    logged.length = 0;
+    expect(await wave({ data: 0.1 }, [{ id: "data", text: "Data?", weight: 0 }])).toMatchObject({ exitCode: 1, applied: [] });
+    expect(logged.join("\n")).toContain('`riskQuestions` names "data", which `ci.risk.questions` asks already');
+    expect(await wave({ data: 0.1 }, [{ ...network, weight: 3 }])).toMatchObject({ exitCode: 1, applied: [] });
+    expect(logged.join("\n")).toContain("`riskQuestions[0].weight` must be from 0 to 1");
     h.done();
   });
 

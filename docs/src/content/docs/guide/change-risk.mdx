@@ -93,6 +93,8 @@ Over `approveAbove` the wave waits for an approval whatever its gate's policy sa
 
 The questions come from `ci.risk.questions` at base. The wave reads their answers from the review on the pull request it applies: the open one before merge, or the merged one that produced the commit. The job reads that note with its forge token. On GitHub and Forgejo, `commandToken: { permissions: { "pull-requests": "read" } }` in the waves pipeline gives the job one, and GitLab's jobs use `CHANT_FORGE_TOKEN`. A job that can't read the review counts each question as `unknown`, so a question with an `approveAbove` holds the wave.
 
+A CI product that keeps questions in its own config passes them as `riskQuestions`, on `runOpWave` or on the product's wave hook. It is a function of the base commit that returns the questions, which the wave asks after the workspace's own. Give the review agent the same list as its `questions`. `changeRiskAnswers(risk)` from `@intentius/chant/change-risk` reads the answers off the risk record, which the wave's result has at `decision.risk` and an after-plan hook gets as `risk`.
+
 ## Carry the score into later stages
 
 A later stage takes a release through `chant components promote --release`, which plans nothing, so the rating travels with the release:

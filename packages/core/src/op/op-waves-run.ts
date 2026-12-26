@@ -109,7 +109,7 @@ import { activeOtlp, RunEventTrace, type CapabilityTraceFacts, type OtlpExporter
 import { joinRunEventSinks, resolveRunEventRun, type RunEventSink } from "../run-event-stream";
 import { OpWaveRunEvents } from "./op-waves-events";
 import type { ChangeSetDocument, ChangeSetPart } from "../change-set";
-import { changeRiskQuorum, scoreChangeRisk, type ChangeRisk } from "../change-risk";
+import { changeRiskQuorum, joinRiskQuestions, scoreChangeRisk, type ChangeRisk, type ChangeRiskQuestion } from "../change-risk";
 import type { PolicyReview } from "../components/pr-policy";
 import type { CapabilityRegistry } from "../components/capability";
 import type { RunEventResource } from "../run-event";
@@ -937,6 +937,16 @@ export interface RunOpWaveOptions {
   reviews?: ReviewSource;
   /** The review of the pull request that `head`, the applied commit, came from, which answers `ci.risk.questions` under `holds.risk`. Default: read from the CI job's forge. */
   review?: (head: string) => Promise<PolicyReview>;
+  /**
+   * Questions the product's own config asks of a wave under `holds.risk`,
+   * after `ci.risk.questions`. Called with the base commit the wave's rules
+   * are read at: read the config there, so a change can't drop a question it
+   * would have to answer. The answers come from `review`, whose agent has to
+   * be given the same questions (`reviewAgent`'s `questions`), and are on the
+   * risk record: `changeRiskAnswers(result.decision.risk)`, or a hook's
+   * `risk`. A malformed question, or an id `ci.risk.questions` has, fails the wave.
+   */
+  riskQuestions?: (base: string) => readonly ChangeRiskQuestion[] | Promise<readonly ChangeRiskQuestion[]>;
   /** The plans recorded for a pull request's head. Default: read from `chant/lifecycle`. */
   headPlans?: (name: string, head: string) => Promise<HeadPlans | null>;
   /**
@@ -1696,7 +1706,8 @@ function waveRiskFacts(ctx: WaveContext, members: readonly OpWaveMember[], parts
 async function waveRiskOf(ctx: WaveContext, settings: NonNullable<OpWaveHolds["risk"]>, facts: OpWaveRiskFacts, base: string): Promise<{ record: ChangeRisk; holds: string[] }> {
   const { k, wave, cwd, log } = ctx;
   const { prLoopRiskAt, reviewRiskFact } = await import("../components/pr-risk");
-  const questions = prLoopRiskAt(cwd, base).settings?.questions ?? [];
+  const own = prLoopRiskAt(cwd, base).settings?.questions ?? [];
+  const questions = ctx.options.riskQuestions ? joinRiskQuestions(own, await ctx.options.riskQuestions(base)) : own;
   const review = questions.length > 0 ? await waveReviewOf(ctx) : undefined;
   if (review && !review.found) log(`wave ${k} (${wave.name}): risk: ${review.reason ?? "no review was found"}, so its questions have no answer`);
   const { unread, ...scored } = facts;

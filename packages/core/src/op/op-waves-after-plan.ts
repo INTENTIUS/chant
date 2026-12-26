@@ -476,6 +476,8 @@ export interface ProductWaveHook {
    * called back into a long-lived product process over a socket.
    */
   hooks?: Readonly<Record<string, import("./stage-hooks").OpWaveInProcessHook>>;
+  /** The questions the product's config asks under `holds.risk` (`RunOpWaveOptions.riskQuestions`). */
+  riskQuestions?: import("./op-waves-run").RunOpWaveOptions["riskQuestions"];
   /**
    * Told how the job ended, once, after its record is written: the result
    * `runOpWave` gave, or the error it threw. For a job whose apply ran on a
