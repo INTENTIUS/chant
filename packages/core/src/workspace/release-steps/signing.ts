@@ -1,4 +1,4 @@
-/** Sigstore signing (#5164): cosign in the jobs that run chant release, the OIDC token the doctor checks, and (#5458) the key's variables in the publish step. */
+/** Sigstore signing (#5164): cosign in the jobs that run chant release, and (#5458) the key's variables in the publish step. */
 import { TOOL_PINS, toolInstallLineForRunner } from "../../tool-pins";
 import type { OpSetupStep } from "../../lexicon";
 import type { ReleasePipelineConfig, ReleaseWorkflowForge } from "../release-workflow";
@@ -33,17 +33,13 @@ export function signingStepEnv(forge: ReleaseWorkflowForge, p: ReleasePipelineCo
  * cosign after the config's setup, so a config that installs its own is left
  * alone. It goes in the jobs that run chant release (the cut, whose doctor
  * checks it, and the publish, which signs), never in a per-platform build
- * job. On GitLab the doctor in a dispatched cut gets the publish job's
- * `SIGSTORE_ID_TOKEN`, so it can check that signing will work. A key's
- * variables go to the publish step alone (#5458).
+ * job. The OIDC token is the publish job's alone, since the cut runs the
+ * project's build, and a key's variables go to the publish step alone (#5458).
  */
 export const signingFeature: ReleaseWorkflowFeature = {
   name: "signing",
   setup: (c) => (c.signing ? { order: 40, steps: cosignSetup(c.forge, c.pipeline) } : null),
   steps: (c) => [
-    ...(c.signing && c.doctor && c.shape === "dispatch" && c.job === "cut" && c.forge === "gitlab"
-      ? [{ slot: "jobKeys" as const, order: 20, items: [{ lines: ["  id_tokens:", "    SIGSTORE_ID_TOKEN:", "      aud: sigstore"] }] }]
-      : []),
     ...(c.signing && c.job === "publish" && c.signingEnv.length > 0 ? [{ slot: "publishEnv" as const, order: 20, items: signingStepEnv(c.forge, c.pipeline, c.signingEnv) }] : []),
   ],
 };

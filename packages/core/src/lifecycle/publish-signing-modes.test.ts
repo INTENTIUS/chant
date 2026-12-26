@@ -475,7 +475,7 @@ describe("Forgejo (#5458)", () => {
     expect(prepared).toMatchObject({ context: { identity: { issuer: "https://code.example/api/actions" }, mode: "keyless" } });
   });
 
-  test("the renderer refuses public keyless signing on Forgejo, and asks for the OIDC token in the jobs that sign through a private Fulcio", () => {
+  test("the renderer refuses public keyless signing on Forgejo, and asks for the OIDC token in the job that signs through a private Fulcio", () => {
     const job = (text: string, name: string) => text.split(/\n(?=  [a-z][\w-]*:\n)/).find((j) => j.startsWith(`  ${name}:`)) ?? "";
     expect(() => renderReleaseWorkflow({ forge: "forgejo", groups: sc, signing: true, keyless: "public", publish: [{ type: "forge", forge: "forgejo" }] })).toThrow(/release\.signing\.kms.*release\.signing\.key/);
     expect(() => renderReleaseWorkflow({ forge: "forgejo", groups: sc, signing: true, keyless: "public", train: { env: "prod" } })).toThrow(/public Sigstore/);
@@ -483,7 +483,7 @@ describe("Forgejo (#5458)", () => {
     expect(renderReleaseWorkflow({ forge: "github", groups: sc, signing: true, keyless: "public" })).not.toContain("enable-openid-connect");
     const dispatch = renderReleaseWorkflow({ forge: "forgejo", groups: sc, signing: true, keyless: "private", pipeline: { trigger: "dispatch" } });
     expect(job(dispatch, "publish")).toContain("    enable-openid-connect: true");
-    expect(job(dispatch, "cut")).toContain("    enable-openid-connect: true");
+    expect(job(dispatch, "cut")).not.toContain("enable-openid-connect");
     expect(job(dispatch, "gate")).not.toContain("enable-openid-connect");
     const noDoctor = renderReleaseWorkflow({ forge: "forgejo", groups: sc, signing: true, keyless: "private", pipeline: { trigger: "dispatch", doctor: false } });
     expect(job(noDoctor, "cut")).not.toContain("enable-openid-connect");

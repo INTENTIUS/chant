@@ -72,8 +72,6 @@ export interface TrainWorkflowInput {
   files?: boolean;
   /** Steps that set up goreleaser, in the cut and publish jobs, for a member's `release.artifacts` it builds (#5216); on GitLab, script lines. */
   goreleaser?: string[];
-  /** The publish signs with Sigstore, so a cut that runs the doctor gets the OIDC token to check it: `id-token: write` on GitHub and Forgejo, `SIGSTORE_ID_TOKEN` on GitLab. */
-  signing?: boolean;
   /** GitLab: entries the members' targets add under the publish job's `id_tokens:` beside `SIGSTORE_ID_TOKEN`, such as `PYPI_ID_TOKEN`. */
   idTokens?: string[];
   /** GitHub and Forgejo: the `env:` lines of the publish step alone, such as a signing key's variables (#5458). */
@@ -262,8 +260,8 @@ export function renderTrainWorkflow(o: TrainWorkflowInput): string {
       "  cut:",
       ...(builds.length > 0 ? [`    needs: [gate, ${builds.map((b) => `build-${b.name}`).join(", ")}]`, "    if: ${{ !cancelled() && needs.gate.result == 'success' && !contains(needs.*.result, 'failure') }}"] : ["    needs: gate"]),
       runsOnLine(o.extra),
-      // A cut that runs the doctor for a release that signs gets the OIDC token the doctor checks (`signing-oidc`), as one release's cut does.
-      ...jobPermissions(o.extra, { contents: "write", ...(o.doctor && o.signing ? { "id-token": "write" } : {}) }, "cut"),
+      // The cut runs the members' builds, so it holds no OIDC token: its doctor leaves `signing-oidc` to the publish, as one release's cut does.
+      ...jobPermissions(o.extra, { contents: "write" }, "cut"),
       ...defaults,
       "    outputs:",
       "      train: ${{ steps.cut.outputs.train }}",
@@ -484,7 +482,6 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
       ...(o.files ? ["    paths:", '      - ".chant-release-artifacts/"', "    expire_in: 1 day"] : []),
       "    reports:",
       "      dotenv: chant-release-train.env",
-      ...(o.doctor && o.signing ? ["  id_tokens:", "    SIGSTORE_ID_TOKEN:", "      aud: sigstore"] : []),
       "  script:",
       ...[
         ...o.extra.gitlabUnset,

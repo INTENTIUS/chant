@@ -453,6 +453,19 @@ describe("Sigstore signing (#5164)", () => {
     const ws = await signing({}, noTool);
     expect(ws?.checks.map((c) => c.status)).toEqual(["warn", "warn"]);
   });
+
+  test("in the cut job, which holds no OIDC token, signing-oidc is the publish job's to test on every forge; a job that can never sign still fails", async () => {
+    const oidc = async (env: NodeJS.ProcessEnv, signing: true | { fulcio: string; trustRoot: string } = true) => {
+      const r = await releaseDoctor({ cwd: mkdtempSync(join(tmpdir(), "chant-doctor-cut-")), publish: [forgeDecl], env, releaseWorkflow: null, from: "cut", signing, deps: { fetch: fakeFetch([]).fetch, signer: cosign } });
+      return r.targets.find((t) => t.kind === "signing")!.checks.find((c) => c.check === "signing-oidc")!;
+    };
+    const forgejo = { GITHUB_ACTIONS: "true", FORGEJO_ACTIONS: "true", FORGEJO_SERVER_URL: "https://code.example", FORGEJO_REPOSITORY: "acme/app" };
+    expect(await oidc({ GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "acme/app" })).toMatchObject({ status: "unknown", message: expect.stringContaining("the publish job's id-token: write") });
+    expect(await oidc({ GITLAB_CI: "true", CI_PROJECT_PATH: "acme/app" })).toMatchObject({ status: "unknown", message: expect.stringContaining("the publish job's id_tokens") });
+    expect(await oidc(forgejo, { fulcio: "https://fulcio.test", trustRoot: "trusted_root.json" })).toMatchObject({ status: "unknown" });
+    // Public Sigstore on Forgejo refuses in the publish job as well.
+    expect(await oidc(forgejo)).toMatchObject({ status: "fail" });
+  });
 });
 
 describe("pypi and cargo (#5167)", () => {
@@ -477,7 +490,7 @@ describe("pypi and cargo (#5167)", () => {
     const token: PublishDeclaration[] = [{ type: "pypi", files: ["dist"], auth: "token" }];
     const cutEnv = { GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "acme/kit" };
     const held = await releaseDoctor({ cwd: dir, publish: token, env: { ...cutEnv, CHANT_RELEASE_PUBLISH_ENV: "PYPI_TOKEN" }, releaseWorkflow: WORKFLOW, from: "cut", deps: { fetch } });
-    expect(held.targets[0]!.checks.find((c) => c.check === "pypi-token")).toMatchObject({ status: "unknown", message: expect.stringContaining("publishEnv gives PYPI_TOKEN to the publish alone") });
+    expect(held.targets[0]!.checks.find((c) => c.check === "pypi-token")).toMatchObject({ status: "unknown", message: expect.stringContaining("the release workflow gives PYPI_TOKEN to the publish alone") });
     const other = await releaseDoctor({ cwd: dir, publish: token, env: { ...cutEnv, CHANT_RELEASE_PUBLISH_ENV: "VSCE_PAT" }, releaseWorkflow: WORKFLOW, from: "cut", deps: { fetch } });
     expect(status(other.targets[0]!.checks, "pypi-token")).toBe("fail");
     const ci = await releaseDoctor({ cwd: dir, publish, env: GHA, releaseWorkflow: WORKFLOW, deps: { fetch } });

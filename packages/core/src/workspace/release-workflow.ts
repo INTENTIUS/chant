@@ -15,7 +15,7 @@
  * - `verified-releases` adds a `chant release verify` step before the publish.
  *
  * The OIDC permission (`id-token: write`, or GitLab's `id_tokens`) is always
- * there: it costs nothing, and with it what the job uploads carries
+ * on the publish job, and on no other: it costs nothing, and with it what the job uploads carries
  * provenance whether or not the group requires it.
  *
  * `release.workflow` in the root's `chant.config.ts` (#4656) renders the
@@ -92,14 +92,13 @@ export interface ReleasePipelineConfig {
    * `{ packages: "write" }` for an `oci` target that pushes to GHCR with the
    * run's token. `contents` and `id-token` are refused: the publish job has
    * `contents: write` and `id-token: write`, and the cut `contents: write`,
-   * plus `id-token: write` when it runs the doctor for a release that signs,
    * in one release and in a train. GitHub and Forgejo only; GitLab has no
    * `permissions:` and refuses it by name.
    */
   permissions?: Record<string, "read" | "write">;
   /**
-   * Variables for the cut and publish jobs (#4751), such as an `oci` target's
-   * `OCI_USERNAME: "${{ github.actor }}"` and `OCI_PASSWORD: "${{ github.token }}"`.
+   * Variables for the cut and publish jobs (#4751), such as a build's own
+   * settings. A credential only the push needs goes in `publishEnv`.
    * A value may be a forge expression: it goes in the job's `env:` (GitLab:
    * `variables:`), never on a `run:` line.
    */
@@ -369,7 +368,7 @@ function sq(s: string): string {
 
 /** The workflow file's text, without the generated-by header. */
 export function renderReleaseWorkflow(input: ReleaseWorkflowInput): string {
-  const p = input.pipeline ?? {};
+  let p = input.pipeline ?? {};
   const chant = input.chant ?? p.chant ?? "npx chant";
   const install = input.install !== undefined ? input.install : p.install === false ? null : (p.install ?? "npm ci");
   const build = input.build !== undefined ? input.build : p.build === false ? null : (p.build ?? "npm run build");
@@ -390,11 +389,15 @@ export function renderReleaseWorkflow(input: ReleaseWorkflowInput): string {
     checkBuilds(builds);
   }
   // #4786: the targets' own needs first, then the config's, so a config that set them by hand renders the same file without them.
-  const derived = targetExtras(input.forge, input.publish ?? [], p);
+  const { publishEnv: pushEnv = {}, ...targets } = targetExtras(input.forge, input.publish ?? [], p);
+  const derived: Pick<ReleasePipelineConfig, "permissions" | "env"> = { ...(targets.permissions ? { permissions: targets.permissions } : {}) };
   // The cut builds from the images it pulls, so a pull's login is the cut's as well.
   const pullVars = (input.pullRegistries ?? []).flatMap((r) => [r.usernameEnv, r.passwordEnv]);
   const pulled = pullVars.find((v) => p.publishEnv?.[v] !== undefined);
   if (pulled !== undefined) throw new Error(`release.workflow.publishEnv: ${pulled} logs the cut job in to a registry release.images pulls from; name it in release.workflow.env`);
+  // The registry push's credentials are the publish step's alone. A name a pull login uses is in both jobs from pullLoginEnv below.
+  const pushOnly = Object.entries(pushEnv).filter(([k]) => !pullVars.includes(k));
+  if (pushOnly.length > 0) p = { ...p, publishEnv: { ...p.publishEnv, ...Object.fromEntries(pushOnly) } };
   // #5457: the pull logins' credentials, from the repository's secrets, in the cut and publish jobs.
   const pullEnv = pullLoginEnv(input.forge, p, input.pullRegistries ?? []);
   if (Object.keys(pullEnv).length > 0) derived.env = { ...derived.env, ...pullEnv };
@@ -431,11 +434,11 @@ export function renderReleaseWorkflow(input: ReleaseWorkflowInput): string {
     builds,
     ...(input.tags ? { tags: input.tags } : {}),
   };
-  // #5458: on Forgejo a keyless signer needs a private Fulcio, and the jobs that sign or check ask for the OIDC token.
+  // #5458: on Forgejo a keyless signer needs a private Fulcio, and the publish job, which signs, asks for the OIDC token.
   if (input.forge === "forgejo" && input.signing && input.keyless === "public") {
     throw new Error("release.signing: a Forgejo job's OIDC token gets no certificate from public Sigstore, so a keyless signature can't be made here; sign with a KMS key (release.signing.kms) or a key (release.signing.key), or name a private Fulcio that trusts this Forgejo (release.signing.fulcio and trustRoot)");
   }
-  const openIdConnect = (doctor: boolean): Array<"cut" | "publish"> => (input.forge === "forgejo" && input.signing && input.keyless === "private" ? [...(doctor ? (["cut"] as const) : []), "publish"] : []);
+  const openIdConnect = input.forge === "forgejo" && input.signing === true && input.keyless === "private";
   const extra = {
     ...jobExtras(
       {
@@ -447,7 +450,7 @@ export function renderReleaseWorkflow(input: ReleaseWorkflowInput): string {
       input.forge,
       pullVars,
     ),
-    openIdConnect: openIdConnect(context.doctor && shape === "dispatch"),
+    openIdConnect,
     cutPermissions,
   };
   // #4767: Forgejo's job token is not a GitHub token, and GitLab has no such expression.
@@ -491,7 +494,7 @@ export function renderReleaseWorkflow(input: ReleaseWorkflowInput): string {
       after,
       chantSetup,
       fullSetup,
-      extra: { ...jobExtras({ ...p, ...(derived.permissions ? { permissions: { ...p.permissions, ...derived.permissions } } : {}), ...(derived.env ? { env: { ...p.env, ...derived.env } } : {}), setup: releaseSetupSteps(trainContext) }, input.forge, pullVars), openIdConnect: openIdConnect(p.trigger === "dispatch" && p.doctor !== false), cutPermissions },
+      extra: { ...jobExtras({ ...p, ...(derived.permissions ? { permissions: { ...p.permissions, ...derived.permissions } } : {}), ...(derived.env ? { env: { ...p.env, ...derived.env } } : {}), setup: releaseSetupSteps(trainContext) }, input.forge, pullVars), openIdConnect, cutPermissions },
       forgeToken,
       cutToken: green === "forge-checks" && p.env?.GITHUB_TOKEN === undefined ? ["      GITHUB_TOKEN: ${{ github.token }}"] : [],
       green,
@@ -500,7 +503,6 @@ export function renderReleaseWorkflow(input: ReleaseWorkflowInput): string {
       // #5216: the members' images and files, from the cut to the publish; the doctor before the cut; verify before the publish.
       files: t.images === true || t.artifacts === true,
       ...(t.artifacts && t.goreleaser ? { goreleaser: ((g) => (input.forge === "gitlab" ? g.gitlab : g.github))(goreleaserSetup(input.forge, [root, t.goreleaserDir].filter((d): d is string => !!d && d !== ".").join("/") || null, p, setsUpGo(p, input.projectFiles, root))) } : {}),
-      ...(input.signing ? { signing: true } : {}),
       ...(input.forge === "gitlab" ? { idTokens: stepLines(releaseJobSteps({ ...trainContext, job: "publish", label: '"$CHANT_RELEASE_TRAIN"' })("idTokens"), (l) => l) } : {}),
       // #5458: the signing step's own variables.
       publishEnv: publishStepEnv(releaseJobSteps({ ...trainContext, job: "publish", label: '"$CHANT_RELEASE_TRAIN"' })("publishEnv")),
@@ -789,11 +791,11 @@ export interface JobExtras {
   /** {@link RELEASE_PUBLISH_ENV_VAR} as an entry of the variables of the job that runs the doctor, which tells it what only the publish holds. Empty without `publishEnv`. */
   doctorPublishEnv: string[];
   /**
-   * Forgejo (#5458): the jobs that get `enable-openid-connect: true`, which
-   * hands them an OIDC token, because a keyless signer signs (the publish)
-   * or checks that it can (a dispatched cut's doctor).
+   * Forgejo (#5458): the publish job gets `enable-openid-connect: true`,
+   * which hands it an OIDC token, because it signs keylessly. The cut runs
+   * the project's build, so it never holds one.
    */
-  openIdConnect?: ReadonlyArray<"cut" | "publish">;
+  openIdConnect?: boolean;
   /** The scopes only the cut takes (#5486, #5491), from {@link cutScopes}. */
   cutPermissions?: ReadonlyArray<readonly [string, string]>;
   /** The `runs-on` value of the release jobs, from `release.workflow.runner`. Default `ubuntu-latest`. */
@@ -842,7 +844,7 @@ export function jobPermissions(extra: Pick<JobExtras, "permissions" | "openIdCon
   }
   if (job === "cut") for (const [k, v] of extra.cutPermissions ?? []) scopes[k] ??= v;
   // #5458: Forgejo hands a job an OIDC token only when it asks.
-  const oidc = (job === "cut" || job === "publish") && (extra.openIdConnect ?? []).includes(job) ? [`${indent}enable-openid-connect: true`] : [];
+  const oidc = job === "publish" && extra.openIdConnect ? [`${indent}enable-openid-connect: true`] : [];
   return [`${indent}permissions:`, ...Object.entries(scopes).map(([k, v]) => `${indent}  ${k}: ${v}`), ...oidc];
 }
 
@@ -883,7 +885,7 @@ export function jobExtras(p: ReleasePipelineConfig, forge: ReleaseWorkflowForge,
     if (uses) throw new Error(`${where}.setup: "${(uses as { uses: string }).uses}" is an action, and a GitLab job runs script lines; give it as { run }`);
   } else {
     for (const [k, v] of permissions) {
-      if (k === "contents" || k === "id-token") throw new Error(`${where}.permissions: ${k} is already granted to the jobs that need it: the publish job has contents: write and id-token: write, and the cut job contents: write, plus id-token: write when it runs the doctor for a release that signs`);
+      if (k === "contents" || k === "id-token") throw new Error(`${where}.permissions: ${k} is already granted to the jobs that need it: the publish job has contents: write and id-token: write, and the cut job contents: write`);
       if (!/^[a-z][a-z-]*$/.test(k) || (v !== "read" && v !== "write")) throw new Error(`${where}.permissions: ${k}: ${String(v)} is not a scope and read or write`);
     }
     for (const s of setup) if (!("uses" in s) && s.run.trim() === "") throw new Error(`${where}.setup: a run step is empty`);
@@ -1154,7 +1156,7 @@ function renderGithubDispatch(o: DispatchInput): string {
     "  cut:",
     `    needs: ${built.length > 0 ? `[gate, ${built.join(", ")}]` : "gate"}`,
     runsOnLine(o.extra),
-    ...jobPermissions(o.extra, { contents: "write", ...(o.context.signing && o.context.doctor ? { "id-token": "write" } : {}) }, "cut"),
+    ...jobPermissions(o.extra, { contents: "write" }, "cut"),
     ...defaults,
     ...o.extra.githubEnv([`      CHANT_RELEASE_COMMIT: ${commit}`, `      CHANT_RELEASE_LABEL: ${GATE_LABEL}`, ...cutEnvToken(o), ...(o.context.doctor ? o.extra.doctorPublishEnv : []), ...(cutUploads ? GIT_TOKEN_ENV : [])]),
     "    steps:",
