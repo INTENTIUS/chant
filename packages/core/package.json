@@ -194,6 +194,708 @@
       "import": "./dist/object-store/index.js",
       "default": "./dist/object-store/index.js"
     },
+    "./action-pins": {
+      "@intentius/chant-source": "./src/action-pins.ts",
+      "types": "./dist/action-pins.d.ts",
+      "import": "./dist/action-pins.js",
+      "default": "./dist/action-pins.js"
+    },
+    "./actor": {
+      "@intentius/chant-source": "./src/actor.ts",
+      "types": "./dist/actor.d.ts",
+      "import": "./dist/actor.js",
+      "default": "./dist/actor.js"
+    },
+    "./agent-guard": {
+      "@intentius/chant-source": "./src/agent-guard.ts",
+      "types": "./dist/agent-guard.d.ts",
+      "import": "./dist/agent-guard.js",
+      "default": "./dist/agent-guard.js"
+    },
+    "./bucket-check": {
+      "@intentius/chant-source": "./src/bucket-check.ts",
+      "types": "./dist/bucket-check.d.ts",
+      "import": "./dist/bucket-check.js",
+      "default": "./dist/bucket-check.js"
+    },
+    "./change-risk": {
+      "@intentius/chant-source": "./src/change-risk.ts",
+      "types": "./dist/change-risk.d.ts",
+      "import": "./dist/change-risk.js",
+      "default": "./dist/change-risk.js"
+    },
+    "./change-set": {
+      "@intentius/chant-source": "./src/change-set.ts",
+      "types": "./dist/change-set.d.ts",
+      "import": "./dist/change-set.js",
+      "default": "./dist/change-set.js"
+    },
+    "./chant-install": {
+      "@intentius/chant-source": "./src/chant-install.ts",
+      "types": "./dist/chant-install.d.ts",
+      "import": "./dist/chant-install.js",
+      "default": "./dist/chant-install.js"
+    },
+    "./ci-agent": {
+      "@intentius/chant-source": "./src/ci-agent.ts",
+      "types": "./dist/ci-agent.d.ts",
+      "import": "./dist/ci-agent.js",
+      "default": "./dist/ci-agent.js"
+    },
+    "./ci-audit": {
+      "@intentius/chant-source": "./src/ci-audit.ts",
+      "types": "./dist/ci-audit.d.ts",
+      "import": "./dist/ci-audit.js",
+      "default": "./dist/ci-audit.js"
+    },
+    "./ci-base": {
+      "@intentius/chant-source": "./src/ci-base.ts",
+      "types": "./dist/ci-base.d.ts",
+      "import": "./dist/ci-base.js",
+      "default": "./dist/ci-base.js"
+    },
+    "./ci-commit": {
+      "@intentius/chant-source": "./src/ci-commit.ts",
+      "types": "./dist/ci-commit.d.ts",
+      "import": "./dist/ci-commit.js",
+      "default": "./dist/ci-commit.js"
+    },
+    "./ci-control": {
+      "@intentius/chant-source": "./src/ci-control.ts",
+      "types": "./dist/ci-control.d.ts",
+      "import": "./dist/ci-control.js",
+      "default": "./dist/ci-control.js"
+    },
+    "./ci-estate": {
+      "@intentius/chant-source": "./src/ci-estate.ts",
+      "types": "./dist/ci-estate.d.ts",
+      "import": "./dist/ci-estate.js",
+      "default": "./dist/ci-estate.js"
+    },
+    "./ci-evidence-jobs": {
+      "@intentius/chant-source": "./src/ci-evidence-jobs.ts",
+      "types": "./dist/ci-evidence-jobs.d.ts",
+      "import": "./dist/ci-evidence-jobs.js",
+      "default": "./dist/ci-evidence-jobs.js"
+    },
+    "./ci-handover": {
+      "@intentius/chant-source": "./src/ci-handover.ts",
+      "types": "./dist/ci-handover.d.ts",
+      "import": "./dist/ci-handover.js",
+      "default": "./dist/ci-handover.js"
+    },
+    "./ci-identity": {
+      "@intentius/chant-source": "./src/ci-identity.ts",
+      "types": "./dist/ci-identity.d.ts",
+      "import": "./dist/ci-identity.js",
+      "default": "./dist/ci-identity.js"
+    },
+    "./ci-image": {
+      "@intentius/chant-source": "./src/ci-image.ts",
+      "types": "./dist/ci-image.d.ts",
+      "import": "./dist/ci-image.js",
+      "default": "./dist/ci-image.js"
+    },
+    "./ci-job-guard": {
+      "@intentius/chant-source": "./src/ci-job-guard.ts",
+      "types": "./dist/ci-job-guard.d.ts",
+      "import": "./dist/ci-job-guard.js",
+      "default": "./dist/ci-job-guard.js"
+    },
+    "./ci-login": {
+      "@intentius/chant-source": "./src/ci-login.ts",
+      "types": "./dist/ci-login.d.ts",
+      "import": "./dist/ci-login.js",
+      "default": "./dist/ci-login.js"
+    },
+    "./ci-note-commands": {
+      "@intentius/chant-source": "./src/ci-note-commands.ts",
+      "types": "./dist/ci-note-commands.d.ts",
+      "import": "./dist/ci-note-commands.js",
+      "default": "./dist/ci-note-commands.js"
+    },
+    "./ci-own-jobs": {
+      "@intentius/chant-source": "./src/ci-own-jobs.ts",
+      "types": "./dist/ci-own-jobs.d.ts",
+      "import": "./dist/ci-own-jobs.js",
+      "default": "./dist/ci-own-jobs.js"
+    },
+    "./ci-product": {
+      "@intentius/chant-source": "./src/ci-product.ts",
+      "types": "./dist/ci-product.d.ts",
+      "import": "./dist/ci-product.js",
+      "default": "./dist/ci-product.js"
+    },
+    "./ci-product-words": {
+      "@intentius/chant-source": "./src/ci-product-words.ts",
+      "types": "./dist/ci-product-words.d.ts",
+      "import": "./dist/ci-product-words.js",
+      "default": "./dist/ci-product-words.js"
+    },
+    "./ci-system": {
+      "@intentius/chant-source": "./src/ci-system.ts",
+      "types": "./dist/ci-system.d.ts",
+      "import": "./dist/ci-system.js",
+      "default": "./dist/ci-system.js"
+    },
+    "./cli/handlers/pr-comment": {
+      "@intentius/chant-source": "./src/cli/handlers/pr-comment.ts",
+      "types": "./dist/cli/handlers/pr-comment.d.ts",
+      "import": "./dist/cli/handlers/pr-comment.js",
+      "default": "./dist/cli/handlers/pr-comment.js"
+    },
+    "./components/capability": {
+      "@intentius/chant-source": "./src/components/capability.ts",
+      "types": "./dist/components/capability.d.ts",
+      "import": "./dist/components/capability.js",
+      "default": "./dist/components/capability.js"
+    },
+    "./components/check-hooks": {
+      "@intentius/chant-source": "./src/components/check-hooks.ts",
+      "types": "./dist/components/check-hooks.d.ts",
+      "import": "./dist/components/check-hooks.js",
+      "default": "./dist/components/check-hooks.js"
+    },
+    "./components/component": {
+      "@intentius/chant-source": "./src/components/component.ts",
+      "types": "./dist/components/component.d.ts",
+      "import": "./dist/components/component.js",
+      "default": "./dist/components/component.js"
+    },
+    "./components/pr-env-ledger": {
+      "@intentius/chant-source": "./src/components/pr-env-ledger.ts",
+      "types": "./dist/components/pr-env-ledger.d.ts",
+      "import": "./dist/components/pr-env-ledger.js",
+      "default": "./dist/components/pr-env-ledger.js"
+    },
+    "./components/pr-env-run": {
+      "@intentius/chant-source": "./src/components/pr-env-run.ts",
+      "types": "./dist/components/pr-env-run.d.ts",
+      "import": "./dist/components/pr-env-run.js",
+      "default": "./dist/components/pr-env-run.js"
+    },
+    "./components/pr-environment": {
+      "@intentius/chant-source": "./src/components/pr-environment.ts",
+      "types": "./dist/components/pr-environment.d.ts",
+      "import": "./dist/components/pr-environment.js",
+      "default": "./dist/components/pr-environment.js"
+    },
+    "./components/pr-hooks": {
+      "@intentius/chant-source": "./src/components/pr-hooks.ts",
+      "types": "./dist/components/pr-hooks.d.ts",
+      "import": "./dist/components/pr-hooks.js",
+      "default": "./dist/components/pr-hooks.js"
+    },
+    "./components/product-plan": {
+      "@intentius/chant-source": "./src/components/product-plan.ts",
+      "types": "./dist/components/product-plan.d.ts",
+      "import": "./dist/components/product-plan.js",
+      "default": "./dist/components/product-plan.js"
+    },
+    "./components/verbs/sign": {
+      "@intentius/chant-source": "./src/components/verbs/sign.ts",
+      "types": "./dist/components/verbs/sign.d.ts",
+      "import": "./dist/components/verbs/sign.js",
+      "default": "./dist/components/verbs/sign.js"
+    },
+    "./declarable": {
+      "@intentius/chant-source": "./src/declarable.ts",
+      "types": "./dist/declarable.d.ts",
+      "import": "./dist/declarable.js",
+      "default": "./dist/declarable.js"
+    },
+    "./discovery/files": {
+      "@intentius/chant-source": "./src/discovery/files.ts",
+      "types": "./dist/discovery/files.d.ts",
+      "import": "./dist/discovery/files.js",
+      "default": "./dist/discovery/files.js"
+    },
+    "./drift-issue": {
+      "@intentius/chant-source": "./src/drift-issue.ts",
+      "types": "./dist/drift-issue.d.ts",
+      "import": "./dist/drift-issue.js",
+      "default": "./dist/drift-issue.js"
+    },
+    "./e2e-harness": {
+      "@intentius/chant-source": "./src/e2e-harness.ts",
+      "types": "./dist/e2e-harness.d.ts",
+      "import": "./dist/e2e-harness.js",
+      "default": "./dist/e2e-harness.js"
+    },
+    "./exit-codes": {
+      "@intentius/chant-source": "./src/exit-codes.ts",
+      "types": "./dist/exit-codes.d.ts",
+      "import": "./dist/exit-codes.js",
+      "default": "./dist/exit-codes.js"
+    },
+    "./forge-check": {
+      "@intentius/chant-source": "./src/forge-check.ts",
+      "types": "./dist/forge-check.d.ts",
+      "import": "./dist/forge-check.js",
+      "default": "./dist/forge-check.js"
+    },
+    "./forge-flags": {
+      "@intentius/chant-source": "./src/forge-flags.ts",
+      "types": "./dist/forge-flags.d.ts",
+      "import": "./dist/forge-flags.js",
+      "default": "./dist/forge-flags.js"
+    },
+    "./gate-decision": {
+      "@intentius/chant-source": "./src/gate-decision.ts",
+      "types": "./dist/gate-decision.d.ts",
+      "import": "./dist/gate-decision.js",
+      "default": "./dist/gate-decision.js"
+    },
+    "./gate-policy": {
+      "@intentius/chant-source": "./src/gate-policy.ts",
+      "types": "./dist/gate-policy.d.ts",
+      "import": "./dist/gate-policy.js",
+      "default": "./dist/gate-policy.js"
+    },
+    "./gate-resume-run": {
+      "@intentius/chant-source": "./src/gate-resume-run.ts",
+      "types": "./dist/gate-resume-run.d.ts",
+      "import": "./dist/gate-resume-run.js",
+      "default": "./dist/gate-resume-run.js"
+    },
+    "./gated-waves": {
+      "@intentius/chant-source": "./src/gated-waves.ts",
+      "types": "./dist/gated-waves.d.ts",
+      "import": "./dist/gated-waves.js",
+      "default": "./dist/gated-waves.js"
+    },
+    "./lexicon": {
+      "@intentius/chant-source": "./src/lexicon.ts",
+      "types": "./dist/lexicon.d.ts",
+      "import": "./dist/lexicon.js",
+      "default": "./dist/lexicon.js"
+    },
+    "./lifecycle/gate-audit": {
+      "@intentius/chant-source": "./src/lifecycle/gate-audit.ts",
+      "types": "./dist/lifecycle/gate-audit.d.ts",
+      "import": "./dist/lifecycle/gate-audit.js",
+      "default": "./dist/lifecycle/gate-audit.js"
+    },
+    "./lifecycle/gated-request": {
+      "@intentius/chant-source": "./src/lifecycle/gated-request.ts",
+      "types": "./dist/lifecycle/gated-request.d.ts",
+      "import": "./dist/lifecycle/gated-request.js",
+      "default": "./dist/lifecycle/gated-request.js"
+    },
+    "./lifecycle/git": {
+      "@intentius/chant-source": "./src/lifecycle/git.ts",
+      "types": "./dist/lifecycle/git.d.ts",
+      "import": "./dist/lifecycle/git.js",
+      "default": "./dist/lifecycle/git.js"
+    },
+    "./lifecycle/ledger-read": {
+      "@intentius/chant-source": "./src/lifecycle/ledger-read.ts",
+      "types": "./dist/lifecycle/ledger-read.d.ts",
+      "import": "./dist/lifecycle/ledger-read.js",
+      "default": "./dist/lifecycle/ledger-read.js"
+    },
+    "./lifecycle/local-note": {
+      "@intentius/chant-source": "./src/lifecycle/local-note.ts",
+      "types": "./dist/lifecycle/local-note.d.ts",
+      "import": "./dist/lifecycle/local-note.js",
+      "default": "./dist/lifecycle/local-note.js"
+    },
+    "./lifecycle/plan-digest": {
+      "@intentius/chant-source": "./src/lifecycle/plan-digest.ts",
+      "types": "./dist/lifecycle/plan-digest.d.ts",
+      "import": "./dist/lifecycle/plan-digest.js",
+      "default": "./dist/lifecycle/plan-digest.js"
+    },
+    "./lifecycle/publish-credentials": {
+      "@intentius/chant-source": "./src/lifecycle/publish-credentials.ts",
+      "types": "./dist/lifecycle/publish-credentials.d.ts",
+      "import": "./dist/lifecycle/publish-credentials.js",
+      "default": "./dist/lifecycle/publish-credentials.js"
+    },
+    "./lifecycle/query": {
+      "@intentius/chant-source": "./src/lifecycle/query.ts",
+      "types": "./dist/lifecycle/query.d.ts",
+      "import": "./dist/lifecycle/query.js",
+      "default": "./dist/lifecycle/query.js"
+    },
+    "./lifecycle/release-catalog": {
+      "@intentius/chant-source": "./src/lifecycle/release-catalog.ts",
+      "types": "./dist/lifecycle/release-catalog.d.ts",
+      "import": "./dist/lifecycle/release-catalog.js",
+      "default": "./dist/lifecycle/release-catalog.js"
+    },
+    "./lifecycle/release-catalog-site": {
+      "@intentius/chant-source": "./src/lifecycle/release-catalog-site.ts",
+      "types": "./dist/lifecycle/release-catalog-site.d.ts",
+      "import": "./dist/lifecycle/release-catalog-site.js",
+      "default": "./dist/lifecycle/release-catalog-site.js"
+    },
+    "./lifecycle/release-changelog": {
+      "@intentius/chant-source": "./src/lifecycle/release-changelog.ts",
+      "types": "./dist/lifecycle/release-changelog.d.ts",
+      "import": "./dist/lifecycle/release-changelog.js",
+      "default": "./dist/lifecycle/release-changelog.js"
+    },
+    "./lifecycle/release-ledger": {
+      "@intentius/chant-source": "./src/lifecycle/release-ledger.ts",
+      "types": "./dist/lifecycle/release-ledger.d.ts",
+      "import": "./dist/lifecycle/release-ledger.js",
+      "default": "./dist/lifecycle/release-ledger.js"
+    },
+    "./lifecycle/release-publish": {
+      "@intentius/chant-source": "./src/lifecycle/release-publish.ts",
+      "types": "./dist/lifecycle/release-publish.d.ts",
+      "import": "./dist/lifecycle/release-publish.js",
+      "default": "./dist/lifecycle/release-publish.js"
+    },
+    "./lifecycle/release-status": {
+      "@intentius/chant-source": "./src/lifecycle/release-status.ts",
+      "types": "./dist/lifecycle/release-status.d.ts",
+      "import": "./dist/lifecycle/release-status.js",
+      "default": "./dist/lifecycle/release-status.js"
+    },
+    "./lifecycle/resource-lock": {
+      "@intentius/chant-source": "./src/lifecycle/resource-lock.ts",
+      "types": "./dist/lifecycle/resource-lock.d.ts",
+      "import": "./dist/lifecycle/resource-lock.js",
+      "default": "./dist/lifecycle/resource-lock.js"
+    },
+    "./lifecycle/run-ledger": {
+      "@intentius/chant-source": "./src/lifecycle/run-ledger.ts",
+      "types": "./dist/lifecycle/run-ledger.d.ts",
+      "import": "./dist/lifecycle/run-ledger.js",
+      "default": "./dist/lifecycle/run-ledger.js"
+    },
+    "./lifecycle/target-lock": {
+      "@intentius/chant-source": "./src/lifecycle/target-lock.ts",
+      "types": "./dist/lifecycle/target-lock.d.ts",
+      "import": "./dist/lifecycle/target-lock.js",
+      "default": "./dist/lifecycle/target-lock.js"
+    },
+    "./lint/post-synth": {
+      "@intentius/chant-source": "./src/lint/post-synth.ts",
+      "types": "./dist/lint/post-synth.d.ts",
+      "import": "./dist/lint/post-synth.js",
+      "default": "./dist/lint/post-synth.js"
+    },
+    "./notify-product": {
+      "@intentius/chant-source": "./src/notify-product.ts",
+      "types": "./dist/notify-product.d.ts",
+      "import": "./dist/notify-product.js",
+      "default": "./dist/notify-product.js"
+    },
+    "./notify-relay": {
+      "@intentius/chant-source": "./src/notify-relay.ts",
+      "types": "./dist/notify-relay.d.ts",
+      "import": "./dist/notify-relay.js",
+      "default": "./dist/notify-relay.js"
+    },
+    "./op/activities/review-agent": {
+      "@intentius/chant-source": "./src/op/activities/review-agent.ts",
+      "types": "./dist/op/activities/review-agent.d.ts",
+      "import": "./dist/op/activities/review-agent.js",
+      "default": "./dist/op/activities/review-agent.js"
+    },
+    "./op/activities/review-product": {
+      "@intentius/chant-source": "./src/op/activities/review-product.ts",
+      "types": "./dist/op/activities/review-product.d.ts",
+      "import": "./dist/op/activities/review-product.js",
+      "default": "./dist/op/activities/review-product.js"
+    },
+    "./op/before-merge": {
+      "@intentius/chant-source": "./src/op/before-merge.ts",
+      "types": "./dist/op/before-merge.d.ts",
+      "import": "./dist/op/before-merge.js",
+      "default": "./dist/op/before-merge.js"
+    },
+    "./op/before-merge-decide": {
+      "@intentius/chant-source": "./src/op/before-merge-decide.ts",
+      "types": "./dist/op/before-merge-decide.d.ts",
+      "import": "./dist/op/before-merge-decide.js",
+      "default": "./dist/op/before-merge-decide.js"
+    },
+    "./op/gate": {
+      "@intentius/chant-source": "./src/op/gate.ts",
+      "types": "./dist/op/gate.d.ts",
+      "import": "./dist/op/gate.js",
+      "default": "./dist/op/gate.js"
+    },
+    "./op/gate-resume-plan": {
+      "@intentius/chant-source": "./src/op/gate-resume-plan.ts",
+      "types": "./dist/op/gate-resume-plan.d.ts",
+      "import": "./dist/op/gate-resume-plan.js",
+      "default": "./dist/op/gate-resume-plan.js"
+    },
+    "./op/op-waves": {
+      "@intentius/chant-source": "./src/op/op-waves.ts",
+      "types": "./dist/op/op-waves.d.ts",
+      "import": "./dist/op/op-waves.js",
+      "default": "./dist/op/op-waves.js"
+    },
+    "./op/schedule-overdue": {
+      "@intentius/chant-source": "./src/op/schedule-overdue.ts",
+      "types": "./dist/op/schedule-overdue.d.ts",
+      "import": "./dist/op/schedule-overdue.js",
+      "default": "./dist/op/schedule-overdue.js"
+    },
+    "./op/stage-hooks": {
+      "@intentius/chant-source": "./src/op/stage-hooks.ts",
+      "types": "./dist/op/stage-hooks.d.ts",
+      "import": "./dist/op/stage-hooks.js",
+      "default": "./dist/op/stage-hooks.js"
+    },
+    "./otlp": {
+      "@intentius/chant-source": "./src/otlp.ts",
+      "types": "./dist/otlp.d.ts",
+      "import": "./dist/otlp.js",
+      "default": "./dist/otlp.js"
+    },
+    "./otlp-metrics": {
+      "@intentius/chant-source": "./src/otlp-metrics.ts",
+      "types": "./dist/otlp-metrics.d.ts",
+      "import": "./dist/otlp-metrics.js",
+      "default": "./dist/otlp-metrics.js"
+    },
+    "./override-gate": {
+      "@intentius/chant-source": "./src/override-gate.ts",
+      "types": "./dist/override-gate.d.ts",
+      "import": "./dist/override-gate.js",
+      "default": "./dist/override-gate.js"
+    },
+    "./pipeline": {
+      "@intentius/chant-source": "./src/pipeline.ts",
+      "types": "./dist/pipeline.d.ts",
+      "import": "./dist/pipeline.js",
+      "default": "./dist/pipeline.js"
+    },
+    "./pipeline/generate": {
+      "@intentius/chant-source": "./src/pipeline/generate.ts",
+      "types": "./dist/pipeline/generate.d.ts",
+      "import": "./dist/pipeline/generate.js",
+      "default": "./dist/pipeline/generate.js"
+    },
+    "./pipeline/soak": {
+      "@intentius/chant-source": "./src/pipeline/soak.ts",
+      "types": "./dist/pipeline/soak.d.ts",
+      "import": "./dist/pipeline/soak.js",
+      "default": "./dist/pipeline/soak.js"
+    },
+    "./pipeline/soak-checks": {
+      "@intentius/chant-source": "./src/pipeline/soak-checks.ts",
+      "types": "./dist/pipeline/soak-checks.d.ts",
+      "import": "./dist/pipeline/soak-checks.js",
+      "default": "./dist/pipeline/soak-checks.js"
+    },
+    "./pipeline/soak-gate": {
+      "@intentius/chant-source": "./src/pipeline/soak-gate.ts",
+      "types": "./dist/pipeline/soak-gate.d.ts",
+      "import": "./dist/pipeline/soak-gate.js",
+      "default": "./dist/pipeline/soak-gate.js"
+    },
+    "./pipeline/stages": {
+      "@intentius/chant-source": "./src/pipeline/stages.ts",
+      "types": "./dist/pipeline/stages.d.ts",
+      "import": "./dist/pipeline/stages.js",
+      "default": "./dist/pipeline/stages.js"
+    },
+    "./plan-summary": {
+      "@intentius/chant-source": "./src/plan-summary.ts",
+      "types": "./dist/plan-summary.d.ts",
+      "import": "./dist/plan-summary.js",
+      "default": "./dist/plan-summary.js"
+    },
+    "./planned-files": {
+      "@intentius/chant-source": "./src/planned-files.ts",
+      "types": "./dist/planned-files.d.ts",
+      "import": "./dist/planned-files.js",
+      "default": "./dist/planned-files.js"
+    },
+    "./point-decision": {
+      "@intentius/chant-source": "./src/point-decision.ts",
+      "types": "./dist/point-decision.d.ts",
+      "import": "./dist/point-decision.js",
+      "default": "./dist/point-decision.js"
+    },
+    "./policy-engine": {
+      "@intentius/chant-source": "./src/policy-engine.ts",
+      "types": "./dist/policy-engine.d.ts",
+      "import": "./dist/policy-engine.js",
+      "default": "./dist/policy-engine.js"
+    },
+    "./policy-source": {
+      "@intentius/chant-source": "./src/policy-source.ts",
+      "types": "./dist/policy-source.d.ts",
+      "import": "./dist/policy-source.js",
+      "default": "./dist/policy-source.js"
+    },
+    "./pr-forge": {
+      "@intentius/chant-source": "./src/pr-forge.ts",
+      "types": "./dist/pr-forge.d.ts",
+      "import": "./dist/pr-forge.js",
+      "default": "./dist/pr-forge.js"
+    },
+    "./pr-forge-reads": {
+      "@intentius/chant-source": "./src/pr-forge-reads.ts",
+      "types": "./dist/pr-forge-reads.d.ts",
+      "import": "./dist/pr-forge-reads.js",
+      "default": "./dist/pr-forge-reads.js"
+    },
+    "./pr-plan-note": {
+      "@intentius/chant-source": "./src/pr-plan-note.ts",
+      "types": "./dist/pr-plan-note.d.ts",
+      "import": "./dist/pr-plan-note.js",
+      "default": "./dist/pr-plan-note.js"
+    },
+    "./pr-report-url": {
+      "@intentius/chant-source": "./src/pr-report-url.ts",
+      "types": "./dist/pr-report-url.d.ts",
+      "import": "./dist/pr-report-url.js",
+      "default": "./dist/pr-report-url.js"
+    },
+    "./pr-requires": {
+      "@intentius/chant-source": "./src/pr-requires.ts",
+      "types": "./dist/pr-requires.d.ts",
+      "import": "./dist/pr-requires.js",
+      "default": "./dist/pr-requires.js"
+    },
+    "./product/api": {
+      "@intentius/chant-source": "./src/product/api.ts",
+      "types": "./dist/product/api.d.ts",
+      "import": "./dist/product/api.js",
+      "default": "./dist/product/api.js"
+    },
+    "./product/conformance": {
+      "@intentius/chant-source": "./src/product/conformance/index.ts",
+      "types": "./dist/product/conformance/index.d.ts",
+      "import": "./dist/product/conformance/index.js",
+      "default": "./dist/product/conformance/index.js"
+    },
+    "./product/conformance/vitest": {
+      "@intentius/chant-source": "./src/product/conformance/vitest.ts",
+      "types": "./dist/product/conformance/vitest.d.ts",
+      "import": "./dist/product/conformance/vitest.js",
+      "default": "./dist/product/conformance/vitest.js"
+    },
+    "./product/contract": {
+      "@intentius/chant-source": "./src/product/contract.ts",
+      "types": "./dist/product/contract.d.ts",
+      "import": "./dist/product/contract.js",
+      "default": "./dist/product/contract.js"
+    },
+    "./product/subpaths": {
+      "@intentius/chant-source": "./src/product/subpaths.ts",
+      "types": "./dist/product/subpaths.d.ts",
+      "import": "./dist/product/subpaths.js",
+      "default": "./dist/product/subpaths.js"
+    },
+    "./read-filter": {
+      "@intentius/chant-source": "./src/read-filter.ts",
+      "types": "./dist/read-filter.d.ts",
+      "import": "./dist/read-filter.js",
+      "default": "./dist/read-filter.js"
+    },
+    "./ref-gate-init": {
+      "@intentius/chant-source": "./src/ref-gate-init.ts",
+      "types": "./dist/ref-gate-init.d.ts",
+      "import": "./dist/ref-gate-init.js",
+      "default": "./dist/ref-gate-init.js"
+    },
+    "./ref-gate-rules": {
+      "@intentius/chant-source": "./src/ref-gate-rules.ts",
+      "types": "./dist/ref-gate-rules.d.ts",
+      "import": "./dist/ref-gate-rules.js",
+      "default": "./dist/ref-gate-rules.js"
+    },
+    "./report-store": {
+      "@intentius/chant-source": "./src/report-store.ts",
+      "types": "./dist/report-store.d.ts",
+      "import": "./dist/report-store.js",
+      "default": "./dist/report-store.js"
+    },
+    "./state-migration": {
+      "@intentius/chant-source": "./src/state-migration.ts",
+      "types": "./dist/state-migration.d.ts",
+      "import": "./dist/state-migration.js",
+      "default": "./dist/state-migration.js"
+    },
+    "./state-unlock": {
+      "@intentius/chant-source": "./src/state-unlock.ts",
+      "types": "./dist/state-unlock.d.ts",
+      "import": "./dist/state-unlock.js",
+      "default": "./dist/state-unlock.js"
+    },
+    "./terraform/credentials": {
+      "@intentius/chant-source": "./src/terraform/credentials.ts",
+      "types": "./dist/terraform/credentials.d.ts",
+      "import": "./dist/terraform/credentials.js",
+      "default": "./dist/terraform/credentials.js"
+    },
+    "./terraform/parse": {
+      "@intentius/chant-source": "./src/terraform/parse.ts",
+      "types": "./dist/terraform/parse.d.ts",
+      "import": "./dist/terraform/parse.js",
+      "default": "./dist/terraform/parse.js"
+    },
+    "./wave-blocked": {
+      "@intentius/chant-source": "./src/wave-blocked.ts",
+      "types": "./dist/wave-blocked.d.ts",
+      "import": "./dist/wave-blocked.js",
+      "default": "./dist/wave-blocked.js"
+    },
+    "./workspace/ci-branches": {
+      "@intentius/chant-source": "./src/workspace/ci-branches.ts",
+      "types": "./dist/workspace/ci-branches.d.ts",
+      "import": "./dist/workspace/ci-branches.js",
+      "default": "./dist/workspace/ci-branches.js"
+    },
+    "./workspace/ci-cloud-identity": {
+      "@intentius/chant-source": "./src/workspace/ci-cloud-identity.ts",
+      "types": "./dist/workspace/ci-cloud-identity.d.ts",
+      "import": "./dist/workspace/ci-cloud-identity.js",
+      "default": "./dist/workspace/ci-cloud-identity.js"
+    },
+    "./workspace/declaration": {
+      "@intentius/chant-source": "./src/workspace/declaration.ts",
+      "types": "./dist/workspace/declaration.d.ts",
+      "import": "./dist/workspace/declaration.js",
+      "default": "./dist/workspace/declaration.js"
+    },
+    "./workspace/security": {
+      "@intentius/chant-source": "./src/workspace/security.ts",
+      "types": "./dist/workspace/security.d.ts",
+      "import": "./dist/workspace/security.js",
+      "default": "./dist/workspace/security.js"
+    },
+    "./workspace/tree": {
+      "@intentius/chant-source": "./src/workspace/tree.ts",
+      "types": "./dist/workspace/tree.d.ts",
+      "import": "./dist/workspace/tree.js",
+      "default": "./dist/workspace/tree.js"
+    },
+    "./workspace/trust/keyless": {
+      "@intentius/chant-source": "./src/workspace/trust/keyless.ts",
+      "types": "./dist/workspace/trust/keyless.d.ts",
+      "import": "./dist/workspace/trust/keyless.js",
+      "default": "./dist/workspace/trust/keyless.js"
+    },
+    "./workspace/trust/policy": {
+      "@intentius/chant-source": "./src/workspace/trust/policy.ts",
+      "types": "./dist/workspace/trust/policy.d.ts",
+      "import": "./dist/workspace/trust/policy.js",
+      "default": "./dist/workspace/trust/policy.js"
+    },
+    "./workspace/trust/runner-identity": {
+      "@intentius/chant-source": "./src/workspace/trust/runner-identity.ts",
+      "types": "./dist/workspace/trust/runner-identity.d.ts",
+      "import": "./dist/workspace/trust/runner-identity.js",
+      "default": "./dist/workspace/trust/runner-identity.js"
+    },
+    "./workspace/which-chant": {
+      "@intentius/chant-source": "./src/workspace/which-chant.ts",
+      "types": "./dist/workspace/which-chant.d.ts",
+      "import": "./dist/workspace/which-chant.js",
+      "default": "./dist/workspace/which-chant.js"
+    },
     "./*": {
       "@intentius/chant-source": "./src/*.ts",
       "types": "./dist/*.d.ts",

@@ -1,0 +1,39 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, expect, test } from "vitest";
+import { SUPPORTED_PRODUCT_SUBPATHS, TYPES_ONLY_PRODUCT_SUBPATHS } from "./subpaths";
+
+const repoRoot = resolve(import.meta.dirname, "..", "..", "..", "..");
+const exportsMap = JSON.parse(readFileSync(join(repoRoot, "packages", "core", "package.json"), "utf-8")).exports as Record<string, unknown>;
+
+/** A listed specifier's package directory and its path inside `src/`. */
+function sourceOf(specifier: string): { dir: string; rest: string } {
+  const [, name, ...rest] = specifier.split("/");
+  const dir = name === "chant" ? join(repoRoot, "packages", "core") : join(repoRoot, "lexicons", name!.replace("chant-lexicon-", ""));
+  return { dir, rest: rest.join("/") };
+}
+
+describe("the supported product subpaths (chant#5711)", () => {
+  test("each is listed once", () => {
+    expect(new Set(SUPPORTED_PRODUCT_SUBPATHS).size).toBe(SUPPORTED_PRODUCT_SUBPATHS.length);
+  });
+
+  test("core's export map names each of core's explicitly", () => {
+    const unnamed = SUPPORTED_PRODUCT_SUBPATHS.filter((s) => s === "@intentius/chant" || s.startsWith("@intentius/chant/")).filter(
+      (s) => !Object.hasOwn(exportsMap, `.${s.slice("@intentius/chant".length)}`),
+    );
+    expect(unnamed).toEqual([]);
+  });
+
+  test("each has a source module", () => {
+    const missing = SUPPORTED_PRODUCT_SUBPATHS.filter((s) => {
+      const { dir, rest } = sourceOf(s);
+      return ![`${rest || "index"}.ts`, join(rest, "index.ts")].some((f) => existsSync(join(dir, "src", f)));
+    });
+    expect(missing).toEqual([]);
+  });
+
+  test("the types-only entries are listed", () => {
+    expect(TYPES_ONLY_PRODUCT_SUBPATHS.filter((s) => !SUPPORTED_PRODUCT_SUBPATHS.includes(s))).toEqual([]);
+  });
+});
