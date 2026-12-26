@@ -191,8 +191,14 @@ export interface MachinePerRunRuntimeOptions {
 /** How long a machine's output is read after the machine ended. */
 export const OUTPUT_DRAIN_MS = 10_000;
 
-/** {@link RunMachineSpec.name} for an op of a repository, or for one `unit` of it. */
-export function runMachineName(repo: string, op: string, unit?: string): string {
+/**
+ * {@link RunMachineSpec.name} for an op of a repository, or for one `unit` of
+ * it. A trailing `.git` or `/` in the clone URL changes nothing: GitLab's
+ * checkout has the suffix and GitHub's has none, and a cloud role that
+ * trusts the machine by name needs one name for the repository.
+ */
+export function runMachineName(repoUrl: string, op: string, unit?: string): string {
+  const repo = repoUrl.replace(/\/+$/, "").replace(/\.git$/, "");
   const slug = (unit === undefined ? op : `${op}-${unit}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
   const digest = createHash("sha256").update(unit === undefined ? `${repo}\0${op}` : `${repo}\0${op}\0${unit}`).digest("hex").slice(0, 8);
   return ["chant", slug, digest].filter(Boolean).join("-");

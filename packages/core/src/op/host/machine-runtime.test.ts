@@ -325,4 +325,11 @@ describe("identity", () => {
     expect(name.length).toBeLessThanOrEqual(56);
     expect(runMachineName(REPO, "a")).not.toBe(runMachineName("https://github.com/acme/other.git", "a"));
   });
+
+  it("gives a repository one name, whichever way its clone URL ends", () => {
+    const name = runMachineName("https://gitlab.com/acme/infra", "up", "wave-1");
+    expect(runMachineName("https://gitlab.com/acme/infra.git", "up", "wave-1")).toBe(name);
+    expect(runMachineName("https://gitlab.com/acme/infra/", "up", "wave-1")).toBe(name);
+    expect(runMachineName("https://gitlab.com/acme/infra.github", "up", "wave-1")).not.toBe(name);
+  });
 });
