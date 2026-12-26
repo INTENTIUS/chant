@@ -68,7 +68,7 @@ Build synthesizes the flaps plan and runs the lint rules before anything reaches
 
 | Rule | Catches |
 |------|---------|
-| FLY001 | `region` is not a real Fly region |
+| FLY001 | `region` is not a real Fly region (a warning for `ams`, which takes no new machines or volumes) |
 | FLY002 | Guest sizing (`cpu_kind` / `cpus` / `memory_mb`) is not a valid combination |
 | FLY004 | A secret value written inline in machine config |
 | FLY010 | A machine config with no `image` |
