@@ -45,6 +45,7 @@ import { activeProductWords, commentLine, type CiProductWords } from "./ci-produ
 import { controlEdgeFactsFromEnv, remarkCrossStackEdges, type ControlEdgeFacts } from "./control/edges";
 import { CHECK_EVIDENCE_FILE, checkEvidenceNoteLine, openEvidenceFor } from "./workspace/trust/check-evidence-report";
 import { PLAN_RUN_RECORD_FILE, readPlanRunRecord } from "./pr-plan-record";
+import { activeTraceUrl, traceLink } from "./otlp";
 import type { OpRunRecordInput } from "./op/runtime";
 import type { RunOrigin } from "./lifecycle/release-ledger";
 import { isPlanNote, PLAN_BODY_LIMIT, PLAN_SUBJECT_LIMIT, planNoteMarker, planSubjectProblem, PR_PLAN_NOTE_CONTRACT, PR_PLAN_NOTE_FILE, PRODUCT_MARKER_BODY, PRODUCT_MARKER_LIMIT, PRODUCT_MARKER_NAME, productMarkerLine, renderPlanNote, sinceLastLine, type PrPlanBodyHandoff, type PrPlanNoteHandoff, type PrPlanNoteWords, type PrPlanSubject, type PrPlanUnitState } from "./pr-plan-note";
@@ -144,6 +145,8 @@ export interface PlanPostInput {
   member?: string;
   /** The plan status's context (#5003, a product plan's `statusContext`), in place of {@link prStatusContext}'s. */
   context?: string;
+  /** Where a trace is read, with `{trace_id}`: the note links the trace the plan job named. Default {@link activeTraceUrl}'s. */
+  traceUrl?: string;
   /** The plan job's own result (`needs.plan.result`). `failure` fails the status. */
   result?: string;
   /**
@@ -327,13 +330,16 @@ export function readPlanReport(input: Pick<PlanPostInput, "dir" | "pr" | "head" 
  * The note for `report`, rendered here, with every `<!--` after the marker
  * line written as `&lt;!--`, so the note carries no hidden marker but its own.
  */
-export function planNoteFor(report: PrReport, forge: Pick<PrForge, "kind" | "host">, marker: string, baseTip?: string, own?: string): string {
+export function planNoteFor(report: PrReport, forge: Pick<PrForge, "kind" | "host">, marker: string, baseTip?: string, own?: string, trace?: string): string {
+  // The trace's link, on a line of its own under the note, within the forge's limit.
+  const traced = trace ? `\n[Trace](${trace})\n` : "";
   const note = renderPrNote(report, {
-    limit: forge.kind === "gitlab" ? GITLAB_NOTE_LIMIT : GITHUB_COMMENT_LIMIT,
+    limit: (forge.kind === "gitlab" ? GITLAB_NOTE_LIMIT : GITHUB_COMMENT_LIMIT) - (traced ? traced.length + 1 : 0),
     approver: forgePrincipalOf(forge.kind, forge.host, "<your-login>"),
   });
   const at = note.indexOf("\n");
-  const rest = (at < 0 ? "" : note.slice(at + 1)).split("<!--").join("&lt;!--");
+  const said = (at < 0 ? "" : note.slice(at + 1)).split("<!--").join("&lt;!--");
+  const rest = traced ? `${said}${said.endsWith("\n") ? "" : "\n"}${traced}` : said;
   // #4628: the tip line is written after the defusing, from the caller's sha, never the report's.
   const tip = baseTip && SHA.test(baseTip) ? `${rest.endsWith("\n") ? "" : "\n"}${prNoteTipMarker(baseTip)}\n` : "";
   // #4963: the product's own line, already checked, under chant's marker.
@@ -350,6 +356,16 @@ function productLineOf(name: string | undefined, marker: unknown): string | unde
   if (name === undefined || !PRODUCT_MARKER_NAME.test(name) || typeof marker !== "string" || marker.length > PRODUCT_MARKER_LIMIT) return undefined;
   if (marker !== "" && !PRODUCT_MARKER_BODY.test(marker)) return undefined;
   return productMarkerLine(name, marker);
+}
+
+/**
+ * The link to the plan's trace: this job's own template over the id the plan
+ * job named, or undefined. The plan job runs the change's code, so its id
+ * counts only as 32 lowercase hex characters, and an address of its own never does.
+ */
+function traceLinkOf(input: Pick<PlanPostInput, "traceUrl">, trace: unknown): string | undefined {
+  if (typeof trace !== "string" || !/^[0-9a-f]{32}$/.test(trace) || /^0+$/.test(trace)) return undefined;
+  return traceLink(input.traceUrl ?? activeTraceUrl(), trace)?.replaceAll("(", "%28").replaceAll(")", "%29");
 }
 
 /** The one plain word a re-plan was narrowed to (#4963), or undefined. */
@@ -490,7 +506,7 @@ export async function postPlanReport(input: PlanPostInput): Promise<PlanPostResu
       // A member the change does not reach has nothing to say on the pull request (as pr-plan's own publish).
       // #4963: the report's own `marker`, under the pipeline's productMarker, as a hand-off's.
       const own = productLineOf((input.noteWords ?? noteWordsFromEnv())?.productMarker, (read.report as { marker?: unknown }).marker);
-      if (!(input.member && report.status === "nothing" && !report.overdue?.length && !report.migrations?.length)) note = planNoteFor(report, input.forge, prNoteMarker(input.env, input.member), input.baseTip, own);
+      if (!(input.member && report.status === "nothing" && !report.overdue?.length && !report.migrations?.length)) note = planNoteFor(report, input.forge, prNoteMarker(input.env, input.member), input.baseTip, own, traceLinkOf(input, (read.report as { trace?: unknown }).trace));
       // #5324: a change to the pipeline shows its folded spec's diff.
       if (note !== undefined) note = withPipelineSection(note, input, report.base, input.head, report.risk);
     } catch (err) {
@@ -638,11 +654,11 @@ export function readPlanNoteHandoff(input: Pick<PlanPostInput, "dir" | "pr" | "h
  * marker, the product's line, the body with every `<!--` defused, the
  * notices as quoted lines under it, the tip line, cut to the forge's limit.
  */
-export function planBodyHandoffNote(handoff: PrPlanBodyHandoff, forge: Pick<PrForge, "kind">, marker: string, noteWords?: PrPlanNoteWords, baseTip?: string, notices: readonly string[] = []): string {
+export function planBodyHandoffNote(handoff: PrPlanBodyHandoff, forge: Pick<PrForge, "kind">, marker: string, noteWords?: PrPlanNoteWords, baseTip?: string, notices: readonly string[] = [], trace?: string): string {
   const limit = forge.kind === "gitlab" ? GITLAB_NOTE_LIMIT : GITHUB_COMMENT_LIMIT;
   const line = productLineOf(noteWords?.productMarker, handoff.marker);
   const head = `${marker}\n${line ? `${line}\n` : ""}`;
-  const said = notices.length > 0 ? `\n${notices.map((n) => `> ${n.split("<!--").join("&lt;!--")}`).join("\n")}\n` : "";
+  const said = `${notices.length > 0 ? `\n${notices.map((n) => `> ${n.split("<!--").join("&lt;!--")}`).join("\n")}\n` : ""}${trace ? `\n[Trace](${trace})\n` : ""}`;
   const tip = baseTip && SHA.test(baseTip) ? `${prNoteTipMarker(baseTip)}\n` : "";
   // #4972: the subject, kept for the next note to compare with.
   const kept = handoff.subject ? prNoteSubjectMarker(handoff.subject) : undefined;
@@ -728,10 +744,12 @@ async function postPlanNoteHandoff(input: PlanPostInput): Promise<PlanPostResult
     // #4972: what changed since the previous note, from the subject it kept, read here with the job's token.
     const since = h.subject ? await sinceLastOf(input, h.subject, noteWords, warnings) : undefined;
     const added = [...(since ? [since] : []), ...overdue, ...(input.notices ?? noticesFromEnv())].filter((n, i, all) => !given.includes(n) && all.indexOf(n) === i);
+    // The trace's link: beside the full report's in a note, under a product's own text.
+    const trace = traceLinkOf(input, h.trace);
     try {
       note = "note" in h
-        ? planNoteHandoffNote(added.length > 0 ? { ...h, note: { ...h.note, notices: [...given, ...added] } } : h, input.forge, prNoteMarker(input.env, input.member), noteWords, input.baseTip)
-        : planBodyHandoffNote(h, input.forge, prNoteMarker(input.env, input.member), noteWords, input.baseTip, added);
+        ? planNoteHandoffNote({ ...h, note: { ...h.note, ...(added.length > 0 ? { notices: [...given, ...added] } : {}), ...(trace ? { links: { ...h.note.links, trace } } : {}) } }, input.forge, prNoteMarker(input.env, input.member), noteWords, input.baseTip)
+        : planBodyHandoffNote(h, input.forge, prNoteMarker(input.env, input.member), noteWords, input.baseTip, added, trace);
       // #5324: a change to the pipeline shows its folded spec's diff, measured from where the pull request left the target branch.
       const base = input.baseTip && SHA.test(input.baseTip) ? mergeBaseOf(input.baseTip, input.head) : undefined;
       if (note !== undefined && base) note = withPipelineSection(note, input, base, input.head, "note" in h ? h.note.risk : undefined);

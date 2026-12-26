@@ -79,6 +79,12 @@ export interface PrPlanNoteHandoff {
   subject?: PrPlanSubject;
   /** How each unit's plan went (#5709), for a pipeline that posts a status per unit (`pr-post --unit-statuses`). A unit's name is letters, digits and `_./@+=-`. */
   unitStates?: PrPlanUnitState[];
+  /**
+   * The plan's trace: 32 lowercase hex characters. `pr-post` links it in the
+   * note with the note job's own trace URL template, so the plan job, which
+   * runs the change's code, names a trace and never an address.
+   */
+  trace?: string;
 }
 
 /** One unit's plan (#5709), as a plan verb hands it to the note job for a status of its own. */
@@ -157,8 +163,8 @@ export interface PrPlanBodyHandoff extends Omit<PrPlanNoteHandoff, "note"> {
 export const PLAN_BODY_LIMIT = 1_000_000;
 
 /** The hand-off for a product's own note text (#4963), as a plan verb writes it to {@link PR_PLAN_NOTE_FILE}. */
-export function planBodyHandoff(body: string, at: { pr: number; head: string; env: string; member?: string; state: PrPlanNoteHandoff["state"]; description: string; marker?: string; subject?: PrPlanSubject }): PrPlanBodyHandoff {
-  return { kind: "plan-note-handoff", contract: PR_PLAN_NOTE_CONTRACT, pr: at.pr, head: at.head, env: at.env, ...(at.member !== undefined ? { member: at.member } : {}), state: at.state, description: at.description, body, ...(at.marker !== undefined ? { marker: at.marker } : {}), ...(at.subject !== undefined ? { subject: at.subject } : {}) };
+export function planBodyHandoff(body: string, at: { pr: number; head: string; env: string; member?: string; state: PrPlanNoteHandoff["state"]; description: string; marker?: string; subject?: PrPlanSubject; trace?: string }): PrPlanBodyHandoff {
+  return { kind: "plan-note-handoff", contract: PR_PLAN_NOTE_CONTRACT, pr: at.pr, head: at.head, env: at.env, ...(at.member !== undefined ? { member: at.member } : {}), state: at.state, description: at.description, body, ...(at.marker !== undefined ? { marker: at.marker } : {}), ...(at.subject !== undefined ? { subject: at.subject } : {}), ...(at.trace !== undefined ? { trace: at.trace } : {}) };
 }
 
 /** The most characters a hand-off's {@link PrPlanNoteHandoff.marker} holds (#4931). */
@@ -176,8 +182,8 @@ export function productMarkerLine(name: string, body: string): string {
 }
 
 /** The hand-off for `note` (#4799), as a product's plan verb writes it to {@link PR_PLAN_NOTE_FILE}. */
-export function planNoteHandoff(note: PrPlanNote, at: { pr: number; env: string; member?: string; state: PrPlanNoteHandoff["state"]; description: string; marker?: string; subject?: PrPlanSubject; unitStates?: PrPlanUnitState[] }): PrPlanNoteHandoff {
-  return { kind: "plan-note-handoff", contract: PR_PLAN_NOTE_CONTRACT, pr: at.pr, head: note.head, env: at.env, ...(at.member !== undefined ? { member: at.member } : {}), state: at.state, description: at.description, note, ...(at.marker !== undefined ? { marker: at.marker } : {}), ...(at.subject !== undefined ? { subject: at.subject } : {}), ...(at.unitStates !== undefined ? { unitStates: at.unitStates } : {}) };
+export function planNoteHandoff(note: PrPlanNote, at: { pr: number; env: string; member?: string; state: PrPlanNoteHandoff["state"]; description: string; marker?: string; subject?: PrPlanSubject; unitStates?: PrPlanUnitState[]; trace?: string }): PrPlanNoteHandoff {
+  return { kind: "plan-note-handoff", contract: PR_PLAN_NOTE_CONTRACT, pr: at.pr, head: note.head, env: at.env, ...(at.member !== undefined ? { member: at.member } : {}), state: at.state, description: at.description, note, ...(at.marker !== undefined ? { marker: at.marker } : {}), ...(at.subject !== undefined ? { subject: at.subject } : {}), ...(at.unitStates !== undefined ? { unitStates: at.unitStates } : {}), ...(at.trace !== undefined ? { trace: at.trace } : {}) };
 }
 
 /** One change line of a group, as chant's plan summary groups them. */

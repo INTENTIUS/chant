@@ -334,7 +334,7 @@ export interface OtlpExporter {
   send(trace: OtlpTrace): Promise<string | undefined>;
 }
 
-let configured: { exporter: OtlpExporter | undefined } | undefined;
+let configured: { exporter: OtlpExporter | undefined; traceUrl?: string } | undefined;
 
 /** An exporter over `config`. */
 export function createOtlpExporter(config: OtlpConfig, fetchFn?: OtlpFetch, traceUrl?: string): OtlpExporter {
@@ -359,8 +359,20 @@ export function createOtlpExporter(config: OtlpConfig, fetchFn?: OtlpFetch, trac
  */
 export function configureOtlp(opts: { prefix?: string; env?: NodeJS.ProcessEnv; fetch?: OtlpFetch; traceUrl?: string } = {}): OtlpExporter | undefined {
   const config = otlpFromEnv(opts.env ?? process.env, opts.prefix !== undefined ? { prefix: opts.prefix } : {});
-  configured = { exporter: config ? createOtlpExporter(config, opts.fetch, opts.traceUrl) : undefined };
+  configured = { exporter: config ? createOtlpExporter(config, opts.fetch, opts.traceUrl) : undefined, ...(opts.traceUrl !== undefined ? { traceUrl: opts.traceUrl } : {}) };
   return configured.exporter;
+}
+
+/** The variable that holds the trace URL template of a pipeline whose bin configures none. */
+export const TRACE_URL_ENV = "CHANT_TRACE_URL";
+
+/**
+ * The template a trace is read at: the one {@link configureOtlp} was given,
+ * also in a job that sends no trace, such as the one that posts the plan
+ * note, else `CHANT_TRACE_URL`.
+ */
+export function activeTraceUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return configured?.traceUrl ?? (env[TRACE_URL_ENV]?.trim() || undefined);
 }
 
 /** The process's exporter: the configured one, else one from the environment with the active product's prefix. */
