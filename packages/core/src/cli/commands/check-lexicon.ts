@@ -6,7 +6,7 @@ import { auditDocsClassification, auditDocsReachability } from "./check-lexicon-
 import { auditMcpNames, lexiconNameFor } from "./check-lexicon-mcp";
 import { loadLexiconFromDir, registers, safeList } from "./check-lexicon-plugin";
 import { RULE_CATALOG } from "../../audit/catalog";
-import type { LexiconPlugin } from "../../lexicon";
+import { productHookProblems, PRODUCT_LEXICON_HOOKS, type LexiconPlugin } from "../../lexicon";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -607,6 +607,23 @@ export async function checkLexicon(dir: string): Promise<CheckResult> {
         ? `config.${lexiconName} is declared and validated`
         : `reads config.${lexiconName} but declares no schema — unknown keys there are silently ignored`
       : "reads no config namespace of its own",
+  });
+
+  // #5712 — every product-facing hook is optional, so a lexicon behind a CI
+  // product that lacks one looks like any other. Declaring `productHooks` makes
+  // it say, for each, that it has it or which engine concept rules it out.
+  const hookProblems = plugin ? productHookProblems(plugin, (subpath) => existsSync(join(dir, "src", `${subpath}.ts`))) : [];
+  const refusedHooks = Object.values(plugin?.productHooks ?? {}).filter((h) => h !== "implemented").length;
+  items.push({
+    name: "A lexicon behind a CI product implements or refuses each product hook",
+    tier: 1,
+    pass: hookProblems.length === 0,
+    detail:
+      hookProblems.length > 0
+        ? hookProblems.join("; ")
+        : plugin?.productHooks
+          ? `${PRODUCT_LEXICON_HOOKS.length - refusedHooks} implemented, ${refusedHooks} refused`
+          : "declares no productHooks",
   });
 
   const composites = countComposites(plugin, dir);

@@ -1784,6 +1784,100 @@ export interface LexiconStackReads {
   }[];
 }
 
+/**
+ * The hooks and readers a CI product relies on in the lexicon of its engine
+ * (chant#5712). A name is a member of {@link LexiconPlugin}; one starting
+ * with `./` is a module the lexicon's package exports, for a reader a product
+ * or a page imports on its own. A lexicon behind a CI product says for each,
+ * in `productHooks`, that it implements it or why its engine rules it out.
+ */
+export const PRODUCT_LEXICON_HOOKS = [
+  // The pipeline: the engine's install lines, the check stage, what a change touches, the note.
+  "ciSetup",
+  "checkSteps",
+  "changedUnits",
+  "prNoteDetail",
+  // A pull request's environment.
+  "prEnvTemplate",
+  "prEnvTeardown",
+  // The graph of a member, and the reads between members.
+  "buildRoots",
+  "graphMeta",
+  "referenceCatalog",
+  "workspaceStackReads",
+  // What is deployed.
+  "describeResources",
+  "readDrift",
+  "classifyDisruption",
+  "healthTargets",
+  "ownershipChannel",
+  "ambientKinds",
+  "observeAmbient",
+  "teardownOwned",
+  "behaviourKinds",
+  "predictBehaviour",
+  "capabilityPack",
+  // Checks and the audit.
+  "postSynthChecks",
+  "auditCatalog",
+  "auditEntities",
+  "lintPresets",
+  "detectTemplate",
+  "commands",
+  // Readers of the plan, importable without the plugin.
+  "./change-set",
+  "./plan-shape",
+  "./plan-policy",
+  "./cost-hold",
+  "./lock-rows",
+  "./exit-codes",
+  // Readers for a page.
+  "./browser",
+  "./lint/browser",
+] as const;
+
+/** One of {@link PRODUCT_LEXICON_HOOKS}. */
+export type ProductLexiconHook = (typeof PRODUCT_LEXICON_HOOKS)[number];
+
+/** What a lexicon says of one hook: it has it, or the engine concept that rules it out. */
+export type ProductHookSupport = "implemented" | { readonly refused: string };
+
+/** What a lexicon says of every hook. */
+export type ProductHooks = Readonly<Record<ProductLexiconHook, ProductHookSupport>>;
+
+/**
+ * What is wrong with the hooks a lexicon behind a CI product declares: a hook
+ * it says nothing of, one it says it has and does not, one it refuses and
+ * has, a refusal with no reason, and a name that is no hook. Empty when they
+ * are right, and for a lexicon that declares none.
+ *
+ * `hasModule` answers for the readers (`./plan-policy`): whether the
+ * lexicon's package has that module. Without it a reader's declaration is
+ * read and its module is not looked for.
+ */
+export function productHookProblems(plugin: Pick<LexiconPlugin, "name" | "productHooks">, hasModule?: (subpath: string) => boolean): string[] {
+  const declared = plugin.productHooks as Readonly<Record<string, unknown>> | undefined;
+  if (declared === undefined) return [];
+  const problems: string[] = [];
+  const say = (hook: string, what: string): void => void problems.push(`${plugin.name}: ${hook} ${what}`);
+  for (const hook of PRODUCT_LEXICON_HOOKS) {
+    const support = Object.prototype.hasOwnProperty.call(declared, hook) ? declared[hook] : undefined;
+    const has = hook.startsWith("./") ? hasModule?.(hook) : (plugin as unknown as Record<string, unknown>)[hook] !== undefined;
+    if (support === undefined) {
+      say(hook, 'is neither implemented nor refused; say "implemented" or { refused: "<the engine concept that rules it out>" } in productHooks');
+    } else if (support === "implemented") {
+      if (has === false) say(hook, "is declared implemented and is not there");
+    } else {
+      const refused = (support as { refused?: unknown } | null)?.refused;
+      if (typeof refused !== "string" || refused.trim() === "") say(hook, "is refused with no reason; name the engine concept that rules it out");
+      if (has === true) say(hook, "is refused and is there");
+    }
+  }
+  const known = new Set<string>(PRODUCT_LEXICON_HOOKS);
+  for (const name of Object.keys(declared)) if (!known.has(name)) say(name, "is not one of PRODUCT_LEXICON_HOOKS");
+  return problems;
+}
+
 export interface LexiconPlugin {
   // ── Required ──────────────────────────────────────────────
   /** Human-readable name (e.g. "aws", "gcp") */
@@ -2305,6 +2399,15 @@ export interface LexiconPlugin {
    * from the files alone and a throw counts as no reads.
    */
   workspaceStackReads?(ctx: { root: string; env?: string; members: readonly { name: string; dir: string; kind: string }[] }): Promise<LexiconStackReads | undefined> | LexiconStackReads | undefined;
+
+  /**
+   * For a lexicon behind a CI product (terraform, pulumi): what it says of
+   * each of {@link PRODUCT_LEXICON_HOOKS}, "implemented" or refused with the
+   * engine concept that rules it out (#5712). Declaring it is how a lexicon
+   * says a product runs on it. {@link productHookProblems} checks it, in
+   * `chant dev check-lexicon` too. Omit for every other lexicon.
+   */
+  readonly productHooks?: ProductHooks;
 
   // LSP
   /** Provide completions for LSP */

@@ -42,6 +42,7 @@ These must all pass for the command to exit 0. `just check-lexicons` runs them a
 | `Every authored doc page has a diataxis quadrant` | Pages under `docs/pages/` name their [Diátaxis](https://diataxis.fr) quadrant; the sidebar is grouped from it (chant #1731) |
 | `coverageReport() leaves no spec kind unaccounted` | A plugin declaring `coverageReport()` must account for every upstream spec kind — modeled or on its exclusion list, computed offline from committed snapshots (chant #1330); lexicons without the member pass vacuously |
 | `Any ./workspace-kinds subpath holds valid kind data` | A lexicon that supplies [member kinds](/chant/reference/workspace-kinds/) exports them at `./workspace-kinds` as a JSON file that validates as kind data and is covered by `files` (chant #2535). Lexicons without the subpath pass vacuously |
+| `A lexicon behind a CI product implements or refuses each product hook` | A plugin that declares `productHooks` says `"implemented"` or `{ refused }` for every one of `PRODUCT_LEXICON_HOOKS`, has each hook it says it has, and lacks each one it refuses (chant #5712). Lexicons that declare none pass vacuously |
 
 ### `chantVersion`
 
