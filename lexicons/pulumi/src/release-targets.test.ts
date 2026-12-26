@@ -28,6 +28,28 @@ describe("the stack a release applies in each environment (chant#5677)", () => {
     expect(hook({ environments, units: ["shop/dev", "shop/prod"], targets: { prod: { web: "prod" }, qa: {} } }).problems).toEqual([expect.stringContaining("targets.prod.web names a component with no stack"), expect.stringContaining("environment qa")]);
   });
 
+  test("an ambiguous or wrongly named target is one problem, with nothing that only follows from it", () => {
+    expect(hook({ environments, units: ["shop/dev", "shop/prod-east", "shop/prod-west"] }).problems).toEqual([expect.stringContaining("name one under targets.prod.shop")]);
+    expect(hook({ environments, units: ["shop/dev", "shop/prod"], targets: { prod: { shop: "live" } } }).problems).toEqual([expect.stringContaining("targets.prod.shop is live, which is not a stack of shop")]);
+    // A stack of no environment, and an environment with no stack at all, are still said beside it.
+    expect(hook({ environments: ["dev", "qa", "prod"], units: ["shop/dev", "shop/prod-east", "shop/prod-west", "shop/old"] }).problems).toEqual([
+      "shop has no stack in environment qa",
+      expect.stringContaining("shop is shop/prod-east and shop/prod-west"),
+      "shop/old is no environment's stack",
+      expect.stringContaining("environment qa has no stack"),
+    ]);
+  });
+
+  test("the problems name the product's own key", () => {
+    const targetKey = (env: string, component?: string) => ["environments", env, "targets", ...(component ? [component] : [])].join(".");
+    expect(hook({ environments, units: ["shop/dev", "shop/prod-east", "shop/prod-west"], targetKey }).problems).toEqual([expect.stringMatching(/name one under environments\.prod\.targets\.shop$/)]);
+    expect(hook({ environments, units: ["shop/dev", "shop/prod"], targets: { prod: { web: "prod", shop: "live" }, qa: {} }, targetKey }).problems).toEqual([
+      expect.stringMatching(/^environments\.prod\.targets\.web names a component/),
+      expect.stringMatching(/^environments\.qa\.targets names environment qa/),
+      expect.stringMatching(/^environments\.prod\.targets\.shop is live/),
+    ]);
+  });
+
   test("waves written for the first environment move to each stage's stacks", () => {
     const map = hook({ environments, units: ["net/dev", "net/prod", "shop/dev", "shop/prod"] });
     const waves = [{ name: "w1", runs: [{ target: "net/dev" }] }, { name: "w2", runs: [{ target: "shop/dev", dependsOn: ["net/dev"] }] }];

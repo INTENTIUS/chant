@@ -27,6 +27,13 @@ export interface ReleaseTargetsInput {
   targets?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** The environment the config puts a target in, such as by a glob. Undefined: the lexicon reads it from the target's name. */
   environmentOf?: (unit: string) => string | undefined;
+  /**
+   * The config key that names a component's target in an environment, as the
+   * product writes it, such as `environments.prod.targets.net`; without a
+   * component, the key of the environment's targets. The problems name it.
+   * Default `targets.<environment>.<component>`.
+   */
+  targetKey?: (environment: string, component?: string) => string;
 }
 
 /** One component and its target in each environment it has one in. */
@@ -70,22 +77,33 @@ export function mapReleaseTargets(input: ReleaseTargetsInput, engine: ReleaseTar
   const problems: string[] = [];
   const notes: string[] = [];
   const gap = engine.complete ? problems : notes;
+  const keyOf = (env: string, component: string): string => input.targetKey?.(env, component) ?? `targets.${env}.${component}`;
+  // A target that is ambiguous or named wrongly is one problem, so what only follows from it is left out.
+  const unsettled = new Set<string>();
   const placed = [...input.units].sort().map((unit) => ({ unit, ...engine.place(unit, environments, input.environmentOf?.(unit)) }));
   const components = [...new Set(placed.map((p) => p.component))].sort();
   for (const [env, named] of Object.entries(targets)) {
-    if (!environments.includes(env)) problems.push(`targets names environment ${env}, which is not one of ${environments.join(", ")}`);
-    for (const component of Object.keys(named)) if (!components.includes(component)) problems.push(`targets.${env}.${component} names a component with no ${engine.noun}; the components are ${components.join(", ") || "none"}`);
+    if (!environments.includes(env)) problems.push(`${input.targetKey?.(env) ?? "targets"} names environment ${env}, which is not one of ${environments.join(", ")}`);
+    for (const component of Object.keys(named)) if (!components.includes(component)) problems.push(`${keyOf(env, component)} names a component with no ${engine.noun}; the components are ${components.join(", ") || "none"}`);
   }
   const out: ReleaseComponentTargets[] = [];
   for (const component of components) {
     const own = placed.filter((p) => p.component === component);
     const byEnvironment: Record<string, string> = {};
+    const candidates = new Set<string>();
+    const unsettle = (env: string): void => {
+      unsettled.add(env);
+      for (const p of own) if (p.environment === env) candidates.add(p.unit);
+    };
     for (const env of environments) {
       const named = targets[env]?.[component];
       if (named !== undefined) {
         const unit = own.find((p) => p.unit === named || p.unit === `${component}/${named}`)?.unit;
         if (unit) byEnvironment[env] = unit;
-        else problems.push(`targets.${env}.${component} is ${named}, which is not a ${engine.noun} of ${component}; it has ${own.map((p) => p.unit).join(", ")}`);
+        else {
+          problems.push(`${keyOf(env, component)} is ${named}, which is not a ${engine.noun} of ${component}; it has ${own.map((p) => p.unit).join(", ")}`);
+          unsettle(env);
+        }
         continue;
       }
       const there = own.filter((p) => p.environment === env);
@@ -93,16 +111,19 @@ export function mapReleaseTargets(input: ReleaseTargetsInput, engine: ReleaseTar
       const found = exact.length > 0 ? exact : there;
       if (found.length === 1) byEnvironment[env] = found[0]!.unit;
       else if (found.length === 0) gap.push(`${component} has no ${engine.noun} in environment ${env}`);
-      else problems.push(`${component} is ${found.map((p) => p.unit).join(" and ")} in environment ${env}, and a release applies one ${engine.noun} of a component there; name one under targets.${env}.${component}`);
+      else {
+        problems.push(`${component} is ${found.map((p) => p.unit).join(" and ")} in environment ${env}, and a release applies one ${engine.noun} of a component there; name one under ${keyOf(env, component)}`);
+        unsettle(env);
+      }
     }
     for (const { unit } of own) {
       const envs = Object.keys(byEnvironment).filter((e) => byEnvironment[e] === unit);
-      if (envs.length === 0) gap.push(`${unit} is no environment's ${engine.noun}`);
+      if (envs.length === 0 && !candidates.has(unit)) gap.push(`${unit} is no environment's ${engine.noun}`);
       if (envs.length > 1) problems.push(`${unit} is the ${engine.noun} of ${envs.join(" and ")}; each environment takes one of its own`);
     }
     if (Object.keys(byEnvironment).length > 0) out.push({ component, byEnvironment });
   }
-  for (const env of environments) if (!out.some((c) => c.byEnvironment[env] !== undefined)) problems.push(`environment ${env} has no ${engine.noun}, so a release applies nothing there`);
+  for (const env of environments) if (!unsettled.has(env) && !out.some((c) => c.byEnvironment[env] !== undefined)) problems.push(`environment ${env} has no ${engine.noun}, so a release applies nothing there`);
   return { components: out, problems, notes };
 }
 

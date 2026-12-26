@@ -169,7 +169,7 @@ const perStage = wavesPerStage({ stages: ["dev", "prod"], waves, empty: "keep", 
 | terraform | the root's path without the environment, `live-net` | the root whose path has the environment as a segment, or that `environmentOf` puts there |
 | pulumi | the project | the stack named after the environment, else the one whose name starts with it, such as `prod-east` |
 
-`targets` names a target outright, as `{ prod: { shop: "blue" } }`. `problems` lists each component with two targets in one environment, each environment with none, and each Pulumi stack or project that is left over. `releaseTargetRun` moves the first stage's waves onto each later stage's targets and names the component on each run, so `chant components rollback` finds its record.
+`targets` names a target outright, as `{ prod: { shop: "blue" } }`. `problems` lists each component with two targets in one environment, each environment with none, and each Pulumi stack or project that is left over. A product passes `targetKey` to have the problems name its own config key. `releaseTargetRun` moves the first stage's waves onto each later stage's targets and names the component on each run, so `chant components rollback` finds its record.
 
 ## Reject a release
 
