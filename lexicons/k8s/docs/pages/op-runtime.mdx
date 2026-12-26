@@ -62,7 +62,7 @@ export default {
 | `repo` | `origin`, as https | The repository's URL as the pod reaches it. |
 | `gitToken` | `CHANT_GIT_TOKEN`, when set | A token to clone a private repository and push `chant/lifecycle`, by environment variable. |
 
-The project must depend on `@intentius/chant`, because the pod runs the chant the project installs. Push the commit you want run first. The pod fetches it from the repository, and uncommitted changes stay behind.
+The project must depend on `@intentius/chant`, and on `tsx` when its config and Ops are TypeScript, because the pod runs the chant the project installs. Starting a run also needs `@intentius/chant-k8s-client`, the [API client](/chant/lexicons/k8s/api-client/). Push the commit you want run first. The pod fetches it from the repository, and uncommitted changes stay behind.
 
 ### The image
 
@@ -184,7 +184,7 @@ Ctrl-C, or `chant run cancel` from any checkout, sends the pod SIGTERM. The run 
 | The Op passed, failed or reached a gate | The run record |
 | The container ran out of memory | Failed, with `OOMKilled` |
 | The clone or `npm ci` failed | Failed, `setup-failed`, with the last lines of the log |
-| Stopped through chant | The run record, or cancelled when the Op had not started |
+| Stopped through chant | The run record, as failed with `The operation was aborted`, or cancelled when the Op had not started |
 | Past `deadlineSeconds`, evicted, node drained or lost, pod or Job deleted | The run record if the pod could still push one, else failed with `machine-lost` |
 | The container did not start within 15 minutes | Failed with `machine-lost` and the cluster's reason, such as `ImagePullBackOff` |
 
