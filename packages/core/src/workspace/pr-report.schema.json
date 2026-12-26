@@ -464,7 +464,8 @@
         },
         "approveAbove": { "type": ["number", "null"] },
         "over": { "type": "boolean" },
-        "overBy": { "type": "array", "items": { "type": "string" } }
+        "overBy": { "type": "array", "items": { "type": "string" } },
+        "unanswered": { "type": "array", "items": { "type": "string" }, "description": "The ids of the questions with no answer, each counted as 1 in the score. Absent when every question has one." }
       }
     },
     "policy": {

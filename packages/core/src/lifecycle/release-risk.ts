@@ -188,7 +188,8 @@ export function riskAtThreshold(at: { score: number; reasons: readonly ChangeRis
     if (r.answer === "unknown") overBy.push(`${r.id} has no answer, which counts above its threshold of ${r.approveAbove}`);
     else if (typeof r.answer === "number" && r.answer > r.approveAbove) overBy.push(`${r.id} was answered ${r.answer}, above its threshold of ${r.approveAbove}`);
   }
-  return { version: 1, score: at.score, level: changeRiskLevel(at.score), reasons: [...at.reasons], approveAbove, over: overBy.length > 0, overBy };
+  const unanswered = at.reasons.filter((r) => r.answer === "unknown").map((r) => r.id.replace(/^question\./, ""));
+  return { version: 1, score: at.score, level: changeRiskLevel(at.score), reasons: [...at.reasons], approveAbove, over: overBy.length > 0, overBy, ...(unanswered.length > 0 ? { unanswered } : {}) };
 }
 
 /** A release's record as one stage's gate reads it. */

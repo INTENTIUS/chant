@@ -184,6 +184,13 @@ export interface ChangeRisk {
   over: boolean;
   /** Each threshold crossed, one line each. Empty when not over. */
   overBy: string[];
+  /**
+   * The ids of the questions with no answer, each counted as 1 in `score`.
+   * Absent when every question has one. A wave's `--policy-only` step and a
+   * split wave's plan job score before the review's answers are read, so a
+   * rule that denies on the score tests this first.
+   */
+  unanswered?: string[];
 }
 
 const round = (n: number): number => Math.round(n * 10_000) / 10_000;
@@ -303,7 +310,8 @@ export function scoreChangeRisk(facts: ChangeRiskFacts, settings: ChangeRiskSett
   const score = round(1 - reasons.reduce((p, r) => p * (1 - Math.min(1, Math.max(0, r.contribution))), 1));
   const approveAbove = settings.approveAbove ?? null;
   if (approveAbove !== null && score > approveAbove) overBy.unshift(`the score ${score} is above ${approveAbove}`);
-  return { version: CHANGE_RISK_VERSION, score, level: changeRiskLevel(score), reasons, approveAbove, over: overBy.length > 0, overBy };
+  const unanswered = reasons.filter((r) => r.answer === "unknown").map((r) => r.id.slice("question.".length));
+  return { version: CHANGE_RISK_VERSION, score, level: changeRiskLevel(score), reasons, approveAbove, over: overBy.length > 0, overBy, ...(unanswered.length > 0 ? { unanswered } : {}) };
 }
 
 /** The approval rules an over change adds to its gate: the settings' `quorum`, or none. */

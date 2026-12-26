@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { OpWavesSpec } from "./op-waves";
@@ -21,6 +21,7 @@ import { renderPlanNote, type PrPlanNote } from "../pr-plan-note";
 import { OP_WAVE_AFTER_PLAN_RISK_FLOOR, type OpWaveAfterPlanRun, type OpWaveAfterPlanWave } from "./op-waves-after-plan";
 import { NEXT_RELEASE } from "../release-floors";
 import * as ciProduct from "../ci-product";
+import { CHANT_EXIT } from "../exit-codes";
 
 const digest = (n: string) => `sha256:${n.repeat(64)}`;
 const NOW = "2026-11-20T00:00:00.000Z";
@@ -162,6 +163,42 @@ describe("ci.risk.questions under holds.risk", () => {
     const under = await wave(answered(0.1));
     expect(under.exitCode).toBe(0);
     expect(under.decision?.risk?.reasons.find((r) => r.id === "question.data")?.answer).toBe(0.1);
+    h.done();
+  });
+
+  test("the --policy-only step that reads no review names the open questions in input.risk.unanswered, and an answered one is absent", async () => {
+    const spec: OpWavesSpec = { ...specWith("never"), holds: { policy: true, risk: {} } };
+    const h = harness(spec);
+    git(h.cwd, "init", "-q", "-b", "main");
+    git(h.cwd, "config", "user.email", "t@example.com");
+    git(h.cwd, "config", "user.name", "t");
+    mkdirSync(join(h.cwd, "policy"));
+    writeFileSync(join(h.cwd, "policy", "main.rego"), "package main\ndeny contains msg if { false; msg := \"never\" }\n");
+    writeFileSync(join(h.cwd, "chant.workspace.json"), JSON.stringify({ name: "acme", schema: 1, members: [{ name: "infra", dir: ".", kind: "other", because: "test" }], ci: { policy: { engine: "opa" }, risk: { questions: [{ id: "data", text: "Data?", weight: 0.9 }] } } }));
+    git(h.cwd, "add", ".");
+    git(h.cwd, "commit", "-q", "-m", "base");
+    const sha = git(h.cwd, "rev-parse", "HEAD");
+    const { registry, ran } = capability("create");
+    const fed: Array<{ risk: ChangeRisk }> = [];
+    // The rule a team writes: deny on the score once every question has an answer.
+    const holdExec = (argv: string[]) => {
+      const input = JSON.parse(readFileSync(argv[argv.indexOf("--input") + 1]!, "utf-8")) as { risk: ChangeRisk };
+      fed.push(input);
+      const denies = input.risk.score > 0.8 && input.risk.unanswered === undefined;
+      return { status: 0, stdout: JSON.stringify({ result: [{ expressions: [{ value: denies ? { deny: ["risky"] } : {} }] }] }), stderr: "" };
+    };
+    const step = (review: () => Promise<PolicyReview>) =>
+      runOpWave({ spec, specFile: "waves.json", wave: 1, policyOnly: true, cwd: h.cwd, head: sha, show: () => ({ sha, text: JSON.stringify(spec) }), gates: memoryGateLedgerPort(), capabilities: registry, now: NOW, log: () => {}, review, holdExec });
+    const open = await step(async () => {
+      throw new Error("the step holds no token");
+    });
+    expect(fed[0]!.risk).toMatchObject({ unanswered: ["data"] });
+    expect(fed[0]!.risk.score).toBeGreaterThan(0.8);
+    expect(open.exitCode).toBe(0);
+    const high = await step(answered(1));
+    expect("unanswered" in fed.at(-1)!.risk).toBe(false);
+    expect(high.exitCode).toBe(CHANT_EXIT.denied);
+    expect(ran).toEqual([]);
     h.done();
   });
 

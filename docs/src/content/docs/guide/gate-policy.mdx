@@ -132,6 +132,20 @@ hold_risky contains msg if {
 
 A rule can hold or deny on the score. No rule lets a low score pass the gate.
 
+A question from `ci.risk.questions` with no answer counts as 1 in the score, and its id is in `input.risk.unanswered`. The field is there only when a question has no answer. A wave's `--policy-only` step and a split wave's plan job run the policy before the review's answers can be read, so a rule that denies on the score there denies on questions still open. Test the field to deny on answered questions alone:
+
+```rego
+package main
+
+deny contains msg if {
+  input.risk.score > 0.8
+  not input.risk.unanswered
+  msg := sprintf("risk %v with every question answered", [input.risk.score])
+}
+```
+
+A wave with `holds.risk` still waits for a person when an unanswered question has an `approveAbove`.
+
 ### Agent step answers
 
 A promote into a stage with [agent steps](/chant/reference/pipeline/#agent-steps) and `holds.policy` on its gate runs the policy at base before the gate, with each step's answer as `input.agent.<step>`: the `answer` that matched the step's schema, with its `release`, `promptDigest`, `schemaDigest` and `costUsd`. The input has no change set, since a promote is gated before it plans.
