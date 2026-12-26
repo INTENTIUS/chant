@@ -51,6 +51,7 @@ export const terraformProductHooks: ProductHooks = {
   "./cost-hold": "implemented",
   "./lock-rows": "implemented",
   "./exit-codes": "implemented",
+  "./release-targets": "implemented",
   "./browser": "implemented",
   "./lint/browser": "implemented",
 };

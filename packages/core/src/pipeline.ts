@@ -371,4 +371,15 @@ export {
   type RiskConfig,
   type StageHookConfig,
 } from "./pipeline/product";
+export {
+  mapReleaseTargets,
+  releaseTargetOf,
+  releaseTargetRun,
+  type ReleaseComponentTargets,
+  type ReleasePlace,
+  type ReleaseTargets,
+  type ReleaseTargetsEngine,
+  type ReleaseTargetsHook,
+  type ReleaseTargetsInput,
+} from "./pipeline/release-targets";
 export { strictestGate, wavesPerStage, type WavesPerStageOptions } from "./pipeline/product-waves";

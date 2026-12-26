@@ -1833,6 +1833,8 @@ export const PRODUCT_LEXICON_HOOKS = [
   "./cost-hold",
   "./lock-rows",
   "./exit-codes",
+  // Where a release applies in each environment (`ReleaseTargetsHook` in ./pipeline/release-targets.ts).
+  "./release-targets",
   // Readers for a page.
   "./browser",
   "./lint/browser",
