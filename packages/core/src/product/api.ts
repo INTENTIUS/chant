@@ -32,6 +32,7 @@ export type { ForgeKind } from "../pr-forge";
 export type { ProductAgentOptions, ProductCommentJob, ProductPipelineJobs, ProductPipelineOptions, ProductWavesBeforeMerge } from "../components/product-pipeline";
 export type { ComponentPipelineOptions, OpPipelineFile, OpPipelineResult, ScheduledOpSpec } from "../lexicon";
 export type { PendingGateByPlan } from "../lifecycle/gate-pending-by-plan";
+export type { PendingApproval, PendingApprovalsInput } from "../lifecycle/pending-approvals";
 export type { ApprovalGroupConfig, ApprovalRulesConfig } from "../pipeline/product";
 
 /** What a product calls from `@intentius/chant/ci-product`. */
@@ -45,6 +46,7 @@ export type CiProductModule = Pick<
   | "configureOtlp"
   | "opWavesPostsApprovalStatus"
   | "parseRequiresList"
+  | "pendingApprovals"
   | "pendingGatesByPlan"
   | "productActionFromEnv"
   | "productAlertAgent"
