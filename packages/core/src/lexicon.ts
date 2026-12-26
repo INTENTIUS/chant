@@ -1552,6 +1552,28 @@ export interface PipelinePromoteInput {
    * (#5425). Absent: none, and the file is as before.
    */
   beforeScript?: string[];
+  /**
+   * The control repo, told once the first stage applied (#5677): under
+   * `promote.first` the first stage applies in its promote job, so the
+   * `control-dispatch` job a merge's waves would have follows that job and
+   * its recheck. It sends the waves' outcome and the commit the release was
+   * cut from, and sends nothing for a promote that ran no wave. Absent: no
+   * such job, and the file is as before.
+   */
+  control?: PipelinePromoteControl;
+}
+
+/** The control dispatch after a promote ({@link PipelinePromoteInput.control}). */
+export interface PipelinePromoteControl {
+  /** The stage whose promote it follows. */
+  stage: string;
+  /** The pipeline's `control`. */
+  settings: import("./op/op-waves").OpWavesControl;
+  /** The name of the stage's op waves spec, and the file the promote writes it to. */
+  waves: string;
+  specFile: string;
+  /** The product's words, for the dispatch event's name and the step's messages. */
+  words?: import("./ci-product-words").CiProductWordsInput;
 }
 
 /**

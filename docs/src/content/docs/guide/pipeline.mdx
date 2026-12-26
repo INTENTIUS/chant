@@ -20,7 +20,7 @@ A stage is an environment in promotion order: `dev`, then `staging`, then `prod`
 
 With [`promote.first`](#apply-every-stage-from-a-release) the merge applies nothing, and the first stage takes a release as the later ones do.
 
-The control repo's `<product>-applied` dispatch goes out after the first stage, the one a merge applies.
+The control repo's `<product>-applied` dispatch goes out after the first stage: from the merge that applies it, or from its promote job under `promote.first`, with the commit the release was cut from.
 
 ## Write the declaration
 

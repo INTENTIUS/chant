@@ -24,6 +24,9 @@ import { readReleaseLedger } from "../../lifecycle/release-ledger";
 import { appendGateResolution, readGateLedger } from "../../lifecycle/gate-ledger";
 import { gitPromotionLogPort } from "../../lifecycle/promotion-log";
 import { gitGateLedgerPort } from "../../op/gate";
+import { applyOutcomeOf } from "../../control/applied";
+import { opWaveOutcomeDir, opWaveReleaseCommitPath } from "../../op/op-waves";
+import { earlierWaveOutcomes } from "../../wave-blocked";
 import { resetGateOrigin } from "../../lifecycle/gate-origin";
 
 const releaseOf = (label: string) => `sha256:${createHash("sha256").update(label).digest("hex")}`;
@@ -160,11 +163,15 @@ describe("release mode through a stage's waves", { timeout: 60_000 }, () => {
     expect(await promote("prod", "first")).toBe(1);
     expect(said.join("\n")).toContain("has not applied in \"dev\"");
     expect(applied).toEqual([]);
+    expect(existsSync(join(dir, opWaveReleaseCommitPath({ name: "estate-prod" })))).toBe(false);
   });
 
   test("a release is promoted into the first stage from its cut, through its waves in order", async () => {
     expect(await promote("dev", "first")).toBe(0);
     expect(applied).toEqual(["dev/net", "dev/app"]);
+    // What the promote file's control-dispatch job sends: the waves' outcome, and the commit the release was cut from.
+    expect(applyOutcomeOf(earlierWaveOutcomes([join(dir, opWaveOutcomeDir({ name: "estate-dev" }))], Number.MAX_SAFE_INTEGER).members).outcome).toBe("applied");
+    expect(readFileSync(join(dir, opWaveReleaseCommitPath({ name: "estate-dev" })), "utf-8").trim()).toBe(cut.commit);
   });
 
   test("then into the next stage, whose records name the release and its components", async () => {

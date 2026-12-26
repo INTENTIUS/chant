@@ -36,7 +36,7 @@ import { opWaveBinArgv, type OpWaveJob } from "../op/op-waves";
 import { opWavesNamer } from "../op/op-waves-names";
 import { PR_STALE_JOB } from "../components/pr-pipeline";
 import type { PipelineSpec } from "./spec";
-import { releaseCutHook, releaseCutOwnRunJobs, stagePromoteForgeReads, stageWavesSpec } from "./stages";
+import { releaseCutHook, releaseCutOwnRunJobs, stagePromoteForgeReads, stageWavesName, stageWavesSpec } from "./stages";
 import { stageAgentKeyEnvs, stageAgentSteps } from "./agent-steps";
 
 /**
@@ -204,6 +204,10 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
           ...(options.image ? { image: options.image } : {}),
           ...(options.beforeScript && options.beforeScript.length > 0 ? { beforeScript: [...options.beforeScript] } : {}),
           ...(options.jobTimeoutMinutes ? { jobTimeoutMinutes: options.jobTimeoutMinutes } : {}),
+          // #5677: with promote.first the first stage applies in its promote, so the control repo is told after that.
+          ...(promotesFirst && spec.control
+            ? { control: { stage: first, settings: spec.control, waves: stageWavesName(spec, first), specFile: pipelineStageSpecFile(spec, first), ...(options.words ? { words: options.words } : {}) } }
+            : {}),
           // #5326: the scheduled re-run of the promotions a soak holds.
           ...(spec.recheck ? { recheck: { schedule: spec.recheck.schedule } } : {}),
           // #5339: with verify-failed among agentFacts' triggers, the promote jobs record failed verifies and soaks for the agent.

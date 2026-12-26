@@ -1584,6 +1584,13 @@ async function promoteByStageWaves(ctx: CommandContext, projectPath: string, pip
   const at = await stageWavesCheckout(projectPath, to, under);
   if (typeof at === "number") return at;
   const { notifyOpWave } = await import("../../op/op-waves-notify");
+  // #5677: the commit the promote file's control-dispatch job tells the control repo about, beside the waves' outcomes.
+  const { opWaveReleaseCommitPath } = await import("../../op/op-waves");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { dirname, join } = await import("node:path");
+  const commitFile = join(projectPath, opWaveReleaseCommitPath(shape));
+  mkdirSync(dirname(commitFile), { recursive: true });
+  writeFileSync(commitFile, `${under.release.commit}\n`);
   const ran = await runStageWaves({
     spec: pipeline,
     stage: to,

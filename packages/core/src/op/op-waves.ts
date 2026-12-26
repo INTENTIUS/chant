@@ -1026,6 +1026,16 @@ export function opWaveOutcomeDir(spec: Pick<OpWavesSpec, "name">): string {
 }
 
 /**
+ * Where a promote by a stage's waves names the commit its release was cut
+ * from (#5677), beside the outcomes the waves write: the commit its
+ * `control-dispatch` job tells the control repo about. A promote that stops
+ * before its waves writes none.
+ */
+export function opWaveReleaseCommitPath(spec: Pick<OpWavesSpec, "name">): string {
+  return `${opWaveOutcomeDir(spec)}/release-commit`;
+}
+
+/**
  * Where a wave job's steps leave the claim files of the checks they ran
  * (#4926), for the wave's evidence job: `plan-<wave>.json` from the wave's
  * command, `policy-<wave>.json` from its policy step. Beside the outcome

@@ -18,6 +18,11 @@
  * verify step or a soak check that starts failing records a fact for the
  * verify-failed agent. The agent steps' job below holds neither.
  *
+ * With `control` (#5677) the first stage's promote and recheck jobs keep the
+ * waves' outcomes as artifacts, and a `control-dispatch` job after them tells
+ * the control repo how the waves ended, at the commit the release was cut
+ * from. Every other job drops the control repo's token variables first.
+ *
  * A stage's `forgeReads` (#5677) changes nothing here: a job reads the merge
  * request's approvals and the drift issue with the `CHANT_FORGE_TOKEN` CI/CD
  * variable, a token with `read_api`.
@@ -37,7 +42,8 @@
  */
 
 import { assertGitlabEnvironment, assertRunnerLabels, CI_IMAGE, environmentDoc, GITLAB_FULL_HISTORY, gitlabIdTokensDoc, gitlabTags, idTokensProblem } from "@intentius/chant/ci-jobs";
-import { opWaveBinArgv, opWaveJobTimeout } from "@intentius/chant/op/op-waves";
+import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitPath, opWavesControlTarget, opWavesOutcomeCommand } from "@intentius/chant/op/op-waves";
+import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, CONTROL_TOKEN_VARS, controlDispatchJob } from "@intentius/chant/control/dispatch";
 import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
 import { emitGitlabFile } from "./ci-jobs";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
@@ -80,6 +86,10 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
   const install = input.beforeScript ?? [];
   // #5339: with agentFacts, a failed verify or a soak check that starts failing records a fact for the verify-failed agent.
   const facts = input.agentFacts ? (opWavesAgentFactsEnv("gitlab", { ...input.agentFacts, triggers: ["verify-failed"] }) ?? {}) : {};
+  const control = input.control;
+  const target = control ? opWavesControlTarget(control.settings) : undefined;
+  const dropControl = target ? [`unset ${[...new Set([...CONTROL_TOKEN_VARS, target.tokenSecret, target.readTokenSecret])].join(" ")}`] : [];
+  const outcomes = control ? { artifacts: { when: "always", paths: [opWaveOutcomeDir({ name: control.waves }), control.specFile], expire_in: "7 days" } } : {};
   const job = (stage: PipelinePromoteInput["stages"][number], rule: string, command: string, after: { job: string; record: string } | undefined = undefined) => ({
     ...(after ? { needs: [{ job: after.job, artifacts: true }] } : {}),
     image,
@@ -92,7 +102,8 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     variables: { ...GITLAB_FULL_HISTORY, ...(stage.variables ?? {}), ...(stage.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(stage.cloud) } : {}), ...facts },
     // With agent steps, the promote runs when a step failed too, so it records why and holds.
     rules: [{ if: rule, ...(after ? { when: "always" } : {}) }],
-    script: [...(stage.cloud ? gitlabTradeLines() : []), ...install, ...(stage.setup ?? []), ...(after ? [after.record] : []), command],
+    script: [...dropControl, ...(stage.cloud ? gitlabTradeLines() : []), ...install, ...(stage.setup ?? []), ...(after ? [after.record] : []), command],
+    ...(control?.stage === stage.name ? outcomes : {}),
   });
   const rule = (stage: string) => `$CI_PIPELINE_SOURCE == "web" && $CHANT_PROMOTE_STAGE == "${stage}"`;
   const entries: Array<readonly [string, unknown]> = input.stages.flatMap((stage): Array<readonly [string, unknown]> => {
@@ -110,7 +121,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
               timeout: `${timeout.minutes} minutes`,
               variables: { ...GITLAB_FULL_HISTORY },
               rules: [{ if: rule(stage.name) }],
-              script: [LEDGER_FETCH, PLAIN_REMOTE, GITLAB_DROP_FORGE_TOKENS, ...install, `${bin} pipeline agent run --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --output ${dir}`],
+              script: [...dropControl, LEDGER_FETCH, PLAIN_REMOTE, GITLAB_DROP_FORGE_TOKENS, ...install, `${bin} pipeline agent run --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --output ${dir}`],
               artifacts: { when: "always", paths: [dir], expire_in: "7 days" },
             },
           ],
@@ -124,6 +135,35 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
       ...(input.recheck ? [[`recheck-${stage.name}`, job(stage, `$CI_PIPELINE_SOURCE == "schedule"`, `${bin} components promote --to ${stage.name} --pending`)] as const] : []),
     ];
   });
+  if (control && target) {
+    const { settings } = control;
+    const commitFile = opWaveReleaseCommitPath({ name: control.waves });
+    const dispatch = controlDispatchJob("gitlab", target, `$(cat ${commitFile})`, {
+      ...(control.words ? { words: control.words } : {}),
+      ...(settings.sentCheck ? { sentCheck: settings.sentCheck } : {}),
+      ...(settings.markSent ? { markSent: settings.markSent } : {}),
+      outcome: true,
+    });
+    entries.push([
+      CONTROL_DISPATCH_JOB,
+      {
+        needs: [`promote-${control.stage}`, ...(input.recheck ? [`recheck-${control.stage}`] : [])].map((name) => ({ job: name, artifacts: true, optional: true })),
+        image,
+        ...(tags ? { tags } : {}),
+        variables: { ...GITLAB_FULL_HISTORY },
+        // A promote that failed or waits is an outcome the control repo is told about.
+        rules: [{ if: rule(control.stage), when: "always" }, ...(input.recheck ? [{ if: `$CI_PIPELINE_SOURCE == "schedule"`, when: "always" }] : [])],
+        // The install lines and the outcome run in a subshell without the control token, and only the outcome reaches stdout.
+        script: [
+          `if [ ! -f ${commitFile} ]; then echo "the promote ran no wave, so the control repo is told nothing"; exit 0; fi`,
+          ['outcome="$(', ...dropControl, "{ :", ...install, "} 1>&2", opWavesOutcomeCommand(control.specFile, input.bin).join(" "), ')" || exit 1'].join("\n"),
+          `export ${CONTROL_OUTCOME_VAR}="$outcome"`,
+          ...Object.entries(dispatch.env).map(([k, v]) => `export ${k}="${v}"`),
+          `bash <<'CONTROL_DISPATCH' || exit $?\n${dispatch.script}\nCONTROL_DISPATCH`,
+        ],
+      },
+    ]);
+  }
   const header = [
     `# chant promote for "${input.pipeline}": start a pipeline from the web with CHANT_PROMOTE_STAGE`,
     "# (one of " + input.stages.map((s) => s.name).join(", ") + ") and CHANT_PROMOTE_RELEASE (the release's label or digest).",

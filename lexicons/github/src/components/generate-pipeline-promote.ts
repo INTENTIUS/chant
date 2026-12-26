@@ -32,6 +32,11 @@
  * step or a soak check that starts failing records a fact for the
  * verify-failed agent.
  *
+ * With `control` (#5677) the first stage's promote and recheck jobs keep the
+ * waves' outcomes, and a `control-dispatch` job after them tells the control
+ * repo how the waves ended, at the commit the release was cut from. The
+ * control repo's token reaches that job's last step alone.
+ *
  * A stage with agent steps (#5358) gets a job `agent-<stage>` before its
  * promote. It asks for `contents: read` alone, and the job token reaches its
  * checkout step only, which fetches the commit and `chant/lifecycle`. The
@@ -43,11 +48,13 @@
  * `permissions:`; there the dropped tokens keep the step read-only.
  */
 
-import { opWaveBinArgv, opWaveJobTimeout } from "@intentius/chant/op/op-waves";
-import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
+import { dirname } from "node:path/posix";
+import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitPath, opWavesControlTarget, opWavesOutcomeCommand } from "@intentius/chant/op/op-waves";
+import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, controlDispatchJob } from "@intentius/chant/control/dispatch";
+import type { PipelinePromoteControl, PipelinePromoteInput } from "@intentius/chant/lexicon";
 import { assertEnvironment, CI_IMAGE, environmentDoc, GITHUB_JOB_TOKEN, githubRunsOn, githubSecret, idTokenAudienceEnv, idTokensProblem } from "@intentius/chant/ci-jobs";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
-import { checkoutStep, concurrency, jobTokenEnv, runSteps } from "./ci-jobs";
+import { checkoutStep, concurrency, DOWNLOAD_ARTIFACT, jobTokenEnv, keepRecordStep, runSteps } from "./ci-jobs";
 import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
 import { emitOpPipelineYAML, type GithubOpPipelineDoc } from "./generate-op-pipeline";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
@@ -121,6 +128,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
         checkoutStep(true),
         ...(answers ? [{ name: `Take the answers of ${stage.name}'s agent steps`, run: takeOverScript(agentJob, dir, forge) }] : []),
         { name: step, ...(Object.keys({ ...variables, ...own, ...facts, ...idTokenAudienceEnv(idTokens) }).length > 0 ? { env: { ...variables, ...idTokenAudienceEnv(idTokens), ...own, ...facts } } : {}), run: [...(cloud && !idTokens ? [`unset ${OIDC_REQUEST_VARS.join(" ")}`] : []), ...install, ...(stage.setup ?? []), command].join("\n") },
+        ...(input.control?.stage === stage.name ? [keepRecordStep("Keep the waves' outcomes", PROMOTE_OUTCOMES_ARTIFACT, `${opWaveOutcomeDir({ name: input.control.waves })}\n${input.control.specFile}`)] : []),
       ],
     });
     if (agent) {
@@ -160,6 +168,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
       jobsDoc[`recheck-${stage.name}`] = job("${{ github.event_name == 'schedule' }}", `Promote the release a soak holds into ${stage.name}`, `${bin} components promote --to ${stage.name} --pending`, {});
     }
   }
+  if (input.control) jobsDoc[CONTROL_DISPATCH_JOB] = promoteControlJob(input, input.control, image);
   return {
     name: `${input.pipeline} promote`,
     on: {
@@ -173,6 +182,60 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
     },
     permissions: { contents: "write" },
     jobsDoc,
+  };
+}
+
+/** The artifact a promote keeps its waves' outcomes in, for the control dispatch (#5677). */
+export const PROMOTE_OUTCOMES_ARTIFACT = "chant-promote-outcomes";
+
+/** The step that reads them, whose output names the commit the release was cut from. */
+const PROMOTE_OUTCOMES_STEP_ID = "chant-outcomes";
+
+/**
+ * The control dispatch after the first stage's promote (#5677), as the job
+ * after a merge's waves sends it. It runs however the promote ended, and its
+ * send is left out when no wave ran.
+ */
+function promoteControlJob(input: PipelinePromoteInput, control: PipelinePromoteControl, image: string): Record<string, unknown> {
+  const { settings } = control;
+  const marks = settings.sentCheck !== undefined || settings.markSent !== undefined;
+  const dispatch = controlDispatchJob("github", opWavesControlTarget(settings), `\${{ steps.${PROMOTE_OUTCOMES_STEP_ID}.outputs.commit }}`, {
+    ...(control.words ? { words: control.words } : {}),
+    ...(settings.sentCheck ? { sentCheck: settings.sentCheck } : {}),
+    ...(settings.markSent ? { markSent: settings.markSent } : {}),
+    outcome: true,
+  });
+  const needs = [`promote-${control.stage}`, ...(input.recheck ? [`recheck-${control.stage}`] : [])];
+  const commitFile = opWaveReleaseCommitPath({ name: control.waves });
+  return {
+    needs,
+    // A promote that failed or waits is an outcome the control repo is told about.
+    if: `\${{ !cancelled() && (${needs.map((job) => `needs.${job}.result != 'skipped'`).join(" || ")}) }}`,
+    "runs-on": githubRunsOn(input.runner),
+    permissions: { contents: "read", ...(marks ? { statuses: "write" } : {}) },
+    container: image,
+    steps: [
+      checkoutStep(true),
+      // Every artifact of the run, which names none, so a promote that stopped before its waves fails nothing here. The next step says so.
+      { name: "Download the waves' outcomes", uses: DOWNLOAD_ARTIFACT, with: { path: dirname(control.specFile), "merge-multiple": true } },
+      ...runSteps(input.beforeScript ?? []),
+      {
+        id: PROMOTE_OUTCOMES_STEP_ID,
+        name: "Add up the waves' outcomes",
+        run: [
+          `if [ ! -f ${commitFile} ]; then echo "the promote ran no wave, so the control repo is told nothing"; exit 0; fi`,
+          `outcome="$(${opWavesOutcomeCommand(control.specFile, input.bin).join(" ")})" || exit 1`,
+          `echo "${CONTROL_OUTCOME_VAR}=$outcome" >> "$GITHUB_ENV"`,
+          `echo "commit=$(cat ${commitFile})" >> "$GITHUB_OUTPUT"`,
+        ].join("\n"),
+      },
+      {
+        name: `Tell the control repo ${settings.repo} how ${settings.member}'s waves ended`,
+        if: `steps.${PROMOTE_OUTCOMES_STEP_ID}.outputs.commit != ''`,
+        env: { ...dispatch.env, ...(marks ? jobTokenEnv() : {}) },
+        run: dispatch.script,
+      },
+    ],
   };
 }
 
