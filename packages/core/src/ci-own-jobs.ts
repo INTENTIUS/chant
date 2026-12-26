@@ -12,7 +12,8 @@
  * - the jobs of the old file that the new one lacks, put back as they were
  *   written, comments and all ({@link keepOwnJobs}, `chant build
  *   --keep-own-jobs`). A job that runs `chant` or the product's bin counts as
- *   generated and is not kept. plywood's `init` and `ci` work this way.
+ *   generated and is not kept. plywood's `init` and `ci` work this way. On
+ *   GitLab the old file's `include:` is kept with them, and its stages.
  *
  * Either way the jobs go after chant's, under one comment line: inside
  * `jobs:` at two spaces on GitHub and Forgejo, and at the top level on
@@ -242,11 +243,82 @@ export function ownJobsOf(previous: string, generated: string, forge: OwnJobsFor
 }
 
 /**
- * The old file's own jobs carried into the new one (plywood's model):
- * `previous` undefined means there was no file. `kept` names them.
+ * `stages` with each of `more` it lacks, in `more`'s order: one that comes
+ * before a stage both have goes right before it, and the rest go last. A
+ * root GitLab file's `stages:` replaces the list of every file it includes,
+ * so the root has to name the stages of them all.
  */
-export function keepOwnJobs(previous: string | undefined, generated: string, forge: OwnJobsForge, options: KeepOwnJobsOptions = {}): { text: string; kept: string[] } {
-  if (previous === undefined) return { text: generated, kept: [] };
+export function mergeGitlabStages(stages: readonly string[], more: readonly string[]): string[] {
+  const out = [...stages];
+  let waiting: string[] = [];
+  for (const s of more) {
+    if (s === ".pre" || s === ".post" || waiting.includes(s)) continue;
+    const at = out.indexOf(s);
+    if (at < 0) waiting.push(s);
+    else {
+      out.splice(at, 0, ...waiting);
+      waiting = [];
+    }
+  }
+  return [...out, ...waiting];
+}
+
+/** The lines of a top-level key of a GitLab file, `[from, to)`, its list items at column 0 among them. */
+function topKeyLines(lines: readonly string[], key: string): [number, number] | undefined {
+  const from = lines.findIndex((l) => l.startsWith(`${key}:`));
+  if (from < 0) return undefined;
+  let to = from + 1;
+  while (to < lines.length && (lines[to]!.trim() === "" || indentOf(lines[to]!) > 0 || /^-(\s|$)/.test(lines[to]!))) to++;
+  while (lines[to - 1]!.trim() === "") to--;
+  return [from, to];
+}
+
+const stageOf = (block: string): string => /^\s+stage:\s*["']?([^"'#\n]+?)["']?\s*(?:#.*)?$/m.exec(block)?.[1] ?? "test";
+const stageList = (doc: Record<string, unknown>): string[] => (Array.isArray(doc.stages) ? doc.stages.filter((s): s is string => typeof s === "string") : []);
+
+/**
+ * A person's `include:` in the old root file, and the stages the new one
+ * lacks, put into the new file. chant's generators write no `include:`, so
+ * the old one is the person's: it names chant's other files and their own.
+ * The stages of the old file stay too, since the included files' jobs may
+ * be in them, and so do the stages of the own jobs.
+ */
+function keepGitlabTop(previous: string, generated: string, own: ReadonlyMap<string, string>): { text: string; keys: string[] } {
+  const keys: string[] = [];
+  let lines = generated.split("\n");
+  const old = previous.split("\n");
+  const include = topKeyLines(old, "include");
+  if (include && !topKeyLines(lines, "include")) {
+    const first = lines.findIndex((l) => isContent(l) && l.trim() !== "---");
+    const at = first < 0 ? lines.length : first;
+    lines = [...lines.slice(0, at), ...old.slice(...include), "", ...lines.slice(at)];
+    keys.push("include");
+  }
+  const place = topKeyLines(lines, "stages");
+  if (place && (include || own.size > 0)) {
+    const oldStages = topKeyLines(old, "stages");
+    const doc = oldStages ? (parseYAMLDocument(`${old.slice(...oldStages).join("\n")}\n`) as Record<string, unknown> | null) : null;
+    const had = stageList(parseYAMLDocument(generated) as Record<string, unknown>);
+    const used = [...own.values()].map(stageOf);
+    const before = stageList(doc ?? {}).filter((s) => include || used.includes(s) || had.includes(s));
+    const all = mergeGitlabStages(mergeGitlabStages(had, before), used);
+    if (all.length > had.length) {
+      lines = [...lines.slice(0, place[0]), ...emitYAMLEntry("stages", all, 0).replace(/\n+$/, "").split("\n"), ...lines.slice(place[1])];
+      keys.push("stages");
+    }
+  }
+  return { text: lines.join("\n"), keys };
+}
+
+/**
+ * The old file's own jobs carried into the new one (plywood's model):
+ * `previous` undefined means there was no file. `kept` names them. On GitLab
+ * the old file's `include:` stays too, with the stages the new file lacks,
+ * and `keys` names which of the two were put in.
+ */
+export function keepOwnJobs(previous: string | undefined, generated: string, forge: OwnJobsForge, options: KeepOwnJobsOptions = {}): { text: string; kept: string[]; keys: string[] } {
+  if (previous === undefined) return { text: generated, kept: [], keys: [] };
   const own = ownJobsOf(previous, generated, forge, options.bins ?? []);
-  return { text: withBlocks(generated, [...own.values()], forge, options.line ?? OWN_JOBS_LINE), kept: [...own.keys()] };
+  const top = forge === "gitlab" ? keepGitlabTop(previous, generated, own) : { text: generated, keys: [] };
+  return { text: withBlocks(top.text, [...own.values()], forge, options.line ?? OWN_JOBS_LINE), kept: [...own.keys()], keys: top.keys };
 }

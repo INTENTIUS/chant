@@ -126,6 +126,16 @@ describe("the root's workflow rules admit each included file's pipeline, with it
     expect(pipeline(all, { CI_PIPELINE_SOURCE: "merge_request_event", CI_COMMIT_BRANCH: "", CHANT_AGENT_PR: "7", CHANT_AGENT_ASK: "x" })).toEqual(["plan", "pulumi-up-record-plans"]);
   });
 
+  test("the root's stages, which replace every included file's, name the stage of each job", () => {
+    const { root } = files();
+    const listed = (parseYAML(root) as { stages: string[] }).stages;
+    for (const text of all) for (const [name, job] of Object.entries(parseYAML(text) as Record<string, { stage?: string; script?: unknown }>)) {
+      if (job !== null && typeof job === "object" && "script" in job) expect(listed, name).toContain(job.stage ?? "test");
+    }
+    expect(listed.slice(0, 2)).toEqual(["plan", "plan-note"]);
+    expect(new Set(listed).size).toBe(listed.length);
+  });
+
   test("includedFiles is what admits a file rendered elsewhere", () => {
     const { all: without } = files({}, []);
     expect(pipeline(without, { CI_PIPELINE_SOURCE: "web", CHANT_PROMOTE_STAGE: "prod" })).toBeUndefined();

@@ -78,6 +78,24 @@ const NOT_JOBS = new Set(["stages", "variables", "default", "include", "workflow
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
+ * The stages the jobs of the file `text` are in: its own `stages:`, then
+ * each job's stage the list lacks (`test` for a job that names none). A root
+ * file's `stages:` replaces an included file's, so a root that lists these
+ * is one GitLab accepts.
+ */
+export function gitlabFileStages(text: string): string[] {
+  const doc: unknown = parseYAMLDocument(text);
+  if (!isObject(doc)) throw new Error("an included GitLab file is a map of jobs");
+  const out = Array.isArray(doc.stages) ? doc.stages.filter((s): s is string => typeof s === "string") : [];
+  for (const [name, job] of Object.entries(doc)) {
+    if (NOT_JOBS.has(name) || name.startsWith(".") || !isObject(job)) continue;
+    const stage = typeof job.stage === "string" ? job.stage : "test";
+    if (!out.includes(stage)) out.push(stage);
+  }
+  return out;
+}
+
+/**
  * Every condition a job of the file `text` runs under, each once, in file
  * order: the `if` of each rule that is not `when: never`. A root file that
  * admits these creates the pipelines the file has a job for, and no other. A

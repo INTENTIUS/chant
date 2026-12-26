@@ -81,8 +81,10 @@ import { opWavesPostsApprovalStatus } from "@intentius/chant/op/op-waves";
 import { opWavesRestWave } from "@intentius/chant/op/op-waves-follow-on";
 import { GITLAB_AGENT_RULE } from "./agent-jobs";
 import { gitlabCommitRule } from "./commit-jobs";
-import { gitlabBeforeMergeRule, gitlabFollowOnRule } from "./generate-op-waves-pipeline";
-import { GITLAB_APPROVAL_STATUS_RULE, gitlabPipelineRules, gitlabPlainScheduleRule } from "./workflow-rules";
+import { mergeGitlabStages } from "@intentius/chant/ci-own-jobs";
+import { generateGitlabOpPipeline } from "./generate-op-pipeline";
+import { generateGitlabOpWavesPipeline, gitlabBeforeMergeRule, gitlabFollowOnRule } from "./generate-op-waves-pipeline";
+import { GITLAB_APPROVAL_STATUS_RULE, gitlabFileStages, gitlabPipelineRules, gitlabPlainScheduleRule } from "./workflow-rules";
 
 /** What {@link generateGitlabProductPlanPipeline} takes: the product pipeline's options with `productPlan`, and how the jobs are set up. */
 export interface GitlabProductPlanPipelineOptions extends ProductPipelineOptions {
@@ -101,7 +103,7 @@ export interface GitlabProductPlanPipelineOptions extends ProductPipelineOptions
    * The text of each file the root includes that this pipeline does not know
    * of: a promotion pipeline's promote and recheck jobs, a scheduled Op's
    * file. The root's `workflow: rules` admit each pipeline a job of theirs
-   * runs in, and no other. The waves, the agent and the commit jobs of this
+   * runs in, and no other, and its `stages:` name theirs. The waves, the agent and the commit jobs of this
    * pipeline's own options need no text here.
    */
   includedFiles?: readonly string[];
@@ -212,6 +214,19 @@ function includedRules(options: GitlabProductPlanPipelineOptions, jobs: ProductP
   return out;
 }
 
+/**
+ * The stages of the files the root includes: the waves, the agent and the
+ * commit jobs, rendered here for their stages alone, then `includedFiles`.
+ * GitLab takes the root's `stages:` over an included file's, and refuses a
+ * job whose stage the root does not name.
+ */
+function includedStages(options: GitlabProductPlanPipelineOptions, jobs: ProductPipelineJobs): string[] {
+  const texts: string[] = [];
+  if (jobs.waves) texts.push(...generateGitlabOpWavesPipeline(jobs.waves.spec, { specFile: jobs.waves.specFile, ...jobs.waves.pipeline }).files.map((f) => f.yaml));
+  for (const { spec } of [...(jobs.agent ? [jobs.agent] : []), ...(jobs.commits ?? [])]) texts.push(...generateGitlabOpPipeline([spec]).files.map((f) => f.yaml));
+  return [...texts, ...(options.includedFiles ?? [])].map(gitlabFileStages).reduce<string[]>((all, stages) => mergeGitlabStages(all, stages), []);
+}
+
 /** The product plan pipeline on GitLab CI (#4799): a plan job and a plan-note job per target. */
 export function generateGitlabProductPlanPipeline(env: string, options: GitlabProductPlanPipelineOptions): GitlabProductPlanPipeline {
   const { image: given, beforeScript = [], extraScript = [], header = [], cache, includedFiles: _included, ...pipeline } = options;
@@ -302,7 +317,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
   const entries: Array<[string, unknown]> = [
     ["workflow", { name: plan.workflow ?? productPlanWorkflowName(env, options.member), rules: admitted.map((rule) => ({ if: rule })) }],
     // #4870: the evidence jobs sign each plan job's checks, in a stage of their own after the plans.
-    ["stages", withCheckStages(stagesBefore, checkEntries, PR_PLAN_NOTE_JOB)],
+    ["stages", mergeGitlabStages(withCheckStages(stagesBefore, checkEntries, PR_PLAN_NOTE_JOB), includedStages(options, jobs))],
     ["variables", { CHANT_ENV: env, ...GITLAB_FULL_HISTORY }],
   ];
   for (const p of plans) {
