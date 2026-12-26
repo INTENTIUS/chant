@@ -28,6 +28,13 @@ describe("Fly lint rules", () => {
       expect(diags[0].message).toMatch(/"ams" is deprecated.*fra/);
     });
 
+    test.each(["arn", "cdg", "dfw", "ewr", "gru", "jnb", "lax", "ord", "syd", "yyz"])("warns about the deprecated region %s", (region) => {
+      const diags = validRegionRule.check(createContext(`new Machine({ name: "x", region: "${region}" });`));
+      expect(diags).toHaveLength(1);
+      expect(diags[0].severity).toBe("warning");
+      expect(diags[0].message).toMatch(/is deprecated/);
+    });
+
     test("passes a known region", () => {
       const ctx = createContext(`new Machine({ region: "iad", config: new MachineConfig({ image: "nginx" }) });`);
       expect(validRegionRule.check(ctx)).toHaveLength(0);

@@ -2,27 +2,27 @@ import type { LintRule, LintDiagnostic, LintContext } from "@intentius/chant/lin
 import { ts } from "@intentius/chant/lint/typescript";
 
 /**
- * Known Fly.io region codes.
+ * Fly.io region codes that take new machines and volumes.
  *
- * Sourced from the representative region list mudflaps serves at
- * `GET /v1/platform/regions` (mudflaps `internal/server/regions.go`), which
- * mirrors fly-go's `GetRegions` wire shape. The generated Fly types (#737)
- * type `region` as a plain `string`, so there is no generated enum to import;
- * this static set is the closest stable list a unit test can check without a
- * live platform. It is representative, not exhaustive — add codes as Fly adds
- * regions.
+ * Read from Fly's `GET /v1/platform/regions` on 2026-12-25: the codes it
+ * serves without `deprecated`. The generated Fly types (#737) type `region`
+ * as a plain `string`, so there is no generated enum to import; this static
+ * set is the closest stable list a unit test can check without a live
+ * platform. Add codes as Fly adds regions.
  */
-const KNOWN_REGIONS = new Set<string>([
-  "atl", "bog", "bos", "cdg", "den", "dfw", "ewr", "fra", "gru",
-  "hkg", "iad", "jnb", "lax", "lhr", "mad", "mia", "nrt", "ord", "scl",
-  "sea", "sin", "sjc", "syd", "yyz",
-]);
+const KNOWN_REGIONS = new Set<string>(["fra", "iad", "lhr", "nrt", "sin", "sjc"]);
 
 /**
  * Regions where Fly refuses new machines and volumes, each with the region it
  * suggests instead. A machine or volume already there can still be updated.
+ * The codes are the ones `GET /v1/platform/regions` marks `deprecated`, read
+ * from Fly on 2026-12-25.
  */
-const DEPRECATED_REGIONS = new Map<string, string>([["ams", "fra"]]);
+const DEPRECATED_REGIONS = new Map<string, string>([
+  ["ams", "fra"], ["arn", "fra"], ["cdg", "fra"], ["jnb", "fra"],
+  ["dfw", "iad"], ["ewr", "iad"], ["gru", "iad"], ["ord", "iad"], ["yyz", "iad"],
+  ["lax", "sjc"], ["syd", "sin"],
+]);
 
 /**
  * FLY001: Valid Fly region
@@ -56,7 +56,7 @@ export const validRegionRule: LintRule = {
             severity: alternative ? "warning" : "error",
             message: alternative
               ? `Fly region "${init.text}" is deprecated and takes no new machines or volumes. Use another region, such as ${alternative}.`
-              : `Unknown Fly region "${init.text}". Use a known region code, e.g. iad, lhr, sjc, fra, syd.`,
+              : `Unknown Fly region "${init.text}". Use a known region code, e.g. iad, lhr, sjc, fra, sin.`,
           });
         }
       }

@@ -24,6 +24,27 @@ export interface FakeMachine {
   config: Record<string, unknown> & { metadata?: Record<string, string> };
   /** When the machine was last created or updated (RFC 3339), as flaps reports it. */
   updated_at?: string;
+  created_at?: string;
+  region?: string;
+  /** `unreachable` while Fly cannot reach the machine's host (#5717). */
+  host_status?: string;
+}
+
+/** One entry of a machine's events (#5717), as the Machines API reports it. */
+export interface FakeMachineEvent {
+  id: string;
+  type: string;
+  status: string;
+  source: "user" | "flyd";
+  request?: { exit_event: FakeExitEvent; restart_count: number };
+}
+
+/** The detail of an `exit` event. */
+export interface FakeExitEvent {
+  exit_code: number;
+  oom_killed: boolean;
+  requested_stop: boolean;
+  restarting: boolean;
 }
 
 /** One volume the fake holds, as flaps lists it. */
@@ -58,6 +79,8 @@ export interface MachinesFake {
   calls: string[];
   /** The live machine named `name` in `app`, if any. */
   machine(app: string, name: string): FakeMachine | undefined;
+  /** End a machine's process: an `exit` event, and the state `stopped`, or `failed` after a non-zero code or an OOM kill (#5717). */
+  exit(app: string, id: string, exit?: Partial<FakeExitEvent>): void;
 }
 
 export interface MachinesFakeOptions {
@@ -73,6 +96,10 @@ export interface MachinesFakeOptions {
    * Default: none.
    */
   checks?: (app: string, machine: FakeMachine) => FakeCheck[] | undefined;
+  /** Refuse a machine whose name another has. Fly does so on a best-effort basis. Default false. */
+  uniqueNames?: boolean;
+  /** Called once a created machine has started, to play its process (#5717). */
+  onStart?: (app: string, machine: FakeMachine) => void;
 }
 
 /** One Fly check's status on a machine, as the Machines API reports it. */
@@ -123,9 +150,20 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
   const stamp = () => (options.now?.() ?? new Date()).toISOString();
   const list = (app: string) => machines.get(app) ?? [];
   const find = (app: string, id: string) => list(app).find((m) => m.id === id);
+  // Kept apart from the machine, whose stored shape the apply tests compare.
+  const events = new Map<string, FakeMachineEvent[]>();
+  const record = (m: FakeMachine, type: string, status: string, source: FakeMachineEvent["source"], request?: FakeMachineEvent["request"]) => {
+    events.set(m.id, [{ id: nextId("E"), type, status, source, ...(request ? { request } : {}) }, ...(events.get(m.id) ?? [])]);
+  };
+  const exitMachine = (m: FakeMachine, exit: Partial<FakeExitEvent> = {}) => {
+    const exit_event: FakeExitEvent = { exit_code: 0, oom_killed: false, requested_stop: false, restarting: false, ...exit };
+    m.state = !exit_event.requested_stop && (exit_event.exit_code !== 0 || exit_event.oom_killed) ? "failed" : "stopped";
+    record(m, "exit", m.state, "flyd", { exit_event, restart_count: 0 });
+  };
+  /** A machine as it is read: with its checks and its five newest events. */
   const withChecks = (app: string, m: FakeMachine) => {
     const checks = options.checks?.(app, m);
-    return checks ? { ...m, checks } : m;
+    return { ...m, events: (events.get(m.id) ?? []).slice(0, 5), ...(checks ? { checks } : {}) };
   };
   const vols = (app: string) => volumes.get(app) ?? [];
   // A volume is attached to the Machine whose config mounts its id, as Fly
@@ -179,6 +217,8 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
         if (method === "POST") {
           const refused = deprecatedRegion(b.region);
           if (refused) return refused;
+          const taken = options.uniqueNames && b.name ? list(app).find((x) => x.name === b.name) : undefined;
+          if (taken) return json(409, { error: `already_exists: unique machine name violation, machine ID ${taken.id} already exists with name "${taken.name}"` });
           const m: FakeMachine = {
             id: nextId("m"),
             name: String(b.name ?? ""),
@@ -186,11 +226,18 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
             instance_id: nextId("I"),
             config: structuredClone(asReadBack((b.config ?? {}) as FakeMachine["config"])),
             updated_at: stamp(),
+            created_at: stamp(),
+            ...(typeof b.region === "string" ? { region: b.region } : {}),
           };
           // skip_launch: the Machine is created and not booted (#4696).
           m.state = b.skip_launch === true ? "created" : settle(m);
           machines.set(app, [...list(app), m]);
           attach(app, m, m.id);
+          record(m, "launch", m.state === "failed" ? "failed" : "created", "user");
+          if (m.state === "started") {
+            record(m, "start", "started", "flyd");
+            options.onStart?.(app, m);
+          }
           return json(200, m);
         }
       }
@@ -230,18 +277,21 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
         return json(200, { ok: true });
       }
       if (action === "wait") {
-        const want = searchParams.get("state") ?? "started";
-        return json(200, { ok: m.state === want });
+        const wanted = searchParams.getAll("state").flatMap((s) => s.split(","));
+        return json(200, { ok: (wanted.length > 0 ? wanted : ["started"]).includes(m.state) });
       }
       if (action === "restart" || action === "start") {
         m.state = "started";
         return json(200, { ok: true });
       }
       if (action === "stop") {
-        m.state = "stopped";
+        if (m.state === "started") exitMachine(m, { requested_stop: true });
+        else m.state = "stopped";
         return json(200, { ok: true });
       }
+      if (action === "events" && method === "GET") return json(200, (events.get(m.id) ?? []).slice(0, Number(searchParams.get("limit")) || 20));
       if (action === "exec" && method === "POST") {
+        if (m.state !== "started") return json(412, { error: "failed_precondition: machine not running" });
         const command = (b.command as string[] | undefined) ?? String(b.cmd ?? "").split(" ");
         execs.push({ app, id: m.id, command });
         return json(200, (await options.exec?.(app, m, command)) ?? { exit_code: 0, stdout: "", stderr: "" });
@@ -279,6 +329,7 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
     if (!v) return json(404, { error: "volume not found" });
     if (method === "GET") return json(200, v);
     if (method === "DELETE") {
+      if (v.attached_machine_id) return json(412, { error: `failed_precondition: volume ${v.id} is attached to machine ${v.attached_machine_id}` });
       volumes.set(app, vols(app).filter((x) => x !== v));
       return json(200, { ...v, state: "destroyed" });
     }
@@ -335,6 +386,10 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
     certs,
     execs,
     calls,
+    exit: (app, id, exit) => {
+      const m = find(app, id);
+      if (m) exitMachine(m, exit);
+    },
     machine: (app, name) => list(app).find((m) => m.name === name && !["destroyed", "destroying"].includes(m.state)),
   };
 }
