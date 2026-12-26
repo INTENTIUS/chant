@@ -277,6 +277,20 @@ export const CI_TOOL_SHA256: Readonly<Record<string, string>> = {
   "just-1.36.0-linux-arm64": "bb3886b15e2cbcb9c0eb19956297d36de4eaef45b89d3f5fa5d1fc4ed3b5b51d",
   "act-0.2.89-linux-amd64": "0191d6f1f3b716b5c55820032605d05fc3c1cdbf581ebeff655019e5dd1524c0",
   "act-0.2.89-linux-arm64": "daa8679ba9615a74d2d0cec321dc593f21948a2a11bb65862b063d8b930f4bcb",
+  // #5710: the releases the products' images carry, as each product recorded them from the release's own checksums, so one
+  // table holds them all.
+  "tofu-1.13.9-linux-amd64": "b34b327cc1ef07178207b6f2cd1f5276537d3e5b7be316500f6dac50d4c0a857",
+  "tofu-1.13.9-linux-arm64": "5dc196dde75b667e4806d358310ec96742774cd0993c54c1237efee5644b69b8",
+  "terraform-1.17.2-linux-amd64": "e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b",
+  "terraform-1.17.2-linux-arm64": "858e08c181a76b6b223e8c767a8e983922eebe2d062db949a2de66ce040c368c",
+  "choudoufu-0.35.0-linux-amd64": "548b707444db2620f889f9b11ab6cecd090807d45f6c08fe131674b2d8480cd5",
+  "choudoufu-0.35.0-linux-arm64": "297401beb7bfc5d54db90aba1b7c5060a34744f86e782a0780ed1fc59b94c063",
+  "pulumi-3.277.0-linux-amd64": "1e38f0fb69a14a326cf3acfaf975770e8de5d0771042f26292f0013d237b8393",
+  "pulumi-3.277.0-linux-arm64": "b9c2708bd13ffdcba79f555a0532893a9b5a44efca8e225d171b8f7b605b16ce",
+  "plunge-0.2.2-linux-amd64": "8e43586f39446c37f95c0c90c2d53ecd1f3249e994ab35b9275e2f998dc9ef21",
+  "plunge-0.2.2-linux-arm64": "36348959f4f5bbfef16aa49ce98b96446fda155a91299edae3df9f587a599ea9",
+  "aws-cli-2.42.1-linux-amd64": "ff2631c32c5db291b099600f404bc493454ec66c125ff4604625da90480c1f47",
+  "aws-cli-2.42.1-linux-arm64": "98f5f03bb6508a06ce9d9d6d2db97932dce735f3b7ad85616324a95edf4b815f",
 };
 
 /** One release file of one tool for one architecture. */
