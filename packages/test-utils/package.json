@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./example-harness": "./src/example-harness.ts",
-    "./pr-loop-harness": "./src/pr-loop-harness.ts"
+    "./pr-loop-harness": "./src/pr-loop-harness.ts",
+    "./release-mode-harness": "./src/release-mode-harness.ts"
   }
 }
