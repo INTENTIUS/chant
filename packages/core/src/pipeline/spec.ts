@@ -253,10 +253,10 @@ export type PromoteApproval = (typeof PROMOTE_APPROVALS)[number];
 
 /**
  * The binding of a promote by a stage's waves whose pipeline sets no
- * `promote.approval`. Undefined: each wave's own gate decides its plan, and
- * a wave whose plan has another digest than the approved one waits (exit 3).
+ * `promote.approval`, or no `promote`: each wave's gate is approved for that
+ * wave's plan, and a wave whose plan moved since its approval stops (exit 4).
  */
-export const PROMOTE_APPROVAL_DEFAULT: PromoteApproval | undefined = undefined;
+export const PROMOTE_APPROVAL_DEFAULT: PromoteApproval = "per-wave";
 
 /** How a promote takes a release into a stage (#5677). Read at the default branch's tip. */
 export interface PipelinePromote {
@@ -274,8 +274,8 @@ export interface PipelinePromote {
   approval?: PromoteApproval;
 }
 
-/** The approval binding a promote by the pipeline's waves runs under, or undefined for each wave's own gate. */
-export function promoteApprovalOf(spec: Pick<PipelineDeclaration, "promote">): PromoteApproval | undefined {
+/** The approval binding a promote by the pipeline's waves runs under. */
+export function promoteApprovalOf(spec: Pick<PipelineDeclaration, "promote">): PromoteApproval {
   return spec.promote?.approval ?? PROMOTE_APPROVAL_DEFAULT;
 }
 
@@ -637,8 +637,10 @@ export function pipelineSpecProblems(value: unknown): string[] {
       const step = isMap(value.defaults) && value.defaults.step !== undefined;
       if (!step && (through !== undefined || first === true || approval !== undefined)) out.push("promote runs the stages' op waves, so the pipeline needs defaults.step, the step each wave plans and applies through");
       const pullRequest = isMap(value.defaults) && isMap(value.defaults.approvals) ? value.defaults.approvals.pullRequest : undefined;
-      if (approval === "pull-request" && pullRequest === undefined) out.push("promote.approval pull-request reads the pull request's approval, so the pipeline needs defaults.approvals.pullRequest: { \"gate\" }");
-      if (approval === "promotion") out.push(...promotionApprovalProblems(value));
+      // The default binding is held to the same rules as one the pipeline names.
+      const binding = approval ?? PROMOTE_APPROVAL_DEFAULT;
+      if (binding === "pull-request" && pullRequest === undefined) out.push("promote.approval pull-request reads the pull request's approval, so the pipeline needs defaults.approvals.pullRequest: { \"gate\" }");
+      if (binding === "promotion") out.push(...promotionApprovalProblems(value));
     }
   }
   if (value.control !== undefined) out.push(...opWavesControlProblems(value.control).map((p) => `the pipeline's ${p}`));

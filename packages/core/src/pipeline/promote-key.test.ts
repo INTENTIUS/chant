@@ -50,11 +50,12 @@ describe("the promote key", () => {
     expect(pipelineSpecProblems(rest).join()).toContain("rest");
   });
 
-  test("no binding is chosen while none is set, and the contract lists the ones there are", () => {
-    expect(PROMOTE_APPROVAL_DEFAULT).toBeUndefined();
-    expect(promoteApprovalOf(declaration())).toBeUndefined();
-    const row = PRODUCT_CONTRACT.find((c) => c.id === "stage.approval coverage")!;
-    expect(row.default).toMatchObject({ waiting: "1a", allowed: [...PROMOTE_APPROVALS] });
+  test("an approval covers one wave's plan while the pipeline names no binding, as the contract says", () => {
+    expect(PROMOTE_APPROVAL_DEFAULT).toBe("per-wave");
+    expect(promoteApprovalOf(declaration())).toBe("per-wave");
+    expect(promoteApprovalOf(declaration({ promote: { through: "waves" } }))).toBe("per-wave");
+    for (const approval of PROMOTE_APPROVALS) expect(promoteApprovalOf(declaration({ promote: { approval } }))).toBe(approval);
+    expect(PRODUCT_CONTRACT.find((c) => c.id === "stage.approval coverage")!.default).toEqual({ value: "per-wave" });
   });
 
   test("a product's config carries it into the declaration", () => {

@@ -29,7 +29,7 @@ import { commandWord, PRODUCT_CONFIG_WORDS, productStatusContext, productWordsPr
 import { CHANT_EXIT, chantExitName } from "../../exit-codes";
 import type { ForgeKind } from "../../pr-forge";
 import { foldPipelineSource } from "../../pipeline/fold";
-import type { PipelineSpec } from "../../pipeline/spec";
+import { PROMOTE_APPROVALS, promoteApprovalOf, type PipelineSpec } from "../../pipeline/spec";
 import {
   fillProductName,
   heldValue,
@@ -336,10 +336,12 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     const bindings = d.choices?.[COVERAGE] ?? (held === undefined ? [] : [held]);
     const out: string[] = [];
     for (const binding of bindings) {
+      // A binding no pipeline takes is the `support` check's problem.
+      if (!PROMOTE_APPROVALS.some((a) => a === binding)) continue;
       const r = await render(forge, c.scenario, `${c.id}=${show(binding)}`, { [COVERAGE]: binding });
       const spec = stageGraph(r);
       if (spec.promote?.through !== "waves") out.push(`${at}: ${STAGE_GRAPH} does not set promote.through to waves, so a promotion runs the components in place of the stage's waves`);
-      if (spec.promote?.approval !== binding) out.push(`${at}: ${STAGE_GRAPH} has promote.approval ${show(spec.promote?.approval)} with ${show(binding)} chosen, so a moved plan does not stop the promotion`);
+      if (promoteApprovalOf(spec) !== binding) out.push(`${at}: ${STAGE_GRAPH} has promote.approval ${show(promoteApprovalOf(spec))} with ${show(binding)} chosen, so a moved plan does not stop the promotion`);
       for (const stage of spec.stages.slice(1)) if (!r.jobs.some((j) => j.includes(`promote-${stage.name}`))) out.push(`${at}: no job is named promote-${stage.name}; the jobs are ${r.jobs.join(", ") || "none"}`);
     }
     return out;
@@ -460,7 +462,8 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
         }
       }
     }
-    for (const id of Object.keys(d.choices ?? {})) if (!open.has(id)) checks.support.push(`choices names ${id}, which waits on no ruling`);
+    for (const choice of d.choices?.[COVERAGE] ?? []) if (!PROMOTE_APPROVALS.some((a) => a === choice)) checks.support.push(`choices names ${show(choice)} for ${COVERAGE}; promote.approval is ${PROMOTE_APPROVALS.join(", ")}`);
+    for (const id of Object.keys(d.choices ?? {})) if (id !== COVERAGE && !open.has(id)) checks.support.push(`choices names ${id}, which waits on no ruling`);
 
     checks.imports.push(...importProblems(d.sourceDir, options.supportedSubpaths ?? SUPPORTED_PRODUCT_SUBPATHS));
     checks.pins.push(...pinProblems(d.manifests, options.peerManifests));

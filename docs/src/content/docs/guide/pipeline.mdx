@@ -138,7 +138,7 @@ On GitLab the file is `shop-release.gitlab-ci.yml`, and the job is in the `.post
 
 ### Approvals and moved plans
 
-A promotion plans the stage again, against the state the stage has now. `approval` sets which approval those plans are held to:
+A promotion plans the stage again, against the state the stage has now. `approval` sets which approval those plans are held to, `per-wave` by default:
 
 | `approval` | The approval covers | The gate |
 |---|---|---|
@@ -146,7 +146,7 @@ A promotion plans the stage again, against the state the stage has now. `approva
 | `pull-request` | the plans the pull request showed | the pull request's; needs `defaults.approvals.pullRequest` |
 | `promotion` | the release, the environment and the plans of all the stage's waves | the stage's, once, before the first wave |
 
-When a plan differs from the one approved, the promote exits 4, applies nothing more, and names both digests. Read the new plans, approve them with the `chant approve` line it prints, and run the same promote again. With no `approval` key, a wave whose plan moved waits at its gate with exit 3.
+When a plan differs from the one approved, the promote exits 4, applies nothing more, and names both digests. Read the new plans, approve them with the `chant approve` line it prints, and run the same promote again. A wave with no approval yet waits at its gate with exit 3.
 
 Each plan goes on `_gates/shop/promotions.jsonl` on `chant/lifecycle`, with the release and the stage it was made for.
 

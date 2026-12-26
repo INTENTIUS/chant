@@ -326,7 +326,7 @@ export async function runStageWaves(input: {
       ...(binding === "pull-request" ? { pullRequestOps: [input.spec.name, spec.op] } : {}),
     });
     const digest = result.decision?.digest;
-    if (promotions && binding && digest) {
+    if (promotions && digest) {
       const at = { stage: input.stage, releaseDigest: input.release.releaseDigest, digest };
       const lines = await promotions.read(input.spec.name);
       const why = await waveMoved(binding, earlierPlans(lines, { ...at, wave: i + 1 }), result, own.gates ?? gitGateLedgerPort({ cwd: input.cwd }));

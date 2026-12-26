@@ -64,7 +64,7 @@ The declaration is a `ProductDeclaration`:
 | `configSchema`, `defaults(config)` | the JSON Schema of the config file, and the value of each setting `config` leaves out |
 | `cli(argv, { cwd })` | runs one command line and returns `{ code, stdout, stderr }` |
 | `render(forge, scenario)` | renders the pipeline for a scenario and returns its jobs, statuses, files and each job's identity |
-| `choices` | the other values the product can run, for a setting where the products differ |
+| `choices` | the other values the product can run, for a setting where the products differ and for `promote.approval` |
 | `manifests`, `sourceDir` | the `package.json` files that pin chant, and the product's source |
 
 The suite runs four command lines in an empty directory: `--help`, no arguments, an unknown command, and `config check --json`. It then renders the pipeline on each forge the product supports. The checks cover:
@@ -101,7 +101,7 @@ A product passes chant one object of words from `@intentius/chant/ci-product` an
 | `op` | the spec's | `tf-apply` | `pulumi-up` | `yodel-apply` |
 | `gateName` | `{gate}-wave-{k}` | `wave-{k}` | `wave-{k}` | `yodel-apply-wave-{k}` |
 | `prGate` | `pr-apply` | unused | `up` | unused |
-| `approval` | `pull-request` | `per-wave` | `pull-request` | `per-wave` |
+| `approval` | `pull-request` | `per-wave` | `per-wave` | `per-wave` |
 | `applyMode` | `release` | `on-merge` | `on-merge` | `on-merge` |
 | `notify.source` | `chant` | `terragucci` | `plywood` | `yodel` |
 

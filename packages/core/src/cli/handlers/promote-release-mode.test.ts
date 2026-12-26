@@ -188,14 +188,15 @@ describe("release mode through a stage's waves", { timeout: 60_000 }, () => {
     expect(applied).toEqual([]);
   });
 
-  test("with no binding, a wave whose plan moved since its approval waits for a new one", async () => {
+  test("with no approval key, a wave whose plan moved since its approval stops with exit 4, as per-wave does", async () => {
     declare({ through: "waves", first: true }, [stage("dev", "never", "always"), stage("prod", "never")]);
     expect(await promote("dev", "through")).toBe(3);
     await approve("estate-dev", "estate-dev-wave-1");
     setState("dev/net", "drifted");
-    expect(await promote("dev", "through")).toBe(3);
+    expect(await promote("dev", "through")).toBe(4);
     expect(applied).toEqual([]);
-    expect(await gitPromotionLogPort({ cwd: dir }).read("estate")).toEqual([]);
+    const planned = (await gitPromotionLogPort({ cwd: dir }).read("estate")).filter((l) => l.releaseDigest === releaseOf("through") && l.wave === 1);
+    expect(new Set(planned.map((l) => l.digest)).size).toBeGreaterThan(1);
   });
 
   test("per-wave: a wave stops with exit 4 on a moved plan and applies on the plan approved", async () => {

@@ -1052,7 +1052,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     chant: "`release.first` in `.chant/pipeline.ts`, `chant release cut auto --first <version>`",
     products: ["terragucci", "plywood"],
   },
-  // #5677: the approval of a promotion that runs the stage's waves. No default until its ruling.
+  // #5677: the approval of a promotion that runs the stage's waves. Default per-wave.
   {
     key: "promote.approval",
     concept: "the plans one approval of a promotion covers: each wave's, the merged pull request's, or every wave's at once",
