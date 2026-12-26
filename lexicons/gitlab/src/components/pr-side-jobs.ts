@@ -60,13 +60,13 @@ export function gitlabActionRule(branch: string): string {
 }
 
 /** The action job (#4654, #5709), at the target branch's commit under the action's gated request. One action of a pipeline at a time. */
-export function gitlabActionJob(action: PrActionJob, o: { env: string; image: string; beforeScript: string[]; loop: PrLoop; rule: string }): Record<string, unknown> {
+export function gitlabActionJob(action: PrActionJob, o: { env: string; image: string; beforeScript: string[]; loop: PrLoop; member?: GenerateGitlabOptions["member"]; rule: string }): Record<string, unknown> {
   const { loop } = o;
   const spec = loop.identity?.apply;
   return {
     stage: action.jobName,
     image: o.image,
-    resource_group: `chant-action-${o.env}`,
+    resource_group: `chant-action-${o.env}${o.member ? `-${o.member.name}` : ""}`,
     rules: [{ if: o.rule }],
     ...idTokens(spec),
     variables: { ...prLoopPassedEnv("gitlab", loop), ...action.env, ...tradeVars(spec) },

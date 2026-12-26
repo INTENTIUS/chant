@@ -600,7 +600,7 @@ function prLoopGitlabPipeline(
           },
         }
       : {}),
-    ...(action && actionRule ? { [action.jobName]: gitlabActionJob(action, { env, image, beforeScript, loop, rule: actionRule }) } : {}),
+    ...(action && actionRule ? { [action.jobName]: gitlabActionJob(action, { env, image, beforeScript, loop, ...(member ? { member } : {}), rule: actionRule }) } : {}),
   ...(prEnv ? prEnv.jobs : {}),
   };
   const jobs: GeneratedJob[] = [

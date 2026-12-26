@@ -45,7 +45,7 @@ import { resolveCommitSpec, type OpCommitSpec } from "../ci-commit";
 import type { CiResponses } from "../ci-respond";
 import { planEvidenceOf, productPlanContext, productPlanJobs, productPlanReachLock, type ProductPlanJob, type ProductPlanOptions, type ProductPlanReachLock } from "./product-plan";
 import { gitlabOpenEvidenceDir, type PipelineEvidence } from "../ci-evidence-jobs";
-import { prCheckJob, prRefGateJob, type PrCheckJob, type PrRefGateJob } from "./pr-checks";
+import { PR_CHECK_REPORT_DIR, prCheckJob, prRefGateJob, type PrCheckJob, type PrRefGateJob } from "./pr-checks";
 import { COMMENT_JOBS_ENV, PR_COMMENT_JOB, type CommentJobs } from "../ci-comment-commands";
 import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_TOKEN_ENV, commentAllowCovers, commentAllowList, commentAllowProblems, type CommentAllow } from "../ci-comment-allow";
 import { GITHUB_JOB_TOKEN, githubSecret } from "../ci-jobs";
@@ -77,7 +77,13 @@ export interface ProductPipelineOptions extends Omit<PrLoopPipelineOptions, "wor
    * refused.
    */
   applyMode?: CiProductApplyMode;
-  /** The workspace member the pipeline is for. */
+  /**
+   * The workspace member the pipeline is for. A product plan's is a member
+   * at the repository's root (#5709): its note, status, signed checks,
+   * review stack and the jobs beside the plan are recorded under the
+   * member's name, with the job names and concurrency groups the pull
+   * request loop gives that member.
+   */
   member?: string;
   /**
    * The waves the apply on merge runs, as the product's config maps onto
@@ -601,16 +607,16 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
     comments,
     ...(options.applyBeforeMerge ? { applyBeforeMerge: apply! } : {}),
     // #4799: the product's plan verb, a plan job and a note job per target.
-    ...(productPlan ? { productPlan: productPlanJobs(forge, env, { ...prLoop, plan: withReplanAllow(productPlan, commentAllow) }, words, evidence) } : {}),
+    ...(productPlan ? { productPlan: productPlanJobs(forge, env, { ...prLoop, plan: withReplanAllow(productPlan, commentAllow) }, words, evidence, member) } : {}),
   };
   // #4935: the check job runs the change's code on the plan runner; the signing and the status run on the default one.
   // #4964: with the product's own services, variables, lines and report directory.
   const checkOptions = checkJobOptions(options.checkJob);
   if (checkOptions) {
     const planRunner = prLoopRunner(options, "plan");
-    out.check = { ...prCheckJob(forge, { ...checkOptions, ...(words.bin ? { bin: words.bin } : {}), ...(evidence ? { evidence } : {}), ...(productPlan?.forks === "skip" ? { noForks: true } : {}) }), ...(planRunner !== undefined ? { runner: planRunner } : {}), ...(runnerOfDefault !== undefined ? { evidenceRunner: runnerOfDefault } : {}) };
+    out.check = { ...prCheckJob(forge, { ...checkOptions, ...(words.bin ? { bin: words.bin } : {}), ...(evidence ? { evidence } : {}), ...(productPlan && member ? { member: { name: member, reportPath: checkOptions.dir ?? PR_CHECK_REPORT_DIR } } : {}), ...(productPlan?.forks === "skip" ? { noForks: true } : {}) }), ...(planRunner !== undefined ? { runner: planRunner } : {}), ...(runnerOfDefault !== undefined ? { evidenceRunner: runnerOfDefault } : {}) };
   }
-  if (options.refGateStatus) out.refGate = { ...prRefGateJob(forge, { ...(words.bin ? { bin: words.bin } : {}), ...(options.branch ? { branch: options.branch } : {}) }), ...defaultRunner };
+  if (options.refGateStatus) out.refGate = { ...prRefGateJob(forge, { ...(words.bin ? { bin: words.bin } : {}), ...(productPlan && member ? { member } : {}), ...(options.branch ? { branch: options.branch } : {}) }), ...defaultRunner };
   const locks = prCommentLockJobs(forge, { locks: options.locks, words });
   if (locks.length > 0) out.locks = locks.map((job) => ({ ...job, ...defaultRunner }));
   // #4979: the product plan's reach says what the lock job locks.

@@ -70,6 +70,7 @@ import {
   productPlanContext,
   productPlanReportDir,
   productPlanWorkflowFile,
+  productPlanWorkflowName,
   REPLAN_DECIDE_JS,
   replanDecideJs,
   SAME_REPOSITORY_IF,
@@ -349,7 +350,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   }
   const pushes = side.record !== undefined || side[PR_STALE_JOB] !== undefined;
   const action = jobs.action;
-  const name = plan.workflow ?? `chant-pr-${env}`;
+  const name = plan.workflow ?? productPlanWorkflowName(env, options.member);
   // #4963: a dispatch re-plans the pull request its pr input names, the argument from the input the re-plan names.
   const dispatch = replans.find((p) => p.replan!.dispatch)?.replan!.dispatch;
   // #4946: the comment job and the comment lock jobs start on a comment too.
@@ -396,7 +397,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
     ...(concurrency ? { concurrency } : {}),
     jobsDoc,
   };
-  return { doc, jobs, path: productPlanWorkflowFile(forge, env, plan) };
+  return { doc, jobs, path: productPlanWorkflowFile(forge, env, plan, options.member) };
 }
 
 /**
@@ -410,13 +411,15 @@ function sideJobsDoc(forge: "github" | "forgejo", env: string, options: ProductP
   const out: Record<string, unknown> = {};
   const loop = { ...options, words: jobs.words, forge };
   const early = jobs.applyBeforeMerge;
+  // #5709: the member is at the repository's root, so its name goes in the groups and the commands and no path moves.
+  const member = options.member ? { member: { name: options.member, dir: "." } } : {};
   if ((early || options.productPlan.recordOnMerge) && jobs.record) {
-    const { recordJob, greenJobs } = githubApplySide({ forge, env, image, beforeScript, extraScript: [], loop, apply: early ?? jobs.record, record: jobs.record, waveJobs: [], ...(jobs.action ? { action: jobs.action } : {}) });
+    const { recordJob, greenJobs } = githubApplySide({ forge, env, image, beforeScript, extraScript: [], loop, apply: early ?? jobs.record, record: jobs.record, waveJobs: [], ...member, ...(jobs.action ? { action: jobs.action } : {}) });
     for (const [name, job] of [recordJob, ...greenJobs]) out[name] = job;
   }
   if (jobs.stale) out[PR_STALE_JOB] = githubStaleJob(jobs.stale, { image, beforeScript, rooted: true });
-  if (jobs.action) out[jobs.action.jobName] = githubActionJob(jobs.action, { forge, env, image, beforeScript, loop });
-  if (options.prEnvironment) Object.assign(out, prEnvGithubJobs(forge, image, beforeScript, extraScript, loop, undefined, fork).jobs);
+  if (jobs.action) out[jobs.action.jobName] = githubActionJob(jobs.action, { forge, env, image, beforeScript, loop, ...member });
+  if (options.prEnvironment) Object.assign(out, prEnvGithubJobs(forge, image, beforeScript, extraScript, loop, member.member, fork).jobs);
   for (const [name, job] of Object.entries(out)) out[name] = { ...(job as Record<string, unknown>), "runs-on": githubRunsOn(prLoopRunner(options, prLoopJobStage(name))) };
   return out;
 }

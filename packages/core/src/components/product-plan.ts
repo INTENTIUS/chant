@@ -536,6 +536,8 @@ export const PLAN_RUN_RECORD_ENV = "CHANT_PLAN_RECORD";
 export interface ProductPlanJob {
   /** The target, when the plan has targets. Also the note's and the status's member. */
   target?: string;
+  /** The workspace member the pipeline is for (#5709), when the plan has no targets: the note's, the status's and the evidence's member. */
+  member?: string;
   /** The plan job: `plan` or `plan-<target>` on GitHub and Forgejo, `plan` or `<target>-plan` on GitLab, where `pr-post --open` finds it by that name. */
   jobName: string;
   /** The note job: `plan-note` or `plan-note-<target>`, `<target>-plan-note` on GitLab. */
@@ -616,8 +618,8 @@ export interface ProductPlanJob {
 }
 
 /** The plan status's context of one plan job (#5003): its own, else the words'. */
-export function productPlanContext(p: Pick<ProductPlanJob, "context" | "target">, words: CiProductWords): string {
-  return p.context ?? productStatusContext(words, "plan", p.target);
+export function productPlanContext(p: Pick<ProductPlanJob, "context" | "target" | "member">, words: CiProductWords): string {
+  return p.context ?? productStatusContext(words, "plan", p.target ?? p.member);
 }
 
 /** The directory one plan job hands on (#5003): its own, else {@link PR_LOOP_REPORT_DIR}. */
@@ -625,9 +627,9 @@ export function productPlanReportDir(p: Pick<ProductPlanJob, "reportDir">): stri
   return p.reportDir ?? PR_LOOP_REPORT_DIR;
 }
 
-/** The workflow's default name (#4799): `chant-pr-<env>`. */
-function defaultWorkflowName(env: string): string {
-  return `chant-pr-${env}`;
+/** The workflow's default name (#4799): `chant-pr-<env>`, or a member's `chant-pr.<member>.<env>`, as the pull request loop names it. */
+export function productPlanWorkflowName(env: string, member?: string): string {
+  return member ? `chant-pr.${member}.${env}` : `chant-pr-${env}`;
 }
 
 /**
@@ -636,8 +638,8 @@ function defaultWorkflowName(env: string): string {
  * forge, else the workflow's name in the forge's workflow directory
  * (`.gitlab/<name>.gitlab-ci.yml` on GitLab).
  */
-export function productPlanWorkflowFile(forge: ForgeKind, env: string, plan: Pick<ProductPlanOptions, "workflow" | "workflowFile">): string {
-  const name = plan.workflow ?? defaultWorkflowName(env);
+export function productPlanWorkflowFile(forge: ForgeKind, env: string, plan: Pick<ProductPlanOptions, "workflow" | "workflowFile">, member?: string): string {
+  const name = plan.workflow ?? productPlanWorkflowName(env, member);
   const dir = forge === "github" ? ".github/workflows" : forge === "forgejo" ? ".forgejo/workflows" : ".gitlab";
   const file = plan.workflowFile;
   if (file === undefined) return forge === "gitlab" ? `${dir}/${name}.gitlab-ci.yml` : `${dir}/${name}.yml`;
@@ -668,8 +670,14 @@ const NOT_WITH_PLAN: ReadonlyArray<[keyof PrLoopPipelineOptions, string]> = [
  * already checked. Throws on a target name that is not one, a name given
  * twice, a target variable that is a forge token, and a pull request loop
  * option the product plan does not carry.
+ *
+ * `member` is the workspace member at the repository's root the pipeline is
+ * for (#5709). Without targets the note, the status, the signed checks and
+ * the previous note's marker are that member's, as the pull request loop's
+ * are, and on GitLab the jobs are named after it. A target is a member of
+ * its own, so with targets each keeps the target's name.
  */
-export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipelineOptions & { plan: ProductPlanOptions }, words: CiProductWords, evidence?: PipelineEvidence): ProductPlanJob[] {
+export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipelineOptions & { plan: ProductPlanOptions }, words: CiProductWords, evidence?: PipelineEvidence, member?: string): ProductPlanJob[] {
   const plan = loop.plan;
   for (const [key, why] of NOT_WITH_PLAN) {
     const value = loop[key];
@@ -704,7 +712,7 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     if (!/^[A-Za-z0-9][A-Za-z0-9_.\/:{}-]*$/.test(statusContext) || /[{}]/.test(statusContext.replaceAll("{target}", ""))) throw new Error(`the product plan's statusContext ${JSON.stringify(statusContext)} is not a status context of letters, digits and _./:-${targets ? ", with {target}" : ""}`);
     if (Boolean(targets) !== statusContext.includes("{target}")) throw new Error(targets ? `the product plan's statusContext ${JSON.stringify(statusContext)} is every target's, so it holds {target}` : `the product plan's statusContext ${JSON.stringify(statusContext)} holds {target}, and the plan has no targets`);
   }
-  const namesOf = productPlanJobNames(forge, plan, targets?.map((t) => t.name));
+  const namesOf = productPlanJobNames(forge, plan, targets?.map((t) => t.name), member);
   const shared = prLoopPassedEnv(forge, loop);
   const jobEnv = plan.env ? prLoopPassedEnv(forge, { variables: plan.env }) : {};
   for (const key of Object.keys(jobEnv)) {
@@ -767,12 +775,14 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
   const control = plan.controlRead ? controlNoteCheckout(forge, plan.controlRead, words) : undefined;
   const one = (target?: ProductPlanTarget): ProductPlanJob => {
     const name = target?.name;
+    // #5709: whose note, status and evidence they are: the target's, else the pipeline's member's.
+    const owner = name ?? member;
     const names = namesOf(name);
     const jobName = names.plan;
     const noteJobName = names.note;
     // #5003: the product's status context, and on GitLab its plan job's name for `pr-post --open` to find.
     const context = statusContext?.replaceAll("{target}", name ?? "");
-    const named = [...(plan.unitStatuses ? ["--unit-statuses"] : []), ...(context !== undefined ? ["--context", context] : []), ...(!github && jobName !== gitlabPlanJobName(name) ? ["--plan-job", jobName] : [])];
+    const named = [...(plan.unitStatuses ? ["--unit-statuses"] : []), ...(context !== undefined ? ["--context", context] : []), ...(!github && jobName !== gitlabPlanJobName(owner) ? ["--plan-job", jobName] : [])];
     const withNames = <T extends { command: string }>(p: T): T => (named.length > 0 ? { ...p, command: `${p.command} ${named.join(" ")}` } : p);
     const own = target ? prLoopPassedEnv(forge, { ...(target.variables ? { variables: target.variables } : {}), ...(target.secrets ? { secrets: target.secrets } : {}) }) : {};
     for (const key of Object.keys(own)) {
@@ -780,7 +790,7 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
       if (key in jobEnv) throw new Error(`target ${name}'s ${key} is the product plan's env too; give it once`);
     }
     // #4987: with staleNotes each target's note carries the target branch's commit, so the waves' push can mark it stale.
-    const post0 = withNames(prLoopPostJob(forge, env, name, words, { ...(loop.staleNotes ? { staleNotes: true } : {}), ...(reportDir !== undefined ? { output: reportDir } : {}), ...describes }));
+    const post0 = withNames(prLoopPostJob(forge, env, owner, words, { ...(loop.staleNotes ? { staleNotes: true } : {}), ...(reportDir !== undefined ? { output: reportDir } : {}), ...describes }));
     // #4899: the note job records the plan job's run, named by that job.
     const post1 = plan.record ? { ...post0, command: `${post0.command} --record-run ${jobName}` } : post0;
     // #4914: on GitLab the signing job of the same pipeline keeps each merge request's evidence, which the note's checks line reads.
@@ -822,7 +832,7 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     const replies = github && Boolean(replanOpts.reply) && (targets === undefined || target === targets[0]);
     const replan0 = replanComments
       ? {
-          ...replanJobOf(forge, env, words, name, artifact, noteWords, {
+          ...replanJobOf(forge, env, words, owner, artifact, noteWords, {
             notAffected: replanOpts.notAffected === true,
             ...(loop.staleNotes ? { staleNotes: true } : {}),
             jobName: names.replan,
@@ -844,7 +854,7 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     const noteBefore = plan.noteSteps?.before ?? [];
     const noteAfter = plan.noteSteps?.after ?? [];
     return {
-      ...(name ? { target: name } : {}),
+      ...(name ? { target: name } : member ? { member } : {}),
       jobName,
       noteJobName,
       command: planCommand(name, planFlags),
@@ -855,12 +865,12 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
       ...(planRunner !== undefined ? { runner: planRunner } : {}),
       ...(noteRunner !== undefined ? { noteRunner } : {}),
       // #4978: a target's plan job plans that target alone, so its checks are `plan:<target>` and `policy:<target>`.
-      ...(evidence ? { evidence: planEvidenceOf(forge, evidence, words, jobName, { ...(plan.forks === "skip" ? { noForks: true } : {}), ...(name ? { member: { name, reportPath: outputDir } } : {}), ...(reportDir !== undefined ? { dir: reportDir } : {}) }) } : {}),
+      ...(evidence ? { evidence: planEvidenceOf(forge, evidence, words, jobName, { ...(plan.forks === "skip" ? { noForks: true } : {}), ...(owner ? { member: { name: owner, reportPath: outputDir } } : {}), ...(reportDir !== undefined ? { dir: reportDir } : {}) }) } : {}),
       ...(Object.keys(jobEnv).length > 0 ? { jobEnv } : {}),
       ...(login && login.steps.length > 0 ? { login: login.steps } : {}),
       ...(Object.keys(idTokens).length > 0 ? { idTokens } : {}),
       ...(Object.keys(ownTokens ?? {}).length > 0 ? { ownIdTokens: true as const } : {}),
-      ...(plan.pending && github ? { pending: { context: context ?? productStatusContext(words, "plan", name), description: "planning" } } : {}),
+      ...(plan.pending && github ? { pending: { context: context ?? productStatusContext(words, "plan", owner), description: "planning" } } : {}),
       ...(control ? { control } : {}),
       ...(noteControl ? { noteControl } : {}),
       ...(plan.setup?.length ? { setup: plan.setup } : {}),
@@ -869,7 +879,7 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
       ...(noteBefore.length > 0 || noteAfter.length > 0 ? { noteSteps: { before: noteBefore, after: noteAfter, ...(plan.noteSteps?.pullRequest ? { pullRequest: true as const } : {}) } } : {}),
       ...(record ? { record } : {}),
       ...(tradeSpec ? { trade: tradeSpec } : {}),
-      ...(plan.previousMarker && productMarker ? { previous: { marker: prNoteMarker(env, name), name: productMarker } } : {}),
+      ...(plan.previousMarker && productMarker ? { previous: { marker: prNoteMarker(env, owner), name: productMarker } } : {}),
       ...(context !== undefined ? { context } : {}),
       ...(reportDir !== undefined ? { reportDir } : {}),
       ...(artifacts ? { artifacts } : {}),
@@ -892,7 +902,7 @@ const GITLAB_KEYWORDS = new Set(["default", "include", "stages", "variables", "w
  * is not one, a `{target}` given without targets or left out with them, and
  * two jobs of the plan that share a name.
  */
-function productPlanJobNames(forge: ForgeKind, plan: Pick<ProductPlanOptions, "jobNames" | "replan">, targets: string[] | undefined): (target?: string) => { plan: string; note: string; replan: string; replanNote: string } {
+function productPlanJobNames(forge: ForgeKind, plan: Pick<ProductPlanOptions, "jobNames" | "replan">, targets: string[] | undefined, member?: string): (target?: string) => { plan: string; note: string; replan: string; replanNote: string } {
   const github = forge !== "gitlab";
   const given = plan.jobNames ?? {};
   const chant = PLAN_JOB_NAMES;
@@ -906,8 +916,8 @@ function productPlanJobNames(forge: ForgeKind, plan: Pick<ProductPlanOptions, "j
     const out = {} as Record<(typeof keys)[number], string>;
     for (const key of keys) {
       const t = given[key];
-      // chant's: `plan-<target>` on GitHub and Forgejo, `<target>-plan` on GitLab.
-      out[key] = t !== undefined ? t.replaceAll("{target}", target ?? "") : target ? (github ? `${chant[key]}-${target}` : `${target}-${chant[key]}`) : chant[key];
+      // chant's: `plan-<target>` on GitHub and Forgejo, `<target>-plan` on GitLab, where a member's name goes first too (#5709).
+      out[key] = t !== undefined ? t.replaceAll("{target}", target ?? "") : target ? (github ? `${chant[key]}-${target}` : `${target}-${chant[key]}`) : !github && member ? `${member}-${chant[key]}` : chant[key];
     }
     return out;
   };

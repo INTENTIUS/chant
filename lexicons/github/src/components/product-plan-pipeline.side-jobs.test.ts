@@ -141,3 +141,62 @@ test("recordOnMerge beside waves on merge is refused", () => {
   const waves = { name: "pulumi-up", op: "pulumi-up", planWave: ["a"], applyWave: ["b"], waves: [{ name: "w", runs: [{ target: "shop/dev" }] }] };
   expect(() => productPipelineJobs("github", "default", { words: only("preview", "up"), waves, productPlan: { ...productPlan, recordOnMerge: true } })).toThrow("recordOnMerge records a merge that applies nothing");
 });
+
+describe("a member at the repository's root (#5709)", () => {
+  const member = "shop";
+  const all = { words: only("preview", "up", "action"), applyBeforeMerge: true, actionJob: true, staleNotes: true, prEnvironment: true, evidence: { runnerKeySecret: "KEY" }, checkJob: true, refGateStatus: true, runners: { apply: ["deploy"] } };
+  const rooted = { env: "default", member: { name: member, dir: "." } };
+  const lines = (job: Job): string => (job.script ?? job.steps.map((s) => s.run ?? "")).join("\n");
+  const SIDE = ["record", "apply", "stale-notes", "env-up", "env-post", "env-down", "env-sweep"];
+
+  test("the note, the re-plan's note and the signed checks are the member's", () => {
+    for (const [forge, jobs, prefix] of [["github", github({ ...all, member }).jobs, ""], ["gitlab", gitlab({ ...all, member }), "shop-"]] as const) {
+      expect(lines(jobs[`${prefix}plan-note`]!), forge).toMatch(/pr-post .*--member shop/);
+      expect(lines(jobs[`${prefix}replan-note`]!), forge).toMatch(/pr-post .*--member shop/);
+      expect(lines(jobs[forge === "github" ? "plan-note" : "shop-plan-evidence"]!), forge).toMatch(/ci evidence sign .*--member shop/);
+    }
+    const pending = github({ ...all, member, productPlan: { ...productPlan, pending: true } }).jobs.plan!;
+    expect(pending.steps.find((s) => s.env?.CHANT_PENDING_CONTEXT)!.env!.CHANT_PENDING_CONTEXT).toBe("plywood/plan/shop");
+  });
+
+  test("the jobs beside the plan are the pull request loop's for that member, groups included", () => {
+    const { jobs } = github({ ...all, member });
+    const loop = (parseYAML(generateGithubPipeline([], { ...rooted, prLoop: all } as never).yaml) as { jobs: Record<string, Job> }).jobs;
+    for (const name of [...SIDE, "action"]) {
+      const { "runs-on": _a, ...mine } = jobs[name]!;
+      const { "runs-on": _b, ...theirs } = loop[name]!;
+      // The stale line names each pipeline's own re-plan comment, and a release's loop has no re-plan here.
+      if (name !== "stale-notes") expect(mine, name).toEqual(theirs);
+    }
+    expect(lines(jobs["stale-notes"]!)).toContain("--member shop");
+    expect(JSON.stringify(jobs.apply)).toContain("chant-apply.shop.default");
+  });
+
+  test("on GitLab the jobs take the member's name first, and the note poll and the action job stay the project's", () => {
+    const jobs = gitlab({ ...all, member });
+    const loop = parseYAML(generateGitlabPipeline([], { ...rooted, prLoop: { ...all, noteCommands: true } } as never).yaml) as Record<string, Job & { resource_group?: string }>;
+    for (const name of SIDE.map((n) => `shop-${n}`).concat("action")) {
+      expect(Object.keys(jobs), name).toContain(name);
+      expect((jobs[name] as Job & { resource_group?: string }).resource_group, name).toBe(loop[name]!.resource_group);
+      expect(jobs[name]!.tags, name).toEqual(loop[name]!.tags);
+    }
+    expect(Object.keys(jobs)).toEqual(expect.arrayContaining(["shop-plan", "shop-plan-note", "shop-plan-evidence", "shop-check", "shop-check-evidence", "shop-ref-gate", "note-commands"]));
+    // pr-post finds the plan job by the member's name, so the line names no job.
+    expect(lines(jobs["shop-plan-note"]!)).not.toContain("--plan-job");
+  });
+
+  test("names the workflow and its file after the member, and a product's own names stand", () => {
+    const made = generateProductPlanPipeline("default", { words: only("preview"), productPlan, member } as never);
+    expect([made.doc.name, made.path]).toEqual(["chant-pr.shop.default", ".github/workflows/chant-pr.shop.default.yml"]);
+    const jobs = gitlab({ words: only("preview"), member, productPlan: { ...productPlan, jobNames: { plan: "preview" } } });
+    expect(lines(jobs["shop-plan-note"]!)).toContain("--member shop --plan-job preview");
+  });
+
+  test("a target keeps its own name", () => {
+    const targets = [{ name: "dev" }];
+    const { jobs } = github({ words: only("preview"), member, productPlan: { ...productPlan, targets } });
+    expect(lines(jobs["plan-note-dev"]!)).toContain("--member dev");
+    expect(lines(jobs["plan-note-dev"]!)).not.toContain("shop");
+  });
+});
+
