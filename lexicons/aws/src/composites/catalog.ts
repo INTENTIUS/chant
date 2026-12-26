@@ -268,6 +268,76 @@ export const compositeCatalog: CompositeEntry[] = [
     ]
   },
   {
+    "name": "CodeBuildOpRunner",
+    "lexicon": "aws",
+    "description": "A CodeBuild project for `chant run <op> --on aws`, with the service role its runs act as and a log group.",
+    "bundles": [
+      "CodeBuildProject",
+      "LogGroup",
+      "Role"
+    ],
+    "params": [
+      {
+        "name": "name",
+        "type": "Value<string>",
+        "required": true,
+        "description": "The project's name, which a profile under `aws.profiles` names as its `project`."
+      },
+      {
+        "name": "image",
+        "type": "Value<string>",
+        "required": false,
+        "description": "Default `aws/codebuild/standard:8.0`."
+      },
+      {
+        "name": "computeType",
+        "type": "string",
+        "required": false,
+        "description": "Default `BUILD_GENERAL1_SMALL`."
+      },
+      {
+        "name": "timeoutMinutes",
+        "type": "number",
+        "required": false,
+        "description": "Default 60."
+      },
+      {
+        "name": "secretArns",
+        "type": "Value<string>[]",
+        "required": false,
+        "description": "ARNs of the Secrets Manager secrets a profile names; grants `secretsmanager:GetSecretValue` on each."
+      },
+      {
+        "name": "parameterArns",
+        "type": "Value<string>[]",
+        "required": false,
+        "description": "ARNs of the Systems Manager parameters a profile names; grants `ssm:GetParameters` on each."
+      },
+      {
+        "name": "logRetentionDays",
+        "type": "number",
+        "required": false,
+        "description": "CloudWatch Logs retention for the project's log group."
+      },
+      {
+        "name": "ManagedPolicyArns",
+        "type": "string[]",
+        "required": false,
+        "description": "What the ops may do in the account."
+      },
+      {
+        "name": "Policies",
+        "type": "InstanceType<typeof Role_Policy>[]",
+        "required": false
+      },
+      {
+        "name": "defaults",
+        "type": "{ role?: Partial<ConstructorParameters<typeof Role>[0]>; logGroup?: Partial<ConstructorParameters<typeof LogGroup>[0]...",
+        "required": false
+      }
+    ]
+  },
+  {
     "name": "DynamoDBTable",
     "lexicon": "aws",
     "description": "A DynamoDB table from a partition key, an optional sort key and optional global secondary indexes.",

@@ -14,6 +14,9 @@ export type { TemplateTransform } from "./template-transform";
 export { templateDescription, templateMetadata, isTemplateSection, TEMPLATE_SECTION_MARKER } from "./template-sections";
 export type { TemplateSection } from "./template-sections";
 
+// The `aws` config namespace: the profiles `chant run <op> --on aws` runs with.
+export { awsConfigSchema, awsProfileSchema, type AwsConfig, type AwsProfile } from "./config";
+
 // Effect receipts (#1835, epic #1703): the aws materialization row
 // (`AWS::SSM::Parameter`, plain String, path derived from the ownership
 // marker) and the SSM-backed receipt store behind the `effect()` op step.
@@ -172,7 +175,7 @@ export {
   LambdaSqs, LambdaEventBridge, LambdaDynamoDB, DynamoDBTable, EcrRepository, LambdaS3, LambdaSns,
   VpcDefault, FargateAlb, AlbShared, FargateService, FARGATE_SERVICE_LIMITS, NlbService, RdsInstance, RdsPostgres,
   EfsWithAccessPoint,
-  Ec2InstanceRole, Ec2InstanceBundle, MinimalVpc, EksCluster,
+  CodeBuildOpRunner, Ec2InstanceRole, Ec2InstanceBundle, MinimalVpc, EksCluster,
   SolrFargateService,
   MicrovmApp, MICROVM_LIMITS,
   AgentCoreAgent, agentCoreDefaultEndpointArn, AGENTCORE_LIMITS,
@@ -187,7 +190,7 @@ export type {
   LambdaSqsProps, LambdaEventBridgeProps, LambdaDynamoDBProps, DynamoDBTableProps, DynamoDBKey, DynamoDBCapacity, DynamoDBGlobalSecondaryIndex, EcrRepositoryProps, EcrLifecycleRule, EcrEncryption, LambdaS3Props, LambdaSnsProps,
   VpcDefaultProps, FargateAlbProps, AlbSharedProps, FargateServiceProps, NlbServiceProps, RdsInstanceProps, RdsPostgresProps,
   EfsWithAccessPointProps,
-  Ec2InstanceRoleProps, Ec2InstanceBundleProps, Ec2InstanceBundleIngressRule, MinimalVpcProps, EksClusterProps,
+  CodeBuildOpRunnerProps, Ec2InstanceRoleProps, Ec2InstanceBundleProps, Ec2InstanceBundleIngressRule, MinimalVpcProps, EksClusterProps,
   SolrFargateServiceProps,
   MicrovmAppProps, MicrovmAppResult, MicrovmAppBuildConnectorProps, MicrovmMemoryMiB,
   AgentCoreAgentProps, AgentCoreAgentResult,

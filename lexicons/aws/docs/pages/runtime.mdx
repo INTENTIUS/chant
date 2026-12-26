@@ -1,0 +1,159 @@
+---
+title: "Running an Op on CodeBuild"
+description: "How to point chant run --on aws at a CodeBuild project, give its runs a role and secrets, and read their output."
+diataxis: how-to
+prompt: |
+  Read https://intentius.io/chant/lexicons/aws/runtime/.
+  Declare a CodeBuild project for Op runs with `CodeBuildOpRunner` as the page shows, with the permissions I name, and add an aws profile to `chant.config.ts` that names it. Name each secret by its Secrets Manager or Parameter Store name, never by its value.
+  Run `npx chant build` and `npx chant lint`, then `npx chant run list --on aws` and `npx chant run status <op> --on aws` for the Ops I name if the project exists, and show me the output; they only read.
+  Open a pull request with the change. Print the command that deploys the project and the `chant run <op> --on aws` command for me to run; do not start or cancel a run yourself.
+  Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
+order: 1
+---
+
+`chant run <op> --on aws` starts a CodeBuild build for the run. The build clones the repository, runs the Op and pushes the run record to `chant/lifecycle`. It acts as the project's service role, so no cloud key is stored.
+
+## Before the first run
+
+Runs need a CodeBuild project. `CodeBuildOpRunner` declares one with its service role and log group:
+
+{{file:docs-snippets/src/op-runner.ts}}
+
+`Policies` and `ManagedPolicyArns` hold the permissions of the Ops. A project you already have works too; see [The project](#the-project).
+
+Keep the git token in Secrets Manager:
+
+```bash
+aws secretsmanager create-secret --name acme/git-token --secret-string "$GITHUB_TOKEN"
+```
+
+Then declare a profile in `chant.config.ts`:
+
+```ts
+import type { ChantConfig } from "@intentius/chant/config";
+import "@intentius/chant-lexicon-aws";
+
+export default {
+  lexicons: ["aws"],
+  aws: {
+    profiles: {
+      prod: {
+        region: "eu-central-1",
+        project: "acme-ops",
+        gitToken: { secretsManager: "acme/git-token" },
+      },
+    },
+    defaultProfile: "prod",
+  },
+} satisfies ChantConfig;
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `project` | required | The CodeBuild project the builds are started in. |
+| `region` | `AWS_REGION`, then `AWS_DEFAULT_REGION` | The project's region. |
+| `awsProfile` | the AWS CLI's order | The profile in `~/.aws` your machine calls CodeBuild with. It wins over keys in the environment. |
+| `repo` | `origin`, as https | The repository the build clones. An ssh `origin` is rewritten to https. |
+| `gitToken` | none | The stored token to fetch a private repository and push `chant/lifecycle`. See [Secrets](#secrets). |
+| `secrets` | none | More secrets, by the variable each becomes. |
+| `env` | none | More environment for the run. CodeBuild shows it in the console. |
+| `preamble` | none | Bash run before the clone. The Op sees the variables it exports. |
+| `image` | the project's | Another image. See [The image](#the-image). |
+| `computeType` | the project's | Another size, such as `BUILD_GENERAL1_MEDIUM`. |
+| `timeoutMinutes` | the project's | Minutes the build may run, from 5 to 2160. |
+| `queuedTimeoutMinutes` | the project's | Minutes the build may wait in the queue, from 5 to 480. |
+| `followLog` | `true` | Follow the build's CloudWatch log. |
+
+`--profile <name>` picks another profile for one run.
+
+The project must depend on `@intentius/chant`, because the build runs the chant the project installs. Push the commit you want run first. The build fetches it from the repository, and uncommitted changes stay behind.
+
+## A run
+
+```bash
+chant run prod-apply --on aws
+chant run status prod-apply --on aws     # a run in progress, or the last one recorded
+chant run log prod-apply --on aws
+chant run cancel prod-apply --on aws --force
+```
+
+1. The runtime starts a build with a buildspec of its own and the run's id in its environment. The project's source, artifacts and buildspec are set aside for that build.
+2. CodeBuild finds a machine. A small Linux build usually starts within a minute.
+3. The build clones the repository at this checkout's commit and runs `npm ci`.
+4. It runs `chant run <op> --on local`. Each step shows here a few seconds after it settles.
+5. It pushes the run record to `chant/lifecycle` and ends. The runtime reads the exit code from the build.
+
+One run of an Op goes at a time. A second one is refused while the first is going. Two different Ops can run side by side.
+
+The run goes on if the client dies. `status` has its state from any checkout.
+
+The CodeBuild console shows a build as failed when chant exits with any code but 0. That includes a run that waits at a gate, which exits 3.
+
+Ctrl-C and `chant run cancel` stop the build. CodeBuild ends the container at once, so the run may leave no record on `chant/lifecycle`.
+
+## The project
+
+The project needs a service role that CodeBuild can assume, and CloudWatch Logs turned on for live output. Its role needs:
+
+- `logs:CreateLogStream` and `logs:PutLogEvents` on the log group
+- `secretsmanager:GetSecretValue` or `ssm:GetParameters` on the secrets the profile names
+- the permissions of the Ops
+
+Your own identity needs these on the project:
+
+- `codebuild:StartBuild`, `codebuild:StopBuild`, `codebuild:BatchGetBuilds` and `codebuild:ListBuildsForProject`
+- `logs:GetLogEvents` on its log group
+
+Anyone who may start a build in the project can run commands as its service role. Grant `codebuild:StartBuild` as you would grant the role.
+
+Builds of other kinds can share the project. The runtime leaves them alone.
+
+## The image
+
+The image needs bash, git, Node with npm, and coreutils. CodeBuild's own `aws/codebuild/standard:8.0` has them and the AWS CLI. Add other tools your Ops call in an image of your own. CodeBuild pulls it with the service role, which needs read access to its registry.
+
+## Secrets
+
+A secret is named in the profile by where the account keeps it:
+
+```ts
+gitToken: { secretsManager: "acme/git-token" },
+secrets: {
+  API_KEY: { parameterStore: "/acme/api-key" },
+  DB_PASSWORD: { secretsManager: "acme/db:password" },
+},
+```
+
+`secretsManager` takes a name or an ARN, then a JSON key after a colon if the secret holds JSON. The build reads each secret with the service role. The runtime sends the names alone. A `CHANT_GIT_TOKEN` on your machine stays there, and the run prints a note when no `gitToken` is named.
+
+A CodeCommit repository takes the service role in place of a token. Give the role `codecommit:GitPull` and `codecommit:GitPush`, and set the credential helper up in `preamble`:
+
+```ts
+preamble: `
+git config --global credential.https://git-codecommit.eu-central-1.amazonaws.com.helper '!aws codecommit credential-helper $@'
+git config --global credential.https://git-codecommit.eu-central-1.amazonaws.com.UseHttpPath true`,
+```
+
+## Cloud roles
+
+Commands in the Op that use an AWS SDK or the AWS CLI, `terraform` among them, have the service role with no setup. chant's own reads of AWS take credentials from variables or a profile, so export the role's for an Op that uses them:
+
+```ts
+preamble: 'eval "$(aws configure export-credentials --format env)"',
+```
+
+The exported credentials are temporary and last as long as the role's session.
+
+For Google Cloud and Azure, AWS can sign a web identity token for the role with [`sts:GetWebIdentityToken`](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetWebIdentityToken.html). Turn on outbound identity federation for the account, allow the role that action, and trust the account's issuer in the other cloud. The Op fetches the token itself.
+
+## Output
+
+The runtime follows the build's log in CloudWatch. When the project does not log there, or `followLog` is `false`, the run's steps come from its record after it ends.
+
+## Limits
+
+- A build runs for at most 36 hours and waits in the queue for at most 8. The project's timeout is 60 minutes unless it says otherwise. A run cut off by the timeout is reported as lost.
+- An account's limit on concurrent builds holds for runs too. A build over it waits in the queue.
+- The runtime looks for runs among the project's builds of the last 48 hours.
+- Retrying a build by hand runs the Op again.
+- `status`, `log` and `list` read the root project's run ledger. A workspace member's runs are not shown.

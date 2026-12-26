@@ -15,6 +15,7 @@ import { AlbShared } from "./alb-shared";
 import { FargateService } from "./fargate-service";
 import { NlbService } from "./nlb-service";
 import { RdsInstance } from "./rds-instance";
+import { CodeBuildOpRunner } from "./codebuild-op-runner";
 import { Ec2InstanceRole } from "./ec2-instance-role";
 import { Ec2InstanceBundle } from "./ec2-instance-bundle";
 import { MinimalVpc } from "./minimal-vpc";
@@ -974,6 +975,25 @@ describe("per-member defaults", () => {
     const funcPropsB = (withDefaults.func as any).props;
     expect(funcPropsA.FunctionName).toBe(funcPropsB.FunctionName);
     expect(funcPropsA.Timeout).toBe(funcPropsB.Timeout);
+  });
+});
+
+describe("CodeBuildOpRunner", () => {
+  test("is a project with no source that logs to its own group", () => {
+    const { project, role, logGroup } = CodeBuildOpRunner({ name: "acme-ops" }) as any;
+    expect(project.props).toMatchObject({ Name: "acme-ops", TimeoutInMinutes: 60 });
+    expect(project.props.Source.props.Type).toBe("NO_SOURCE");
+    expect(project.props.LogsConfig.props.CloudWatchLogs.props).toEqual({ Status: "ENABLED", GroupName: logGroup });
+    expect(role.props.AssumeRolePolicyDocument.Statement[0].Principal.Service).toBe("codebuild.amazonaws.com");
+    expect(role.props.Policies[0].props.PolicyDocument.Statement).toHaveLength(1);
+  });
+
+  test("lets the role read the secrets it is given and nothing more", () => {
+    const { role } = CodeBuildOpRunner({ name: "acme-ops", secretArns: ["arn:secret"], parameterArns: ["arn:parameter"] }) as any;
+    expect(role.props.Policies[0].props.PolicyDocument.Statement.slice(1)).toEqual([
+      { Effect: "Allow", Action: ["secretsmanager:GetSecretValue"], Resource: ["arn:secret"] },
+      { Effect: "Allow", Action: ["ssm:GetParameters"], Resource: ["arn:parameter"] },
+    ]);
   });
 });
 

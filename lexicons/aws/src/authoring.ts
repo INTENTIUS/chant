@@ -91,7 +91,7 @@ export {
   LambdaSqs, LambdaEventBridge, LambdaDynamoDB, DynamoDBTable, EcrRepository, LambdaS3, LambdaSns,
   VpcDefault, FargateAlb, AlbShared, FargateService, FARGATE_SERVICE_LIMITS, NlbService, RdsInstance, RdsPostgres,
   EfsWithAccessPoint,
-  Ec2InstanceRole, Ec2InstanceBundle, MinimalVpc, EksCluster,
+  CodeBuildOpRunner, Ec2InstanceRole, Ec2InstanceBundle, MinimalVpc, EksCluster,
   SolrFargateService,
   MicrovmApp, MICROVM_LIMITS,
   AgentCoreAgent, agentCoreDefaultEndpointArn, AGENTCORE_LIMITS,
