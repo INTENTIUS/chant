@@ -1,4 +1,19 @@
-/** The words terragucci and plywood pass (chant#4550's design table), for tests. */
+/**
+ * The words terragucci and plywood pass (chant#4550's design table), for
+ * tests. The product contract's fixture (../product/conformance/__fixtures__)
+ * declares both products with these. What an open ruling may change is read
+ * from the contract, so landing one moves it here too.
+ */
+import { heldValue, PRODUCT_CONTRACT, type CiProduct } from "../product/contract";
+
+/** The contract's value for `product`: the settled one, else today's. */
+function held<T>(id: string, product: CiProduct): T {
+  const ruled = PRODUCT_CONTRACT.find((c) => c.id === id)?.default;
+  if (!ruled) throw new Error(`the product contract holds no default for ${id}`);
+  return heldValue(ruled, product) as T;
+}
+const approval = (product: CiProduct) => held<"per-wave" | "pull-request">("stage.approval coverage", product);
+
 export const PLYWOOD = {
   product: "plywood",
   stages: { plan: "preview", apply: "up" },
@@ -7,10 +22,11 @@ export const PLYWOOD = {
   commands: { preview: "plan" as const, up: "apply" as const, lock: "lock" as const, unlock: "unlock" as const },
   approve: "plywood approve {gate} --plan {digest} {sign}",
   override: "plywood override {gate} --rule {rule} --reason <text>",
+  reject: "plywood reject {op} {gate} --plan {digest} --reason {reason} {sign}",
   op: "pulumi-up",
   prGate: "up",
   gateName: "wave-{k}",
-  approval: "pull-request" as const,
+  approval: approval("plywood"),
   bin: "npx --no-install plywood",
 };
 export const TERRAGUCCI = {
@@ -22,10 +38,13 @@ export const TERRAGUCCI = {
     { from: "atlantis apply", command: "apply" as const, when: "TG_ATLANTIS_COMMENTS" },
   ],
   approve: "terragucci approve {gate} --plan {digest} {sign}",
+  override: 'terragucci override {target} --rule {rule} --reason "<why>" {sign}',
+  reject: "terragucci reject {op} {gate} --plan {digest} --reason {reason} {sign}",
   op: "tf-apply",
   gateName: "wave-{k}",
-  approval: "per-wave" as const,
+  approval: approval("terragucci"),
   adoptMarkers: ["<!-- terragucci:waves -->"],
+  notify: { wave: held<string>("verb.wave label", "terragucci") },
 };
 
 /** sql-yodeler's words (its src/ci-words.ts at integration/ci-products), for the note's probe (#4601). */
@@ -39,7 +58,7 @@ export const YODEL = {
   override: "yodel override {target} --rule {rule} --reason <text>",
   op: "yodel-apply",
   gateName: "yodel-apply-wave-{k}",
-  approval: "per-wave" as const,
+  approval: approval("sql-yodeler"),
   bin: "yodel chant",
 };
 

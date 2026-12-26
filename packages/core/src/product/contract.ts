@@ -1,0 +1,450 @@
+/**
+ * `@intentius/chant/product/contract`: what a CI product built on chant
+ * provides (#5708). {@link PRODUCT_CONTRACT} lists the capabilities by area:
+ * stages, commands with their flags, config defaults, verbs, forges, written
+ * artifacts, exit codes, JSON output, job and status names, and the
+ * credential each job holds. Every key of `PRODUCT_CONFIG_WORDS`
+ * (`../ci-product-words`) is a capability too, `config.<key>`; the
+ * conformance suite (`./conformance`) joins the two lists.
+ *
+ * A product writes a {@link ProductDeclaration}: each capability as
+ * supported, refused with a reason, or a gap with the issue that tracks it.
+ * The suite checks the declaration against the product.
+ *
+ * Some choices are still open. A {@link Ruled} entry then holds `waiting`:
+ * the ruling, the values it may take, and the value each product has today.
+ * The suite holds a product to today's value and prints the entry in its
+ * waiting list. Landing a ruling is one edit on the entry's line, from
+ *
+ *     ruling("1c", ["apply", "plan"], { terragucci: "apply", plywood: "plan" })
+ * to
+ *     value("apply")
+ *
+ * or, for a name, `value("import", { plywood: "init --from" })`, where the
+ * second argument holds the spellings products used before. Those are the
+ * alias table: {@link productAliases} lists them and
+ * {@link rewriteProductArgv} reads them.
+ *
+ * The imports are types, so the contract loads with nothing else.
+ */
+
+import type { CiProductApplyMode, CiProductCommand, CiProductStage, CiProductWords, CiProductWordsInput } from "../ci-product-words";
+import type { ForgeKind } from "../pr-forge";
+
+/** A product the contract records values for, as `CI_PRODUCTS` names it. */
+export type CiProduct = "terragucci" | "plywood" | "sql-yodeler";
+
+/** A ruling that is not made yet. Its rows are in {@link OPEN_RULINGS}. */
+export type OpenRuling = "1a" | "1b" | "1c" | "1d" | "1e" | "1f" | "2" | "3";
+
+/** The open rulings, each as the question it answers. */
+export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
+  "1a": "whether an approval covers one wave or the pull request",
+  "1b": "where an approval comes from when approval rules are set, and whether the author's counts",
+  "1c": "whether a lock is taken at plan time or at apply time",
+  "1d": "whether drift opens an issue or a pull request",
+  "1e": "whether a run that finds drift exits 2",
+  "1f": "whether drift issues are per repository or per target, and how waves are ordered",
+  "2": "which identity plans an ephemeral environment",
+  "3": "the shared name or default for a setting the products spell or set differently",
+};
+
+/** A value per product, for the products that have one. */
+export type PerProduct<T> = Readonly<Partial<Record<CiProduct, T>>>;
+
+/** A settled choice. `was` holds the spelling a product used before, which it still reads. */
+export interface Settled<T> {
+  value: T;
+  was?: PerProduct<T>;
+}
+
+/** An open choice: the ruling it waits on, the values it may take and the value each product has today. */
+export interface Waiting<T> {
+  waiting: OpenRuling;
+  /** The row of the ruling, such as `3.8`, when it has several. */
+  row?: string;
+  allowed: readonly T[];
+  today: PerProduct<T>;
+}
+
+/** A choice every product makes the same way, or will once its ruling is made. */
+export type Ruled<T> = Settled<T> | Waiting<T>;
+
+/** A settled choice. */
+export function value<T>(v: T, was?: PerProduct<T>): Settled<T> {
+  return was ? { value: v, was } : { value: v };
+}
+
+/** A choice that waits on ruling `waiting`. */
+export function ruling<T>(waiting: OpenRuling, allowed: readonly T[], today: PerProduct<T>, row?: string): Waiting<T> {
+  return { waiting, ...(row ? { row } : {}), allowed, today };
+}
+
+/** Whether a choice is still open. */
+export function isWaiting<T>(ruled: Ruled<T>): ruled is Waiting<T> {
+  return "waiting" in ruled;
+}
+
+/** The value a product is held to: the settled one, else the one it has today. Undefined when none is recorded. */
+export function heldValue<T>(ruled: Ruled<T>, product: CiProduct): T | undefined {
+  return isWaiting(ruled) ? ruled.today[product] : ruled.value;
+}
+
+/** The part of a product a capability belongs to. */
+export type CapabilityArea = "stage" | "command" | "config" | "verb" | "forge" | "artifact" | "exit" | "json" | "job" | "status" | "credential";
+
+/** The jobs whose cloud credential the contract records. */
+export type CredentialJob = "plan" | "plan-note" | "apply" | "drift" | "ephemeral";
+
+/** The identity a job holds: the plan identity, the apply identity, none, or the plan identity until an approval and the apply identity in a job after it. */
+export type JobIdentity = "none" | "plan" | "apply" | "plan-then-apply";
+
+/** What the suite renders to check a capability, over the base scenario. */
+export interface ScenarioInput {
+  applyMode?: CiProductApplyMode;
+  /** Config in the vocabulary's keys, nested as a config file nests them. */
+  config?: Readonly<Record<string, unknown>>;
+}
+
+/** One thing a CI product provides. */
+export interface Capability {
+  /** Unique, and starts with its area: `command.config check`. */
+  id: string;
+  area: CapabilityArea;
+  /** What it is, in a few words. */
+  title: string;
+  /** The forges it applies to. Absent: every forge the product supports. */
+  forges?: readonly ForgeKind[];
+  /** For a capability one engine has: the engine concept that forces it. */
+  engineConcept?: string;
+  /** The value when a config sets nothing. A config default sits on its key's capability. */
+  default?: Ruled<unknown>;
+  /** The name people type or read: a command, a flag, a config key, a JSON field, a job or a path. `{plan}` and `{apply}` stand for the product's stage words, `{product}` for its name. */
+  names?: Ruled<string>;
+  /** A flag: the id of the command it belongs to. */
+  of?: string;
+  /** A stage, or the stage a status is for. */
+  stage?: CiProductStage;
+  /** A comment command. */
+  comment?: CiProductCommand;
+  /** An apply mode. */
+  applyMode?: CiProductApplyMode;
+  forge?: ForgeKind;
+  /** A job whose credential this is. */
+  credential?: CredentialJob;
+  /** The scenario a rendered capability is read from. Absent: the base one. */
+  scenario?: ScenarioInput;
+}
+
+/**
+ * How a product stands on a capability. A gap names the issue that tracks it,
+ * as `owner/repo#1` or `#1`. `except` names a forge a supported capability is
+ * missing on, with the reason or the issue.
+ */
+export type Support = { supported: true; except?: Readonly<Partial<Record<ForgeKind, string>>> } | { refused: string } | { gap: string };
+
+/** One pipeline the suite asks a product to render. */
+export interface ProductScenario {
+  id: string;
+  forge: ForgeKind;
+  /** Config in the vocabulary's keys. The adapter adds what its engine needs, such as the members. */
+  config: Readonly<Record<string, unknown>>;
+  applyMode: CiProductApplyMode;
+  /** The value taken for each open choice, by capability id. A choice left out keeps the product's default. */
+  rulings: Readonly<Record<string, unknown>>;
+  /** The runtime that hosts the apply, for a product that runs it outside the forge's jobs. */
+  host?: string;
+}
+
+/** What a product rendered for a scenario. */
+export interface RenderedProduct {
+  /** Every job's name as the forge shows it. */
+  jobs: readonly string[];
+  /** Every status context the jobs post. */
+  statuses: readonly string[];
+  /** Each file written, by its path from the repository's root. */
+  files: Readonly<Record<string, string>>;
+  /** The cloud identity each job holds. */
+  credentials?: Readonly<Partial<Record<CredentialJob, JobIdentity>>>;
+}
+
+/** What the suite reads from one command line. */
+export interface ProductCliResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** A product as the suite sees it. */
+export interface ProductDeclaration {
+  product: CiProduct;
+  words: CiProductWordsInput;
+  /** Every capability's id, with how the product stands on it. */
+  support: Readonly<Record<string, Support>>;
+  /** The JSON Schema of the product's config file. */
+  configSchema: unknown;
+  /** How the config spells keys. Default `snake`. */
+  configCase?: "snake" | "camel";
+  /** Maps the vocabulary's keys also sit under, such as `ci`. */
+  configScopes?: readonly string[];
+  /** The value in force when a config sets nothing, by vocabulary key, or by capability id for a choice no key sets. */
+  defaults(): Readonly<Record<string, unknown>>;
+  /** For an open choice, by capability id: the values the product can run. Default: the value it has today. */
+  choices?: Readonly<Record<string, readonly unknown[]>>;
+  /** Runs one command line. */
+  cli(argv: string[], options: { cwd: string }): Promise<ProductCliResult>;
+  render(forge: ForgeKind, scenario: ProductScenario): Promise<RenderedProduct>;
+  /** The package.json files that pin chant. */
+  manifests: readonly string[];
+  /** The directory of the product's source. */
+  sourceDir: string;
+}
+
+const command = (name: string | Ruled<string>, title: string, flags: readonly (string | { id: string; title: string; names: Ruled<string> })[] = [], id?: string): Capability[] => {
+  const names = typeof name === "string" ? value(name) : name;
+  const own = `command.${id ?? (typeof name === "string" ? name : "")}`;
+  return [
+    { id: own, area: "command", title, names },
+    ...flags.map((f): Capability => (typeof f === "string" ? { id: `${own} ${f}`, area: "command", title: `${f} on it`, names: value(f), of: own } : { id: `${own} ${f.id}`, area: "command", title: f.title, names: f.names, of: own })),
+  ];
+};
+
+const configFlag = { id: "--config", title: "the config file to read", names: value("--config", { plywood: "--file" }) };
+const jsonField = (field: string, title: string, names: Ruled<string> = value(field)): Capability => ({ id: `json.${field}`, area: "json", title, names });
+
+/** Config that cuts releases and moves them through two environments. */
+const STAGED: Readonly<Record<string, unknown>> = { environments: { dev: {}, prod: {} }, promotion: ["dev", "prod"] };
+
+const SCHEDULED_DRIFT: ScenarioInput = { config: { drift: { schedule: "0 6 * * *" } } };
+
+/** What a CI product provides, apart from the config keys of `PRODUCT_CONFIG_WORDS`. */
+export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
+  // Stages and how a change applies
+  { id: "stage.plan", area: "stage", title: "a plan on every pull request", stage: "plan" },
+  { id: "stage.apply", area: "stage", title: "a gated apply", stage: "apply" },
+  { id: "stage.check", area: "stage", title: "a check before the plan", stage: "check" },
+  { id: "stage.drift", area: "stage", title: "a scheduled drift read", stage: "drift", scenario: SCHEDULED_DRIFT },
+  { id: "stage.apply on-merge", area: "stage", title: "the merge applies", applyMode: "on-merge" },
+  { id: "stage.apply before-merge", area: "stage", title: "an open pull request applies before it merges", applyMode: "before-merge", scenario: { applyMode: "before-merge", config: { apply: { when: "pull-request" } } } },
+  { id: "stage.apply release", area: "stage", title: "a release applies, stage by stage", applyMode: "release", scenario: { applyMode: "release", config: STAGED } },
+  { id: "stage.approval coverage", area: "stage", title: "the changes one approval covers", default: ruling("1a", ["per-wave", "pull-request"], { terragucci: "per-wave", plywood: "pull-request", "sql-yodeler": "per-wave" }) },
+  { id: "stage.approval source with rules", area: "stage", title: "where an approval comes from when approval_rules is set and approval is not", default: ruling("1b", ["pr-review", "ledger", "required"], { terragucci: "ledger", plywood: "pr-review" }) },
+  { id: "stage.drift issue per", area: "stage", title: "the unit one drift issue covers", default: ruling("1f", ["repository", "target"], { terragucci: "repository", plywood: "target" }) },
+  { id: "stage.wave order", area: "stage", title: "the order init gives the waves", default: ruling("1f", ["dependency", "environment"], { terragucci: "dependency", plywood: "environment" }) },
+
+  // Commands and flags
+  ...command("init", "set the repository up", ["--forge", "--gate", "--dry-run", "--no-bucket-check"]),
+  ...command("config check", "check the config file", [configFlag]),
+  ...command("config identities", "the cloud identity of each stage", [configFlag, { id: "narrow", title: "the flag that narrows it", names: ruling("3", ["--project", "--env"], { terragucci: "--project", plywood: "--env" }) }]),
+  ...command("forge check", "the identities beside the forge and the clouds", ["--forge", "--repo", { id: "--default-branch", title: "the branch applies run on", names: value("--default-branch", { plywood: "--branch" }) }, "--require-clouds"]),
+  ...command("approve", "approve a waiting plan", ["--plan"]),
+  ...command(value("approve ephemeral", { plywood: "approve review" }), "approve an ephemeral environment", [], "approve ephemeral"),
+  ...command("override", "override a policy denial", ["--rule", "--reason"]),
+  ...command("reject", "turn a release down", ["--plan", "--reason"]),
+  ...command("pause", "stop releases entering a stage", ["--reason"]),
+  ...command("resume", "let releases into a stage again", ["--reason"]),
+  ...command("promote", "carry a release to the next stage", ["--to", "--release", "--from", "--allow-skip", "--urgent", "--reason"]),
+  ...command("rollback", "go back to an earlier release", ["--release"]),
+  ...command("action", "run a day-2 action"),
+  ...command("estate", "the estate page", [{ id: "bucket", title: "the reports bucket to read", names: ruling("3", ["--bucket", "--report-url"], { terragucci: "--bucket", plywood: "--report-url" }) }]),
+  ...command("view", "the members as one graph", ["--export", "--port", "--no-open"]),
+  ...command("mcp", "a read-only MCP server", ["--propose"]),
+  ...command(value("notify relay", { terragucci: "relay" }), "record approvals clicked in chat", [], "notify relay"),
+  ...command("control init", "write the control repo's workflow", ["--forge"]),
+  ...command(value("control put", { terragucci: "control records put" }), "write one control repo entry", [{ id: "settings", title: "the entry's settings file", names: ruling("3", ["--settings", "--file"], { terragucci: "--settings", plywood: "--file" }) }], "control put"),
+  ...command(value("control import", { terragucci: "control records import" }), "move a config file's projects into entries", [], "control import"),
+  ...command(value("control retire", { terragucci: "control records retire" }), "retire one entry", [], "control retire"),
+  ...command(value("control list", { terragucci: "control records list" }), "list the entries", [], "control list"),
+  ...command(value("control reconcile", { terragucci: "reconcile" }), "bring each repository in line with its entry", [{ id: "write", title: "the flag that writes the changes", names: ruling("3", ["--apply", "--mode"], { terragucci: "--mode", plywood: "--apply" }) }], "control reconcile"),
+  ...command(ruling("3", ["{plan}", "stage <op>"], { terragucci: "stage tf-plan", plywood: "{plan}" }, "3.1"), "plan the members a change reaches", [], "plan"),
+  ...command(ruling("3", ["{apply}", "stage <op>"], { terragucci: "stage tf-apply", plywood: "{apply}" }, "3.1"), "apply one wave", ["--wave"], "apply"),
+  ...command(ruling("3", ["drift", "stage <op>"], { terragucci: "stage tf-drift", plywood: "drift" }, "3.1"), "read the members against the cloud", [], "drift"),
+  ...command(ruling("3", ["check", "ci check"], { terragucci: "ci check", plywood: "check" }, "3.1"), "run the check hooks", ["--base"], "check"),
+  ...command(ruling("3", ["ci", "init"], { terragucci: "init", plywood: "ci" }, "3.2"), "write the CI files again", [], "write ci"),
+  ...command(ruling("3", ["import", "init --from"], { terragucci: "import", plywood: "init --from" }, "3.3"), "read another tool's settings", [], "import"),
+  ...command(ruling("3", ["state export", "export"], { terragucci: "state export", plywood: "export" }, "3.4"), "download one version of a state", ["--out"], "state export"),
+  ...command(ruling("3", ["state unlock", "unlock-state", "cancel"], { terragucci: "unlock-state", plywood: "cancel" }, "3.4"), "release a stuck state lock", [], "state unlock"),
+  { id: "command.query", area: "command", title: "read the ledger's rows", names: value("query"), default: ruling("3", ["table", "sql"], { terragucci: "table", plywood: "sql" }, "3.5") },
+  { id: "command.audit", area: "command", title: "the audit record", names: value("audit"), default: ruling("3", ["reads", "writes"], { terragucci: "writes", plywood: "reads" }, "3.5") },
+  ...command(ruling("3", ["guard check", "guard"], { terragucci: "guard", plywood: "guard check" }, "3.10"), "keep a coding agent from applying", [], "guard"),
+
+  // Config: a key two products spell differently, or a behaviour of the config file
+  { id: "config.image base", area: "config", title: "the family of the CI image", names: value("image.base", { plywood: "image_base" }) },
+  { id: "config.control token", area: "config", title: "the token that reaches the control repo", names: ruling("3", ["control.token_secret", "control.token_env"], { terragucci: "control.token_env", plywood: "control.token_secret" }, "3.6") },
+  { id: "config.identity roles", area: "config", title: "the identity of a stage", names: ruling("3", ["identity.{plan}.<cloud>", "identity.{plan}_role"], { terragucci: "identity.{plan}_role", plywood: "identity.{plan}.<cloud>" }, "3.7") },
+  { id: "config.audit log", area: "config", title: "the cloud audit log drift attribution reads", names: ruling("3", ["drift.audit_log", "audit_region"], { terragucci: "audit_region", plywood: "drift.audit_log" }) },
+  { id: "config.review agent", area: "config", title: "the switch for the review agent", names: ruling("3", ["review", "review.agent"], { terragucci: "review.agent", plywood: "review" }) },
+  { id: "config.review instructions", area: "config", title: "the file the review agent reads when the config names none", names: value("review.instructions"), default: ruling("3", [".chant/review.md", ".terragucci/review.md"], { terragucci: ".terragucci/review.md", plywood: ".chant/review.md" }) },
+  { id: "config.lookup", area: "config", title: "where a command looks for the config file", default: ruling("3", ["repository", "directory"], { terragucci: "directory", plywood: "repository" }, "3.9") },
+
+  // Words
+  { id: "verb.noun", area: "verb", title: "a noun for one member and for several" },
+  { id: "verb.approve line", area: "verb", title: "the approve line under the product's name" },
+  { id: "verb.override line", area: "verb", title: "the override line under the product's name" },
+  { id: "verb.reject line", area: "verb", title: "the reject line under the product's name" },
+  { id: "verb.comment plan", area: "verb", title: "a comment that plans again", comment: "plan" },
+  { id: "verb.comment apply", area: "verb", title: "a comment that applies", comment: "apply" },
+  { id: "verb.comment lock", area: "verb", title: "a comment that takes the locks", comment: "lock" },
+  { id: "verb.comment unlock", area: "verb", title: "a comment that releases the locks", comment: "unlock" },
+  { id: "verb.comment agent", area: "verb", title: "a comment that asks the agent", comment: "agent" },
+  { id: "verb.comment action", area: "verb", title: "a comment that runs a day-2 action", comment: "action" },
+  { id: "verb.comment commit", area: "verb", title: "a comment that commits what a command writes", comment: "commit" },
+  { id: "verb.comment reject", area: "verb", title: "a comment that turns a release down", comment: "reject" },
+  { id: "verb.wave label", area: "verb", title: "how a message names a wave", default: ruling("3", ["wave {k} ({name}) of {spec}", "wave {k}"], { terragucci: "wave {k}", plywood: "wave {k} ({name}) of {spec}" }) },
+
+  // Forges
+  { id: "forge.github", area: "forge", title: "a pipeline on GitHub", forge: "github" },
+  { id: "forge.gitlab", area: "forge", title: "a pipeline on GitLab", forge: "gitlab" },
+  { id: "forge.forgejo", area: "forge", title: "a pipeline on Forgejo", forge: "forgejo" },
+
+  // Written files
+  { id: "artifact.github workflow", area: "artifact", title: "the GitHub workflow", forges: ["github"], names: value(".github/workflows/{product}.yml") },
+  { id: "artifact.forgejo workflow", area: "artifact", title: "the Forgejo workflow", forges: ["forgejo"], names: value(".forgejo/workflows/{product}.yml") },
+  { id: "artifact.gitlab pipeline", area: "artifact", title: "the GitLab pipeline", forges: ["gitlab"], names: ruling("3", [".gitlab/{product}.yml", ".gitlab-ci.yml"], { terragucci: ".gitlab/{product}.yml", plywood: ".gitlab-ci.yml" }) },
+  { id: "artifact.stage graph", area: "artifact", title: "the stages of a release", names: value(".chant/pipeline.ts"), scenario: { applyMode: "release", config: STAGED } },
+  { id: "artifact.agent guard", area: "artifact", title: "the settings file the agent guard writes its hook in", default: ruling("3", [".claude/settings.local.json", ".claude/settings.json"], { terragucci: ".claude/settings.local.json", plywood: ".claude/settings.json" }, "3.10") },
+
+  // Exit codes
+  { id: "exit.table", area: "exit", title: "every command exits with a code of chant's table" },
+  { id: "exit.help", area: "exit", title: "the help lists chant's exit codes" },
+  { id: "exit.usage", area: "exit", title: "an unknown command exits 1", default: value(1) },
+  { id: "exit.no arguments", area: "exit", title: "the exit code with no arguments", default: ruling("3", [0, 1], { terragucci: 1, plywood: 0 }, "3.9") },
+  { id: "exit.drift", area: "exit", title: "the exit code of a scheduled run that finds drift", default: ruling("1e", [2, 0], { terragucci: 0, plywood: 2 }) },
+  { id: "exit.guard", area: "exit", title: "the exit code of a command the agent guard refuses", default: ruling("3", [7, 3, 1], { terragucci: 3, plywood: 1 }, "3.10") },
+
+  // JSON output
+  jsonField("command", "the command that ran"),
+  jsonField("schema", "the version of the output's shape"),
+  jsonField("status", "chant's name for the exit code"),
+  jsonField("results", "the command's own fields"),
+  jsonField("error", "why the command could not run"),
+  jsonField("exit code", "the exit code", ruling("3", ["exitCode", "exit"], { terragucci: "exit", plywood: "exitCode" }, "3.8")),
+  { id: "json.ok", area: "json", title: "whether the output holds ok beside status", default: ruling("3", [true, false], { terragucci: false, plywood: true }) },
+  { id: "json.status of 0", area: "json", title: "the status of a command that worked", default: ruling("3", ["done", "ok"], { terragucci: "ok" }) },
+
+  // Job names
+  { id: "job.plan", area: "job", title: "the plan job", names: value("plan") },
+  { id: "job.plan note", area: "job", title: "the job that posts the plan's note", names: value("plan-note") },
+  { id: "job.replan", area: "job", title: "the job that plans again on a comment", forges: ["github", "forgejo"], names: value("replan") },
+  { id: "job.replan note", area: "job", title: "the job that posts that plan's note", forges: ["github", "forgejo"], names: value("replan-note") },
+
+  // Status contexts
+  { id: "status.plan", area: "status", title: "the plan's status", stage: "plan" },
+  { id: "status.apply", area: "status", title: "the apply's status", stage: "apply" },
+  { id: "status.approval", area: "status", title: "the approval's status, with approvals from reviews", stage: "approval", forges: ["github", "forgejo"], scenario: { config: { approval: "pr-review" } } },
+  { id: "status.lock", area: "status", title: "the lock's status, with locks taken at plan time", stage: "lock", forges: ["github", "forgejo"], scenario: { config: { locks: { when: "plan" } } } },
+
+  // The cloud credential each job holds
+  { id: "credential.plan", area: "credential", title: "the plan job's identity", credential: "plan", default: value("plan") },
+  { id: "credential.plan note", area: "credential", title: "the note job's identity", credential: "plan-note", default: value("none") },
+  { id: "credential.apply", area: "credential", title: "an apply job's identity", credential: "apply", default: value("apply") },
+  { id: "credential.drift", area: "credential", title: "the drift job's identity", credential: "drift", default: value("plan"), scenario: SCHEDULED_DRIFT },
+  { id: "credential.ephemeral", area: "credential", title: "the ephemeral environment job's identity", credential: "ephemeral", default: ruling("2", ["apply", "plan-then-apply"], { terragucci: "apply", plywood: "apply" }), scenario: { config: { ephemeral: { ttl: "24h" } } } },
+] satisfies Capability[]);
+
+/**
+ * The defaults of config keys, by vocabulary key. `locks.when` names a stage,
+ * so it is compared by the stage and not by the product's word for it.
+ */
+export const PRODUCT_CONFIG_DEFAULTS: Readonly<Record<string, Ruled<unknown>>> = Object.freeze({
+  gate: value("on-destructive"),
+  approval: value("ledger"),
+  "approval_rules.<rule>.count": value(1),
+  "approval_rules.<rule>.not_author": ruling("1b", [true, false], { terragucci: false, plywood: true }),
+  "apply.when": value("merge"),
+  "apply.merge": value("manual"),
+  "locks.when": ruling("1c", ["apply", "plan"], { terragucci: "apply", plywood: "plan" }),
+  "policy.engine": value("conftest"),
+  "respond.wave-refused": value("diff"),
+  "respond.apply-failed": value("triage"),
+  "respond.description": value("off"),
+  "respond.drift": ruling("1d", ["issue", "pull-request"], { terragucci: "pull-request", plywood: "issue" }),
+  "ephemeral.ttl": ruling("3", ["72h", "24h"], { terragucci: "24h", plywood: "72h" }),
+  "review.key_secret": value("ANTHROPIC_API_KEY"),
+  "review.timeout": value(10),
+  "agent.key_secret": value("ANTHROPIC_API_KEY"),
+});
+
+/** The config keys one engine's concept forces, with that concept. */
+export const PRODUCT_CONFIG_ENGINE_CONCEPTS: Readonly<Record<string, string>> = Object.freeze({
+  "locks.grain": "the unit the engine's state store locks",
+  "cost.format": "the output of the estimator the engine has",
+});
+
+/** A name with `{plan}`, `{apply}` and `{product}` filled from a product's words. */
+export function fillProductName(name: string, words: Pick<CiProductWords, "product" | "stages">): string {
+  return name.replaceAll("{plan}", words.stages.plan).replaceAll("{apply}", words.stages.apply).replaceAll("{product}", words.product);
+}
+
+/** An older spelling a product still reads, and the name it prints in its place. */
+export interface ProductNameAlias {
+  /** The capability the name belongs to. */
+  id: string;
+  kind: "command" | "flag" | "config" | "json" | "job" | "artifact";
+  /** For a flag: the command it is on, by its name. */
+  command?: string;
+  old: string;
+  name: string;
+}
+
+/**
+ * The alias table of one product: each name of the contract the product
+ * spelled another way. A name still open has no row; the row appears when its
+ * ruling lands. The older spellings of the vocabulary's config keys are on
+ * `PRODUCT_CONFIG_WORDS`.
+ */
+export function productAliases(product: CiProduct, words: Pick<CiProductWords, "product" | "stages">, contract: readonly Capability[] = PRODUCT_CONTRACT): ProductNameAlias[] {
+  const nameOf = (id: string): string | undefined => {
+    const c = contract.find((x) => x.id === id);
+    const held = c?.names && heldValue(c.names, product);
+    return held === undefined ? undefined : fillProductName(held, words);
+  };
+  return contract.flatMap((c): ProductNameAlias[] => {
+    if (!c.names || isWaiting(c.names)) return [];
+    const old = c.names.was?.[product];
+    if (old === undefined || old === c.names.value) return [];
+    if (c.area !== "command" && c.area !== "config" && c.area !== "json" && c.area !== "job" && c.area !== "artifact") return [];
+    const on = c.of === undefined ? undefined : nameOf(c.of);
+    return [{ id: c.id, kind: c.of ? "flag" : c.area, ...(on ? { command: on } : {}), old: fillProductName(old, words), name: fillProductName(c.names.value, words) }];
+  });
+}
+
+/** A command line with each older spelling moved onto its name, and one line per move for stderr. */
+export interface RewrittenArgv {
+  argv: string[];
+  notices: string[];
+}
+
+/**
+ * Reads a command line's older spellings: `relay` as `notify relay`, and
+ * `--file` on `config check` as `--config`. The product runs the returned
+ * line and prints the notices. Words after `--` are left as they are.
+ */
+export function rewriteProductArgv(argv: readonly string[], aliases: readonly ProductNameAlias[]): RewrittenArgv {
+  let out = [...argv];
+  const notices: string[] = [];
+  const starts = (line: readonly string[], name: string): boolean => name.split(" ").every((w, i) => line[i] === w);
+  const longest = (a: { old: string }, b: { old: string }): number => b.old.split(" ").length - a.old.split(" ").length;
+  const moved = aliases.filter((a) => a.kind === "command" && starts(out, a.old)).sort(longest)[0];
+  if (moved && !starts(out, moved.name)) {
+    out = [...moved.name.split(" "), ...out.slice(moved.old.split(" ").length)];
+    notices.push(`'${moved.old}' is now '${moved.name}'`);
+  }
+  const end = out.indexOf("--") < 0 ? out.length : out.indexOf("--");
+  for (const a of aliases) {
+    if (a.kind !== "flag" || a.command === undefined || !starts(out, a.command)) continue;
+    let found = false;
+    out = out.map((w, i) => {
+      if (i >= end || (w !== a.old && !w.startsWith(`${a.old}=`))) return w;
+      found = true;
+      return a.name + w.slice(a.old.length);
+    });
+    if (found) notices.push(`${a.old} is now ${a.name}`);
+  }
+  return { argv: out, notices };
+}
+
+/** A capability's support as supported, for each id. */
+export function supported(...ids: string[]): Record<string, Support> {
+  return Object.fromEntries(ids.map((id) => [id, { supported: true }]));
+}

@@ -1,0 +1,69 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, test } from "vitest";
+import { PLYWOOD, TERRAGUCCI } from "../__fixtures__/product-words";
+import { PRODUCT_CONFIG_WORDS, resolveProductWords } from "../ci-product-words";
+import { heldValue, PRODUCT_CONFIG_DEFAULTS, PRODUCT_CONFIG_ENGINE_CONCEPTS, PRODUCT_CONTRACT, productAliases, rewriteProductArgv, ruling, value, type Capability } from "./contract";
+
+const SOURCE = readFileSync(fileURLToPath(new URL("./contract.ts", import.meta.url)), "utf8");
+const plywood = resolveProductWords(PLYWOOD);
+const terragucci = resolveProductWords(TERRAGUCCI);
+
+describe("the product contract's module (#5708)", () => {
+  test("imports only types, and names no engine", () => {
+    for (const line of SOURCE.split("\n").filter((l) => /^import\b/.test(l))) expect(line).toMatch(/^import type /);
+    expect(SOURCE).not.toMatch(/terraform|opentofu|\btofu\b|pulumi|plunge|choudoufu/i);
+  });
+
+  test("a default or an engine concept is of a key the vocabulary holds", () => {
+    const keys = PRODUCT_CONFIG_WORDS.map((w) => w.key);
+    for (const key of [...Object.keys(PRODUCT_CONFIG_DEFAULTS), ...Object.keys(PRODUCT_CONFIG_ENGINE_CONCEPTS)]) expect(keys).toContain(key);
+  });
+});
+
+describe("a ruling", () => {
+  test("holds a product to what it does today, and once made to the value", () => {
+    const open = ruling("1c", ["apply", "plan"], { terragucci: "apply", plywood: "plan" });
+    expect([heldValue(open, "terragucci"), heldValue(open, "plywood"), heldValue(open, "sql-yodeler")]).toEqual(["apply", "plan", undefined]);
+    expect(heldValue(value("apply"), "plywood")).toBe("apply");
+  });
+
+  test("a name that lands is an alias of the older spelling, with no other edit", () => {
+    const landed = PRODUCT_CONTRACT.map((c): Capability => (c.id === "command.import" ? { ...c, names: value("import", { plywood: "init --from" }) } : c));
+    expect(productAliases("plywood", plywood).some((a) => a.id === "command.import")).toBe(false);
+    expect(productAliases("plywood", plywood, landed).find((a) => a.id === "command.import")).toMatchObject({ kind: "command", old: "init --from", name: "import" });
+  });
+});
+
+describe("the alias table", () => {
+  test("lists each product's older spellings", () => {
+    const rows = (product: "terragucci" | "plywood", words: typeof plywood) => productAliases(product, words).map((a) => [a.kind, a.command, a.old, a.name].filter(Boolean).join(" | "));
+    expect(rows("terragucci", terragucci)).toEqual([
+      "command | relay | notify relay",
+      "command | control records put | control put",
+      "command | control records import | control import",
+      "command | control records retire | control retire",
+      "command | control records list | control list",
+      "command | reconcile | control reconcile",
+    ]);
+    expect(rows("plywood", plywood)).toEqual([
+      "flag | config check | --file | --config",
+      "flag | config identities | --file | --config",
+      "flag | forge check | --branch | --default-branch",
+      "command | approve review | approve ephemeral",
+      "config | image_base | image.base",
+    ]);
+  });
+
+  test("reads an older command line as the new one, and says so", () => {
+    const tg = productAliases("terragucci", terragucci);
+    const pw = productAliases("plywood", plywood);
+    expect(rewriteProductArgv(["relay", "--port", "8080"], tg)).toEqual({ argv: ["notify", "relay", "--port", "8080"], notices: ["'relay' is now 'notify relay'"] });
+    expect(rewriteProductArgv(["control", "records", "put", "a/b/c"], tg).argv).toEqual(["control", "put", "a/b/c"]);
+    expect(rewriteProductArgv(["forge", "check", "--branch=main"], pw)).toEqual({ argv: ["forge", "check", "--default-branch=main"], notices: ["--branch is now --default-branch"] });
+    // A flag is an alias on its own command alone, and nothing after -- is read.
+    expect(rewriteProductArgv(["control", "put", "--file", "x.yml"], pw).notices).toEqual([]);
+    expect(rewriteProductArgv(["config", "check", "--", "--file"], pw).notices).toEqual([]);
+    expect(rewriteProductArgv(["notify", "relay"], tg)).toEqual({ argv: ["notify", "relay"], notices: [] });
+  });
+});
