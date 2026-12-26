@@ -17,6 +17,11 @@
  * keeps the token request variables, so its command requests the token
  * itself. The forgejo generator reuses {@link buildGithubPromoteDoc}.
  *
+ * A stage with `forgeReads` (#5677), whose waves read a pull request's
+ * review or author or whose soak reads the drift issue, gets the job's token
+ * as `GITHUB_TOKEN` in the promote's step, and the job asks for those scopes
+ * with `read`. A variable of the stage's own set of that name is kept.
+ *
  * With `recheck` (#5326) the workflow also runs on that schedule, and each
  * stage gets a `recheck-<stage>` job, with the same identity, set and
  * environment, that runs `<bin> components promote --to <stage> --pending`:
@@ -42,7 +47,7 @@ import { opWaveBinArgv, opWaveJobTimeout } from "@intentius/chant/op/op-waves";
 import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
 import { assertEnvironment, CI_IMAGE, environmentDoc, GITHUB_JOB_TOKEN, githubRunsOn, githubSecret, idTokenAudienceEnv, idTokensProblem } from "@intentius/chant/ci-jobs";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
-import { checkoutStep, concurrency, runSteps } from "./ci-jobs";
+import { checkoutStep, concurrency, jobTokenEnv, runSteps } from "./ci-jobs";
 import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
 import { emitOpPipelineYAML, type GithubOpPipelineDoc } from "./generate-op-pipeline";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
@@ -96,6 +101,8 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
     // #5427: the tokens the promote's command requests itself, with no trade; its step keeps the request variables.
     const idTokens = stage.idTokens;
     const oidc = cloud !== undefined || idTokens !== undefined;
+    const reads = stage.forgeReads ?? [];
+    const variables = { ...(reads.length > 0 ? jobTokenEnv() : {}), ...(stage.variables ?? {}) };
     // #5358: the agent steps' answers are recorded, a failed step with its reason, before the promote reads them.
     const agent = stage.agentSteps;
     const agentJob = `agent-${stage.name}`;
@@ -105,7 +112,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
       if: condition,
       "runs-on": githubRunsOn(input.runner),
       ...(stage.environment ? { environment: environmentDoc(stage.environment) } : {}),
-      ...(oidc ? { permissions: { contents: "write", "id-token": "write" } } : {}),
+      ...(oidc || reads.length > 0 ? { permissions: { contents: "write", ...Object.fromEntries(reads.map((scope) => [scope, "read"])), ...(oidc ? { "id-token": "write" } : {}) } } : {}),
       "timeout-minutes": timeout.minutes,
       container: image,
       concurrency: concurrency(`${input.pipeline}-promote-${stage.name}`, false),
@@ -113,7 +120,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
         ...(cloud ? [{ name: "Trade the job's OIDC token for the stage's cloud identity", env: { [TRADE_SPEC_ENV]: JSON.stringify(cloud) }, run: tradeLine("$GITHUB_ENV", "github-env") }] : []),
         checkoutStep(true),
         ...(answers ? [{ name: `Take the answers of ${stage.name}'s agent steps`, run: takeOverScript(agentJob, dir, forge) }] : []),
-        { name: step, ...(Object.keys({ ...stage.variables, ...own, ...facts, ...idTokenAudienceEnv(idTokens) }).length > 0 ? { env: { ...(stage.variables ?? {}), ...idTokenAudienceEnv(idTokens), ...own, ...facts } } : {}), run: [...(cloud && !idTokens ? [`unset ${OIDC_REQUEST_VARS.join(" ")}`] : []), ...install, ...(stage.setup ?? []), command].join("\n") },
+        { name: step, ...(Object.keys({ ...variables, ...own, ...facts, ...idTokenAudienceEnv(idTokens) }).length > 0 ? { env: { ...variables, ...idTokenAudienceEnv(idTokens), ...own, ...facts } } : {}), run: [...(cloud && !idTokens ? [`unset ${OIDC_REQUEST_VARS.join(" ")}`] : []), ...install, ...(stage.setup ?? []), command].join("\n") },
       ],
     });
     if (agent) {

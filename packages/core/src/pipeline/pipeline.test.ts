@@ -466,7 +466,7 @@ describe("the forge jobs", () => {
     const out = await generatePipeline(spec, "github", { bin: "npx --no-install plywood" }, plugin);
     expect(out.files?.map((f) => f.name)).toEqual(["shop-dev.yml", "shop-promote.yml"]);
     expect(calls[0]).toEqual(["waves", stageWavesSpec(spec, "dev"), expect.objectContaining({ specFile: ".chant/op-waves/shop-dev.spec.json", renderSpec: { command: ["npx", "--no-install", "plywood", "pipeline", "spec", "--stage", "dev"] } })]);
-    expect(calls[1]).toEqual(["promote", { pipeline: "shop", stages: [{ name: "staging", environment: { name: "staging" } }, { name: "prod" }], bin: "npx --no-install plywood", runner: "ubuntu-latest" }]);
+    expect(calls[1]).toEqual(["promote", { pipeline: "shop", stages: [{ name: "staging", environment: { name: "staging" } }, { name: "prod", forgeReads: ["pull-requests"] }], bin: "npx --no-install plywood", runner: "ubuntu-latest" }]);
     await expect(generatePipeline(spec, "prow", {}, null)).resolves.toMatchObject({ success: false, error: expect.stringContaining("does not render a pipeline") });
   });
 

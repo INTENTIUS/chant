@@ -18,6 +18,10 @@
  * verify step or a soak check that starts failing records a fact for the
  * verify-failed agent. The agent steps' job below holds neither.
  *
+ * A stage's `forgeReads` (#5677) changes nothing here: a job reads the merge
+ * request's approvals and the drift issue with the `CHANT_FORGE_TOKEN` CI/CD
+ * variable, a token with `read_api`.
+ *
  * A stage with `idTokens` (#5427) declares them in the promote job's
  * `id_tokens:`, beside the trade's when the stage has a `cloud`, so the
  * command requests a token with no trade.

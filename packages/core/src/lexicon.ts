@@ -1584,6 +1584,15 @@ export interface PipelinePromoteStageInputs {
    * `pipeline agent record` before it promotes.
    */
   agentSteps?: { keyEnvs: string[] };
+  /**
+   * What the promote reads from the forge (#5677), as GitHub's permission
+   * scopes: `pull-requests` for a wave's `pr-review` approval, the change's
+   * author and `approvals.preview`; `issues` for a soak's drift check. Given,
+   * the promote's step gets the job's token as `GITHUB_TOKEN`, and on GitHub
+   * the job asks to read these beside its `contents: write`. A GitLab job
+   * reads the `CHANT_FORGE_TOKEN` CI/CD variable. Absent: no token.
+   */
+  forgeReads?: Array<"pull-requests" | "issues">;
 }
 
 /** What a lexicon renders the release cut of a `promote.first` pipeline from (#5677, {@link LexiconPlugin.generatePipelineReleaseCut}). */

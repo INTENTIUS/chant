@@ -203,6 +203,27 @@ export function stageWavesSpec(spec: PipelineSpec, name: string, options: { ownR
   return out;
 }
 
+/**
+ * What a promote into `stage` reads from the forge (#5677), as GitHub's
+ * permission scopes. `pull-requests`: a wave approved by a pull request's
+ * review, a rule with `notAuthor` or `approvals.involved`, which name the
+ * change's author, and `approvals.preview`. `issues`: a soak's `drift` check,
+ * which reads the open drift issue; a promote reads the soaks of the stages
+ * before its own, so one anywhere in the pipeline counts.
+ */
+export function stagePromoteForgeReads(spec: PipelineSpec, stage: string): Array<"pull-requests" | "issues"> {
+  const reads: Array<"pull-requests" | "issues"> = [];
+  if (spec.defaults?.step !== undefined) {
+    const { approvals, holds, waves } = stageWavesSpec(spec, stage);
+    // A rule sits in a list, in all/any groups and in a hold's quorum, so it is looked for as written.
+    const asksAuthor = JSON.stringify([approvals ?? null, holds ?? null]).includes('"notAuthor":true');
+    if (asksAuthor || approvals?.preview === true || approvals?.involved !== undefined || waves.some((w) => w.approval === "pr-review")) reads.push("pull-requests");
+  }
+  const soaks = spec.stages.flatMap((s) => [s.soak, ...s.waves.map((w) => w.soak)]);
+  if (soaks.some((s) => s !== undefined && JSON.stringify(s).includes('"kind":"drift"'))) reads.push("issues");
+  return reads;
+}
+
 /** Why a stage refuses promotion now, and until when. */
 export interface StageHeld {
   stage: string;

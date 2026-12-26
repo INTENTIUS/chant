@@ -94,6 +94,8 @@ A member whose `defaults.step` applies each stage, such as a SQL project's `sql-
 
 Such a promote takes `--release`, and the checkout must hold the commit the release was cut from. The release records it writes name the release. When a stage's run targets name its environments (`dev`, `staging`), every stage records under the pipeline's name as the component, or under `defaults.release.component`.
 
+A promote job reads the forge when a wave's `approval` is `pr-review`, when a quorum rule sets `notAuthor`, when `approvals.involved` or `approvals.preview` is set, or when a soak has a `drift` check. On GitHub and Forgejo such a job gets the run's token as `GITHUB_TOKEN`. On GitHub it asks for `pull-requests: read`, and `issues: read` for the drift check. On GitLab set the `CHANT_FORGE_TOKEN` CI/CD variable to a token with `read_api`. A `pr-review` approval counts for a stage once `chant run wave --spec <file> --record-plans` recorded that stage's plans on the pull request's head; `chant pipeline generate` renders that job for the first stage.
+
 ## Apply every stage from a release
 
 In release mode a merge changes the source and a release changes the environments. The `promote` key sets it up:

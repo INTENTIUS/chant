@@ -36,7 +36,7 @@ import { opWaveBinArgv, type OpWaveJob } from "../op/op-waves";
 import { opWavesNamer } from "../op/op-waves-names";
 import { PR_STALE_JOB } from "../components/pr-pipeline";
 import type { PipelineSpec } from "./spec";
-import { releaseCutHook, releaseCutOwnRunJobs, stageWavesSpec } from "./stages";
+import { releaseCutHook, releaseCutOwnRunJobs, stagePromoteForgeReads, stageWavesSpec } from "./stages";
 import { stageAgentKeyEnvs, stageAgentSteps } from "./agent-steps";
 
 /**
@@ -168,6 +168,8 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
             name: s.name,
             ...(s.forgeEnvironment ? { environment: s.forgeEnvironment } : {}),
             ...promoteStageInputs(s.name, lexicon, options),
+            // #5677: the read scopes a review, the change's author or a drift soak needs, and the token to read with.
+            ...(stagePromoteForgeReads(spec, s.name).length > 0 ? { forgeReads: stagePromoteForgeReads(spec, s.name) } : {}),
             // #5358: the stage's agent steps run in a job of their own before the promote.
             ...(stageAgentSteps(spec, s.name).length > 0 ? { agentSteps: { keyEnvs: stageAgentKeyEnvs(spec, s.name) } } : {}),
           })),
