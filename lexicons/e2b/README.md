@@ -113,9 +113,12 @@ chant run log prod-apply --on e2b
 chant run cancel prod-apply --on e2b --force
 ```
 
-A client that dies mid-run leaves the run going in the sandbox. `status`
-reports it, and the steward pauses itself when its awake window (30 minutes,
-renewed while a client is watching) runs out. Ctrl-C, or `chant run cancel`
+A client that dies mid-run leaves the run going until the awake window runs
+out, 20 to 30 minutes later. A longer run is paused partway, and `chant run
+status` or `list` resumes it for 30 minutes more. Its run record stays in the
+steward until the next run pushes it. The
+[runtime page](https://intentius.io/chant/lexicons/e2b/runtime/) has these
+limits and the ones on cloud credentials. Ctrl-C, or `chant run cancel`
 from any checkout, stops it the way Ctrl-C stops a local run: SIGTERM, then
 SIGKILL after ten seconds.
 

@@ -3,10 +3,11 @@
  *
  * The Fly Machines API ships a machine-readable OpenAPI (docs.machines.dev) that
  * the fly resource surface generates + drift-checks against. The Sprites API
- * (api.sprites.dev) ships no such spec at any conventional path, so there is
- * nothing to diff automatically. This module is the manual stand-in: the exact
- * endpoint set the fly sprite activities (lifecycle, filesystem, config, tasks)
- * depend on, maintained by hand from https://docs.sprites.dev.
+ * has one description per version at `https://api.sprites.dev/openapi.json`
+ * (`?version=2026-12-01` for Sprites 2), which nothing here diffs. This module
+ * is the exact endpoint set the fly sprite activities (lifecycle, filesystem,
+ * config, tasks) depend on, maintained by hand from those and
+ * https://docs.sprites.dev. Neither description has the tasks endpoints.
  *
  * It anchors two fidelity checks:
  *   1. Coverage — every endpoint here must be served by the pinned spritzer
@@ -35,6 +36,9 @@
  * `sprite-services.docker.integration.e2e.test.ts` against real container-mode
  * spritzer. `spriteUrl` is absent for the same reason, plus its target
  * (`/s/{name}/...`) isn't under `/v1/sprites` at all.
+ *
+ * Each row also says how the call stands on Sprites 2 (#5721); see
+ * {@link SpritesEndpoint.sprites2}.
  */
 
 /** One endpoint the fly sprite activities call. */
@@ -45,6 +49,14 @@ export interface SpritesEndpoint {
   path: string;
   /** The fly activity/activities that call it (comma-separated when more than one shares the endpoint). */
   activity: string;
+  /**
+   * How the call stands on Sprites 2:
+   *  - `served`: Sprites 2 has it, in the shape the activity sends.
+   *  - `exec`: Sprites 2 dropped it, and the activity runs a command instead.
+   *  - `earlier`: the activity sends the 2026-01-09 shape and always names that
+   *    version; the 2026-12-01 API has another shape, or no such call.
+   */
+  sprites2: "served" | "exec" | "earlier";
 }
 
 /**
@@ -57,30 +69,30 @@ export interface SpritesEndpoint {
  */
 export const SPRITES_CONTRACT: readonly SpritesEndpoint[] = [
   // Lifecycle (./sprites.ts)
-  { method: "POST", path: "/v1/sprites", activity: "spriteCreate" },
-  { method: "WS", path: "/v1/sprites/{id}/exec", activity: "spriteExec" },
-  { method: "POST", path: "/v1/sprites/{id}/checkpoint", activity: "spriteCheckpoint" },
-  { method: "GET", path: "/v1/sprites/{id}/checkpoints", activity: "listCheckpoints" },
-  { method: "POST", path: "/v1/sprites/{id}/checkpoints/{cp}/restore", activity: "spriteRestore" },
-  { method: "DELETE", path: "/v1/sprites/{id}", activity: "spriteDestroy, spriteDelete" },
+  { method: "POST", path: "/v1/sprites", activity: "spriteCreate", sprites2: "served" },
+  { method: "WS", path: "/v1/sprites/{id}/exec", activity: "spriteExec", sprites2: "served" },
+  { method: "POST", path: "/v1/sprites/{id}/checkpoint", activity: "spriteCheckpoint", sprites2: "served" },
+  { method: "GET", path: "/v1/sprites/{id}/checkpoints", activity: "listCheckpoints", sprites2: "served" },
+  { method: "POST", path: "/v1/sprites/{id}/checkpoints/{cp}/restore", activity: "spriteRestore", sprites2: "served" },
+  { method: "DELETE", path: "/v1/sprites/{id}", activity: "spriteDestroy, spriteDelete", sprites2: "served" },
   // Filesystem (./sprite-fs.ts)
-  { method: "PUT", path: "/v1/sprites/{id}/fs/write", activity: "spriteWriteFile" },
-  { method: "GET", path: "/v1/sprites/{id}/fs/read", activity: "spriteReadFile" },
-  { method: "GET", path: "/v1/sprites/{id}/fs/list", activity: "spriteListDir" },
-  { method: "DELETE", path: "/v1/sprites/{id}/fs/delete", activity: "spriteRemove" },
+  { method: "PUT", path: "/v1/sprites/{id}/fs/write", activity: "spriteWriteFile", sprites2: "served" },
+  { method: "GET", path: "/v1/sprites/{id}/fs/read", activity: "spriteReadFile", sprites2: "exec" },
+  { method: "GET", path: "/v1/sprites/{id}/fs/list", activity: "spriteListDir", sprites2: "exec" },
+  { method: "DELETE", path: "/v1/sprites/{id}/fs/delete", activity: "spriteRemove", sprites2: "exec" },
   // Network policy (./sprite-config.ts)
-  { method: "GET", path: "/v1/sprites/{id}/policy/network", activity: "spriteApplyNetworkPolicy" },
-  { method: "POST", path: "/v1/sprites/{id}/policy/network", activity: "spriteApplyNetworkPolicy" },
+  { method: "GET", path: "/v1/sprites/{id}/policy/network", activity: "spriteApplyNetworkPolicy", sprites2: "served" },
+  { method: "POST", path: "/v1/sprites/{id}/policy/network", activity: "spriteApplyNetworkPolicy", sprites2: "served" },
   // Services (./sprite-config.ts, ./sprite-services.ts)
-  { method: "GET", path: "/v1/sprites/{id}/services", activity: "spriteApplyServices, spriteServiceList" },
-  { method: "GET", path: "/v1/sprites/{id}/services/{svc}", activity: "spriteServiceGet" },
-  { method: "PUT", path: "/v1/sprites/{id}/services/{svc}", activity: "spriteApplyServices, spriteServiceCreate" },
-  { method: "POST", path: "/v1/sprites/{id}/services/{svc}/start", activity: "spriteApplyServices, spriteServiceStart" },
-  { method: "POST", path: "/v1/sprites/{id}/services/{svc}/stop", activity: "spriteServiceStop" },
+  { method: "GET", path: "/v1/sprites/{id}/services", activity: "spriteApplyServices, spriteServiceList", sprites2: "earlier" },
+  { method: "GET", path: "/v1/sprites/{id}/services/{svc}", activity: "spriteServiceGet", sprites2: "earlier" },
+  { method: "PUT", path: "/v1/sprites/{id}/services/{svc}", activity: "spriteApplyServices, spriteServiceCreate", sprites2: "earlier" },
+  { method: "POST", path: "/v1/sprites/{id}/services/{svc}/start", activity: "spriteApplyServices, spriteServiceStart", sprites2: "earlier" },
+  { method: "POST", path: "/v1/sprites/{id}/services/{svc}/stop", activity: "spriteServiceStop", sprites2: "earlier" },
   // Keep-alive tasks (./sprite-tasks.ts)
-  { method: "POST", path: "/v1/sprites/{id}/tasks", activity: "spriteTaskCreate" },
-  { method: "PUT", path: "/v1/sprites/{id}/tasks/{name}", activity: "spriteTaskRefresh" },
-  { method: "DELETE", path: "/v1/sprites/{id}/tasks/{name}", activity: "spriteTaskRelease" },
+  { method: "POST", path: "/v1/sprites/{id}/tasks", activity: "spriteTaskCreate", sprites2: "earlier" },
+  { method: "PUT", path: "/v1/sprites/{id}/tasks/{name}", activity: "spriteTaskRefresh", sprites2: "earlier" },
+  { method: "DELETE", path: "/v1/sprites/{id}/tasks/{name}", activity: "spriteTaskRelease", sprites2: "earlier" },
 ] as const;
 
 /**

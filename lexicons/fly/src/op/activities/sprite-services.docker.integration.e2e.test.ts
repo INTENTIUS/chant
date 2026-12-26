@@ -43,14 +43,15 @@ beforeAll(async () => {
 }, 90_000);
 
 afterAll(async () => {
-  if (prevBaseUrl === undefined) delete process.env.SPRITES_BASE_URL;
-  else process.env.SPRITES_BASE_URL = prevBaseUrl;
   if (available) {
     // Idempotent: already deleted by the test on the happy path. A failed
     // test still leaves no sprite container behind.
     await spriteDelete({ id: SPRITE }).catch(() => {});
     await spritesContainerDown({ name: CONTAINER });
   }
+  // After the delete, which reads it: the default endpoint is the real API.
+  if (prevBaseUrl === undefined) delete process.env.SPRITES_BASE_URL;
+  else process.env.SPRITES_BASE_URL = prevBaseUrl;
 }, 30_000);
 
 describe("sprite services against real spritzer 0.6.0, container mode (#2711)", () => {

@@ -15,6 +15,7 @@
  */
 
 /** Pinned mudflaps (Fly Machines / flaps emulator) image. */
+// Once the pin serves POST .../certificates/acme, the certificate shim in fly-apply.integration.test.ts and the known gap in machines-contract.docker.integration.test.ts go.
 export const MUDFLAPS_IMAGE = "ghcr.io/intentius/mudflaps:0.4.1";
 
 /** Pinned spritzer (Fly Sprites emulator) image. */

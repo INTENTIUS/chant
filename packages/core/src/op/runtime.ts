@@ -103,6 +103,14 @@ export interface OpRunStatus {
   point?: WaitingPoint & { since: string };
   /** Free-text detail for a failed run. */
   error?: string;
+  /**
+   * Why the run failed, for a reader that acts on it without reading `error`
+   * (#5716): the record's own {@link OpRunRecord.failure}, or what the runtime
+   * knows when the run left no record. {@link MACHINE_LOST} is a run whose
+   * machine went away. Absent on a run that did not fail and from a runtime
+   * that knows no more than `error` says.
+   */
+  failure?: OpRunFailureReason;
 }
 
 /**
@@ -316,9 +324,16 @@ export function opRunWaveOf(value: unknown): OpRunWave | undefined {
   return v as unknown as OpRunWave;
 }
 
-/** Why a run failed, on {@link OpRunRecord.failure} and on the run's `run-settle` event (#4094). */
+/**
+ * The {@link OpRunFailureReason} code of a run whose machine went away before
+ * the run ended (#5716): destroyed, evicted, or lost with its host. What the
+ * op had done by then is unknown, unlike a run that failed at a step.
+ */
+export const MACHINE_LOST = "machine-lost";
+
+/** Why a run failed, on {@link OpRunRecord.failure}, on {@link OpRunStatus.failure} and on the run's `run-settle` event (#4094). */
 export interface OpRunFailureReason {
-  /** A short code: a pull-request report's refusal or status, or `command-failed`, `setup-failed`, `build-failed`. */
+  /** A short code: a pull-request report's refusal or status, or `command-failed`, `setup-failed`, `build-failed`, or {@link MACHINE_LOST}. */
   code: string;
   /** One line a person reads. */
   reason: string;

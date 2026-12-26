@@ -1,0 +1,191 @@
+---
+title: "Running an Op on a Fly Machine"
+description: "How to point chant run --on fly at a Fly app, give the run a cloud role, and size its machine."
+diataxis: how-to
+prompt: |
+  Read https://intentius.io/chant/lexicons/fly/runtime/.
+  Add a fly profile to `chant.config.ts` as the page shows, with the app, region and cloud role I name and the API and git tokens read from environment variables, never the values themselves.
+  Run `npx chant run list --on fly` and `npx chant run status <op> --on fly` for the Ops I name, and show me the output; they only read.
+  Open a pull request with the config. Print the `chant run <op> --on fly` command and the trust policy for me to apply; do not start or cancel a run yourself.
+  Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
+order: 1
+---
+
+`chant run <op> --on fly` starts a Fly Machine for the run and removes it after. The machine clones the repository, runs the Op and pushes the run record to `chant/lifecycle`. It can take a role on AWS, Google Cloud or Azure with its own token, so no cloud key is stored.
+
+## Before the first run
+
+Make an app for the machines. Keep it for Op runs alone:
+
+```bash
+fly apps create acme-ops
+fly tokens create deploy -a acme-ops     # FLY_API_TOKEN
+```
+
+Declare a profile in `chant.config.ts`. Secrets are named by environment variable, never written in the file:
+
+```ts
+import type { ChantConfig } from "@intentius/chant/config";
+import "@intentius/chant-lexicon-fly";
+
+export default {
+  lexicons: ["fly"],
+  fly: {
+    profiles: {
+      prod: {
+        app: "acme-ops",
+        region: "fra",
+        size: { cpus: 2, memoryMb: 2048 },
+        gitToken: { env: "GITHUB_TOKEN" },
+        env: { AWS_REGION: "eu-central-1" },
+        identity: { aws: { roleArn: "arn:aws:iam::123456789012:role/ops" } },
+      },
+    },
+    defaultProfile: "prod",
+  },
+} satisfies ChantConfig;
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `app` | required | The Fly app the machines are started in. It must exist. |
+| `region` | Fly's choice | The Fly region. |
+| `image` | `node:22-bookworm` | The machine's image. See [The image](#the-image). |
+| `size` | 2 shared CPUs, 2048 MB | `cpuKind` (`shared` or `performance`), `cpus` and `memoryMb`. |
+| `volume` | none | `{ sizeGb }`: a volume for the run. See [A volume](#a-volume). |
+| `apiToken` | `{ env: "FLY_API_TOKEN" }` | The Fly API token, by environment variable. |
+| `apiUrl` | `FLY_FLAPS_BASE_URL`, else Fly | The Machines API's base URL. |
+| `repo` | `origin`, as https | The repository the machine clones. An ssh `origin` is rewritten to https. |
+| `gitToken` | `CHANT_GIT_TOKEN`, when set | A token to fetch a private repository and push `chant/lifecycle`. |
+| `env` | none | More environment for the run. |
+| `identity` | none | The cloud roles the run takes. See [Cloud roles](#cloud-roles). |
+
+`--profile <name>` picks another profile for one run.
+
+The project must depend on `@intentius/chant`, because the machine runs the chant the project installs. Push the commit you want run first. The machine fetches it from the repository, and uncommitted changes stay behind.
+
+## A run
+
+```bash
+chant run prod-apply --on fly
+chant run status prod-apply --on fly     # a run in progress, or the last one recorded
+chant run log prod-apply --on fly
+chant run cancel prod-apply --on fly --force
+```
+
+1. The runtime creates a machine that is never restarted, with the run's id in its metadata.
+2. The machine clones the repository at this checkout's commit and runs `npm ci`.
+3. It runs `chant run <op> --on local`. Each step shows here about two seconds after it settles.
+4. It pushes the run record to `chant/lifecycle` and ends.
+5. The runtime reads the exit code from the machine's events and destroys the machine.
+
+One run of an Op goes at a time. A second one is refused while the first is going. Two different Ops can run side by side.
+
+The run goes on if the client dies. `status` has its state from any checkout. The ended machine stays in the app until the next run of that Op removes it.
+
+Ctrl-C and `chant run cancel` send the machine SIGTERM. The Op has 90 seconds to end before Fly kills the machine.
+
+## The image
+
+The image needs bash, git, Node with npm, and coreutils. `node:22-bookworm` has them. Add the tools your Ops call, such as `terraform` or `kubectl`, in an image of your own.
+
+The image runs as root when the profile has a `volume` or an `identity`, since both belong to root on the machine.
+
+## A volume
+
+A machine's root disk holds 8 GB, the image included. For a larger run, give the profile a volume:
+
+```ts
+volume: { sizeGb: 40 },
+```
+
+The runtime creates the volume for the run and deletes it after. The clone goes on it, and `TMPDIR` points at it.
+
+## Cloud roles
+
+Fly signs a token for each machine that says which organization, app and machine it is. A cloud that trusts Fly's issuer gives a role in exchange. The runtime writes the token to a file for each cloud in the profile and renews it every four minutes, since it is valid for ten.
+
+The issuer is `https://oidc.fly.io/<org>`, and the token's subject is `<org>:<app>:<machine name>`. `<org>` is the organization's slug. A personal organization's real slug is in the dashboard's URL. The machine name starts with `chant-<op>-` and is the same for every run of one Op of one repository. `fly machine list -a <app>` shows it during a run.
+
+### AWS
+
+```ts
+identity: { aws: { roleArn: "arn:aws:iam::123456789012:role/ops" } },
+```
+
+Create an IAM OIDC provider for `https://oidc.fly.io/<org>` with the audience `sts.amazonaws.com`. Then let the app's machines assume the role:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": { "Federated": "arn:aws:iam::123456789012:oidc-provider/oidc.fly.io/<org>" },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": {
+      "StringEquals": { "oidc.fly.io/<org>:aud": "sts.amazonaws.com" },
+      "StringLike": { "oidc.fly.io/<org>:sub": "<org>:acme-ops:*" }
+    }
+  }]
+}
+```
+
+The run gets `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME` and `AWS_WEB_IDENTITY_TOKEN_FILE`. Set the region with the profile's `env`.
+
+### Google Cloud
+
+```ts
+identity: {
+  gcp: {
+    provider: "projects/123456789/locations/global/workloadIdentityPools/fly/providers/fly",
+    serviceAccount: "ops@acme.iam.gserviceaccount.com",
+  },
+},
+```
+
+Create a workload identity pool and an OIDC provider in it:
+
+- issuer: `https://oidc.fly.io/<org>`
+- allowed audience: the default
+- attribute mapping: `google.subject=assertion.sub`
+- attribute condition: `assertion.app_name == "acme-ops"`
+
+Grant `roles/iam.workloadIdentityUser` on the service account to the pool's identities. Leave `serviceAccount` out to grant roles to the pool's identities themselves.
+
+The run gets `GOOGLE_APPLICATION_CREDENTIALS`, a credential configuration that reads the token file.
+
+### Azure
+
+```ts
+identity: { azure: { clientId: "<application id>", tenantId: "<tenant id>" } },
+```
+
+Add a federated credential to the app registration or managed identity:
+
+- issuer: `https://oidc.fly.io/<org>`
+- subject: `<org>:acme-ops:<machine name>`
+- audience: `api://AzureADTokenExchange`
+
+Azure compares the whole subject, so each Op needs a federated credential.
+
+The run gets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`. The token file is `/run/chant-identity/azure-token`. For a tool that reads other names, set them in the profile's `env`. Terraform's azurerm provider reads `ARM_USE_OIDC`, `ARM_CLIENT_ID`, `ARM_TENANT_ID` and `ARM_OIDC_TOKEN_FILE_PATH`.
+
+## The git token
+
+The runtime sends `gitToken` in the machine's config, and it goes when the machine does. A token that can read the app's machines can read it.
+
+To keep it out of the config, set it once as a secret on the app and leave `gitToken` out of the profile:
+
+```bash
+fly secrets set CHANT_GIT_TOKEN=... -a acme-ops
+```
+
+Every machine in the app gets the app's secrets.
+
+## Limits
+
+- `flyApply` with prune deletes volumes its plan does not declare. Keep the runs in an app no plan manages.
+- Fly holds machine names unique on a best-effort basis. The runtime also compares the machines after it creates one, and the later of two starts is refused.
+- Starting a machine again by hand runs the Op again.
+- `status`, `log` and `list` read the root project's run ledger. A workspace member's runs are not shown.
+- A machine whose host Fly cannot reach for ten minutes is reported as lost.

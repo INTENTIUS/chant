@@ -1989,6 +1989,53 @@ describe("runOp: --fail-on-drift (#3675)", () => {
  * gate fails rather than recording a pending fact nobody could approve, and
  * a runtime that would record elsewhere is refused.
  */
+describe("runOp on a machine started for the run (#5716)", () => {
+  afterEach(() => {
+    delete process.env.CHANT_HOSTED_RUN_ID;
+    vi.restoreAllMocks();
+  });
+
+  /** A runtime that keeps what `start` was handed, and the variable as an op would see it. */
+  function capture(name: string) {
+    const seen: { runId?: string; env?: string } = {};
+    const start = vi.fn(async (op: { name: string }, opts: { runId?: string }) => {
+      seen.runId = opts.runId;
+      seen.env = process.env.CHANT_HOSTED_RUN_ID;
+      return { op: op.name, runId: "r", result: async () => ({ op: op.name, runId: "r", state: "failed" as const, startedAt: "", error: "gone", failure: { code: "machine-lost", reason: "gone" } }) };
+    });
+    return { seen, plugin: { name, opRuntime: { name, start } } as never };
+  }
+
+  test("the local run takes the machine's run id, and an op that runs chant again does not", async () => {
+    discoverOpsMock.mockResolvedValue({ ops: new Map([localOp("hello", [{ kind: "activity", fn: "shellCmd", profile: "atMostOnce", args: { cmd: 'test -z "$CHANT_HOSTED_RUN_ID"' } }])]), errors: [] });
+    loadChantConfigMock.mockResolvedValue({ config: {} });
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const out: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => { out.push(String(chunk)); return true; });
+    process.env.CHANT_HOSTED_RUN_ID = "run-on-m-1";
+
+    const exit = await runOp({ args: makeArgs({ path: "hello", noRecord: true, json: true }), plugins: [], serializers: [] });
+
+    expect(exit).toBe(0);
+    expect(JSON.parse(out.join(""))).toMatchObject({ id: "run-on-m-1", status: "ok" });
+    expect(process.env.CHANT_HOSTED_RUN_ID).toBeUndefined();
+  });
+
+  test("a hosted runtime names its own runs, and a lost machine is printed by its code", async () => {
+    discoverOpsMock.mockResolvedValue({ ops: new Map([localOp("hello", [])]), errors: [] });
+    const { seen, plugin } = capture("stub");
+    const lines: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((line) => void lines.push(String(line)));
+    process.env.CHANT_HOSTED_RUN_ID = "run-on-m-1";
+
+    const exit = await runOp({ args: makeArgs({ path: "hello", on: "stub" }), plugins: [plugin], serializers: [] });
+
+    expect(exit).toBe(1);
+    expect(seen).toEqual({ runId: undefined, env: undefined });
+    expect(lines).toContain("  Failure     : machine-lost");
+  });
+});
+
 describe("runOp --no-record (#3955)", () => {
   const START = "not recording (--no-record)";
   const END = "not recorded (--no-record): nothing went on chant/lifecycle and nothing was pushed";

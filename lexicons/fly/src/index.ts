@@ -1,6 +1,9 @@
 // Plugin
 export { flyPlugin } from "./plugin";
 
+// The `fly` config namespace: the profiles `chant run <op> --on fly` runs with (#5717).
+export { flyConfigSchema, flyProfileSchema, type FlyConfig, type FlyProfile } from "./config";
+
 // Component/release capabilities — run-agent, the sprite-lifecycle leaf
 // contributed to core's capability-plugin seam (#1942). Core loads
 // `flyCapabilityPlugin` when a project's chant.config lists this lexicon.

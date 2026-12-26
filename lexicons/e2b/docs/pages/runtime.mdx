@@ -46,6 +46,7 @@ export default {
 | `steward` | the repository's name | The steward's sandbox is found again by its `chant/steward` metadata. |
 | `repo` | `origin`, as https | The repository the steward clones. An ssh `origin` is rewritten to https. |
 | `gitToken` | `CHANT_GIT_TOKEN`, when set | A token to fetch a private repository and push chant's ledger branch. It is handed to each command in the sandbox and never written to its disk. |
+| `env` | none | Variables the run gets, each read from a variable of yours. See [Cloud credentials](#cloud-credentials). |
 
 With no profile, the runtime reads `E2B_API_KEY`, `E2B_DOMAIN` and `CHANT_GIT_TOKEN`. `--profile <name>` picks another profile for one run, and a name that is not declared is an error rather than a fall back to the default.
 
@@ -69,7 +70,34 @@ chant run log prod-apply --on e2b
 chant run cancel prod-apply --on e2b --force
 ```
 
-A client that dies mid-run leaves the run going in the sandbox. `status` reports it, and the steward pauses itself when its awake window runs out (30 minutes, renewed while a client is watching). Ctrl-C, or `chant run cancel` from any checkout, stops it the way Ctrl-C stops a local run: SIGTERM, then SIGKILL after ten seconds. `status`, `log` and `list` wake the sandbox to read its ledger and leave it to pause itself five minutes later.
+Ctrl-C, or `chant run cancel` from any checkout, stops it the way Ctrl-C stops a local run: SIGTERM, then SIGKILL after ten seconds. `status`, `log` and `list` wake the sandbox to read its ledger. With no run going it pauses itself five minutes later.
+
+## A client that dies
+
+The client keeps the sandbox awake. It asks for 30 minutes and renews them every 10. The run goes on if the client dies, and the steward pauses itself when the window runs out. That is 20 to 30 minutes after the client's death.
+
+A run that needs longer is paused partway. E2B keeps the memory of a paused sandbox, so the run continues when the sandbox is resumed. `chant run status <op> --on e2b` and `chant run list --on e2b` from any checkout resume it and give it 30 minutes more. Run one again for each further 30 minutes. A network connection the run had open may not survive a pause.
+
+The client also pushes the run record when the run ends. After a client dies the record stays in the steward's clone, where `status` and `log --on e2b` read it. The next run on the steward pushes it to `chant/lifecycle`.
+
+E2B runs a sandbox for at most 1 hour without a pause on its Hobby plan and 24 hours on Pro. A longer run is paused even while a client is watching.
+
+## Cloud credentials
+
+The runtime gives the sandbox no cloud identity. A run that needs a cloud role uses a stored key, which suits testing. Name it in the profile's `env`:
+
+```ts
+test: {
+  env: {
+    AWS_ACCESS_KEY_ID: { env: "TEST_AWS_ACCESS_KEY_ID" },
+    AWS_SECRET_ACCESS_KEY: { env: "TEST_AWS_SECRET_ACCESS_KEY" },
+  },
+},
+```
+
+The values are handed to the run's command and never written to the sandbox's disk. A variable that is not set is an error.
+
+E2B has [workload identity tokens](https://e2b.dev/docs/iam/workload-identity) of its own. Its egress proxy puts a token into the headers of outbound requests, and code in the sandbox does not read it. A cloud's token exchange takes the token as a request parameter. A run therefore cannot trade it for a role without a relay that receives the header and makes the exchange. The tokens are signed with ES256. Microsoft Entra [supports RS256 only](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-considerations#supported-signing-algorithms-and-issuers) for that exchange.
 
 ## The steward's ledger
 

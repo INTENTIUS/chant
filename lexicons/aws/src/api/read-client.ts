@@ -109,9 +109,10 @@ export interface AwsReadClientOptions {
  * `AWS_ENDPOINT_URL_<SERVICE ID>`, the service id upper-cased with every
  * non-alphanumeric run replaced by `_`. The SDK keys that by the service id of
  * its model, which is the signing name for every service here except Cloud
- * Control (`cloudcontrolapi` signs, `CloudControl` is the id).
+ * Control (`cloudcontrolapi` signs, `CloudControl` is the id) and CloudWatch
+ * Logs (`logs` signs, `CloudWatch Logs` is the id).
  */
-const ENV_SERVICE_ID: Record<string, string> = { cloudcontrolapi: "cloudcontrol" };
+const ENV_SERVICE_ID: Record<string, string> = { cloudcontrolapi: "cloudcontrol", logs: "cloudwatch logs" };
 
 /** The name of the service-specific endpoint variable the AWS SDK reads for `service`. */
 export function serviceEndpointEnvVar(service: string): string {
@@ -515,32 +516,37 @@ export interface CloudControlDescription {
  * the service's `__type` so `UnsupportedOperation` — what Floci answers for
  * `GetResource` — stays distinguishable from a credential or a genuine miss.
  */
-async function cloudControl(
+function cloudControl(
   operation: "GetResource" | "ListResources",
   payload: Record<string, unknown>,
   options: AwsReadClientOptions = {},
 ): Promise<Record<string, unknown>> {
-  options = await withChainCredentials(withEndpointOverride("cloudcontrolapi", options));
+  return awsJson({ service: "cloudcontrolapi", target: CLOUD_CONTROL_TARGET_PREFIX, operation, version: "1.0" }, payload, options);
+}
+
+/** Which operation of an AWS JSON service {@link awsJson} calls. */
+export interface AwsJsonOperation {
+  /** The signing name, which is also the host's: `codebuild`, `logs`. */
+  service: string;
+  /** What `X-Amz-Target` holds before the operation: `CodeBuild_20161006`. */
+  target: string;
+  operation: string;
+  /** The protocol's version. Default `1.1`. */
+  version?: "1.0" | "1.1";
+}
+
+/** One call to a service that speaks AWS JSON. Throws {@link AwsReadError} with the service's `__type` as its code. */
+export async function awsJson(
+  { service, target, operation, version = "1.1" }: AwsJsonOperation,
+  payload: Record<string, unknown>,
+  options: AwsReadClientOptions = {},
+): Promise<Record<string, unknown>> {
+  options = await withChainCredentials(withEndpointOverride(service, options));
   const http = options.http ?? defaultHttp;
-  const url = serviceUrl("cloudcontrolapi", options.endpoint, options.region);
+  const url = serviceUrl(service, options.endpoint, options.region);
   const payloadJson = JSON.stringify(payload);
-  const res = await http(
-    url,
-    {
-      headers: requestHeaders(
-        "cloudcontrolapi",
-        url,
-        payloadJson,
-        {
-          "content-type": "application/x-amz-json-1.0",
-          "x-amz-target": `${CLOUD_CONTROL_TARGET_PREFIX}.${operation}`,
-        },
-        options,
-      ),
-      body: payloadJson,
-    },
-    options.signal,
-  );
+  const headers = { "content-type": `application/x-amz-json-${version}`, "x-amz-target": `${target}.${operation}` };
+  const res = await http(url, { headers: requestHeaders(service, url, payloadJson, headers, options), body: payloadJson }, options.signal);
   let parsed: unknown;
   try {
     parsed = JSON.parse(res.text);
@@ -550,8 +556,8 @@ async function cloudControl(
   const body = isRecord(parsed) ? parsed : {};
   const type = typeof body.__type === "string" ? body.__type.split("#").pop() : undefined;
   if (type || res.status >= 400) {
-    const message = typeof body.message === "string" ? body.message : `${operation} failed with HTTP ${res.status}`;
-    throw new AwsReadError(message, res.status, type);
+    const message = [body.message, body.Message].find((m) => typeof m === "string") as string | undefined;
+    throw new AwsReadError(message ?? `${operation} failed with HTTP ${res.status}`, res.status, type);
   }
   return body;
 }

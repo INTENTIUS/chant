@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { flapsUp, flapsDown } from "./flaps";
+import { MUDFLAPS_IMAGE } from "./emulator-images";
 import { MACHINES_CONTRACT, MACHINE_RELEASE_CONTRACT, normalizeEndpoint, contractKeys } from "./machines-contract";
 
 // Fidelity check: every flaps endpoint the flyApply applier depends on
@@ -10,6 +11,8 @@ import { MACHINES_CONTRACT, MACHINE_RELEASE_CONTRACT, normalizeEndpoint, contrac
 // Docker required; skipped in CI unless FLY_DOCKER=1 (GitHub runners have Docker,
 // so relying on absence would pull the image on every run).
 
+/** Test-only: `CHANT_MUDFLAPS_IMAGE` runs this file against another mudflaps image, such as a local build. */
+const IMAGE = process.env.CHANT_MUDFLAPS_IMAGE || MUDFLAPS_IMAGE;
 const CONTAINER = "chant-mudflaps-contract-it";
 const PORT = 4283;
 
@@ -19,7 +22,7 @@ let endpoint = "";
 /**
  * Contract endpoints the pinned mudflaps is known not to serve, each with the
  * upstream issue. The applier calls the real flaps path; the docker-gated
- * apply test shims these. A gap the pin has since closed fails the last test
+ * apply test shims these where the image under test lacks them. A gap the pin has since closed fails the last test
  * below, so the entry and the shim get removed with the pin bump.
  */
 const MUDFLAPS_KNOWN_GAPS = new Map<string, string>([
@@ -40,7 +43,7 @@ beforeAll(async () => {
     return;
   }
   try {
-    const up = await flapsUp({ name: CONTAINER, port: PORT, timeoutMs: 30_000 });
+    const up = await flapsUp({ name: CONTAINER, port: PORT, timeoutMs: 30_000, image: IMAGE });
     endpoint = up.endpoint;
     available = true;
   } catch {
@@ -91,7 +94,8 @@ describe("Machines contract ⊆ mudflaps implemented paths", () => {
   });
 
   test("every known mudflaps gap is still a gap (drop the entry when the pin closes it)", async (ctx) => {
-    if (!available) ctx.skip();
+    // About the pin: another image (CHANT_MUDFLAPS_IMAGE) may already serve it.
+    if (!available || IMAGE !== MUDFLAPS_IMAGE) ctx.skip();
     const res = await fetch(`${endpoint}/_mudflaps/health`);
     const health = (await res.json()) as { implemented?: string[] };
     const served = new Set((health.implemented ?? []).map(normalizeImplemented));

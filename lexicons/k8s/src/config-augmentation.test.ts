@@ -57,6 +57,14 @@ describe("the k8s config namespace (#1455, #1344)", () => {
     expect(parsed.success).toBe(false);
   });
 
+  test("a profile's run block is checked field by field (#5718)", () => {
+    const profile = (run: object) => k8sConfigSchema.safeParse({ profiles: { prod: { context: "prod-eks", run } }, defaultProfile: "prod" }).success;
+    expect(profile({ namespace: "chant-runs", image: "node:22-bookworm", tokens: [{ name: "aws", audience: "sts.amazonaws.com" }] })).toBe(true);
+    expect(profile({ namespace: "chant-runs" })).toBe(false);
+    expect(profile({ namespace: "chant-runs", image: "x", serviceAcount: "prod" })).toBe(false);
+    expect(profile({ namespace: "chant-runs", image: "x", tokens: [{ name: "../aws", audience: "a" }] })).toBe(false);
+  });
+
   test("a wrong value type is rejected", () => {
     expect(k8sConfigSchema.safeParse({ profiles: { prod: { context: 42 } } }).success).toBe(false);
     expect(k8sConfigSchema.safeParse({ execCredentialPlugins: "aws" }).success).toBe(false);

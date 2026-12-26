@@ -169,4 +169,4 @@ export type { ProjectKind } from "./project-kinds";
 export type { K8sProjectCrdSource } from "./config";
 
 // Environment → cluster binding config shape (chant #1100)
-export type { K8sChantConfig, K8sClusterProfile } from "./config";
+export type { K8sChantConfig, K8sClusterProfile, K8sRunProfile } from "./config";

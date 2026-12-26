@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { flapsUp, flapsDown } from "./flaps";
+import { MUDFLAPS_IMAGE } from "./emulator-images";
 import { flyApply, defaultFlyHttp } from "./fly-apply";
 import { describeResources, flyPlan } from "../../describe-resources";
 
@@ -14,6 +15,8 @@ import { describeResources, flyPlan } from "../../describe-resources";
 // fly-apply.integration.test.ts).
 
 const APP = "chant-desc-it";
+/** Test-only: `CHANT_MUDFLAPS_IMAGE` runs this file against another mudflaps image, such as a local build. */
+const IMAGE = process.env.CHANT_MUDFLAPS_IMAGE || MUDFLAPS_IMAGE;
 const CONTAINER = "chant-mudflaps-desc-it";
 const PORT = 4282;
 const http = defaultFlyHttp();
@@ -48,7 +51,7 @@ beforeAll(async () => {
   }
   tmp = mkdtempSync(join(tmpdir(), "fly-desc-it-"));
   try {
-    const up = await flapsUp({ name: CONTAINER, port: PORT, timeoutMs: 30_000 });
+    const up = await flapsUp({ name: CONTAINER, port: PORT, timeoutMs: 30_000, image: IMAGE });
     endpoint = up.endpoint;
     available = true;
   } catch {

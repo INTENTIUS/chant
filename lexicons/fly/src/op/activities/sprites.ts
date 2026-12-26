@@ -27,6 +27,9 @@
  * alias when the original name is unset, with the original always winning
  * when both are present, so an existing deployment is never surprised by the
  * alias taking over.
+ *
+ * #5721: every request names its API version through `spritesRequestHeaders`;
+ * `./sprites-api-version.ts` says which version and why.
  */
 
 // `ws` is loaded inside spriteExec, not at the top. It is a CommonJS package
@@ -36,6 +39,15 @@
 
 import { sleep } from "@intentius/chant/op";
 import { logProgress } from "./progress";
+import {
+  SPRITES_1_API_VERSION,
+  SPRITES_2_API_VERSION,
+  SPRITES_API_VERSION_HEADER,
+  ndjsonError,
+  resolveSpritesApiVersion,
+  spritesApiVersionFor,
+  type SpritesApiVersion,
+} from "./sprites-api-version";
 
 export const DEFAULT_SPRITES_BASE_URL = "https://api.sprites.dev";
 
@@ -65,6 +77,24 @@ export function resolveSpritesToken(
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
   return token ?? env.SPRITES_API_TOKEN ?? env.SPRITE_TOKEN;
+}
+
+/**
+ * The headers every Sprites request carries: the API version it speaks (#5721)
+ * and the bearer token when one is set. The HTTP clients here and in
+ * `./sprite-fs.ts` and the exec WebSocket all go through it.
+ */
+export function spritesRequestHeaders(
+  url: string,
+  token?: string,
+  extra: Record<string, string> = {},
+): Record<string, string> {
+  const h: Record<string, string> = { ...extra };
+  const version = spritesApiVersionFor(url);
+  if (version) h[SPRITES_API_VERSION_HEADER] = version;
+  const tok = resolveSpritesToken(token);
+  if (tok) h["authorization"] = `Bearer ${tok}`;
+  return h;
 }
 
 const spritesUrl = (base: string): string => `${base}/v1/sprites`;
@@ -185,16 +215,17 @@ export function splitCommand(cmd: string): string[] {
  * way wisp's and spritzer's real exec API take them: `dir` is a single query
  * param, and each `env` entry is its own repeated `env=KEY=VALUE` param — see
  * wisp's `optsFromValues` (`Dir: q.Get("dir")`, `Env: q["env"]`) and spritzer's
- * container-mode wrapping (`--dir`/`--env` per `real.go`). Pure.
+ * container-mode wrapping (`--dir`/`--env` per `real.go`). An array `cmd` is the
+ * argv as it stands. Pure.
  */
 export function spriteExecWsUrl(
   base: string,
   id: string,
-  cmd: string,
+  cmd: string | readonly string[],
   opts: { env?: Record<string, string>; dir?: string } = {},
 ): string {
   const wsBase = base.replace(/^http(s?):\/\//i, (_m, s: string) => `ws${s}://`);
-  const argv = splitCommand(cmd);
+  const argv = typeof cmd === "string" ? splitCommand(cmd) : cmd;
   const params = new URLSearchParams();
   for (const a of argv) params.append("cmd", a);
   params.set("path", argv[0] ?? "");
@@ -273,11 +304,14 @@ function compareCreateTime(a: Checkpoint, b: Checkpoint): number {
 export interface SpriteCreateArgs {
   /** Caller-chosen name, used as the sprite `id` (S4). Every later activity keys on it. */
   name: string;
-  /** Base image for the sandbox. */
+  /**
+   * Base image for the sandbox. With `SPRITES_API_VERSION=2026-12-01` it is sent
+   * as `config.image_url`, which takes an explicit tag or a digest.
+   */
   image?: string;
-  /** Sandbox size (vCPU/memory class). */
+  /** Sandbox size (vCPU/memory class). Not a field of the Sprites 2 API. */
   size?: string;
-  /** Network / execution policy passed through to the sprite. */
+  /** Network / execution policy passed through to the sprite. Not a field of the Sprites 2 API. */
   policy?: unknown;
   /** Endpoint override (S3). Default: `SPRITES_BASE_URL`, else real Sprites. */
   endpoint?: string;
@@ -357,8 +391,19 @@ export interface SpriteDestroyArgs {
   token?: string;
 }
 
-/** Build the `POST /v1/sprites` body. Pure. */
-export function spriteCreateBody(args: SpriteCreateArgs): Record<string, unknown> {
+/** Build the `POST /v1/sprites` body in the shape `version` takes. Pure. */
+export function spriteCreateBody(
+  args: SpriteCreateArgs,
+  version: SpritesApiVersion = SPRITES_1_API_VERSION,
+): Record<string, unknown> {
+  if (version === SPRITES_2_API_VERSION) {
+    for (const field of ["size", "policy"] as const) {
+      if (args[field] !== undefined) {
+        throw new Error(`sprite ${args.name} create: the Sprites API ${version} takes no ${field}`);
+      }
+    }
+    return { name: args.name, ...(args.image !== undefined ? { config: { image_url: args.image } } : {}) };
+  }
   return {
     name: args.name,
     ...(args.image !== undefined ? { image: args.image } : {}),
@@ -389,16 +434,14 @@ export type SpritesHttp = (
 ) => Promise<{ status: number; text: string }>;
 
 /**
- * Default `fetch`-based client. Sends `Authorization: Bearer <token>` when a
- * token is set (real Sprites); the fake ignores it. The token defaults to
- * `SPRITES_API_TOKEN` at call time. `fetchImpl` is injectable for tests.
+ * Default `fetch`-based client. Names the API version (#5721), and sends
+ * `Authorization: Bearer <token>` when a token is set (real Sprites); the fake
+ * ignores it. The token defaults to `SPRITES_API_TOKEN` at call time. `fetchImpl` is injectable for tests.
  */
 export function defaultSpritesHttp(token?: string, fetchImpl: typeof fetch = fetch): SpritesHttp {
   return async (method, url, body, headers, signal) => {
-    const h: Record<string, string> = { ...headers };
+    const h = spritesRequestHeaders(url, token, headers);
     if (body !== undefined) h["content-type"] = "application/json";
-    const tok = resolveSpritesToken(token);
-    if (tok) h["authorization"] = `Bearer ${tok}`;
     const res = await fetchImpl(url, {
       method,
       headers: Object.keys(h).length ? h : undefined,
@@ -418,7 +461,7 @@ export async function spriteCreate(
   http: SpritesHttp = defaultSpritesHttp(args.token),
 ): Promise<SpriteCreateResult> {
   const base = resolveSpritesEndpoint(args);
-  const res = await http("POST", spritesUrl(base), spriteCreateBody(args), undefined, signal);
+  const res = await http("POST", spritesUrl(base), spriteCreateBody(args, resolveSpritesApiVersion()), undefined, signal);
   if (res.status >= 300) throw new Error(`sprite ${args.name} create failed (${res.status}): ${res.text}`);
   const result = parseCreateResponse(res.text, args.name);
   logProgress(`created: sprite/${result.id} (${base})`);
@@ -439,15 +482,39 @@ export async function spriteCreate(
  * never read.
  */
 export async function spriteExec(args: SpriteExecArgs, signal?: AbortSignal): Promise<SpriteExecResult> {
+  const { cmd, ...rest } = args;
+  const result = await runSpriteCommand({ ...rest, argv: splitCommand(cmd), label: cmd }, signal);
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `sprite ${args.id} exec "${cmd}" exited ${result.exitCode}: ${result.stderr || result.stdout}`,
+    );
+  }
+  return result;
+}
+
+/**
+ * Run an argv in the sprite and return its result whatever the exit code: the
+ * exec under `spriteExec`, and under the file calls Sprites 2 has no endpoint
+ * for (`./sprite-fs.ts`). The same WebSocket serves both API versions.
+ *
+ * Rejects when the socket closes before the exit code arrives, with the
+ * server's own error when it sent one. The output may be cut short then, so it
+ * is not a result.
+ */
+export async function runSpriteCommand(
+  args: Omit<SpriteExecArgs, "cmd"> & { argv: readonly string[]; label?: string },
+  signal?: AbortSignal,
+): Promise<SpriteExecResult> {
   const base = resolveSpritesEndpoint(args);
-  const url = spriteExecWsUrl(base, args.id, args.cmd, { env: args.env, dir: args.dir });
-  const token = resolveSpritesToken(args.token);
-  const headers: Record<string, string> = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const url = spriteExecWsUrl(base, args.id, args.argv, { env: args.env, dir: args.dir });
+  const headers = spritesRequestHeaders(url, args.token);
+  const label = args.label ?? args.argv.join(" ");
   const { default: WebSocket } = await import("ws");
 
-  const result = await new Promise<SpriteExecResult>((resolve, reject) => {
+  return new Promise<SpriteExecResult>((resolve, reject) => {
     const frames: Uint8Array[] = [];
+    let exited = false;
+    let serverError: string | undefined;
     const ws = new WebSocket(url, { headers });
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -478,7 +545,7 @@ export async function spriteExec(args: SpriteExecArgs, signal?: AbortSignal): Pr
           /* already closed */
         }
         finish(() =>
-          reject(new Error(`sprite ${args.id} exec "${args.cmd}" timed out after ${args.timeoutMs}ms`)),
+          reject(new Error(`sprite ${args.id} exec "${label}" timed out after ${args.timeoutMs}ms`)),
         );
       }, args.timeoutMs);
     }
@@ -486,10 +553,16 @@ export async function spriteExec(args: SpriteExecArgs, signal?: AbortSignal): Pr
       // No stdin: signal EOF immediately (belt and braces with stdin=false).
       ws.send(Uint8Array.of(STREAM_STDIN_EOF));
     });
-    ws.on("message", (data) => {
+    ws.on("message", (data, isBinary) => {
       const bytes = toBytes(data);
+      if (!isBinary) {
+        // Text messages are session notices, such as `session_info`, or an error.
+        serverError ??= ndjsonError(new TextDecoder().decode(bytes));
+        return;
+      }
       frames.push(bytes);
       if (bytes.length > 0 && bytes[0] === STREAM_EXIT) {
+        exited = true;
         try {
           ws.close();
         } catch {
@@ -498,15 +571,13 @@ export async function spriteExec(args: SpriteExecArgs, signal?: AbortSignal): Pr
       }
     });
     ws.on("error", (err) => finish(() => reject(err)));
-    ws.on("close", () => finish(() => resolve(accumulateExecFrames(frames))));
-  });
-
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `sprite ${args.id} exec "${args.cmd}" exited ${result.exitCode}: ${result.stderr || result.stdout}`,
+    ws.on("close", (code) =>
+      finish(() => {
+        if (exited) resolve(accumulateExecFrames(frames));
+        else reject(new Error(`sprite ${args.id} exec ended without an exit code: ${serverError ?? `socket closed (${code})`}`));
+      }),
     );
-  }
-  return result;
+  });
 }
 
 /**
@@ -524,6 +595,8 @@ export async function spriteCheckpoint(
   const body = args.comment ? { comment: args.comment } : undefined;
   const res = await http("POST", spriteCheckpointUrl(base, args.id), body, undefined, signal);
   if (res.status >= 300) throw new Error(`sprite ${args.id} checkpoint failed (${res.status}): ${res.text}`);
+  const failure = ndjsonError(res.text);
+  if (failure !== undefined) throw new Error(`sprite ${args.id} checkpoint failed: ${failure}`);
   const result = parseCheckpointNdjson(res.text);
   logProgress(`checkpoint: sprite/${args.id} @${result.checkpointId} (${base})`);
   return result;
@@ -573,6 +646,8 @@ export async function spriteRestore(
   if (res.status >= 300) {
     throw new Error(`sprite ${args.id} restore to "${target}" failed (${res.status}): ${res.text}`);
   }
+  const failure = ndjsonError(res.text);
+  if (failure !== undefined) throw new Error(`sprite ${args.id} restore to "${target}" failed: ${failure}`);
   logProgress(`restored: sprite/${args.id} to ${target} (${base})`);
   return {};
 }

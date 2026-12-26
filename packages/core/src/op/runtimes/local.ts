@@ -74,6 +74,7 @@ function statusFromRecord(record: OpRunRecord): OpRunStatus {
     endedAt: record.ended,
     ...(record.gate ? { gate: record.gate } : {}),
     ...(record.point ? { point: record.point } : {}),
+    ...(record.failure ? { failure: record.failure } : {}),
   };
 }
 

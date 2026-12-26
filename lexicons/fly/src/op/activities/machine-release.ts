@@ -50,6 +50,7 @@ import {
   resolveEndpoint,
   resolveMounts,
   skipsLaunch,
+  waitForUpdatedStart,
   waitForMachine,
   waitForUnlaunched,
   withLease,
@@ -652,7 +653,7 @@ export async function flyMachineRestore(
   }
   if (unlaunched) await waitForUnlaunched(ctx, args.app, m.id, instance, http, signal, args.wait ?? {});
   else {
-    await waitForMachine(ctx, args.app, m.id, instance, http, signal, args.wait ?? {});
+    await waitForUpdatedStart(ctx, args.app, m.id, instance, m.state, http, signal, args.wait ?? {});
     if (args.checks) await waitForChecks(ctx, args.app, args.machine, http, signal, args.checks, updatedAt);
   }
   const release = readMachineRelease(args.config.metadata);

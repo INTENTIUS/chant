@@ -131,6 +131,13 @@ export {
   spriteExecWsUrl,
   DEFAULT_SPRITES_BASE_URL,
 } from "./sprites";
+export {
+  SPRITES_API_VERSION_HEADER,
+  SPRITES_1_API_VERSION,
+  SPRITES_2_API_VERSION,
+  resolveSpritesApiVersion,
+} from "./sprites-api-version";
+export type { SpritesApiVersion } from "./sprites-api-version";
 export type {
   SpritesHttp,
   SpriteCreateArgs,

@@ -16,8 +16,47 @@ import { z } from "zod";
 import type { ChantConfig } from "@intentius/chant/config";
 import type { K8sChantConfig } from "./config";
 
+const strings = z.record(z.string(), z.string());
+
+/** `k8s.profiles.<name>.run`: the Job of an op run (#5718). */
+export const k8sRunProfileSchema = z.strictObject({
+  namespace: z.string().min(1),
+  serviceAccount: z.string().min(1).optional(),
+  image: z.string().min(1),
+  runtimeClass: z.string().min(1).optional(),
+  resources: z.strictObject({ requests: strings.optional(), limits: strings.optional() }).optional(),
+  deadlineSeconds: z.number().int().positive().optional(),
+  env: strings.optional(),
+  tokens: z
+    .array(
+      z.strictObject({
+        name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, "must be a file name"),
+        audience: z.string().min(1),
+        expirationSeconds: z.number().int().min(600).optional(),
+      }),
+    )
+    .optional(),
+  podLabels: strings.optional(),
+  podAnnotations: strings.optional(),
+  nodeSelector: strings.optional(),
+  tolerations: z
+    .array(
+      z.strictObject({
+        key: z.string().optional(),
+        operator: z.string().optional(),
+        value: z.string().optional(),
+        effect: z.string().optional(),
+        tolerationSeconds: z.number().int().optional(),
+      }),
+    )
+    .optional(),
+  repo: z.string().min(1).optional(),
+  gitToken: z.strictObject({ env: z.string().min(1) }).optional(),
+});
+
 export const k8sClusterProfileSchema = z.strictObject({
   context: z.string(),
+  run: k8sRunProfileSchema.optional(),
 });
 
 const kinds = z.array(z.string().min(1)).optional();
@@ -65,6 +104,7 @@ export const renderedPatchSchema = z.union([
 
 export const k8sConfigSchema = z.strictObject({
   profiles: z.record(z.string(), k8sClusterProfileSchema).optional(),
+  defaultProfile: z.string().optional(),
   execCredentialPlugins: z.array(z.string()).optional(),
   kustomize: z
     .strictObject({

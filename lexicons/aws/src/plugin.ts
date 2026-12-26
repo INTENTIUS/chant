@@ -21,6 +21,8 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { moduleSourceUrl } from "@intentius/chant/module-source";
 import { awsSerializer } from "./serializer";
+import { awsConfigSchema, type AwsConfig } from "./config";
+import { createAwsOpRuntime } from "./op/runtime";
 import { FLOCI_EMULATOR } from "./op/activities/floci";
 import { applyAwsEndpointArgv } from "./components/cloud-executor";
 import { stackDoesNotExist } from "./stack-errors";
@@ -75,7 +77,7 @@ export const awsPlugin: LexiconPlugin = {
   // ./workspace-member.ts.
   async buildRoots(ctx) {
     setLastMemberReport(undefined);
-    const member = (ctx.config as { aws?: { member?: { kind?: "cloudformation" | "cdk"; dir: string; label?: string } } }).aws?.member;
+    const member = (ctx.config as { aws?: AwsConfig }).aws?.member;
     if (!member) return { entities: new Map() };
     const { readCloudFormationMember, readDeployedStacks } = await import("./workspace-member");
     // A member that names deployed stacks (#5455) reads them first; the
@@ -105,6 +107,11 @@ export const awsPlugin: LexiconPlugin = {
     reads: ["describeResources", "observeResourcesDeep", "exportResources"],
   },
   serializer: awsSerializer,
+  configSchema: awsConfigSchema,
+
+  // `chant run <op> --on aws`. The profile is resolved on the first call, so loading the plugin costs nothing.
+  opRuntime: createAwsOpRuntime(),
+
   // Local emulator (#920): Floci + the AWS env that redirects the SDK / observe.
   emulator: FLOCI_EMULATOR,
   // Audit rule metadata for this lexicon's WAW* checks (#687).

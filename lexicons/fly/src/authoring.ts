@@ -5,6 +5,7 @@
 //
 // Left out of ./index.ts:
 //   ./plugin: flyPlugin
+//   ./config: flyConfigSchema, flyProfileSchema
 //   ./components/capability-plugin: flyCapabilityPlugin, FLY_VERB_FAMILIES
 //   ./serializer: flySerializer
 

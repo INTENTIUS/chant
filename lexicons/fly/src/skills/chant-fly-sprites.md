@@ -95,7 +95,28 @@ chant run agent-task
 
 The offline, Docker-free emulator that CI runs against is `createSpritesFake()` in this lexicon (`src/op/activities/sprites-fake.ts`); the activities and their tests live alongside it in `sprites.ts`. The local-emulator flow is the one to develop against.
 
-The real Sprites REST surface is provisional (S6, tracked in #766): the endpoint constants may still move to match the official API. The activity input and output contracts (the `Args` and `Result` shapes shown above) are the stable interface the Ops and the emulator are written against, so build your Ops on those.
+The activity input and output contracts (the `Args` and `Result` shapes shown above) are the stable interface the Ops and the emulator are written against, so build your Ops on those.
+
+## Sprites API versions
+
+Fly has two versions of Sprites, and one organization can hold Sprites of both. The `run-agent` component step and every activity except the tasks work with either. Each request names the API version it speaks in the `Sprites-Api-Version` header.
+
+By default that is `2026-01-09`, the earlier API. Sprites 2 answers it too, except for the calls it does not have. When a file call gets that answer, the activity runs a command in the Sprite instead.
+
+Set `SPRITES_API_VERSION=2026-12-01` to name the Sprites 2 API. The file calls then use commands from the start, and `spriteCreate` sends `image` as `config.image_url`. Set it when a Sprites 2 Sprite starts from your own image. The image needs an explicit tag or a digest, and `size` and `policy` are refused. Any value other than these two versions is an error.
+
+| Activities | Earlier API | Sprites 2 |
+|------------|-------------|-----------|
+| `spriteCreate`, `spriteExec`, `spriteCheckpoint`, `spriteRestore`, `spriteDestroy`, `spriteUrl` | API call | same API call |
+| `spriteWriteFile` | `fs/write` | `fs/write`. The file, and each directory it creates, belongs to root |
+| `spriteReadFile` | `fs/read` | `cat` through exec |
+| `spriteListDir` | `fs/list` | a shell listing through exec. The image needs `sh` and `stat` |
+| `spriteRemove` | `fs/delete` | `rm` through exec. `asRoot` uses `sudo`, unless the command already runs as root |
+| `spriteApplyNetworkPolicy` | API call | same API call |
+| `spriteApplyServices`, `spriteService*` | API call | same API call, always named `2026-01-09` |
+| `spriteTask*` | API call | none. Hold a Sprite awake with `fly sprites keep-awake` |
+
+A command in a Sprites 2 Sprite runs as the image's default user, which is `sprite` in the base image. `run-agent` stages its prompt in `/work`, so on Sprites 2 that directory belongs to root unless the image already has it. For the agent to write `/work/output` there, use an image that has a `/work` the agent's user can write to, or one that runs as root.
 
 ## Beyond the five: filesystem, config, and keep-alive
 
@@ -103,12 +124,12 @@ The same lexicon ships more Sprite primitives, all imported from `@intentius/cha
 
 | Family | Activities | Use |
 |--------|-----------|-----|
-| Filesystem (#848) | `spriteWriteFile` / `spriteReadFile` / `spriteListDir` / `spriteRemove` | stage an input file and read a result out without shelling `spriteExec` + `cat` |
+| Filesystem (#848) | `spriteWriteFile` / `spriteReadFile` / `spriteListDir` / `spriteRemove` | stage an input file and read a result out. See [Sprites API versions](#sprites-api-versions) for how each call runs |
 | Config reconcile (#849) | `spriteApplyNetworkPolicy` / `spriteApplyServices` | reconcile a Sprite's egress allowlist and background services against typed config (validated before any HTTP; a whole-object replace for policy, create-or-update by name for services). Without an `id`, `spriteApplyServices({ box: true })` runs inside the sprite and applies the box block's `services` through `sprite-env services` (#2880): it creates the missing ones and deletes and creates the changed ones, in dependency order, with `only`, `start` and `restart` |
 | Services (#2711) | `spriteServiceCreate` / `spriteServiceGet` / `spriteServiceList` / `spriteServiceStart` / `spriteServiceStop` / `spriteServiceDelete` / `spriteServiceLogs` | the single-service primitives underneath `spriteApplyServices` — create-and-start one long-lived service (a box's door or hud), inspect or list what's running, stop/start or delete one by name, read its log tail |
 | Converge (#2778) | `spriteServicesObserve` / `spriteServiceRestart` | keep a box's declared services running with a `ConvergeOp`: the observer step gives one verdict per service (`in-sync`, `drifted`, `unknown`) from the supervisor and each health URL, and the restart is the step of the Op a rule dispatches for the drifted service. Inside the sprite they call `sprite-env services`; with a sprite `id` they use the API. The services come from `services`, a `servicesFile`, or with `box: true` the box block's `services` in `chant.workspace.json` (#2880) |
 | Sprite URL / delete (#2711) | `spriteUrl` / `spriteDelete` | resolve a Sprite's URL, optionally waiting until a path on it answers; delete the Sprite (`spriteDelete` is `spriteDestroy` under the name spritzer/wisp and the other lexicons' delete activities use — same call, either name) |
-| Keep-alive (#847) | `spriteTaskCreate` / `spriteTaskRefresh` / `spriteTaskRelease` | hold a Sprite active for a session so it will not pause; a session past the 1-hour task cap refreshes on an interval |
+| Keep-alive (#847) | `spriteTaskCreate` / `spriteTaskRefresh` / `spriteTaskRelease` | hold a Sprite active for a session so it will not pause; a session past the 1-hour task cap refreshes on an interval. Tasks are part of the earlier Sprites API |
 
 These are still runtime-orchestration primitives, not declarable resources — a Sprite has no desired-state create body to reconcile. Services created directly with `spriteServiceCreate` are what a box's `spritzer` preset provisions door/hud on (arugula-salad/studio#27) — the same wire surface as `sprite-env services` inside the sprite, spritzer 0.6.0's container mode, and wisp.
 

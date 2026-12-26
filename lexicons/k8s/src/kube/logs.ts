@@ -1,10 +1,8 @@
 /**
  * `chant kube logs` (chant #1079) — a Pod's `/log` subresource, over the
  * typed client's new `readLog` (`packages/k8s-client/src/client.ts`). A
- * snapshot only: `--follow`/`-f` would need the transport seam to expose a
- * stream rather than a completed response body, which it does not today —
- * left out deliberately (see `readLog`'s own doc) rather than faked with a
- * poll loop that isn't actually following anything.
+ * snapshot only: this verb has no `--follow`. The client's `followLog` is the
+ * stream, which `chant run --on k8s` reads.
  */
 
 import { formatUnobserved } from "@intentius/chant/observation";

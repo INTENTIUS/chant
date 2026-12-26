@@ -46,6 +46,8 @@ export { EfsWithAccessPoint } from "./efs-with-access-point";
 export type { EfsWithAccessPointProps } from "./efs-with-access-point";
 export { SolrFargateService } from "./solr-fargate-service";
 export type { SolrFargateServiceProps } from "./solr-fargate-service";
+export { CodeBuildOpRunner } from "./codebuild-op-runner";
+export type { CodeBuildOpRunnerProps } from "./codebuild-op-runner";
 export { Ec2InstanceRole } from "./ec2-instance-role";
 export type { Ec2InstanceRoleProps } from "./ec2-instance-role";
 export { Ec2InstanceBundle } from "./ec2-instance-bundle";
