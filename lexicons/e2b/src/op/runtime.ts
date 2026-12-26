@@ -32,18 +32,34 @@
  */
 
 import { loadChantConfig, type ChantConfig } from "@intentius/chant/config";
-import type { OpConfig, OpRunHandle, OpRunRecord, OpRunStartOptions, OpRunStatus, OpRuntimeProvider, StepRecord } from "@intentius/chant/op";
-import { runStateOf } from "@intentius/chant/op";
+import type { OpConfig, OpRunHandle, OpRunRecord, OpRunStartOptions, OpRunStatus, OpRuntimeProvider } from "@intentius/chant/op";
+import {
+  finishScript as hostFinishScript,
+  httpsRemote,
+  ledgerScript as hostLedgerScript,
+  ledgerSyncFn,
+  lineSplitter,
+  outputTail as tail,
+  parseLedger,
+  parseRunLine,
+  prepareScript as hostPrepareScript,
+  repoName,
+  runScript as hostRunScript,
+  statusFromRecord,
+  stopScript,
+  type HostScriptNames,
+} from "@intentius/chant/op/host";
 import { resolveProfile, type E2bProfile } from "../config";
 import {
   e2bSandboxes,
   RUN_ID_ENV,
   RUN_OP_ENV,
   RUN_STARTED_ENV,
-  type CommandResult,
   type StewardSandbox,
   type StewardSandboxes,
 } from "./sandbox";
+
+export { asRunRecord, asStepRecord, httpsRemote, parseLedger, repoName, shellQuote, statusFromRecord, STOP_GRACE_S, stopScript } from "@intentius/chant/op/host";
 
 /** How long a sandbox is held awake at a time while a run is going. Renewed at a third of it. */
 export const RUN_AWAKE_MS = 30 * 60_000;
@@ -81,246 +97,35 @@ interface Resolved {
   gitToken?: string;
 }
 
-/** An ssh remote as the https URL a sandbox can fetch with a token. Anything else is returned as it is. */
-export function httpsRemote(url: string): string {
-  const scp = /^[\w.-]+@([\w.-]+):(.+)$/.exec(url);
-  if (scp) return `https://${scp[1]}/${scp[2]}`;
-  const ssh = /^ssh:\/\/(?:[\w.-]+@)?([\w.-]+)(?::\d+)?\/(.+)$/.exec(url);
-  if (ssh) return `https://${ssh[1]}/${ssh[2]}`;
-  return url;
-}
+/** What the shared host scripts say and name things for a steward on e2b. */
+const SCRIPT_NAMES: HostScriptNames = {
+  dir: CLONE_DIR,
+  runtime: "e2b runtime",
+  machine: "sandbox",
+  imageHint: "use a template that has git and Node",
+  lockFile: "chant-e2b-lock",
+  ledger: {
+    indexFile: "chant-e2b-merge-index",
+    mergeMessage: "e2b steward: merge local run records with the repository ledger",
+    merged: "e2b: merged the steward ledger with the repository one",
+    pushFailed: "e2b: pushing the steward ledger failed; the next run tries again",
+  },
+};
 
-/** The repository's name, from its URL: the steward's default name. */
-export function repoName(url: string): string {
-  const last = url.replace(/\/+$/, "").split(/[/:]/).pop() ?? "";
-  return last.replace(/\.git$/, "") || "steward";
-}
+/** `ledger_sync` in the steward's words. The steward runs it before and after every run, since its clone lives on. */
+export const LEDGER_SYNC_FN = ledgerSyncFn(SCRIPT_NAMES.ledger);
 
-/** A word as one shell argument. */
-export function shellQuote(value: string): string {
-  return /^[A-Za-z0-9._:@+=/,-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
-/**
- * A bash function, `ledger_sync`, that leaves the clone's `chant/lifecycle`
- * branch and the repository's the same, run in the clone after a fetch.
- *
- * chant pushes the facts other checkouts have to see (a gate's pending fact,
- * an approval, a lease) as it writes them, but keeps each run record on the
- * local branch only. A checkout that lives on, as a steward's does, therefore
- * holds commits the repository lacks, and the first approval pushed from
- * anywhere else leaves the two branches diverged; chant then refuses to read
- * the ledger at all. So the steward reconciles before and after every run:
- *
- * - behind, or the same: nothing to do (chant fetches it itself);
- * - ahead: push;
- * - diverged: merge, then push. Every ledger file is append-only, so the
- *   merge keeps the repository's tree and adds, for each `.jsonl` file, the
- *   local lines it lacks after its own, and any file only the clone has. The
- *   merge commit has both tips as parents, so neither side loses a commit.
- *
- * A push that fails (the repository moved again in between, or there is no
- * token) is reported and left for the next run.
- */
-export const LEDGER_SYNC_FN = [
-  "ledger_sync() {",
-  "  local L=refs/heads/chant/lifecycle R=refs/remotes/origin/chant/lifecycle",
-  "  git rev-parse -q --verify \"$L\" >/dev/null || return 0",
-  "  if git rev-parse -q --verify \"$R\" >/dev/null; then",
-  "    git merge-base --is-ancestor \"$L\" \"$R\" && return 0",
-  "    if ! git merge-base --is-ancestor \"$R\" \"$L\"; then",
-  "      local idx; idx=\"$(git rev-parse --git-dir)/chant-e2b-merge-index\"",
-  "      GIT_INDEX_FILE=\"$idx\" git read-tree \"$R\"",
-  "      local p lb rb blob",
-  "      while IFS= read -r p; do",
-  "        lb=$(git rev-parse -q --verify \"$L:$p\") || continue",
-  "        rb=$(git rev-parse -q --verify \"$R:$p\") || rb=",
-  "        if [ -z \"$rb\" ]; then blob=$lb",
-  "        elif [[ \"$p\" == *.jsonl ]]; then",
-  "          blob=$( { git cat-file blob \"$rb\"; git cat-file blob \"$lb\" | grep -vxF -f <(git cat-file blob \"$rb\") || true; } | git hash-object -w --stdin )",
-  "        else continue; fi",
-  "        GIT_INDEX_FILE=\"$idx\" git update-index --add --cacheinfo \"100644,$blob,$p\"",
-  "      done < <(git diff --name-only \"$R\" \"$L\")",
-  "      local tree merged",
-  "      tree=$(GIT_INDEX_FILE=\"$idx\" git write-tree); rm -f \"$idx\"",
-  "      merged=$(git -c user.name=chant -c user.email=chant@localhost commit-tree \"$tree\" -p \"$R\" -p \"$L\" -m 'e2b steward: merge local run records with the repository ledger')",
-  "      git update-ref \"$L\" \"$merged\"",
-  "      echo 'e2b: merged the steward ledger with the repository one' >&2",
-  "    fi",
-  "  fi",
-  "  local out; out=$(git push --quiet origin \"$L:$L\" 2>&1) || printf '%s\\ne2b: pushing the steward ledger failed; the next run tries again\\n' \"$out\" >&2",
-  "}",
-].join("\n");
-
-/**
- * The script that brings the steward's clone to `commit`: clone it the first
- * time, fetch every branch after that, reconcile the ledger branch
- * ({@link LEDGER_SYNC_FN}), check the commit out over whatever is there, and
- * install dependencies when the lockfile changed. Ignored files
- * (`node_modules`, tool caches) are kept, which is the point of a steward.
- * The token, when there is one, reaches git through a credential helper that
- * reads it from the environment, so it is never written to the sandbox's disk.
- */
-export function prepareScript(repo: string, commit: string): string {
-  const dir = `"$HOME/${CLONE_DIR}"`;
-  return [
-    "set -euo pipefail",
-    LEDGER_SYNC_FN,
-    "command -v git >/dev/null || { echo 'e2b runtime: the sandbox has no git; use a template that has git and Node' >&2; exit 2; }",
-    "command -v node >/dev/null || { echo 'e2b runtime: the sandbox has no Node; use a template that has git and Node' >&2; exit 2; }",
-    `git config --global credential.helper '!f() { test "$1" = get && test -n "\${CHANT_GIT_TOKEN:-}" && echo username=x-access-token && echo "password=$CHANT_GIT_TOKEN"; }; f'`,
-    `if [ ! -d ${dir}/.git ]; then git clone --quiet --no-checkout ${shellQuote(repo)} ${dir}; fi`,
-    `cd ${dir}`,
-    `git remote set-url origin ${shellQuote(repo)}`,
-    "git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*'",
-    "ledger_sync",
-    `git cat-file -e ${commit}^{commit} 2>/dev/null || { echo "e2b runtime: commit ${commit} is not on ${repo}; push it first" >&2; exit 2; }`,
-    `git checkout --quiet --force --detach ${commit}`,
-    "git clean -fdq",
-    "if [ -f package-lock.json ]; then",
-    "  sum=$(sha256sum package-lock.json | cut -d' ' -f1)",
-    "  if [ \"$(cat .git/chant-e2b-lock 2>/dev/null)\" != \"$sum\" ] || [ ! -d node_modules ]; then",
-    "    npm ci --no-audit --no-fund --loglevel=error >&2 && echo \"$sum\" > .git/chant-e2b-lock",
-    "  fi",
-    "elif [ -f package.json ] && [ ! -d node_modules ]; then",
-    "  npm install --no-audit --no-fund --loglevel=error >&2",
-    "fi",
-    "test -x node_modules/.bin/chant || { echo 'e2b runtime: the project does not install chant (add @intentius/chant to its dependencies)' >&2; exit 2; }",
-  ].join("\n");
-}
-
-/** Seconds a stopped run is given to end on SIGTERM before it is killed. */
-export const STOP_GRACE_S = 10;
-
-/** SIGTERM `pid`, wait for it to go, and exit non-zero if it is still there after the grace period. */
-export function stopScript(pid: number): string {
-  const p = Math.trunc(pid);
-  return `kill -TERM ${p} 2>/dev/null || exit 0; for i in $(seq 1 ${STOP_GRACE_S * 2}); do kill -0 ${p} 2>/dev/null || exit 0; sleep 0.5; done; exit 1`;
-}
+/** The script that brings the steward's clone to `commit`. */
+export const prepareScript = (repo: string, commit: string): string => hostPrepareScript(SCRIPT_NAMES, repo, commit);
 
 /** After a run: fetch and reconcile the ledger branch, so the run's record reaches the repository. */
-export function finishScript(): string {
-  return [
-    "set -uo pipefail",
-    LEDGER_SYNC_FN,
-    `cd "$HOME/${CLONE_DIR}" || exit 0`,
-    "git fetch --quiet origin '+refs/heads/chant/lifecycle:refs/remotes/origin/chant/lifecycle' 2>/dev/null || true",
-    "ledger_sync",
-  ].join("\n");
-}
+export const finishScript = (): string => hostFinishScript(SCRIPT_NAMES);
 
-/** The command line one run is, in the clone. `exec` so the process the sandbox lists is chant itself. */
-export function runScript(op: string, opts: Pick<OpRunStartOptions, "env" | "params" | "work">): string {
-  const words = ["chant", "run", op];
-  if (opts.env) words.push("--env", opts.env);
-  for (const [name, value] of Object.entries(opts.params ?? {})) {
-    words.push("--param", `${name}=${typeof value === "string" ? value : JSON.stringify(value)}`);
-  }
-  if (opts.work?.item) words.push("--work", opts.work.item);
-  if (opts.work?.holder) words.push("--holder", opts.work.holder);
-  words.push("--on", "local", "--json", "--progress-json");
-  return `cd "$HOME/${CLONE_DIR}" && exec node_modules/.bin/${words.map(shellQuote).join(" ")}`;
-}
+/** The command line one run is, in the clone. */
+export const runScript = (op: string, opts: Pick<OpRunStartOptions, "env" | "params" | "work">): string => hostRunScript(SCRIPT_NAMES, op, opts);
 
-/**
- * The script that prints every run record the clone's ledger holds for `ops`
- * (all of them when empty), one JSON line each, from every environment
- * directory on `chant/lifecycle`. Root-level ledgers only: a workspace
- * member's runs (`_members/<m>/...`) are not read.
- */
-export function ledgerScript(ops: string[]): string {
-  const pattern = ops.length === 0 ? "runs__*.jsonl" : ops.map((op) => `runs__${op}.jsonl`).join(" ");
-  return [
-    `cd "$HOME/${CLONE_DIR}" 2>/dev/null || exit 0`,
-    "git rev-parse --verify --quiet chant/lifecycle >/dev/null || exit 0",
-    "git ls-tree -r --name-only chant/lifecycle | while read -r path; do",
-    "  case \"$path\" in _*) continue;; */*/*) continue;; esac",
-    "  base=${path##*/}",
-    `  for p in ${pattern}; do case "$base" in $p) git show "chant/lifecycle:$path"; echo;; esac; done`,
-    "done",
-  ].join("\n");
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-/** A ledger line, or a run's final `--json` line, as an {@link OpRunRecord}; anything else `undefined`. */
-export function asRunRecord(v: unknown): OpRunRecord | undefined {
-  if (!isRecord(v)) return undefined;
-  if (v.version !== 1 || typeof v.id !== "string" || typeof v.op !== "string" || typeof v.status !== "string") return undefined;
-  return v as unknown as OpRunRecord;
-}
-
-/** A `--progress-json` line as a {@link StepRecord}; anything else `undefined`. */
-export function asStepRecord(v: unknown): StepRecord | undefined {
-  if (!isRecord(v)) return undefined;
-  if (typeof v.phase !== "string" || typeof v.fn !== "string" || typeof v.status !== "string") return undefined;
-  return v as unknown as StepRecord;
-}
-
-/** Every record in `text`, one JSON object per line, newest first. */
-export function parseLedger(text: string): OpRunRecord[] {
-  const records: OpRunRecord[] = [];
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const record = asRunRecord(JSON.parse(line));
-      if (record) records.push(record);
-    } catch {
-      // A malformed line is skipped, as the local ledger reader skips it.
-    }
-  }
-  return records.sort((a, b) => b.started.localeCompare(a.started));
-}
-
-/**
- * Splits a byte stream into lines, handing each whole line to `line`. `flush`
- * hands over what is left.
- */
-function lineSplitter(line: (text: string) => void): { push(chunk: string): void; flush(): void } {
-  let buffer = "";
-  return {
-    push(chunk) {
-      buffer += chunk;
-      let at: number;
-      while ((at = buffer.indexOf("\n")) >= 0) {
-        line(buffer.slice(0, at));
-        buffer = buffer.slice(at + 1);
-      }
-    },
-    flush() {
-      if (buffer) line(buffer);
-      buffer = "";
-    },
-  };
-}
-
-export function statusFromRecord(record: OpRunRecord): OpRunStatus {
-  return {
-    op: record.op,
-    runId: record.id,
-    state: runStateOf(record.status),
-    startedAt: record.started,
-    endedAt: record.ended,
-    ...(record.gate ? { gate: record.gate } : {}),
-    ...(record.point ? { point: record.point } : {}),
-    ...(record.status === "fail" ? { error: failureOf(record) } : {}),
-  };
-}
-
-function failureOf(record: OpRunRecord): string | undefined {
-  for (const phase of record.phases) {
-    for (const step of phase.steps) if (step.status === "fail" && step.error) return `${phase.name}: ${step.error}`;
-  }
-  return undefined;
-}
-
-/** The last few lines of a failed command's output, for an error message. */
-function tail(result: CommandResult, lines = 15): string {
-  const text = `${result.stderr}\n${result.stdout}`.trim().split("\n");
-  return text.slice(-lines).join("\n");
-}
+/** The script that prints the run records of `ops` (all of them when empty) from the steward's clone. */
+export const ledgerScript = (ops: string[]): string => hostLedgerScript(SCRIPT_NAMES, ops);
 
 export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimeProvider {
   const cwd = opts.cwd ?? process.cwd();
@@ -469,19 +274,12 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
 
           let record: OpRunRecord | undefined;
           const lines = lineSplitter((text) => {
-            if (!text.trim().startsWith("{")) return;
-            let parsed: unknown;
-            try {
-              parsed = JSON.parse(text);
-            } catch {
-              return;
-            }
-            const step = asStepRecord(parsed);
+            const { step, record: printed } = parseRunLine(text);
             if (step) {
               startOpts.progress?.(step);
               return;
             }
-            record = asRunRecord(parsed) ?? record;
+            record = printed ?? record;
           });
           const ran = await sb.run(runScript(op.name, startOpts), {
             envs: { ...secretEnv, [RUN_OP_ENV]: op.name, [RUN_ID_ENV]: runId, [RUN_STARTED_ENV]: startedAt },
