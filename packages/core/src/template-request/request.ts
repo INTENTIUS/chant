@@ -75,6 +75,16 @@ export interface RequestFromTemplateOptions {
   rootProblem?(root: string): string | undefined;
   /** More files for a new app's root, such as a backend file, their paths relative to the root. */
   rootFiles?(root: string): RenderedFile[];
+  /**
+   * Files outside the app's root that the pull request writes too, whole, by
+   * path from the repository: the product's config with the new root in it,
+   * or the workflow rendered from that config. `tree` is the default branch
+   * with the request's own files over it (the checkout on a dry run). A file
+   * the tree has as given is left out, and the pull request's body names the
+   * rest. A path in the app's root, in `.git` or outside the repository
+   * throws, and so does one that is a symlink.
+   */
+  repositoryFiles?(app: { root: string; request: TemplateRequest; tree: TreeFiles }): readonly { path: string; text: string }[] | Promise<readonly { path: string; text: string }[]>;
   /** A paragraph after the pull request's body. */
   footer?: string;
   /**
@@ -133,7 +143,7 @@ function typed(value: string, input: TemplateInput | undefined): unknown {
 }
 
 /** A checked request's files, by path from the repository. */
-type Planned = { ok: true; files: Map<string, string>; edits: boolean; title: string } | Refused;
+type Planned = { ok: true; files: Map<string, string>; edits: boolean; /** The files outside the app's root. */ outside: string[]; title: string } | Refused;
 
 /** Turn a request into a pull request, or with `dryRun` into the list of its files. */
 export async function requestFromTemplate(o: RequestFromTemplateOptions): Promise<RequestFromTemplateResult> {
@@ -218,7 +228,7 @@ export async function requestFromTemplate(o: RequestFromTemplateOptions): Promis
     const why = String((e as { stderr?: string }).stderr || (e as Error).message).trim().split("\n").filter(Boolean).pop() ?? "";
     throw new TemplateRequestPushError(branch, `could not push ${branch} (${why}). If a branch of that name with no open pull request is in the way, delete it or pick another ${addon ? "add-on" : "app"} name`);
   }
-  const body = [requestBody(request, o.words ?? activeProductWords(), { edits: planned.edits }), o.footer?.trim()].filter(Boolean).join("\n\n");
+  const body = [requestBody(request, o.words ?? activeProductWords(), { edits: planned.edits, outside: planned.outside }), o.footer?.trim()].filter(Boolean).join("\n\n");
   const made = await forge.openPullRequest({ head: branch, base, title, body });
   const result = { ...done, pullRequest: made.number, url: made.url ?? "", existing: false };
   await record(o, result);
@@ -231,8 +241,42 @@ interface Template {
   spec: TemplateSpec;
 }
 
-/** The files the request adds or changes, over `tree`. `where` names the tree in a refusal. */
+/** {@link planApp}'s files, and the ones `repositoryFiles` writes outside the app's root. */
 async function plan(o: RequestFromTemplateOptions, tree: TreeFiles, where: string, root: string, request: TemplateRequest, t: Template): Promise<Planned> {
+  const planned = await planApp(o, tree, where, root, request, t);
+  if (!planned.ok || !o.repositoryFiles) return planned;
+  const files = new Map(planned.files);
+  const outside: string[] = [];
+  for (const { path, text } of await o.repositoryFiles({ root, request, tree: over(tree, planned.files) })) {
+    const parts = path.split("/");
+    if (path.includes("\\") || path.includes("\0") || parts.some((p) => p === "" || p === "." || p === ".." || p.toLowerCase() === ".git")) throw new Error(`repositoryFiles gave ${JSON.stringify(path)}, which is not a file's path from the repository`);
+    if (path === root || path.startsWith(`${root}/`)) throw new Error(`repositoryFiles gave ${path}, which is in ${root}; the app's own files come from its template and rootFiles`);
+    if (outside.includes(path)) throw new Error(`repositoryFiles gave ${path} twice`);
+    if (tree.read(path) === text) continue;
+    files.set(path, text);
+    outside.push(path);
+  }
+  return { ...planned, files, outside };
+}
+
+/** `tree` with `files` written over it. */
+function over(tree: TreeFiles, files: ReadonlyMap<string, string>): TreeFiles {
+  return {
+    label: tree.label,
+    read: (path) => files.get(path) ?? tree.read(path),
+    list(dir) {
+      const prefix = dir === "." || dir === "" ? "" : `${dir}/`;
+      const added = [...files.keys()].filter((f) => f.startsWith(prefix)).map((f) => {
+        const [first, ...rest] = f.slice(prefix.length).split("/");
+        return rest.length > 0 ? `${first}/` : first!;
+      });
+      return [...new Set([...tree.list(dir), ...added])].sort();
+    },
+  };
+}
+
+/** The app's files the request adds or changes, over `tree`. `where` names the tree in a refusal. */
+async function planApp(o: RequestFromTemplateOptions, tree: TreeFiles, where: string, root: string, request: TemplateRequest, t: Template): Promise<Planned> {
   const { engine } = o;
   const source = templateSource(t.component, engine.key);
   const fields = t.version.fields[engine.key] ?? {};
@@ -241,7 +285,7 @@ async function plan(o: RequestFromTemplateOptions, tree: TreeFiles, where: strin
     if (request.addon === undefined) {
       if (tree.list(root).length > 0) return refused("app-exists", "app", `${root}/ exists on ${where}; pick another name, or change that app in a pull request of its own`);
       const files = [...engine.renderApp({ request, source, inputs: t.spec.inputs, outputs: versionOutputs(t.version, engine.key), fields }), ...(o.rootFiles?.(root) ?? [])];
-      return { ok: true, files: new Map(files.map((f) => [`${root}/${f.path}`, f.text])), edits: false, title: `Request: ${request.app} ${named}` };
+      return { ok: true, files: new Map(files.map((f) => [`${root}/${f.path}`, f.text])), edits: false, outside: [], title: `Request: ${request.app} ${named}` };
     }
     const app = await engine.readApp(tree, root, request.app);
     if (!app) return refused("not-an-app", "app", `${root} on ${where} holds no app made from a template`);
@@ -257,7 +301,7 @@ async function plan(o: RequestFromTemplateOptions, tree: TreeFiles, where: strin
     }
     const there = files.find((f) => !f.edits && app.files.includes(f.path));
     if (there) return taken(`${root}/${there.path}`);
-    return { ok: true, files: new Map(files.map((f) => [`${root}/${f.path}`, f.text])), edits: files.some((f) => f.edits), title: `Request: ${request.addon} for ${request.app} ${named}` };
+    return { ok: true, files: new Map(files.map((f) => [`${root}/${f.path}`, f.text])), edits: files.some((f) => f.edits), outside: [], title: `Request: ${request.addon} for ${request.app} ${named}` };
   } catch (e) {
     if (e instanceof TemplateRenderError) return refused(e.code, e.subject, e.message);
     throw e;
@@ -276,6 +320,7 @@ function commitOf(repo: string, parent: string, files: ReadonlyMap<string, strin
     git(repo, ["read-tree", parent], own);
     for (const [path, text] of files) {
       const mode = git(repo, ["ls-tree", "--full-tree", parent, "--", path], own).split(" ")[0] || "100644";
+      if (!mode.startsWith("100")) throw new Error(`${path} is no plain file on the default branch, so a request cannot write it`);
       const blob = git(repo, ["hash-object", "-w", "--stdin"], own, text);
       git(repo, ["update-index", "--add", "--cacheinfo", `${mode},${blob},${path}`], own);
     }

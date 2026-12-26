@@ -34,6 +34,8 @@ function fenceFor(text: string): string {
 export interface RequestBodyOptions {
   /** The pull request changes a file the app has, as a Pulumi add-on changes the app's program. Default false: it only adds files. */
   edits?: boolean;
+  /** Files outside the app's directory the pull request writes too, each of which the body names. */
+  outside?: readonly string[];
 }
 
 /** The request's pull request body, in the product's words (default: the active ones). */
@@ -60,9 +62,12 @@ export function requestBody(request: TemplateRequest, words: CiProductWords = ac
   }
   const [, applied] = words.verbs.apply;
   const [, planned] = words.verbs.plan;
+  const outside = options.outside ?? [];
+  const own = options.edits ? `changes the files of ${code(request.app)}` : outside.length > 0 ? `adds the files of ${code(request.app)}` : "only adds files";
+  const does = outside.length > 0 ? `${own} and writes ${outside.map(code).join(", ")} outside its directory` : own;
   lines.push(
     "",
-    `Nothing was ${applied} or approved. This pull request ${options.edits ? `changes the files of ${code(request.app)}` : "only adds files"}; it is ${planned} like any other, and a person reviews and merges it.`,
+    `Nothing was ${applied} or approved. This pull request ${does}; it is ${planned} like any other, and a person reviews and merges it.`,
     "",
   );
   const json = JSON.stringify(request, null, 2);

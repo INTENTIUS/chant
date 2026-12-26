@@ -111,6 +111,8 @@ A version is a template when its engine fields hold a `template`, the parsed `te
 
 `requestFromTemplate` checks the request against the catalog and the template's inputs. The engine then renders the files, and one commit on the default branch is pushed to `request/<template>/<app>` without force. A refusal has a `code` and pushes nothing. With `dryRun` it lists the branch and the files. A second call for the same names returns the open pull request with `existing: true`. Each request leaves a line in `_gates/template-requests.jsonl` on `chant/lifecycle`, under `_members/<member>/` when `repo` is in a workspace member. `ledgerPrefix` names the place instead: `""` is the file at the branch's root, whichever member asks.
 
+`repositoryFiles` gives files outside the app's directory that the same pull request writes, such as a product's config with the new root in it. It gets the default branch's files with the request's own over them, and the pull request's body names each file it writes.
+
 An engine is a `TemplateEngine`: it reads an app's root and renders the files.
 
 - `terraformTemplates()` in `@intentius/chant-lexicon-terraform/template` writes a root whose `module "app"` calls the template. An add-on is one more module call, in `addon-<name>.tf`.

@@ -4,7 +4,7 @@
  * one commit, the second call and an add-on that edits a file of the app.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -263,6 +263,41 @@ describe("requestFromTemplate", () => {
     expect(got).toMatchObject({ ok: true, branch: "request/cache/orders/kv", title: "Request: kv for orders from cache 0.1.0", files: ["apps/orders/app.txt"] });
     expect(git(bare, "show", "request/cache/orders/kv:apps/orders/app.txt")).toBe(`app ${BUCKET} 1.0.0 {}\nkv ${CACHE} 0.1.0`);
     expect(opened[0]!.body).toContain("changes the files of `orders`");
+  });
+
+  test("repositoryFiles writes files outside the app's directory from the default branch, and the body names them", async () => {
+    const { dir, bare } = repo({ "acme.yml": "apps: []\n", "same.txt": "same\n", ...{ "apps/old/app.txt": "x\n" } });
+    writeFileSync(join(dir, "acme.yml"), "changed here\n");
+    const { opened, forge } = fakeForge();
+    const seen: string[][] = [];
+    const repositoryFiles: RequestFromTemplateOptions["repositoryFiles"] = ({ root, tree }) => {
+      seen.push(tree.list("apps"), tree.list(root));
+      return [
+        { path: "acme.yml", text: `${tree.read("acme.yml")}# ${root}\n` },
+        { path: "ci/new.yml", text: `on: ${tree.read(`${root}/app.txt`)?.split(" ")[0]}\n` },
+        { path: "same.txt", text: "same\n" },
+      ];
+    };
+    const got = await requestFromTemplate(ask(dir, { forge, repositoryFiles }));
+    expect(got).toMatchObject({ ok: true, files: ["apps/orders/app.txt", "acme.yml", "ci/new.yml"] });
+    expect(seen).toEqual([["old/", "orders/"], ["app.txt"]]);
+    expect(git(bare, "diff", "--name-only", "main", "request/bucket/orders").split("\n")).toEqual(["acme.yml", "apps/orders/app.txt", "ci/new.yml"]);
+    expect(git(bare, "show", "request/bucket/orders:acme.yml")).toBe("apps: []\n# apps/orders");
+    expect(git(bare, "show", "request/bucket/orders:ci/new.yml")).toBe("on: app");
+    expect(opened[0]!.body).toContain("adds the files of `orders` and writes `acme.yml`, `ci/new.yml` outside its directory");
+  });
+
+  test("repositoryFiles cannot write into the app, outside the repository or through a symlink", async () => {
+    const { dir, bare } = repo();
+    symlinkSync("README.md", join(dir, "link"));
+    git(dir, "add", "link");
+    git(dir, "commit", "-q", "-m", "link");
+    git(dir, "push", "-q", "origin", "main");
+    const { opened, forge } = fakeForge();
+    for (const [path, why] of [["apps/orders/x", "is in apps/orders"], ["../x", "not a file's path"], ["/x", "not a file's path"], ["a/.git/config", "not a file's path"], ["link", "no plain file"]] as const) {
+      await expect(requestFromTemplate(ask(dir, { forge, repositoryFiles: () => [{ path, text: "x\n" }] })), path).rejects.toThrow(why);
+    }
+    expect([opened, branches(bare)]).toEqual([[], []]);
   });
 
   test("a branch in the way is never overwritten", async () => {
