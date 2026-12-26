@@ -23,7 +23,7 @@ type Json = Record<string, any>;
 type FakeBuild = Omit<Build, "environment"> & { environment: { environmentVariables: Array<{ name: string; value: string; type?: string }> }; events: string[]; input: Json };
 
 /** The operations the runtime uses, as the API reference has them. */
-function fakeAws(opts: { onStart?: (b: FakeBuild) => void; pageSize?: number } = {}) {
+function fakeAws(opts: { onStart?: (b: FakeBuild) => void; pageSize?: number; ignoreTokens?: boolean } = {}) {
   const builds: FakeBuild[] = [];
   const calls: Array<{ op: string; input: Json; headers: Record<string, string>; url: string }> = [];
   const tokens = new Map<string, { input: string; build: FakeBuild }>();
@@ -47,7 +47,7 @@ function fakeAws(opts: { onStart?: (b: FakeBuild) => void; pageSize?: number } =
     switch (op) {
       case "StartBuild": {
         const { idempotencyToken: token } = input;
-        const seen = tokens.get(token);
+        const seen = opts.ignoreTokens ? undefined : tokens.get(token);
         if (seen) return seen.input === JSON.stringify(input) ? { status: 200, body: { build: view(seen.build) } } : refused("InvalidInputException", "parameter mismatch for token");
         const build = add(input);
         tokens.set(token, { input: JSON.stringify(input), build });
@@ -194,6 +194,13 @@ describe("one run at a time", () => {
     expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect((both.find((r) => r.status === "rejected") as PromiseRejectedResult).reason.name).toBe("RunMachineExistsError");
     expect(aws.builds).toHaveLength(1);
+  });
+
+  it("stops the later of two builds when CodeBuild made both", async () => {
+    const aws = fakeAws({ ignoreTokens: true });
+    const both = await Promise.allSettled([host(aws).start(spec("a")), host(aws).start(spec("b"))]);
+    expect(both.map((r) => (r.status === "rejected" ? r.reason.name : r.value.id))).toEqual(["ops:1", "RunMachineExistsError"]);
+    expect(aws.builds.map((b) => b.buildStatus)).toEqual(["IN_PROGRESS", "STOPPED"]);
   });
 
   it("lets the next run start right after the last one, and another op beside it", async () => {

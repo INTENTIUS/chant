@@ -89,7 +89,7 @@ The run goes on if the client dies. `status` has its state from any checkout.
 
 The CodeBuild console shows a build as failed when chant exits with any code but 0. That includes a run that waits at a gate, which exits 3.
 
-Ctrl-C and `chant run cancel` stop the build. CodeBuild ends the container at once, so the run may leave no record on `chant/lifecycle`.
+Ctrl-C and `chant run cancel` stop the build. A stopped run may leave no record on `chant/lifecycle`.
 
 ## The project
 

@@ -219,8 +219,9 @@ export function codeBuildRunMachines(opts: CodeBuildRunMachinesOptions): RunMach
     async start(spec) {
       const before = await machinesFor(spec);
       if (before.some((m) => !m.exit)) throw new RunMachineExistsError(spec.name);
-      // Two starts that saw the same last build ask with the same token, and
-      // CodeBuild refuses a token that comes back with other parameters.
+      // Makes the call safe to repeat. A start that saw the same last build
+      // asks with the same token, and CodeBuild refuses it for its other
+      // parameters, unless both arrive within milliseconds.
       const idempotencyToken = createHash("sha256").update(`${project}\0${spec.name}\0${before[0]?.id ?? ""}`).digest("hex");
 
       for (const name of Object.keys(spec.secretEnv).filter((n) => !secrets[n])) {
@@ -232,8 +233,9 @@ export function codeBuildRunMachines(opts: CodeBuildRunMachinesOptions): RunMach
         ...Object.entries(secrets).map(([name, ref]) =>
           "secretsManager" in ref ? { name, value: ref.secretsManager, type: "SECRETS_MANAGER" } : { name, value: ref.parameterStore, type: "PARAMETER_STORE" }),
       ];
+      let mine: Build;
       try {
-        const { build } = await call("StartBuild", {
+        ({ build: mine } = (await call("StartBuild", {
           projectName: project,
           idempotencyToken,
           // The entrypoint clones the repository, whatever source the project has.
@@ -247,13 +249,26 @@ export function codeBuildRunMachines(opts: CodeBuildRunMachinesOptions): RunMach
           ...(opts.computeType ? { computeTypeOverride: opts.computeType } : {}),
           ...(opts.timeoutMinutes ? { timeoutInMinutesOverride: opts.timeoutMinutes } : {}),
           ...(opts.queuedTimeoutMinutes ? { queuedTimeoutInMinutesOverride: opts.queuedTimeoutMinutes } : {}),
-        });
-        return { id: (build as Build).id, run: spec.run };
+        })) as { build: Build });
       } catch (err) {
         // Refused for the token when another start won, and the build it made is there to see.
         const other = err instanceof AwsReadError && !passing(err) ? (await machinesFor(spec).catch(() => [])).find((m) => !m.exit) : undefined;
         throw other ? new RunMachineExistsError(spec.name) : err;
       }
+      // Of two builds started at once the lower number stays. The other is
+      // stopped here, while CodeBuild still provisions it.
+      try {
+        await sleep(pollMs);
+        const earlier = (await recent()).some((b) => {
+          const m = b.id !== mine.id && !b.buildComplete && (b.buildNumber ?? 0) < (mine.buildNumber ?? 0) ? machineOf(b) : undefined;
+          return m?.run.repo === spec.run.repo && m?.run.op === spec.run.op;
+        });
+        if (earlier) throw new RunMachineExistsError(spec.name);
+      } catch (err) {
+        await call("StopBuild", { id: mine.id }).catch(() => {});
+        throw err;
+      }
+      return { id: mine.id, run: spec.run };
     },
 
     list: machines,

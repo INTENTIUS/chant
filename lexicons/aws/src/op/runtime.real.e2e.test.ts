@@ -210,7 +210,7 @@ describe.skipIf(!PACKS || !(REAL || FLOCI))(`runs in CodeBuild (${REAL ? "AWS" :
     await gone("role policy", ["iam", "delete-role-policy", "--role-name", NAME, "--policy-name", NAME], ["iam", "get-role-policy", "--role-name", NAME, "--policy-name", NAME]);
     await gone("role", ["iam", "delete-role", "--role-name", NAME], ["iam", "get-role", "--role-name", NAME]);
     if (REAL) {
-      await gone("secret", ["secretsmanager", "delete-secret", "--secret-id", NAME, "--force-delete-without-recovery"], ["secretsmanager", "list-secrets", "--include-planned-deletion", "--filters", `Key=name,Values=${NAME}`, "--query", "SecretList"]);
+      await gone("secret", ["secretsmanager", "delete-secret", "--secret-id", NAME, "--force-delete-without-recovery"], ["secretsmanager", "list-secrets", "--filters", `Key=name,Values=${NAME}`, "--query", "SecretList"]);
       await gone("repository", ["codecommit", "delete-repository", "--repository-name", NAME], ["codecommit", "get-repository", "--repository-name", NAME]);
     }
     await gone("log group", ["logs", "delete-log-group", "--log-group-name", LOG_GROUP], ["logs", "describe-log-groups", "--log-group-name-prefix", LOG_GROUP, "--query", "logGroups"]);
@@ -281,8 +281,10 @@ describe.skipIf(!PACKS || !(REAL || FLOCI))(`runs in CodeBuild (${REAL ? "AWS" :
       if (line.includes('"phase":"P1"')) cancelled ??= chant(["run", "cancel", "slow", "--on", "aws", "--force"]);
     })));
     await cancelled;
-    expect((await builds()).length - before).toBe(1);
+    // CodeBuild may have made two. One reached the op, and the later one was stopped before it.
+    expect((await builds()).length - before).toBeLessThanOrEqual(2);
     expect(both.filter((r) => /is running op "slow"/.test(r.text))).toHaveLength(1);
+    expect(both.filter((r) => r.text.includes('"phase":"P1"'))).toHaveLength(1);
     expect(both.every((r) => r.code !== 0)).toBe(true);
   }, 600_000);
 
