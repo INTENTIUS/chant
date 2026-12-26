@@ -1,5 +1,5 @@
 /**
- * `comment_allow` on GitHub and Forgejo (INTENTIUS/terragucci#1461): who may
+ * `comment_allow` on GitHub, Forgejo and GitLab (INTENTIUS/terragucci#1461): who may
  * run `plan`, `apply`, `lock`, `unlock` and `agent` beyond write access.
  *
  * Every comment command already needs write access. A product that wants a
@@ -28,7 +28,10 @@
  *   ({@link COMMENT_ALLOW_GATE_JS}) that makes the same requests. It posts the
  *   refusal itself when the re-plan has `reply` (the comment job cannot be
  *   there beside it) and says nothing otherwise;
- * - the agent's prepare step (`prepareAgentRun`).
+ * - the agent's prepare step (`prepareAgentRun`);
+ * - GitLab's note poll (./ci-note-commands.ts), for every command, against
+ *   the author GitLab gives for the note, before it starts any job. A team
+ *   there is a group's path, `team:<group>/<subgroup>`.
  *
  * The apply before merge of the plain pull request loop and chant's comment
  * lock jobs run without this check, so a list for what they answer is refused

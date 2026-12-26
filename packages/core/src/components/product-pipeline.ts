@@ -184,16 +184,19 @@ export interface ProductPipelineOptions extends Omit<PrLoopPipelineOptions, "wor
   noteCommandsJob?: ProductNoteCommandsJobOptions;
   /**
    * Limit `plan`, `apply`, `lock`, `unlock` and `agent` to logins and teams
-   * on GitHub and Forgejo (INTENTIUS/terragucci#1461, `../ci-comment-allow.ts`).
+   * (INTENTIUS/terragucci#1461, `../ci-comment-allow.ts`).
    * The map is written into the workflow as `CHANT_COMMENT_ALLOW` in the
    * comment job, the product plan's re-plan decision and the agent's jobs, so
    * it is read from the default branch's copy of the workflow and a pull
    * request cannot add its author. It limits the commands those jobs run:
    * the comment job replies to a commenter the list leaves out, the re-plan
    * replies when it has `replan.reply` and else stays silent, and the agent's
-   * push job answers its refusal. Refused on GitLab, and when a list covers a command that
+   * push job answers its refusal. Refused when a list covers a command that
    * a job without the check answers: the apply before merge
    * (`applyBeforeMerge`) and chant's comment lock jobs (`locks: "plan"`).
+   * On GitLab the note poll (`noteCommands`, required) checks every command
+   * against the note's author before it starts anything, and a team is a
+   * group's path, `team:<group>/<subgroup>`.
    */
   commentAllow?: ProductCommentAllow;
   /**
@@ -264,7 +267,7 @@ export interface ProductWavesBeforeMerge {
 export interface ProductCommentAllow {
   /** Command to logins and `team:<org>/<team>` entries, and `default` for the five commands it does not name. */
   allow: CommentAllow;
-  /** The secret that holds a token that can read the teams' members (GitHub: `read:org`, or Members: read; Forgejo: `read:organization`). Default: the job's own token, which GitHub's cannot do. */
+  /** The secret that holds a token that can read the teams' members (GitHub: `read:org`, or Members: read; Forgejo: `read:organization`; GitLab: `read_api`, on a token that can see the group). Default: the job's own token, which GitHub's cannot do. */
   tokenSecret?: string;
 }
 
@@ -639,7 +642,7 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   // #4785: GitLab's comment commands, polled from the notes; waves on merge are retried by an apply on a merged merge request.
   // #4899: the product plan's comment re-plan runs in the preview's pipeline, so the poll starts it as it starts a preview.
   const notes = prNoteCommandsJob(forge, { ...prLoop, ...(wavesOnMerge ? { applyOnMerge: true } : {}), ...(productPlan?.replan ? { previewComment: true } : {}) });
-  if (notes) out.noteCommands = { ...notes, ...defaultRunner, ...noteCommandsNames(forge, noteCommandsJob) };
+  if (notes) out.noteCommands = { ...notes, ...(commentAllow ? { command: `${noteAllowPrefix(commentAllow)} ${notes.command}` } : {}), ...defaultRunner, ...noteCommandsNames(forge, noteCommandsJob) };
   else if (noteCommandsJob !== undefined) throw new Error(forge === "gitlab" ? "noteCommandsJob names the note poll, and there is none: set noteCommands" : `noteCommandsJob names GitLab's note poll; on ${forge} the comment job (commentJob) answers comments`);
   const preview = prCommentPreviewJob(forge, env, prLoop, member);
   if (preview) out.preview = { ...preview, ...(defaultRunner.runner !== undefined ? { noteRunner: defaultRunner.runner } : {}) };
@@ -647,8 +650,8 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   const agentComment = options.agent ? comments.agent : undefined;
   if (options.agent && agentComment) {
     const agentOptions = options.agent === true ? {} : options.agent;
-    // INTENTIUS/terragucci#1461: the pipeline's list for the agent command, which the agent's prepare step checks.
-    const allowed = commentAllow && commentAllowList(commentAllow.allow, "agent") ? { commentAllow: commentAllow.allow, ...(commentAllow.tokenSecret ? { commentAllowTokenEnv: commentAllow.tokenSecret } : {}) } : {};
+    // INTENTIUS/terragucci#1461: the pipeline's list for the agent command, which the agent's prepare step checks. On GitLab the note poll checked it before it started the agent's pipeline.
+    const allowed = commentAllow && forge !== "gitlab" && commentAllowList(commentAllow.allow, "agent") ? { commentAllow: commentAllow.allow, ...(commentAllow.tokenSecret ? { commentAllowTokenEnv: commentAllow.tokenSecret } : {}) } : {};
     const spec = productAgentSpec(words, agentComment, { ...agentOptions, ...allowed });
     out.agent = { comment: agentComment, name: spec.name, spec };
   }
@@ -984,12 +987,25 @@ function withReplanAllow(plan: ProductPlanOptions, allow: ProductCommentAllow | 
   return { ...plan, replan: { ...replan, commentAllow: allow.allow, ...(allow.tokenSecret ? { commentAllowTokenSecret: allow.tokenSecret } : {}) } };
 }
 
-/** What `commentAllow` is refused for: a forge it does not cover, a bad map, a secret name, and a command a job without the check answers. */
-function commentAllowRefusals(forge: ForgeKind, given: ProductCommentAllow, options: Pick<ProductPipelineOptions, "applyBeforeMerge" | "locks">): void {
-  if (forge === "gitlab") throw new Error("commentAllow limits the comment jobs of GitHub and Forgejo; GitLab's note poll is the product's own to limit");
+/**
+ * The comment limits before GitLab's note poll's command. They are on the
+ * command line because a job's `variables:` give way to a variable of the
+ * same name that a pipeline is started with. A list's entries hold no quote.
+ */
+function noteAllowPrefix(allow: ProductCommentAllow): string {
+  return [`${COMMENT_ALLOW_ENV}='${JSON.stringify(allow.allow)}'`, ...(allow.tokenSecret ? [`${COMMENT_ALLOW_TOKEN_ENV}="$${allow.tokenSecret}"`] : [])].join(" ");
+}
+
+/** What `commentAllow` is refused for: a bad map, a secret name, a GitLab pipeline with no note poll, and a command a job without the check answers. */
+function commentAllowRefusals(forge: ForgeKind, given: ProductCommentAllow, options: Pick<ProductPipelineOptions, "applyBeforeMerge" | "locks" | "noteCommands">): void {
   const problems = commentAllowProblems(given.allow, "commentAllow.allow");
   if (given.tokenSecret !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(given.tokenSecret)) problems.push("commentAllow.tokenSecret is a secret's name");
   if (problems.length > 0) throw new Error(problems.join("; "));
+  if (forge === "gitlab") {
+    // The poll starts every job a note asks for, the apply before merge and the lock jobs included, so it checks each command.
+    if (!options.noteCommands) throw new Error("commentAllow on GitLab is checked by the note poll, and there is none: set noteCommands");
+    return;
+  }
   const covered = commentAllowCovers(given.allow);
   if (covered.includes("apply") && options.applyBeforeMerge) throw new Error("commentAllow lists who may apply, and the apply before merge (applyBeforeMerge) checks write access alone; use wavesBeforeMerge, whose apply the comment job decides");
   if ((covered.includes("lock") || covered.includes("unlock")) && options.locks === "plan") throw new Error("commentAllow lists who may lock or unlock, and the comment lock jobs of locks: \"plan\" check write access alone; name the commands that are not theirs (plan, apply, agent), or use wavesBeforeMerge with the reach line, whose lock the comment job answers");

@@ -22,6 +22,7 @@
 import { resolve } from "node:path";
 import { activeProductWords } from "../../ci-product-words";
 import { AZURE_DEVOPS_ROLES, azureDevOpsPipelines, actionRequester, azureNoteRuns, chantNoteRuns, gitlabPipelines, ledgerNoteLog, pollNoteCommands } from "../../ci-note-commands";
+import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_TOKEN_ENV, commentAllowFromEnv, type CommentAllow } from "../../ci-comment-allow";
 import { COMMENT_JOBS_ENV, type CommentJobs } from "../../ci-comment-commands";
 import { beforeMergeDeps, commentJobsFromEnv } from "./pr-comment";
 import { forgeFromEnv, forgeTargetFromEnv, type PrForge } from "../../pr-forge";
@@ -63,8 +64,12 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
   await fetchLifecycle({ cwd });
   const words = activeProductWords();
   // #4984: the waves' op and count, and the waves before merge, as the pipeline wrote them in CHANT_COMMENT_JOBS.
+  // The comment limits (`commentAllow`), which the pipeline writes on the command line; a team is read with the token it names.
   let more: CommentJobs;
+  let allow: CommentAllow | undefined;
+  const teamToken = env[COMMENT_ALLOW_TOKEN_ENV];
   try {
+    allow = commentAllowFromEnv(env[COMMENT_ALLOW_ENV]);
     more = commentJobsFromEnv(env[COMMENT_JOBS_ENV]);
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));
@@ -75,6 +80,7 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
   const reject = await commentRejectFromEnv(words, env, cwd);
   const polled = await pollNoteCommands({
     reads: forgeReadsFor(target),
+    ...(allow ? { allow, ...(teamToken ? { teams: forgeReadsFor({ ...target, token: teamToken, tokenHeader: undefined }) } : {}) } : {}),
     forge,
     pipelines: gitlabPipelines({ apiBase: target.apiBase, project: target.repo, token: target.token, host: target.host, ...(target.tokenHeader ? { tokenHeader: target.tokenHeader } : {}) }),
     words,

@@ -10,7 +10,9 @@
  * - A note is read against the product's words (`parseProductComment`): the
  *   product supplies its command words, and chant's grammar refuses the rest.
  * - Its author must hold `minRole` or more on the project (Developer by
- *   default). Anyone else gets no reply and nothing runs, as on GitHub.
+ *   default). Anyone else gets no reply and nothing runs, as on GitHub. With
+ *   `allow`, the list for the command must hold the author too; one it leaves
+ *   out gets a reply that names the list.
  * - Each note is answered once: the note's id is recorded on the ledger
  *   ({@link NoteLog}, `_notes/<mr>-<note>.json` on `chant/lifecycle` in
  *   {@link ledgerNoteLog}), and the reply carries the note's marker, so a
@@ -28,7 +30,8 @@
  */
 
 import { GITLAB_AGENT_ASK_VAR, GITLAB_AGENT_PR_VAR } from "./ci-agent";
-import { GITLAB_COMMIT_ARG_VAR, GITLAB_COMMIT_PR_VAR, GITLAB_COMMIT_WORD_VAR } from "./ci-commit";
+import { COMMENT_ALLOW_COMMANDS, commentAllowList, decideCommentAllow, type CommentAllow, type CommentAllowReads } from "./ci-comment-allow";
+import { GITLAB_COMMIT_ARG_VAR,GITLAB_COMMIT_PR_VAR, GITLAB_COMMIT_WORD_VAR } from "./ci-commit";
 import { parseProductComment, PRODUCT_ACTION_ENV, productStatusContext, type CiProductCommand, type CiProductWords, type ParsedProductComment } from "./ci-product-words";
 import { commandLine, commentTerms, forkReply, memberReply, notRunReply, rejectNotRecorded } from "./ci-comment-replies";
 import { GITLAB_ACTION_NOTE_VAR, GITLAB_ACTION_PR_VAR, GITLAB_APPLY_PR_VAR, GITLAB_LOCK_PR_VAR, GITLAB_PREVIEW_PR_VAR, GITLAB_UNLOCK_PR_VAR, PREVIEW_COMMENT_ENV } from "./components/pr-pipeline";
@@ -230,6 +233,10 @@ export interface NoteCommandsOptions {
   log: NoteLog;
   /** The least role that may ask. Default `developer`. */
   minRole?: string;
+  /** Who may run each command beyond {@link minRole} (./ci-comment-allow.ts). An edited note runs no command a list covers. */
+  allow?: CommentAllow;
+  /** The reads that answer for a team in {@link allow}. Default: {@link reads}. */
+  teams?: CommentAllowReads;
   /** The forge's roles, lowest first. Default {@link GITLAB_ROLES}; {@link AZURE_DEVOPS_ROLES} on Azure DevOps (#5350). */
   roles?: readonly string[];
   /** The poll's clock. Default: now. */
@@ -333,6 +340,22 @@ async function answer(o: NoteCommandsOptions, mr: PullRequestDetail, note: PullR
   const level = roles.indexOf(role);
   if (level < least) return silent(`${note.author} is ${role} on the ${o.reads.kind === "azure-devops" ? "repository" : "project"}, below ${roles[least]}, so the note is ignored`);
   if (parsed.kind === "refused") return reply(parsed.reason);
+
+  // The pipeline's list for the command, checked against the author GitLab gives for the note. Nothing in the note's text names one.
+  const limited = COMMENT_ALLOW_COMMANDS.find((c) => c === parsed.kind);
+  if (limited && commentAllowList(o.allow, limited)) {
+    if (noteEdited(note)) return reply(EDITED_LIMITED);
+    let decision;
+    try {
+      decision = await decideCommentAllow(o.allow, limited, note.author, o.teams ?? o.reads);
+    } catch (e) {
+      return broke(`could not check who may run \`${limited}\` (${message(e)}), so nothing runs`);
+    }
+    if (!decision.ok) {
+      const done = await reply(decision.reason);
+      return decision.fail ? { ...done, fail: true } : done;
+    }
+  }
 
   let run: NoteRun;
   try {
@@ -507,6 +530,7 @@ export function gitlabRetry(pipelines: Pick<GitlabPipelines, "retryJob">): Apply
 /** How far apart a note's two times may be before it counts as edited: GitLab writes both when the note is made. */
 const NOTE_EDIT_MS = 1000;
 const EDITED_ACTION = "the note was edited after it was written, and GitLab does not say by whom, so it asks for no action; write a new one";
+const EDITED_LIMITED = "the note was edited after it was written, and GitLab does not say by whom, so a command limited to some people does not run from it; write a new one";
 
 /**
  * Whether a GitLab note changed after it was written. A maintainer may edit

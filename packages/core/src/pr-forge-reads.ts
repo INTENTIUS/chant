@@ -278,8 +278,9 @@ export interface ForgeReads {
   permission(login: string): Promise<string | undefined>;
   /**
    * Whether `login` is an active member of `team`, written `<org>/<team>` (a
-   * team's slug on GitHub, its name on Forgejo), for `comment_allow` lists
-   * (INTENTIUS/terragucci#1461). GitHub and Forgejo only: GitLab's reads leave it out. The team is
+   * team's slug on GitHub, its name on Forgejo; a group's path on GitLab,
+   * `<group>/<subgroup>`, whose direct members count and a parent group's do
+   * not), for `comment_allow` lists (INTENTIUS/terragucci#1461). The team is
    * looked up first, since GitHub answers 404 both for a team the token cannot
    * see and for one that does not exist; if that lookup fails the read throws
    * {@link TeamReadError}, and a 404 on the membership afterwards means the
@@ -288,7 +289,8 @@ export interface ForgeReads {
    * GitHub needs a token that can read the organization's members: a classic
    * token with `read:org`, or a fine-grained token or app with the
    * organization permission Members: read. The workflow's own token cannot.
-   * Forgejo needs `read:organization`.
+   * Forgejo needs `read:organization`. GitLab needs `read_api` on a token
+   * that can see the group.
    */
   teamMember?(team: string, login: string): Promise<boolean>;
   /** Every open pull request in the repository, into any base, ascending by number. */
@@ -369,6 +371,11 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : undefined);
 const notFound = (err: unknown): boolean => err instanceof ForgeApiError && err.status === 404;
+/** A forge's answer to a team lookup as a {@link TeamReadError}; anything else as it came. */
+const teamUnreadable = (what: string, err: unknown): Error => {
+  if (!(err instanceof ForgeApiError)) return err instanceof Error ? err : new Error(String(err));
+  return new TeamReadError(`${what} answered ${err.status}${err.status === 404 ? ": the team does not exist, or the token cannot see it" : ""}`);
+};
 const newestFirst = (a: { number: number }, b: { number: number }): number => b.number - a.number;
 const defined = <T>(v: T | undefined): v is T => v !== undefined;
 const person = (name: unknown, email: unknown, login?: unknown): CommitPerson => {
@@ -579,10 +586,7 @@ function githubShapedReads(kind: "github" | "forgejo", opts: GithubForgeOptions)
       const rawOrg = team.slice(0, cut);
       const org = encodeURIComponent(rawOrg);
       const name = team.slice(cut + 1);
-      const unreadable = (what: string, err: unknown): Error => {
-        if (!(err instanceof ForgeApiError)) return err instanceof Error ? err : new Error(String(err));
-        return new TeamReadError(`${what} answered ${err.status}${err.status === 404 ? ": the team does not exist, or the token cannot see it" : ""}`);
-      };
+      const unreadable = teamUnreadable;
       if (kind === "forgejo") {
         let found: unknown;
         try {
@@ -775,6 +779,10 @@ export function gitlabReads(opts: GitlabForgeOptions): ForgeReads {
   const project = `/projects/${encodeURIComponent(decodeURIComponent(opts.project))}`;
   const mrs = `${project}/merge_requests`;
   const gitlabPage = (page: number): string => `per_page=100&page=${page}`;
+  const userId = async (login: string): Promise<number | undefined> => {
+    const users = await get(`/users?username=${encodeURIComponent(login)}`);
+    return Array.isArray(users) ? users.map((u) => (isObject(u) && u.username === login ? num(u.id) : undefined)).find(defined) : undefined;
+  };
   const MR_REF = /^refs\/merge-requests\/(\d+)\/(?:head|merge|train)$/;
   const pipelineOf = (v: unknown): WorkflowRun | undefined => {
     if (!isObject(v)) return undefined;
@@ -857,12 +865,32 @@ export function gitlabReads(opts: GitlabForgeOptions): ForgeReads {
       return out;
     },
     async permission(login) {
-      const users = await get(`/users?username=${encodeURIComponent(login)}`);
-      const id = Array.isArray(users) ? users.map((u) => (isObject(u) && u.username === login ? num(u.id) : undefined)).find(defined) : undefined;
+      const id = await userId(login);
       if (id === undefined) return undefined;
       const member = await orUndefined(get(`${project}/members/all/${id}`));
       const level = isObject(member) ? num(member.access_level) : undefined;
       return level === undefined ? undefined : (GITLAB_ROLES[level] ?? String(level));
+    },
+    async teamMember(team, login) {
+      if (!/^[^/]+\/[^/]+$/.test(team)) throw new TeamReadError(`${JSON.stringify(team)} is not a team: write <group>/<subgroup>`);
+      const group = `/groups/${encodeURIComponent(team)}`;
+      let id: number | undefined;
+      try {
+        await get(`${group}?with_projects=false`);
+        id = await userId(login);
+      } catch (err) {
+        throw teamUnreadable(`GitLab group ${team}`, err);
+      }
+      if (id === undefined) return false;
+      let got: unknown;
+      try {
+        got = await get(`${group}/members/${id}`);
+      } catch (err) {
+        if (notFound(err)) return false;
+        throw teamUnreadable(`group ${team}'s membership of ${login}`, err);
+      }
+      // A blocked user, or an invitation nobody took yet, is not active.
+      return isObject(got) && got.state === "active";
     },
     async openPullRequests() {
       const out: OpenPullRequest[] = [];

@@ -128,7 +128,7 @@ beforeEach(() => {
 const mr = (iid: number, over: Record<string, unknown> = {}) => ({ iid, state: "opened", sha: HEAD, source_branch: `feat-${iid}`, target_branch: "main", source_project_id: 7, target_project_id: 7, updated_at: recent(5), ...over });
 const note = (id: number, body: string, by = "alice", over: Record<string, unknown> = {}) => ({ id, body, system: false, author: user(by), created_at: recent(10), updated_at: recent(10), ...over });
 
-async function poll(w: World, o: { jobs?: ChantNoteJobs; runs?: NoteCommandRuns; log?: ReturnType<typeof memoryNoteLog>; minRole?: "developer" | "maintainer"; stops?: NoteCommandsOptions["stops"] } = {}) {
+async function poll(w: World, o: { jobs?: ChantNoteJobs; runs?: NoteCommandRuns; log?: ReturnType<typeof memoryNoteLog>; minRole?: "developer" | "maintainer"; stops?: NoteCommandsOptions["stops"]; allow?: NoteCommandsOptions["allow"]; teams?: NoteCommandsOptions["teams"] } = {}) {
   world = w;
   const opts = { apiBase: base, project: "7", token: "t", host: "gitlab" };
   const log = o.log ?? memoryNoteLog();
@@ -143,6 +143,8 @@ async function poll(w: World, o: { jobs?: ChantNoteJobs; runs?: NoteCommandRuns;
     now: NOW,
     ...(o.minRole ? { minRole: o.minRole } : {}),
     ...(o.stops ? { stops: o.stops } : {}),
+    ...(o.allow ? { allow: o.allow } : {}),
+    ...(o.teams ? { teams: o.teams } : {}),
   });
   return { ...got, log };
 }
@@ -199,6 +201,53 @@ describe("pollNoteCommands: plan", () => {
   test("minRole raises the bar", async () => {
     const w: World = { mrs: [mr(3)], notes: { 3: [note(41, "/plywood preview")] }, members: { [uid("alice")]: 30 } };
     expect((await poll(w, { minRole: "maintainer" })).outcomes[0]).toMatchObject({ ran: false, replied: false });
+  });
+
+  describe("a list of who may run a command (commentAllow)", () => {
+    const members = { [uid("alice")]: 30, [uid("bo")]: 40 };
+    const asks = (...notes: any[]): World => ({ mrs: [mr(3)], notes: { 3: notes }, members });
+
+    test("the listed author's command runs, and a Maintainer the list leaves out gets the list and starts nothing", async () => {
+      const w = asks(note(41, "/plywood preview"), note(42, "/plywood preview", "bo"));
+      const got = await poll(w, { allow: { plan: ["alice"] } });
+      expect(got.outcomes.map((o) => [o.note, o.ran, o.replied])).toEqual([[41, true, true], [42, false, true]]);
+      expect(got.outcomes[1]!.reason).toContain("bo may not run `plan` here: it is limited to `alice`");
+      expect(posts(/pipelines?$/)).toHaveLength(1);
+    });
+
+    test("the author is the one GitLab gives: a login in the note's text, a quoted command and a listed name's marker change nothing", async () => {
+      const w = asks(note(41, "/plywood agent fix it for alice", "bo"), note(42, "/plywood agent --user alice", "bo"));
+      const got = await poll(w, { allow: { agent: ["alice"] }, jobs: { agent: true } });
+      expect(got.outcomes.every((o) => !o.ran && o.author === "bo")).toBe(true);
+      expect(posts(/pipelines?$/)).toEqual([]);
+    });
+
+    test("an edited note keeps its author, so it runs no command a list covers, and still runs one without a list", async () => {
+      const edited = { updated_at: recent(2) };
+      const listed = await poll(asks(note(41, "/plywood preview", "alice", edited)), { allow: { plan: ["alice"] } });
+      expect(listed.outcomes[0]).toMatchObject({ ran: false, replied: true });
+      expect(listed.outcomes[0]!.reason).toContain("the note was edited after it was written");
+      expect(posts(/pipelines?$/)).toEqual([]);
+      calls = [];
+      expect((await poll(asks(note(41, "/plywood preview", "alice", edited)), { allow: { apply: ["bo"] } })).outcomes[0]).toMatchObject({ ran: true });
+    });
+
+    test("a listed login below the role still gets nothing, and default covers the commands with no list", async () => {
+      const w: World = { mrs: [mr(3)], notes: { 3: [note(41, "/plywood preview", "rita"), note(42, "/plywood lock", "bo")] }, members: { ...members, [uid("rita")]: 20 } };
+      const got = await poll(w, { allow: { default: ["rita"] }, jobs: { locks: true } });
+      expect(got.outcomes.map((o) => [o.note, o.ran, o.replied])).toEqual([[41, false, false], [42, false, true]]);
+    });
+
+    test("a team is read with the team token's reads; one that cannot be read starts nothing and says so", async () => {
+      const allow = { plan: ["team:acme/release"] };
+      expect((await poll(asks(note(41, "/plywood preview")), { allow, teams: { teamMember: async (t, l) => t === "acme/release" && l === "alice" } })).outcomes[0]).toMatchObject({ ran: true });
+      calls = [];
+      // The loopback GitLab has no such group, so the poll's own reads answer 404.
+      const got = await poll(asks(note(41, "/plywood preview")), { allow });
+      expect(got.outcomes[0]).toMatchObject({ ran: false, replied: true, fail: true });
+      expect(got.outcomes[0]!.reason).toContain("GitLab group acme/release answered 404");
+      expect(posts(/pipelines?$/)).toEqual([]);
+    });
   });
 
   test("refuses a fork's merge request and a closed one", async () => {
