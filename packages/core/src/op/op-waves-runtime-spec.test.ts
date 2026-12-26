@@ -8,14 +8,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "../cli/parse-args";
 import { runOpWaveCommand } from "../cli/handlers/run-wave";
-import { opWaveHostOn } from "../cli/handlers/wave-host";
+import { opWaveHostOn, opWaveMachines } from "../cli/handlers/wave-host";
 import type { CommandContext } from "../cli/registry";
 import { resolveCloudIdentity } from "../ci-identity";
 import type { LexiconPlugin } from "../lexicon";
 import { generatePipeline } from "../pipeline/generate";
 import { pipelineFromConfig } from "../pipeline/product";
 import { asPipelineSpec } from "../pipeline/spec";
-import { assertOpWavesSpec, opWaveJobCloud, opWaveJobs, type OpWave, type OpWavesSpec } from "./op-waves";
+import { assertOpWavesSpec, opWaveJobCloud, opWaveJobRuntime, opWaveJobs, type OpWave, type OpWavesSpec } from "./op-waves";
+import { withProductWaveHook, type ProductWaveEnd } from "./op-waves-after-plan";
 import { runOpWave } from "./op-waves-run";
 
 const plan = { aws: { role: "arn:aws:iam::1:role/plan", audience: "sts.amazonaws.com" } } as unknown as OpWave["cloud"];
@@ -50,6 +51,20 @@ describe("the spec", () => {
     expect(opWaveJobCloud(own, decide!)).toEqual(plan);
     expect(opWaveJobCloud(own, apply!)).toEqual(start);
     expect(opWaveJobCloud(spec({ cloud: plan, runtime }), apply!)).toBeUndefined();
+  });
+
+  test("a job group's own profile stands in its jobs' commands and names its machine", () => {
+    const own = spec({ runtime: { ...runtime, cloud: start }, jobs: [{ name: "one", runs: ["a"], profile: "prod-a" }, { name: "two", runs: ["b"], shares: 2 }] });
+    expect(opWaveJobs(own, "w.json").slice(1).map((j) => j.command.slice(7).join(" "))).toEqual([
+      "--on fly --profile prod-a --group one",
+      "--on fly --profile prod --group two --share 1",
+      "--on fly --profile prod --group two --share 2",
+    ]);
+    expect(opWaveMachines(own, "https://github.com/acme/infra.git").map((m) => [m.job, m.profile])).toEqual([["wave-1-prod-one", "prod-a"], ["wave-1-prod-two-share-1", "prod"], ["wave-1-prod-two-share-2", "prod"]]);
+    expect(opWaveJobRuntime(own, { wave: 1, kind: "share", group: "one" })).toEqual({ ...runtime, profile: "prod-a", cloud: start });
+    const refuses = (w: Partial<OpWave>, why: RegExp) => expect(() => assertOpWavesSpec(spec(w))).toThrow(why);
+    refuses({ jobs: [{ name: "one", runs: ["*"], profile: "p" }] }, /set the wave's runtime/);
+    refuses({ runtime, jobs: [{ name: "one", runs: ["*"], profile: "a b" }] }, /profile must be a profile's name/);
   });
 
   test("refuses a runtime no applying job could start", () => {
@@ -95,6 +110,21 @@ describe("the job", () => {
     const opts = { spec: spec({ runtime }), specFile: "w.json", wave: 1, cwd: tmpdir(), runs: { append: async () => {} }, log: () => {} };
     await expect(runOpWave(opts)).rejects.toThrow(/applies on the fly runtime.*Run its deciding job/);
     await expect(runOpWave({ ...opts, share: 1 })).rejects.toThrow(/Run it with --on fly/);
+  });
+
+  test("a product's onEnd is told how the job ended, and one that throws changes nothing", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const file = join(mkdtempSync(join(tmpdir(), "op-wave-runtime-")), "w.json");
+    writeFileSync(file, JSON.stringify(spec({ runtime })));
+    const ends: ProductWaveEnd[] = [];
+    const args = parseArgs(["run", "wave", "--spec", file, "--wave", "1", "--share", "1"]);
+    const onEnd = (end: ProductWaveEnd) => {
+      ends.push(end);
+      throw new Error("no report");
+    };
+    expect(await withProductWaveHook({ onEnd }, () => runOpWaveCommand({ args, plugins: [] } as unknown as CommandContext))).toBe(1);
+    expect(ends).toMatchObject([{ wave: 1, job: "share", share: 1, error: expect.stringContaining("Run it with --on fly") }]);
+    expect(err.mock.calls.flat().join("\n")).toContain("the product's report of it failed: no report");
   });
 
   test("--on takes an applying job, and a configured lexicon that runs a command line", async () => {

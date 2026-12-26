@@ -1452,6 +1452,10 @@ export function parseArgs(args: string[]): ParsedArgs {
       // `chant components promote --checkout-release --after-checkout "<command>"`: run a shell line on the release's commit before the waves.
       result.afterCheckout = args[++i];
       if (!result.afterCheckout?.trim() || result.afterCheckout.startsWith("-")) throw new Error('--after-checkout needs a command: --after-checkout "npx cdktf synth"');
+    } else if (arg === "--after-checkout-shell") {
+      const shell = args[++i];
+      if (shell !== "sh" && shell !== "bash") throw new Error(`--after-checkout-shell is sh or bash${shell ? `, not ${shell}` : ""}`);
+      result.afterCheckoutShell = shell;
     } else if (arg === "--pending") {
       // #5326 — `chant components promote --to <stage> --pending` runs again the promotion a soak holds.
       result.pendingPromotion = true;

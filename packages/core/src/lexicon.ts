@@ -1570,6 +1570,8 @@ export interface PipelinePromoteInput {
    * the file is as before.
    */
   afterCheckout?: string;
+  /** The shell `afterCheckout` runs in (`--after-checkout-shell`): `bash` runs it with `-eo pipefail`. Absent: `sh -e`. */
+  afterCheckoutShell?: "sh" | "bash";
   /**
    * The verify-failed agent's facts (#5339): each promote and recheck job's
    * command step gets `CHANT_AGENT_FACTS=verify-failed` and the relay key

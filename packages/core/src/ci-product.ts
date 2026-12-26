@@ -685,7 +685,7 @@ export {
 export { OP_WAVE_AFTER_PLAN_FLOOR } from "./op/runtime";
 /** The first chant whose after-plan hooks get the wave's change risk as `risk` (#5422), the shape `input.risk` has. */
 export { OP_WAVE_AFTER_PLAN_RISK_FLOOR } from "./op/op-waves-after-plan";
-export type { OpWaveAfterPlanHook, OpWaveAfterPlanResult, OpWaveAfterPlanRun, OpWaveAfterPlanWave, ProductWaveHook } from "./op/op-waves-after-plan";
+export type { OpWaveAfterPlanHook, OpWaveAfterPlanResult, OpWaveAfterPlanRun, OpWaveAfterPlanWave, ProductWaveEnd, ProductWaveHook } from "./op/op-waves-after-plan";
 
 /**
  * The standing pending gates waiting on a plan digest, with the pull request

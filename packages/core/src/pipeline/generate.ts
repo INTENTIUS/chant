@@ -60,6 +60,8 @@ export type PipelineGenerateOptions = Omit<OpWavesPipelineOptions, "specFile" | 
   releaseCut?: { ownRunJobs?: readonly string[] };
   /** The shell line the promote and recheck jobs run on the release's commit before the stage's waves (`PipelinePromoteInput.afterCheckout`). */
   promoteAfterCheckout?: string;
+  /** The shell that line runs in (`PipelinePromoteInput.afterCheckoutShell`). */
+  promoteAfterCheckoutShell?: "sh" | "bash";
   /** GitLab: the product's own note poll schedule, `noteCommandsJob.schedule`, which starts no recheck or resume job (`PipelinePromoteInput.noteSchedule`). */
   noteSchedule?: { variable: string; value: string };
   /** GitLab: the one schedule that starts the recheck jobs (`PipelinePromoteInput.recheckSchedule`). */
@@ -180,7 +182,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
   try {
     const first = spec.stages[0]!.name;
     const bin = options.bin ?? activeProductWords().bin;
-    const { identity, member, releaseCut: cutOptions, promoteAfterCheckout, noteSchedule, recheckSchedule, ...waveOptions } = options;
+    const { identity, member, releaseCut: cutOptions, promoteAfterCheckout, promoteAfterCheckoutShell, noteSchedule, recheckSchedule, ...waveOptions } = options;
     const generate = found.generateOpWavesPipeline.bind(found);
     const render = (ownRunJobs: readonly string[]) =>
       generate(withStageIdentity(stageWavesSpec(spec, first, { ownRunJobs }), first, identity, member), {
@@ -233,7 +235,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
           ...(spec.recheck ? { recheck: { schedule: spec.recheck.schedule } } : {}),
           ...(noteSchedule ? { noteSchedule } : {}),
           ...(recheckSchedule ? { recheckSchedule } : {}),
-          ...(promoteAfterCheckout !== undefined ? { afterCheckout: promoteAfterCheckout } : {}),
+          ...(promoteAfterCheckout !== undefined ? { afterCheckout: promoteAfterCheckout, ...(promoteAfterCheckoutShell !== undefined ? { afterCheckoutShell: promoteAfterCheckoutShell } : {}) } : {}),
           // #5339: with verify-failed among agentFacts' triggers, the promote jobs record failed verifies and soaks for the agent.
           ...(options.agentFacts?.triggers?.includes("verify-failed") ? { agentFacts: { ...(options.agentFacts.relayKeyEnv ? { relayKeyEnv: options.agentFacts.relayKeyEnv } : {}) } } : {}),
         });

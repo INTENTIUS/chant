@@ -1234,6 +1234,7 @@ This renders `wave-<k>-apply-decide`, `wave-<k>-apply-dev`, and `wave-<k>-apply-
 | `variables` | Added over the wave's variables |
 | `setup` | Run after the wave's setup steps |
 | `idTokens` | Replace the wave's id tokens |
+| `profile` | With the wave's [`runtime`](#apply-on-an-op-runtime): the profile the group's machine runs under. Default: the runtime's |
 
 Each run of the wave is in exactly one group. A run in two groups or in none is a spec error that names the run. On a `discover` wave the runs are known only at plan time, so the deciding job checks them and fails (exit 1) before the gate when one is in no group or in two. A group that holds none of the runs found applies nothing and exits 0. A wave with `jobs` cannot have its own `shares` or `rest`.
 
@@ -1274,6 +1275,16 @@ A wave with `runtime` applies on a machine of your own in place of the forge's r
 | `cloud` | The identity the applying jobs trade for to start the machine, where a cloud hosts it |
 
 This renders `wave-<k>-prod-decide` and `wave-<k>-prod-share-1`, or a job per share or group.
+
+Environments that apply with separate identities take a job group each, with a `profile` of its own. A group without one uses the runtime's:
+
+```json
+"runtime": { "name": "fly", "profile": "prod" },
+"jobs": [
+  { "name": "eu", "runs": ["live/prod-eu/**"], "profile": "prod-eu" },
+  { "name": "us", "runs": ["live/prod-us/**"], "profile": "prod-us" }
+]
+```
 
 1. The deciding job plans the wave and settles its gate. It takes the wave's `cloud`, so give the wave a plan identity.
 2. The applying job runs `chant run wave --share 1 --on fly --profile prod`. It starts a machine, sends it the decision and waits.

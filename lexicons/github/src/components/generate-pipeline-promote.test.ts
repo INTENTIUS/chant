@@ -72,6 +72,9 @@ describe("github pipeline promote", () => {
     const out = yaml({ ...input, recheck, afterCheckout: "npx cdktf synth" });
     expect(out.split("--checkout-release --after-checkout 'npx cdktf synth'").length - 1).toBe(input.stages.length * 2);
     expect(out.replaceAll(" --after-checkout 'npx cdktf synth'", "")).toBe(yaml({ ...input, recheck }));
+    const bash = yaml({ ...input, recheck, afterCheckout: "npx cdktf synth", afterCheckoutShell: "bash" });
+    expect(bash.replaceAll(" --after-checkout-shell bash", "")).toBe(out);
+    expect(bash.split("--after-checkout-shell bash").length - 1).toBe(input.stages.length * 2);
   });
 
   test("the plugin exposes it", () => {

@@ -1151,6 +1151,13 @@ export interface RunOpWaveResult {
   policyRows?: OpRunPolicyRow[];
   /** A split wave's applying job (#4992): what its record job writes with the token, beside the run record. */
   handoff?: OpWaveSplitHandoff;
+  /**
+   * An applying job that started a machine: the runtime, the run's id as
+   * `chant run log <id>` takes it, how the run ended, and why its record was
+   * not taken when it was not. `applied`, `failed`, `moved`, `targets` and
+   * `plans` are then the machine's, from its record.
+   */
+  hosted?: { runtime: string; runId: string; state: string; problem?: string };
 }
 
 /** What one wave job works with. */
@@ -2763,9 +2770,10 @@ async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (
     targets,
   }, log);
   hostedEnds.set(options, end);
+  const hosted = { runtime: on.provider.name, runId: end.runId, state: end.status.state, ...(end.problem !== undefined ? { problem: end.problem } : {}) };
   if (!end.record) {
     log(`wave ${k}: ${end.problem}; ${shareLabel(options)} fails, and its runs (${targets.join(", ")}) may have changed something`);
-    return { exitCode: CHANT_EXIT.failed, decision, applied: [], failed: targets, moved: [], hooks: [] };
+    return { exitCode: CHANT_EXIT.failed, decision, applied: [], failed: targets, moved: [], hooks: [], hosted };
   }
   const w = end.record.wave;
   for (const t of w.moved) log(`${t}: its plan moved since wave ${k} was decided, so the machine did not apply it`);
@@ -2776,6 +2784,7 @@ async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (
     failed: [...w.failed],
     moved: [...w.moved],
     hooks: [],
+    hosted,
     ...(w.outcome ? { outcome: { outcome: w.outcome } } : {}),
     ...(w.supersededBy ? { supersededBy: w.supersededBy } : {}),
     ...(w.blocked ? { blocked: w.blocked } : {}),

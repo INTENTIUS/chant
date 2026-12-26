@@ -1532,7 +1532,8 @@ Component release ledger + status:
                             ledger records to another, without a build
                             (--to <env> [--from <env>] [--allow-skip]
                              [--pending]
-                             [--checkout-release [--after-checkout <command>]]
+                             [--checkout-release [--after-checkout <command>
+                             [--after-checkout-shell <sh|bash>]]]
                              [--release <label|digest> [--plan-only]]
                              [--component <name> [--digest <sha256:...>]];
                              --from defaults to the environment before --to

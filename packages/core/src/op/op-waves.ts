@@ -371,6 +371,12 @@ export interface OpWaveJobGroup {
    * wave's, which with `jobs` is the deciding job's plan identities.
    */
   cloud?: CloudTradeSpec | "none";
+  /**
+   * With the wave's `runtime`: the runtime's profile this group's machine
+   * runs under, in place of the wave's. Environments or stacks that apply
+   * with separate identities are a group each, with a profile each.
+   */
+  profile?: string;
 }
 
 /** The op runtime a wave applies on, and what its applying jobs start it with. */
@@ -965,14 +971,19 @@ export function opWaveBinArgv(bin?: string): string[] {
 /**
  * The end of a promote or recheck job's command, every forge's the same:
  * `--checkout-release`, and with `afterCheckout` the shell line
- * `--after-checkout` runs on the release's commit before the waves.
+ * `--after-checkout` runs on the release's commit before the waves, in the
+ * shell `--after-checkout-shell` names.
  */
-export function promoteCheckoutFlags(afterCheckout?: string): string {
+export function promoteCheckoutFlags(afterCheckout?: string, shell?: "sh" | "bash"): string {
+  if (shell !== undefined && !AFTER_CHECKOUT_SHELLS.includes(shell)) throw new Error(`afterCheckoutShell is ${AFTER_CHECKOUT_SHELLS.join(" or ")}, not ${JSON.stringify(shell)}`);
   if (afterCheckout === undefined) return "--checkout-release";
   const line = afterCheckout.trim();
   if (line === "" || /[\r\n]/.test(line) || line.startsWith("-")) throw new Error(`afterCheckout is one shell line, such as "npx cdktf synth"; got ${JSON.stringify(afterCheckout)}`);
-  return `--checkout-release --after-checkout '${line.replaceAll("'", "'\\''")}'`;
+  return `--checkout-release --after-checkout '${line.replaceAll("'", "'\\''")}'${shell === "bash" ? " --after-checkout-shell bash" : ""}`;
 }
+
+/** The shells `--after-checkout-shell` takes. `sh` is the default. */
+export const AFTER_CHECKOUT_SHELLS: readonly string[] = ["sh", "bash"];
 
 /**
  * A product's inputs for each wave's jobs (#4791, `OpWavesPipelineOptions.waveJobs`),
@@ -1458,6 +1469,9 @@ function assertOpWaveIdTokens(where: string, field: string, idTokens: unknown): 
   }
 }
 
+/** A runtime profile's name, which stands in the applying job's command. */
+const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
 /** Refuse a wave's `runtime` no applying job could start. */
 function assertOpWaveRuntime(where: string, wave: OpWave): void {
   const field = `wave "${wave.name}" runtime`;
@@ -1468,7 +1482,7 @@ function assertOpWaveRuntime(where: string, wave: OpWave): void {
   // Both stand in the applying job's command.
   if (typeof r.name !== "string" || !NAME.test(r.name)) throw new Error(`${where}: ${field}.name must be the lexicon whose runtime the wave applies on, such as "fly".`);
   if (r.name === "local") throw new Error(`${where}: ${field}.name is "local", which is the job's own runner; leave runtime out.`);
-  if (r.profile !== undefined && (typeof r.profile !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(r.profile))) throw new Error(`${where}: ${field}.profile must be a profile's name of letters, digits, ".", "-" and "_".`);
+  if (r.profile !== undefined && (typeof r.profile !== "string" || !PROFILE_NAME.test(r.profile))) throw new Error(`${where}: ${field}.profile must be a profile's name of letters, digits, ".", "-" and "_".`);
   if (r.cloud !== undefined) assertOpWaveCloud(where, `${field}.cloud`, r.cloud);
   if (r.variables !== undefined && (r.variables === null || typeof r.variables !== "object" || Array.isArray(r.variables) || !Object.entries(r.variables).every(([k, v]) => ENV_NAME.test(k) && typeof v === "string"))) {
     throw new Error(`${where}: ${field}.variables must be { "<name>": "<value>" }.`);
@@ -1494,9 +1508,13 @@ function assertOpWaveJobGroups(where: string, wave: OpWave): void {
     if (group.name === "decide" || /^share-\d+$/.test(group.name)) throw new Error(`${where}: ${field} is named like the wave's own jobs (decide, share-<i>); name it another way.`);
     if (names.has(group.name)) throw new Error(`${where}: ${at} names job group "${group.name}" twice.`);
     names.add(group.name);
-    const known = new Set(["name", "runs", "shares", "runner", "environment", "variables", "setup", "idTokens", "cloud"]);
+    const known = new Set(["name", "runs", "shares", "runner", "environment", "variables", "setup", "idTokens", "cloud", "profile"]);
     const extra = Object.keys(group).find((key) => !known.has(key));
     if (extra !== undefined) throw new Error(`${where}: ${field}.${extra} is not a setting; a job group takes ${[...known].join(", ")}.`);
+    if (group.profile !== undefined) {
+      if (!wave.runtime) throw new Error(`${where}: ${field} has a profile, which names the machine a group applies on; set the wave's runtime, or leave the profile out.`);
+      if (typeof group.profile !== "string" || !PROFILE_NAME.test(group.profile)) throw new Error(`${where}: ${field} profile must be a profile's name of letters, digits, ".", "-" and "_".`);
+    }
     if (!Array.isArray(group.runs) || group.runs.length === 0 || !group.runs.every((r) => typeof r === "string" && r.trim() !== "")) {
       throw new Error(`${where}: ${field} runs must be a non-empty list of targets or patterns.`);
     }
@@ -1727,7 +1745,10 @@ export function opWaveJobs(spec: OpWavesSpec, specFile: string, options: { bin?:
     const shares = wave.shares ?? 1;
     if (wave.runtime && options.beforeMerge) throw new Error(`Op waves "${spec.name}": wave "${wave.name}" applies on the ${wave.runtime.name} runtime, which takes an apply after merge; before merge its applying jobs run on the forge's runner. Leave runtime out, or apply after merge.`);
     // An applying job on a runtime starts a run there; the deciding job runs here either way.
-    const on = wave.runtime ? ["--on", wave.runtime.name, ...(wave.runtime.profile !== undefined ? ["--profile", wave.runtime.profile] : [])] : [];
+    const onRuntime = (group?: OpWaveJobGroup): string[] => {
+      const profile = group?.profile ?? wave.runtime?.profile;
+      return wave.runtime ? ["--on", wave.runtime.name, ...(profile !== undefined ? ["--profile", profile] : [])] : [];
+    };
     if (shares === 1 && wave.jobs === undefined && !wave.runtime) {
       jobs.push({ jobName: prefix, wave: k, waveName: wave.name, kind: "wave", needs: previous, command, outcome: opWaveOutcomePath(spec, k) });
       previous = [prefix];
@@ -1741,7 +1762,7 @@ export function opWaveJobs(spec: OpWavesSpec, specFile: string, options: { bin?:
       // #3914: a job per group, or per share of a group, each applying its runs under the deciding job's decision.
       for (const group of wave.jobs) {
         const groupShares = group.shares ?? 1;
-        const groupCommand = [...command, ...on, "--group", group.name];
+        const groupCommand = [...command, ...onRuntime(group), "--group", group.name];
         if (groupShares === 1) {
           const jobName = `${prefix}-${group.name}`;
           shareJobs.push(jobName);
@@ -1760,7 +1781,7 @@ export function opWaveJobs(spec: OpWavesSpec, specFile: string, options: { bin?:
     for (let share = 1; share <= shares; share++) {
       const jobName = `${prefix}-share-${share}`;
       shareJobs.push(jobName);
-      jobs.push({ jobName, wave: k, waveName: wave.name, kind: "share", share, needs: [decide], command: [...command, ...on, "--share", String(share)], record, outcome: opWaveOutcomePath(spec, k, { share }) });
+      jobs.push({ jobName, wave: k, waveName: wave.name, kind: "share", share, needs: [decide], command: [...command, ...onRuntime(), "--share", String(share)], record, outcome: opWaveOutcomePath(spec, k, { share }) });
     }
     previous = shareJobs;
   });
@@ -1772,9 +1793,11 @@ export function opWaveGroupOf(spec: OpWavesSpec, job: Pick<OpWaveJob, "wave" | "
   return job.group === undefined ? undefined : spec.waves[job.wave - 1]?.jobs?.find((g) => g.name === job.group);
 }
 
-/** The runtime a job starts its apply on: its wave's, for an applying job. */
-export function opWaveJobRuntime(spec: OpWavesSpec, job: Pick<OpWaveJob, "wave"> & { kind?: OpWaveJob["kind"] }): OpWaveRuntime | undefined {
-  return job.kind === "share" ? opWaveAt(spec, job.wave)?.runtime : undefined;
+/** The runtime a job starts its apply on: its wave's, for an applying job, with its group's own profile when it names one. */
+export function opWaveJobRuntime(spec: OpWavesSpec, job: Pick<OpWaveJob, "wave" | "group"> & { kind?: OpWaveJob["kind"] }): OpWaveRuntime | undefined {
+  const runtime = job.kind === "share" ? opWaveAt(spec, job.wave)?.runtime : undefined;
+  const profile = runtime ? opWaveGroupOf(spec, job)?.profile : undefined;
+  return runtime && profile !== undefined ? { ...runtime, profile } : runtime;
 }
 
 /**

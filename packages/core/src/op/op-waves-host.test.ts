@@ -102,6 +102,8 @@ describe("an applying job on a runtime", () => {
     expect(h.records.machine.map((r) => r.id)).toEqual([env[HOSTED_RUN_ID_ENV]]);
     expect(h.records.forge.map((r) => r.wave!.job)).toEqual(["decide"]);
     expect(h.outcome(1)).toEqual({ a: { status: "applied" }, b: { status: "applied" } });
+    // A product's report of the job names the run.
+    expect((await h.run({ share: 2, host: h.on })).hosted).toEqual({ runtime: "test", runId: h.host.started[1]!.spec.run.runId, state: "completed" });
   });
 
   test("a plan that moved on the machine is refused with exit 4, and the rest applies", async () => {

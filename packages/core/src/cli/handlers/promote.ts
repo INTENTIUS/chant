@@ -1105,6 +1105,10 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
     console.error(formatError({ message: "--plan-only plans a release's change set: it needs --release <label|digest>", hint: PROMOTE_USAGE }));
     return 1;
   }
+  if (args.afterCheckoutShell !== undefined && args.afterCheckout === undefined) {
+    console.error(formatError({ message: "--after-checkout-shell names the shell of --after-checkout's command, and there is none", hint: PROMOTE_USAGE }));
+    return 1;
+  }
   if (args.afterCheckout !== undefined && args.checkoutRelease !== true) {
     console.error(formatError({ message: "--after-checkout runs a command on the release's commit: it needs --checkout-release", hint: PROMOTE_USAGE }));
     return 1;
@@ -1498,10 +1502,12 @@ async function productWaveOptions(): Promise<Pick<import("../../op/op-waves-run"
 interface ReleaseCheckout {
   move: boolean;
   after?: string;
+  /** The shell `after` runs in. Default `sh`. */
+  shell?: "sh" | "bash";
 }
 
-function releaseCheckoutOf(args: Pick<CommandContext["args"], "checkoutRelease" | "afterCheckout">): ReleaseCheckout {
-  return { move: args.checkoutRelease === true, ...(args.afterCheckout !== undefined ? { after: args.afterCheckout } : {}) };
+function releaseCheckoutOf(args: Pick<CommandContext["args"], "checkoutRelease" | "afterCheckout" | "afterCheckoutShell">): ReleaseCheckout {
+  return { move: args.checkoutRelease === true, ...(args.afterCheckout !== undefined ? { after: args.afterCheckout } : {}), ...(args.afterCheckoutShell !== undefined ? { shell: args.afterCheckoutShell } : {}) };
 }
 
 /**
@@ -1517,7 +1523,7 @@ function releaseCheckoutOf(args: Pick<CommandContext["args"], "checkoutRelease" 
  * project whose roots are synthesised writes the release's own. A line that
  * fails applies nothing (exit 1). Its output goes to stderr.
  */
-async function onReleaseCommit<T>(projectPath: string, to: string, under: UnderRelease, { move, after }: ReleaseCheckout, waves: (base: string) => Promise<T>): Promise<T | number> {
+async function onReleaseCommit<T>(projectPath: string, to: string, under: UnderRelease, { move, after, shell }: ReleaseCheckout, waves: (base: string) => Promise<T>): Promise<T | number> {
   const name = under.label ?? under.release.releaseDigest;
   const base = promoteBase(projectPath);
   if (!base) {
@@ -1533,7 +1539,8 @@ async function onReleaseCommit<T>(projectPath: string, to: string, under: UnderR
   const run = async (): Promise<T | number> => {
     if (after === undefined) return waves(base);
     console.error(formatInfo(`running on ${commit.slice(0, 12)}: ${after}`));
-    const r = spawnSync("sh", ["-e", "-c", after], { cwd: projectPath, stdio: ["ignore", 2, 2] });
+    const [bin, flags] = shell === "bash" ? ["bash", ["-eo", "pipefail", "-c"]] : ["sh", ["-e", "-c"]];
+    const r = spawnSync(bin!, [...flags!, after], { cwd: projectPath, stdio: ["ignore", 2, 2] });
     if (r.status === 0) return waves(base);
     console.error(formatError({ message: `--after-checkout ended with ${r.status !== null ? `exit ${r.status}` : r.signal ?? r.error?.message ?? "no exit code"} on ${commit.slice(0, 12)}, so stage "${to}"'s waves did not run and nothing was applied` }));
     return 1;

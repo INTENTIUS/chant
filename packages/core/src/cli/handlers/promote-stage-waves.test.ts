@@ -240,6 +240,10 @@ describe("a promote by a stage's op waves, for a member with no components", () 
     expect(readFileSync(seen, "utf-8")).toBe(`${cut.commit}\n`);
     expect(heads).toEqual([{ commit: cut.commit, later: false }]);
     expect(git(dir, "symbolic-ref", "--short", "HEAD")).toBe("main");
+    // A line that needs bash names it, and a pipe's failure fails it there.
+    expect(await runComponentsPromote(ctx("staging", "run-ac-5", { checkoutRelease: true, afterCheckout: `[[ -n "$BASH_VERSION" ]] && echo bash > '${seen}'`, afterCheckoutShell: "bash" }))).toBe(0);
+    expect(readFileSync(seen, "utf-8")).toBe("bash\n");
+    expect(await runComponentsPromote(ctx("staging", "run-ac-6", { checkoutRelease: true, afterCheckout: "false | true", afterCheckoutShell: "bash" }))).toBe(1);
   });
 
   test("an --after-checkout command that fails applies nothing and puts the branch back", async () => {

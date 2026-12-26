@@ -152,7 +152,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
         ],
       };
     }
-    const promote = `${bin} components promote --to ${stage.name} --release "$${PROMOTE_RELEASE_ENV}" ${promoteCheckoutFlags(input.afterCheckout)}`;
+    const promote = `${bin} components promote --to ${stage.name} --release "$${PROMOTE_RELEASE_ENV}" ${promoteCheckoutFlags(input.afterCheckout, input.afterCheckoutShell)}`;
     jobsDoc[`promote-${stage.name}`] = agent
       ? // With agent steps, the promote runs when a step failed too, so it records why and holds.
         job(
@@ -165,7 +165,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
       : job(`\${{ inputs.stage == '${stage.name}' }}`, `Promote the release into ${stage.name}`, promote, { [PROMOTE_RELEASE_ENV]: "${{ inputs.release }}" });
     // #5326: the promotion a soak holds, tried again on the schedule. It shares the stage's concurrency group, so it never runs beside a promote.
     if (input.recheck) {
-      jobsDoc[`recheck-${stage.name}`] = job("${{ github.event_name == 'schedule' }}", `Promote the release a soak holds into ${stage.name}`, `${bin} components promote --to ${stage.name} --pending ${promoteCheckoutFlags(input.afterCheckout)}`, {});
+      jobsDoc[`recheck-${stage.name}`] = job("${{ github.event_name == 'schedule' }}", `Promote the release a soak holds into ${stage.name}`, `${bin} components promote --to ${stage.name} --pending ${promoteCheckoutFlags(input.afterCheckout, input.afterCheckoutShell)}`, {});
     }
   }
   if (input.control) jobsDoc[CONTROL_DISPATCH_JOB] = promoteControlJob(input, input.control, image);

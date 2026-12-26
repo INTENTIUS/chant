@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { notifyOpWave } from "../../op/op-waves-notify";
 import { gitShowAtBase, parseOpWavesSpec, recordOpWaveHeadPlans, runOpWave } from "../../op/op-waves-run";
-import { activeProductWaveHook } from "../../op/op-waves-after-plan";
+import { activeProductWaveHook, tellProductWaveEnd } from "../../op/op-waves-after-plan";
 import type { OpWavesSpec } from "../../op/op-waves";
 import type { OpWaveHost } from "../../op/op-waves-host";
 import type { OpWaveShowAtBase } from "../../op/op-waves-run";
@@ -127,6 +127,8 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
   const decidedHead = phase === "gate" || phase === "record" ? beforeMergeRunFromEnv().head : undefined;
   let spec: OpWavesSpec | undefined;
   const job = { ...(args.share !== undefined ? { share: args.share } : {}), ...(args.group !== undefined ? { group: args.group } : {}) };
+  let ended = false;
+  const ending = (of: OpWavesSpec) => ({ spec: of, wave: args.wave!, job: args.decide || phase === "plan" || phase === "gate" ? ("decide" as const) : args.group !== undefined ? ("group" as const) : args.share !== undefined ? ("share" as const) : ("wave" as const), ...job });
   if (args.eventsJson && args.json) {
     console.error(formatError({ message: "--events-json and --json both print to stdout", hint: "Pass one. --events-json prints the job's run events; --json prints its result." }));
     return 1;
@@ -212,6 +214,8 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       process.off("SIGINT", onStop);
       process.off("SIGTERM", onStop);
     });
+    ended = true;
+    await tellProductWaveEnd(product, { ...ending(spec), result });
     // #4992: the rest wave's record job starts the follow-on run for the next wave its plan found.
     if (phase === "record") result.exitCode = await (await import("../../op/op-waves-follow-on")).followOnAfterRecord({ spec, wave: args.wave, exitCode: result.exitCode });
     if (args.json) console.log(JSON.stringify(result, null, 2));
@@ -228,6 +232,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(formatError({ message }));
+    if (spec && !ended) await tellProductWaveEnd(activeProductWaveHook(), { ...ending(spec), error: message });
     if (spec && phase !== "plan" && phase !== "apply") {
       await notifyOpWave(spec, args.wave, { error: message }, job);
       await respondWave(spec, args.wave, { error: message });

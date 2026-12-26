@@ -189,6 +189,8 @@ export interface ParsedArgs {
   checkoutRelease?: boolean;
   /** `chant components promote --checkout-release --after-checkout <command>`: a shell line run on the release's commit before the stage's waves, such as one that synthesises the files they plan. */
   afterCheckout?: string;
+  /** `--after-checkout-shell bash`: the shell `--after-checkout`'s line runs in, with `-e`, and `-o pipefail` in bash. Default `sh`. */
+  afterCheckoutShell?: "sh" | "bash";
   /** `chant components rollback <stage> --requested` (#5328): carry out the rollback the stage requested when its verify or soak failed, once its gate passes. */
   rollbackRequested?: boolean;
   /** `chant release publish --allow-unsigned` (#4049): publish a release with no signature that verifies, with a warning. Never overrides identity.gates.release. */
