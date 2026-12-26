@@ -109,6 +109,15 @@ describe("the environment's cloud identity (#4330)", () => {
     expect(unset).toBeLessThan(up.script.findIndex((l) => l.startsWith("chant components pr-env up")));
   });
 
+  test("env-down checks out the target branch's commit before it takes the identity, and before any other line", () => {
+    const down = doc["env-down"]!;
+    expect(down.variables.BASE_SHA).toBe("$CI_MERGE_REQUEST_DIFF_BASE_SHA");
+    expect(down.script[0]).toBe('git checkout --quiet --detach "$BASE_SHA"');
+    expect(down.script[1]).toMatch(/^CHANT_CLOUD_TRADE_VARS=/);
+    expect(down.script.at(-1)).toMatch(/^chant components pr-env down /);
+    expect(down.script.filter((l) => l.startsWith("git "))).toHaveLength(1);
+  });
+
   test("env-down and env-sweep trade for it too, and env-post does not", () => {
     for (const name of ["env-down", "env-sweep"]) expect(doc[name]!.variables.CHANT_CLOUD_TRADE).toBe(JSON.stringify(prEnvIdentity));
     expect(doc["env-post"]!.variables.CHANT_CLOUD_TRADE).toBeUndefined();

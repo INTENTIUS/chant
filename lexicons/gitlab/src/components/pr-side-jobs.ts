@@ -102,7 +102,8 @@ export const GITLAB_SCHEDULE_RULE = '$CI_PIPELINE_SOURCE == "schedule"';
  * and record as the artifact. `env-post`, at the target branch's commit,
  * keeps the record on chant/lifecycle and posts the note. `env-up` starts a
  * GitLab environment `pr-<iid>` whose stop job is `env-down`, so the
- * environment's Stop button tears it down. GitLab starts no pipeline when a
+ * environment's Stop button tears it down, at the target branch's commit.
+ * GitLab starts no pipeline when a
  * merge request closes, so `env-sweep`, from a pipeline schedule, is what
  * tears down a closed merge request's environment unattended, as it does one
  * whose TTL passed.
@@ -161,8 +162,10 @@ export function prEnvGitlabJobs(
         resource_group: group,
         environment: { name: environment, action: "stop" },
         ...trading,
-        variables: { ...down.env, ...tradeVars },
-        script: [...(identity ? gitlabTradeLines() : []), ...script(down)],
+        variables: { ...down.env, BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA", ...tradeVars },
+        // The teardown holds the environments' identity, so the target branch's code runs it, as on GitHub and Forgejo.
+        // The checkout comes before the trade: no file of the merge request is there once the job has the identity.
+        script: ['git checkout --quiet --detach "$BASE_SHA"', ...(identity ? gitlabTradeLines() : []), ...script(down)],
         artifacts,
       },
       [named("env-sweep")]: {
