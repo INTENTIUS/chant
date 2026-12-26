@@ -110,6 +110,7 @@ import { joinRunEventSinks, resolveRunEventRun, type RunEventSink } from "../run
 import { OpWaveRunEvents } from "./op-waves-events";
 import type { ChangeSetDocument, ChangeSetPart } from "../change-set";
 import { changeRiskQuorum, scoreChangeRisk, type ChangeRisk } from "../change-risk";
+import type { PolicyReview } from "../components/pr-policy";
 import type { CapabilityRegistry } from "../components/capability";
 import type { RunEventResource } from "../run-event";
 import { opWaveReleaseNames, type OpWaveReleaseOutcome, type OpWaveReleasePort, type OpWaveReleaseRequest } from "./op-waves-release";
@@ -932,6 +933,8 @@ export interface RunOpWaveOptions {
   head?: string;
   /** The forge's reviews, for a `pr-review` gate. Default: the CI job's forge (`reviewSourceFromEnv`). */
   reviews?: ReviewSource;
+  /** The review of the pull request that `head`, the applied commit, came from, which answers `ci.risk.questions` under `holds.risk`. Default: read from the CI job's forge. */
+  review?: (head: string) => Promise<PolicyReview>;
   /** The plans recorded for a pull request's head. Default: read from `chant/lifecycle`. */
   headPlans?: (name: string, head: string) => Promise<HeadPlans | null>;
   /**
@@ -1178,6 +1181,8 @@ interface WaveContext {
   risk?: ChangeRisk;
   /** The approval rules an over risk adds to the wave's gate (#5325). */
   riskQuorum?: GateQuorumRule[];
+  /** In a split wave's plan job: the facts its gate job scores. */
+  riskFacts?: OpWaveRiskFacts;
 }
 
 function planRun(opts: { spec: OpWavesSpec; wave: number; cwd: string; exec: OpWaveExec }, waveName: string, run: OpWaveRun): OpWaveMember {
@@ -1652,31 +1657,72 @@ function waveCostsOf(
   return opWaveCosts(hold, runs, cwd, exec);
 }
 
-/**
- * The change risk of a wave's plans (#5325, `../change-risk.ts`): the runs'
- * change-set parts, the engine's destructive classes and the stage's
- * environment. Over its threshold, or with a run whose change set it cannot
- * read, the wave waits: the hold lines say why. It never lets a wave through.
- */
-function waveRiskOf(
-  ctx: WaveContext,
-  settings: NonNullable<OpWaveHolds["risk"]>,
-  members: readonly OpWaveMember[],
-  parts: ReadonlyMap<string, ChangeSetPart> | undefined,
-): { record: ChangeRisk; holds: string[] } {
-  const { spec, wave } = ctx;
+/** What a wave's plans give its change risk (#5325). A split wave's plan job hands them to its gate job, which scores them with the review. */
+export interface OpWaveRiskFacts {
+  changeSet: Pick<ChangeSetDocument, "members" | "entries">;
+  destructive?: string[];
+  environments?: string[];
+  /** The runs whose plan gave no change set to score. */
+  unread: string[];
+}
+
+/** The facts of a wave's plans: the runs' change-set parts, the engine's destructive classes and the stage's environment. */
+function waveRiskFacts(ctx: WaveContext, members: readonly OpWaveMember[], parts: ReadonlyMap<string, ChangeSetPart> | undefined): OpWaveRiskFacts {
   const read = members.map((m) => parts?.get(m.member) ?? ctx.steps?.get(m.member)?.part).filter((p): p is ChangeSetPart => p !== undefined);
   const unread = members.filter((m) => m.empty !== true && !parts?.has(m.member) && !ctx.steps?.get(m.member)?.part).map((m) => m.member);
   const destructive = [...new Set(members.flatMap((m) => ctx.steps?.get(m.member)?.destructiveClasses ?? []))].sort();
-  const env = spec.labels?.Env;
-  const record = scoreChangeRisk(
-    { changeSet: { members: read.map((p) => p.member), entries: read.flatMap((p) => p.entries) }, ...(destructive.length ? { destructive } : {}), ...(env ? { environments: [env] } : {}) },
-    settings,
-  );
+  const env = ctx.spec.labels?.Env;
+  return { changeSet: { members: read.map((p) => p.member), entries: read.flatMap((p) => p.entries) }, ...(destructive.length ? { destructive } : {}), ...(env ? { environments: [env] } : {}), unread };
+}
+
+/**
+ * The change risk of a wave's plans (#5325, `../change-risk.ts`): their
+ * facts, and when `ci.risk` at base has questions, the pull request's review
+ * and its answers. Over its threshold, or with a run whose change set it
+ * cannot read, the wave waits: the hold lines say why. It never lets a wave
+ * through. The record, the quorum and the log line go on the job.
+ */
+async function waveRiskOf(ctx: WaveContext, settings: NonNullable<OpWaveHolds["risk"]>, facts: OpWaveRiskFacts, base: string): Promise<{ record: ChangeRisk; holds: string[] }> {
+  const { k, wave, cwd, log } = ctx;
+  const { prLoopRiskAt, reviewRiskFact } = await import("../components/pr-risk");
+  const questions = prLoopRiskAt(cwd, base).settings?.questions ?? [];
+  const review = questions.length > 0 ? await waveReviewOf(ctx) : undefined;
+  if (review && !review.found) log(`wave ${k} (${wave.name}): risk: ${review.reason ?? "no review was found"}, so its questions have no answer`);
+  const { unread, ...scored } = facts;
+  const record = scoreChangeRisk({ ...scored, ...(review ? { review: reviewRiskFact(review) } : {}) }, { ...settings, ...(questions.length > 0 ? { questions } : {}) });
   const holds: string[] = [];
   if (record.over) holds.push(`risk ${record.score.toFixed(2)} (${record.level}): ${record.overBy.join("; ")}`);
   if (unread.length > 0) holds.push(`risk: the plans of ${unread.join(", ")} gave no change set to score`);
+  ctx.risk = record;
+  ctx.riskQuorum = changeRiskQuorum(record, settings);
+  log(`wave ${k} (${wave.name}): risk ${record.score.toFixed(2)} (${record.level})${record.over ? `, ${record.overBy.join("; ")}` : ""}`);
   return { record, holds };
+}
+
+/**
+ * The review of the pull request a wave applies: the one a before-merge run
+ * names, else the merged one that produced the applied commit. A split
+ * wave's plan job holds no token, so its gate job reads the review. A job
+ * that cannot read one finds none, and each question then has no answer.
+ */
+async function waveReviewOf(ctx: WaveContext): Promise<PolicyReview> {
+  const { options, cwd } = ctx;
+  const none = (reason: string): PolicyReview => ({ found: false, risk: "unknown", head: null, reason });
+  if (options.phase === "plan") return none("the gate job reads the review");
+  const head = options.head ?? execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  try {
+    if (options.review) return await options.review(head);
+    const { detectForge } = await import("../pr-forge");
+    const kind = detectForge();
+    if (!kind) return none("this run is in no forge's job, so no review was read");
+    const { forgeFromJobEnv } = await import("../pr-forge-job");
+    const { policyReviewOf } = await import("../components/pr-policy");
+    const forge = forgeFromJobEnv(kind);
+    const named = Number((await import("./before-merge")).beforeMergeRunFromEnv().pr);
+    return await policyReviewOf(forge, Number.isInteger(named) && named > 0 ? named : await forge.pullRequestFor(head));
+  } catch (err) {
+    return none(`the pull request's review could not be read: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /**
@@ -1697,12 +1743,17 @@ async function runWaveHolds(
   const out: { holds: string[]; extras: WaveMember[]; rows: Map<string, OpRunPolicyRow>; policySource?: ResolvedGatePolicySource } = { holds: [], extras: [], rows: new Map<string, OpRunPolicyRow>() };
   if (!holds) return out;
   // #5325: the wave's change set is scored once, before the policy, so each run's policy reads it as input.risk.
-  const risk = holds.risk ? waveRiskOf(ctx, holds.risk, members, parts) : undefined;
-  if (risk) {
-    ctx.risk = risk.record;
-    log(`wave ${k} (${wave.name}): risk ${risk.record.score.toFixed(2)} (${risk.record.level})${risk.record.over ? `, ${risk.record.overBy.join("; ")}` : ""}`);
-    out.holds.push(...risk.holds);
-    ctx.riskQuorum = changeRiskQuorum(risk.record, holds.risk);
+  let risk: { record: ChangeRisk; holds: string[] } | undefined;
+  if (holds.risk) {
+    const facts = waveRiskFacts(ctx, members, parts);
+    try {
+      risk = await waveRiskOf(ctx, holds.risk, facts, base);
+    } catch (err) {
+      return { failed: `wave ${k} (${wave.name}): ${err instanceof Error ? err.message : String(err)}, so nothing in it was applied` };
+    }
+    // A split wave's gate job scores the facts again with the pull request's review, and holds the wave on that score.
+    if (options.phase === "plan") ctx.riskFacts = facts;
+    else out.holds.push(...risk.holds);
   }
   // #5334: the wave is priced once, before the policy, so each run's policy reads the estimate as input.cost.
   const costs = holds.cost ? waveCostsOf(holds.cost, spec, k, members, ctx.steps, cwd, options.holdExec, ctx.runEnv) : undefined;
@@ -3123,6 +3174,8 @@ export interface OpWaveSavedPlan {
   changeSet?: ChangeSetDocument;
   /** The holds of the rules at base, the wave's holds and the in-process after-plan hooks. */
   holds?: string[];
+  /** Under `holds.risk` (#5325): what the gate job scores, with the pull request's review it reads with its token. */
+  risk?: OpWaveRiskFacts;
   /** The holds of the before-plan hooks. */
   before?: string[];
   blocked?: Record<string, string>;
@@ -3242,6 +3295,7 @@ async function runOpWavePlanPhase(options: RunOpWaveOptions, dir: string, blocke
     ...(p.overridersSource ? { overridersSource: p.overridersSource } : {}),
     ...(p.changeSet ? { changeSet: p.changeSet } : {}),
     holds: p.holds,
+    ...(p.ctx.riskFacts ? { risk: p.ctx.riskFacts } : {}),
     before: p.before,
     ...(blocked.size > 0 ? { blocked: Object.fromEntries(blocked) } : {}),
     ...(p.ctx.report !== undefined ? { report: p.ctx.report } : {}),
@@ -3346,6 +3400,11 @@ async function runOpWaveGatePhase(options: RunOpWaveOptions, dir: string): Promi
   if (saved.ciPolicySource) decision.ciPolicySource = saved.ciPolicySource;
   if (saved.report !== undefined) ctx.report = saved.report;
   if (saved.answerApprovals?.length) ctx.answerApprovals = saved.answerApprovals;
+  const riskSettings = rules.holdsRefused ? undefined : opWaveHoldsAt(rules.holds, spec.holds)?.risk;
+  if (riskSettings) {
+    if (saved.risk) holds.push(...(await waveRiskOf(ctx, riskSettings, saved.risk, rules.base)).holds);
+    else holds.push("risk: the plan job handed on no change set to score");
+  }
   const planned: Extract<OpWavePlanned, { kind: "decide" }> = {
     kind: "decide",
     ctx,

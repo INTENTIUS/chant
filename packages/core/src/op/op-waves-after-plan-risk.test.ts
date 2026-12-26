@@ -5,13 +5,15 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { OpWavesSpec } from "./op-waves";
 import { runOpWave, type OpWaveShowAtBase } from "./op-waves-run";
 import { memoryGateLedgerPort } from "./gate";
 import { CapabilityRegistry, type Capability } from "../components/capability";
+import type { PolicyReview } from "../components/pr-policy";
 import type { ChangeSetPart } from "../change-set";
 import type { ChangeRisk } from "../change-risk";
 import { changeRiskLines } from "../change-risk";
@@ -112,6 +114,72 @@ describe("risk on an after-plan hook (#5422)", () => {
     for (const line of changeRiskLines(risk!).slice(1)) expect(text).toContain(line);
     expect(text).toContain("| Reason | Weight | Value | Adds |");
     expect(text).toContain("so this plan needs an approval of its own digest");
+    h.done();
+  });
+});
+
+describe("ci.risk.questions under holds.risk", () => {
+  const git = (cwd: string, ...args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
+  const declaration = (questions: unknown[]) => JSON.stringify({ name: "acme", schema: 1, members: [{ name: "infra", dir: "infra", kind: "other", because: "test" }], ci: { risk: { questions } } });
+
+  /** A repository whose base asks one question, and whose head drops it. */
+  function repo(spec: OpWavesSpec) {
+    const h = harness(spec);
+    git(h.cwd, "init", "-q", "-b", "main");
+    git(h.cwd, "config", "user.email", "t@example.com");
+    git(h.cwd, "config", "user.name", "t");
+    mkdirSync(join(h.cwd, "infra"));
+    writeFileSync(join(h.cwd, "infra", "main.tf"), "");
+    writeFileSync(join(h.cwd, "chant.workspace.json"), declaration([{ id: "data", text: "Data?", weight: 0.5, approveAbove: 0.4 }]));
+    git(h.cwd, "add", ".");
+    git(h.cwd, "commit", "-q", "-m", "base");
+    const base = git(h.cwd, "rev-parse", "HEAD");
+    writeFileSync(join(h.cwd, "chant.workspace.json"), declaration([]));
+    git(h.cwd, "commit", "-q", "-am", "head");
+    const show: OpWaveShowAtBase = () => ({ sha: base, text: JSON.stringify(spec) });
+    return { ...h, show, head: git(h.cwd, "rev-parse", "HEAD") };
+  }
+  const answered = (data: number) => async (): Promise<PolicyReview> => ({ found: true, risk: "low", head: "a".repeat(40), answers: { data } });
+
+  test("the questions at base are scored with the pull request's answers, and an unanswered one holds the wave", async () => {
+    const spec = specWith("never", { quorum: [{ count: 2 }] });
+    const h = repo(spec);
+    const { registry, ran } = capability("create");
+    const heads: string[] = [];
+    const wave = (review: (head: string) => Promise<PolicyReview>) =>
+      runOpWave({ spec, specFile: "waves.json", wave: 1, cwd: h.cwd, show: h.show, gates: memoryGateLedgerPort(), capabilities: registry, now: NOW, log: () => {}, review });
+    const over = await wave(async (head) => (heads.push(head), answered(0.7)()));
+    expect(heads).toEqual([h.head]);
+    expect(over.exitCode).toBe(3);
+    expect(over.decision?.heldBy?.join()).toContain("question data was answered 0.7, above its threshold of 0.4");
+    expect(over.decision?.quorum).toEqual([{ count: 2 }]);
+    const none = await wave(async () => {
+      throw new Error("403");
+    });
+    expect(none.decision?.heldBy?.join()).toContain("question data has no answer");
+    expect(none.decision?.risk?.reasons.find((r) => r.id === "question.data")?.detail).toContain("the pull request's review could not be read: 403");
+    expect(ran).toEqual([]);
+    const under = await wave(answered(0.1));
+    expect(under.exitCode).toBe(0);
+    expect(under.decision?.risk?.reasons.find((r) => r.id === "question.data")?.answer).toBe(0.1);
+    h.done();
+  });
+
+  test("in a split wave the plan job reads no review, and the gate job scores its facts with the answers", async () => {
+    const spec = specWith("never", { quorum: [{ count: 2 }] });
+    const h = repo(spec);
+    const { registry } = capability("create");
+    const runs = { append: async () => {} };
+    const base = { spec, specFile: "waves.json", wave: 1, cwd: h.cwd, show: h.show, capabilities: registry, now: NOW, log: () => {}, runs };
+    const planned = await runOpWave({ ...base, phase: "plan", gates: memoryGateLedgerPort(), review: async () => { throw new Error("the plan job holds no token"); } });
+    expect(planned.exitCode).toBe(0);
+    const over = await runOpWave({ ...base, phase: "gate", gates: memoryGateLedgerPort(), review: answered(0.7) });
+    expect(over.exitCode).toBe(3);
+    expect(over.decision?.heldBy?.join()).toContain("question data was answered 0.7");
+    expect(over.decision?.quorum).toEqual([{ count: 2 }]);
+    const under = await runOpWave({ ...base, phase: "gate", gates: memoryGateLedgerPort(), review: answered(0.1) });
+    expect(under.decision?.heldBy).toBeUndefined();
+    expect(under.decision?.risk).toMatchObject({ over: false });
     h.done();
   });
 });

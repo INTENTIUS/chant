@@ -89,7 +89,9 @@ A stage's gate takes `holds.risk` in `.chant/pipeline.ts`, as an Op waves spec d
 }
 ```
 
-Over `approveAbove` the wave waits for an approval whatever its gate's policy says. Its gate also takes the `quorum` rules on top of its own. Here that means two approvers, one of whom holds `sre` in `.chant/trust.json` at base. Under the threshold the wave's gate stays the stage's. A run whose plan gave no change set holds the wave too. The holds are read at base with the rest of the wave's rules. The pull request's review answers the questions, so `holds.risk` takes only `approveAbove` and `quorum`.
+Over `approveAbove` the wave waits for an approval whatever its gate's policy says. Its gate also takes the `quorum` rules on top of its own. Here that means two approvers, one of whom holds `sre` in `.chant/trust.json` at base. Under the threshold the wave's gate stays the stage's. A run whose plan gave no change set holds the wave too. The holds are read at base with the rest of the wave's rules. `holds.risk` takes only `approveAbove` and `quorum`.
+
+The questions come from `ci.risk.questions` at base. The wave reads their answers from the review on the pull request it applies: the open one before merge, or the merged one that produced the commit. The job reads that note with its forge token. On GitHub and Forgejo, `commandToken: { permissions: { "pull-requests": "read" } }` in the waves pipeline gives the job one, and GitLab's jobs use `CHANT_FORGE_TOKEN`. A job that can't read the review counts each question as `unknown`, so a question with an `approveAbove` holds the wave.
 
 ## Carry the score into later stages
 
