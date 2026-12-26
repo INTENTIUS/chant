@@ -62,6 +62,10 @@ export interface FixtureOptions {
   without?: readonly string[];
 }
 
+/** The promote jobs of a stage whose waves apply on `host`. */
+const promotedOn = (host: string): string =>
+  ["jobs:", "components promote --to prod --decide", `run wave --wave 1 --on ${host} --share 1 --promotion promotion.json`, "components promote --to prod --finish", ""].join("\n  # ");
+
 /** The stage graph a product writes in release mode: a wave per component in each stage, with the approval binding a scenario chooses. */
 function stageGraph(approval: unknown): string {
   const stages = ["dev", "prod"].map((name) => ({ name, waves: ["net", "app"].map((component) => ({ name: component, runs: [{ target: `${name}/${component}`, release: { component } }] })) }));
@@ -135,7 +139,7 @@ export function fixtureProduct(product: "plywood" | "terragucci" = "plywood", op
       const r: RenderedProduct = {
         jobs: ["check", "plan", "plan-note", "replan", "replan-note", "wave-1", ...(scenario.config.drift ? ["drift"] : []), ...(scenario.applyMode === "release" ? ["promote-prod"] : [])],
         statuses: [status("check"), status("plan"), status("apply"), ...(scenario.config.approval === "pr-review" ? [status("approval")] : []), ...(locks?.when === "plan" ? [status("lock")] : [])],
-        files: { [fillProductName(files[forge], words)]: scenario.host ? `jobs:\n  # run wave --wave 1 --on ${scenario.host} --share 1\n` : "jobs:\n", ...(scenario.applyMode === "release" ? { ".chant/pipeline.ts": stageGraph(scenario.rulings["stage.approval coverage"]) } : {}) },
+        files: { [fillProductName(files[forge], words)]: scenario.host && scenario.applyMode === "release" ? promotedOn(scenario.host) : scenario.host ? `jobs:\n  # run wave --wave 1 --on ${scenario.host} --share 1\n` : "jobs:\n", ...(scenario.applyMode === "release" ? { ".chant/pipeline.ts": stageGraph(scenario.rulings["stage.approval coverage"]) } : {}) },
         credentials,
       };
       return options.rendered ? options.rendered(r, forge) : r;

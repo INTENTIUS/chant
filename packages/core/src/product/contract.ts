@@ -175,7 +175,8 @@ export interface ProductScenario {
   /**
    * The op runtime that hosts the apply, by its lexicon's name (`fly`). Each
    * applying job then starts its run with `--on <host>`, and the product
-   * gives `none` as the apply job's identity: the machine holds it.
+   * gives `none` as the apply job's identity: the machine holds it. With
+   * `applyMode: "release"` the promoted stage's waves apply there.
    */
   host?: string;
 }
@@ -269,6 +270,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "stage.release plans", area: "stage", title: "a promotion plans the stage's waves again, and stops when an approved plan moved", release: "plans", scenario: { applyMode: "release", config: STAGED } },
   { id: "stage.release targets", area: "stage", title: "each component of a release has its own target in each stage", release: "targets", scenario: { applyMode: "release", config: STAGED } },
   { id: "stage.apply on a runtime", area: "stage", title: "a merge's waves apply on an op runtime, and the forge's job holds no apply identity", scenario: { host: "fly" } },
+  { id: "stage.promote on a runtime", area: "stage", title: "a promoted stage's waves apply on an op runtime: one job decides, one applies per share, one finishes", scenario: { applyMode: "release", config: STAGED, host: "fly" } },
   { id: "stage.approval coverage", area: "stage", title: "the plans one approval of a promotion covers", default: value("per-wave") },
   { id: "stage.merge approval coverage", area: "stage", title: "the waves one approval of a merged pull request covers", default: ruling("1a", ["per-wave", "pull-request"], { terragucci: "per-wave", plywood: "pull-request", "sql-yodeler": "per-wave" }) },
   { id: "stage.approval source with rules", area: "stage", title: "where an approval comes from when approval_rules is set and approval is not", default: ruling("1b", ["pr-review", "ledger", "required"], { terragucci: "ledger", plywood: "pr-review" }) },

@@ -356,8 +356,19 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     const at = `${c.id} on ${forge}`;
     const host = c.scenario?.host;
     if (host !== undefined) {
-      const starts = Object.values(r.files).some((text) => new RegExp(`--on ${host}(?![\\w-])`).test(text));
+      const lines = Object.values(r.files).flatMap((text) => text.split("\n"));
+      const on = new RegExp(`--on ${host}(?![\\w-])`);
       const identity = r.credentials?.apply;
+      if (c.scenario?.applyMode === "release") {
+        // The promoted stage's chain: its deciding job, applies under the promotion file, and its finish job.
+        return [
+          ...(lines.some((l) => /components promote .*--decide(?![\w-])/.test(l)) ? [] : [`${at}: no promote job decides with --decide`]),
+          ...(lines.some((l) => on.test(l) && /--promotion \S/.test(l)) ? [] : [`${at}: no job starts a promoted wave's apply with --on ${host} and --promotion`]),
+          ...(lines.some((l) => /components promote .*--finish(?![\w-])/.test(l)) ? [] : [`${at}: no job ends the promotion with --finish`]),
+          ...(identity === "none" ? [] : [`${at}: the apply job's identity is ${identity ?? "not given"}; with the apply on ${host} it is none`]),
+        ];
+      }
+      const starts = lines.some((l) => on.test(l));
       return [
         ...(starts ? [] : [`${at}: no job starts its apply with --on ${host}`]),
         ...(identity === "none" ? [] : [`${at}: the apply job's identity is ${identity ?? "not given"}; with the apply on ${host} it is none`]),

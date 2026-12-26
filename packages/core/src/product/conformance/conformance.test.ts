@@ -202,9 +202,22 @@ describe("one broken part per check", () => {
       "stage.apply on a runtime on github: the apply job's identity is apply; with the apply on fly it is none",
     ]);
     const gap = { gap: "INTENTIUS/chant#1" };
-    expect((await checkProductConformance(pinned({ ...without, support: { ...d.support, "stage.apply on a runtime": gap } }))).problems).toEqual([]);
+    expect((await checkProductConformance(pinned({ ...without, support: { ...d.support, "stage.apply on a runtime": gap, "stage.promote on a runtime": gap } }))).problems).toEqual([]);
     // Once the product offers it, the entry is stale.
     expect((await checkProductConformance(pinned({ ...d, support: { ...d.support, "stage.apply on a runtime": gap } }))).problems).toHaveLength(1);
+  });
+
+  test("pipeline: a promoted stage on a runtime has a job that decides, applies under the promotion file and a finish job; a product without it declares a gap", async () => {
+    const d = fixtureProduct();
+    const merge: ProductDeclaration = { ...d, render: (forge, { host, ...s }) => d.render(forge, s.applyMode === "release" || host === undefined ? s : { ...s, host }) };
+    const problems = await brokenIn("pipeline", merge);
+    expect(problems.filter((p) => p.includes(" on github"))).toEqual([
+      "stage.promote on a runtime on github: no promote job decides with --decide",
+      "stage.promote on a runtime on github: no job starts a promoted wave's apply with --on fly and --promotion",
+      "stage.promote on a runtime on github: no job ends the promotion with --finish",
+      "stage.promote on a runtime on github: the apply job's identity is apply; with the apply on fly it is none",
+    ]);
+    expect((await checkProductConformance(pinned({ ...merge, support: { ...d.support, "stage.promote on a runtime": { gap: "INTENTIUS/chant#1" } } }))).problems).toEqual([]);
   });
 
   test("imports: an entry that is not supported, type imports included, and never a specifier inside a string", () => {
