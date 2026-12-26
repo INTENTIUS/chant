@@ -106,25 +106,16 @@ export function resourceVersionOf(frame: WatchFrame): string | undefined {
 }
 
 /**
- * Decode whatever a response body's `stream()` returned into lines of text.
+ * Decode whatever a response body's `stream()` returned into text, in the
+ * pieces it arrived in. A character split between two pieces comes out whole.
  *
- * Three shapes reach here and all three are real: a web `ReadableStream` (what
+ * Two shapes reach here and both are real: a web `ReadableStream` (what
  * `undici`'s `fetch` gives client-node's HTTP library, and so what a live
- * cluster produces), a Node `Readable` or any other async iterable (what a
- * hand-rolled transport gives), and `undefined` for a transport with no
- * streaming seam at all, which is a fake that answered the whole body at once and
- * is handled by the caller reading `text()` instead.
+ * cluster produces) and a Node `Readable` or any other async iterable (what a
+ * hand-rolled transport gives). Anything else yields nothing.
  */
-export async function* streamLines(source: unknown): AsyncGenerator<string> {
+export async function* streamText(source: unknown): AsyncGenerator<string> {
   const decoder = new TextDecoder();
-  let carry = "";
-
-  const emit = function* (chunk: string): Generator<string> {
-    const lines = (carry + chunk).split("\n");
-    carry = lines.pop() ?? "";
-    for (const line of lines) yield line;
-  };
-
   const decode = (value: unknown): string =>
     typeof value === "string" ? value : decoder.decode(value as Uint8Array, { stream: true });
 
@@ -134,11 +125,11 @@ export async function* streamLines(source: unknown): AsyncGenerator<string> {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        yield* emit(decode(value));
+        yield decode(value);
       }
     } finally {
       // Releasing matters: an un-released reader keeps the connection's
-      // backpressure machinery alive after the watch is done with it.
+      // backpressure machinery alive after the caller is done with it.
       try {
         reader.releaseLock();
       } catch {
@@ -146,12 +137,17 @@ export async function* streamLines(source: unknown): AsyncGenerator<string> {
       }
     }
   } else if (source && typeof (source as AsyncIterable<unknown>)[Symbol.asyncIterator] === "function") {
-    for await (const value of source as AsyncIterable<unknown>) {
-      yield* emit(decode(value));
-    }
-  } else {
-    return;
+    for await (const value of source as AsyncIterable<unknown>) yield decode(value);
   }
+}
 
+/** {@link streamText}, cut into lines. A last line with no newline is still a line. */
+export async function* streamLines(source: unknown): AsyncGenerator<string> {
+  let carry = "";
+  for await (const text of streamText(source)) {
+    const lines = (carry + text).split("\n");
+    carry = lines.pop() ?? "";
+    yield* lines;
+  }
   if (carry.trim()) yield carry;
 }
