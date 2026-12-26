@@ -94,7 +94,8 @@ import { computePlanDigest, samePlanDigest } from "../../lifecycle/plan-digest";
 import type { GateResolutionRecord } from "../../lifecycle/gate-ledger";
 import { evaluateGate, gateIsSealed, gitGateLedgerPort, type GateCheck, type GateLedgerPort } from "../../op/gate";
 import type { OtherGateHold } from "../../op/stage-hooks";
-import { emitGateStep, gateEventsOf, GATE_PHASE, type RunEventSink, type RunEventStream } from "../../run-event-stream";
+import { emitGateStep, gateEventsOf, GATE_PHASE, joinRunEventSinks, resolveRunEventRun, type RunEventSink, type RunEventStream } from "../../run-event-stream";
+import { activeOtlp, RunEventTrace } from "../../otlp";
 import type { RunEventBody, RunEventComponentSettle, RunEventSettleStatus } from "../../run-event";
 import { openCliRunEvents, refusesEventsWithJson } from "../run-events";
 import { openPrReportUpload, parseReportUrl, reportKey, type PrReportUpload, type ReportTarget } from "../../pr-report-url";
@@ -989,6 +990,32 @@ export function runComponentsPrPlan(ctx: CommandContext): Promise<number> {
   return withStageEvents("pr-plan", ctx, (events) => withComponentEndpoint(ctx, () => prPlan(ctx, events)));
 }
 
+/** The plan run's trace, when the job sends traces. An exporter that cannot be read is a warning: the plan goes on without a trace. */
+async function openPlanTrace(op: string): Promise<RunEventTrace | undefined> {
+  try {
+    const exporter = activeOtlp();
+    if (!exporter?.config.traces) return undefined;
+    return new RunEventTrace(await resolveRunEventRun({ kind: "component", name: `pr-plan ${op}`, cwd: resolve(".") }), { exporter });
+  } catch (err) {
+    console.error(formatWarning({ message: `no trace is sent: ${err instanceof Error ? err.message : String(err)}` }));
+    return undefined;
+  }
+}
+
+/** Close the plan run's trace and send it. Its id, or undefined when there is no trace or the collector did not take it. */
+async function sendPlanTrace(trace: RunEventTrace | undefined, status: RunEventSettleStatus, error?: string): Promise<string | undefined> {
+  if (!trace) return undefined;
+  trace.sink({ type: "run-settle", status, ...(error ? { error } : {}) });
+  const problem = await trace.flush();
+  if (problem) {
+    console.error(formatWarning({ message: `the trace was not sent: ${problem}` }));
+    return undefined;
+  }
+  const link = trace.link();
+  if (link) console.error(formatInfo(`trace   : ${link}`));
+  return trace.trace.traceId;
+}
+
 async function prPlan(ctx: CommandContext, stage: StageEvents): Promise<number> {
   if (ctx.args.pr === undefined) {
     return fail("pr-plan needs the pull or merge request: --pr <n>", "Its approval is recorded under op pr-<n>, so one pull request's approval never answers another's.");
@@ -1009,15 +1036,17 @@ async function prPlan(ctx: CommandContext, stage: StageEvents): Promise<number> 
   // `--events-json` (#4041): planning, then where the approval stands.
   const events = await openCliRunEvents(ctx.args, { kind: "component", name: `pr-plan ${op}`, cwd: resolve(".") }, upload?.line);
   stage.stream = events;
-  events?.emit({ type: "run-start", waves: p.plan.waves });
-  const set = await planAll(p, events?.emit);
+  const trace = await openPlanTrace(op);
+  const emit = joinRunEventSinks(events?.emit, trace?.sink);
+  emit?.({ type: "run-start", waves: p.plan.waves });
+  const set = await planAll(p, emit);
   // #4294: the policy at base over the planned change set.
   const judged = p.plan.order.length > 0 && !set.failed ? await judgePolicy(p, { stage: "plan", op, pr: ctx.args.pr, set }) : { held: false };
 
   let approval: PrApproval = { status: "pending" };
   if (p.plan.order.length > 0) {
     try {
-      const check = await emitGateStep(events?.emit, { op, gate: p.gate }, () =>
+      const check = await emitGateStep(emit,{ op, gate: p.gate }, () =>
         decidePrGate(readOnlyLedger(gitGateLedgerPort()), { op, gate: p.gate, digest: set.doc.digest }),
       );
       approval = approvalOf(check);
@@ -1045,10 +1074,12 @@ async function prPlan(ctx: CommandContext, stage: StageEvents): Promise<number> 
     status,
     ...(ctx.args.waveGate ? { waveGate: ctx.args.waveGate } : {}),
   });
-  const report: PrReport = overdue.length > 0 ? { ...planned, overdue } : planned;
-  await finish(ctx, p, report, upload);
   // The plan stage settles on its planning: an approval still to come is what it reports, not a stop.
-  events?.settle(settleOf(status), status === "plan-failed" ? "a member failed to plan" : undefined);
+  const settled = [settleOf(status), status === "plan-failed" ? "a member failed to plan" : undefined] as const;
+  const traceId = await sendPlanTrace(trace, ...settled);
+  const report: PrReport = { ...planned, ...(overdue.length > 0 ? { overdue } : {}), ...(traceId ? { trace: traceId } : {}) };
+  await finish(ctx, p, report, upload);
+  events?.settle(...settled);
 
   console.error(formatInfo(`pr-plan: ${report.members.length} member(s), ${status}`));
   printMembers(report);

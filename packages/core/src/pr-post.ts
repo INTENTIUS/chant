@@ -506,7 +506,7 @@ export async function postPlanReport(input: PlanPostInput): Promise<PlanPostResu
       // A member the change does not reach has nothing to say on the pull request (as pr-plan's own publish).
       // #4963: the report's own `marker`, under the pipeline's productMarker, as a hand-off's.
       const own = productLineOf((input.noteWords ?? noteWordsFromEnv())?.productMarker, (read.report as { marker?: unknown }).marker);
-      if (!(input.member && report.status === "nothing" && !report.overdue?.length && !report.migrations?.length)) note = planNoteFor(report, input.forge, prNoteMarker(input.env, input.member), input.baseTip, own, traceLinkOf(input, (read.report as { trace?: unknown }).trace));
+      if (!(input.member && report.status === "nothing" && !report.overdue?.length && !report.migrations?.length)) note = planNoteFor(report, input.forge, prNoteMarker(input.env, input.member), input.baseTip, own, traceLinkOf(input, read.report.trace));
       // #5324: a change to the pipeline shows its folded spec's diff.
       if (note !== undefined) note = withPipelineSection(note, input, report.base, input.head, report.risk);
     } catch (err) {
