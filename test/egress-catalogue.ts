@@ -777,6 +777,13 @@ export const EGRESS_CATALOGUE: readonly EgressSite[] = [
     why: "The pull-request loop (#3183): `chant components pr-plan --forge` keeps one note on the pull request and sets a commit status, and `pr-apply` lists approving reviews and finds the pull request that merged a commit. `reconcilePr`'s `comment` and `issue` finding modes post through the GitHub and Forgejo clients too (#3757). terragucci and SQL Yodeler import it from `@intentius/chant/pr-forge` for their own notes, statuses and tracking issues (#3759). On a Forgejo or GitLab job, `reconcilePr`'s `pull-request` mode, `lexiconUpgrade`, rollback and `proposeWorkspaceUpgrade` find, open, edit and label their pull request through it, since `gh pr` speaks a GraphQL API Forgejo does not serve (#3798). `chant ci serve` polls the open pull requests into the target branch and the branch's head through the GitHub and Forgejo clients (#4095). `chant ci run` and `chant ci serve` set a `chant/pr-plan` or `chant/pr-apply` commit status for each job through `setCommitStatus`, `POST /repos/{owner}/{repo}/statuses/{sha}`, when the environment holds a forge token, and `--no-status` turns it off (#4097). `chant release candidates --forge-issues` and `chant workspace graph --intent --forge-issues` ask it which issues each pull request closes, once per pull request, through `packages/core/src/workspace/forge-work.ts` (#4649). Only those paths reach it, and each client takes an injected `fetch`, so no test opens a socket.",
   },
   {
+    file: "packages/core/src/pr-forge-azure-devops.ts",
+    primitives: ["fetch"],
+    phase: "apply",
+    destination: "the Azure DevOps organization that hosts the pull request: `$SYSTEM_COLLECTIONURI`, and `vssps.dev.azure.com` for its identities",
+    why: "The pull-request loop's client on Azure DevOps (#5350), which posts the plan note and status and reads reviewers and threads as `pr-forge.ts` does elsewhere. It takes an injected `fetch`, so no test opens a socket.",
+  },
+  {
     file: "packages/core/src/pipeline/soak-checks.ts",
     primitives: ["fetch"],
     phase: "apply",
@@ -789,6 +796,13 @@ export const EGRESS_CATALOGUE: readonly EgressSite[] = [
     phase: "apply",
     destination: "the URLs a pipeline's soak checks name: an `http` check's URL, and a `prometheus` check's server at `/api/v1/query`",
     why: "A soak (#5326) reads its `http` and `prometheus` checks when `chant components promote` promotes out of a stage that soaks, and when a wave's job follows a wave that soaks. Only a pipeline that declares such a check reaches it, and the readers in `soak-checks.ts` take an injected `fetch`, so no test opens a socket.",
+  },
+  {
+    file: "packages/core/src/product/viewer.ts",
+    primitives: ["fetch"],
+    phase: "apply",
+    destination: "127.0.0.1: the port of the behold process it started",
+    why: "A CI product's `view` command polls the behold it started until it answers, then opens the browser. The poll is loopback traffic; `npx` fetches the pinned behold from the npm registry in a child process. The `fetch` is injectable.",
   },
   {
     file: "packages/core/src/workspace/forge-work.ts",
@@ -852,6 +866,20 @@ export const EGRESS_CATALOGUE: readonly EgressSite[] = [
     phase: "apply",
     destination: "the registries and forges a member's `release.publish` declares",
     why: "`chant release publish --yes` (#4047, #4048) hands the global `fetch` to the OCI and forge targets as their default HTTP client. It only names the default; the requests are the targets'. Tests inject a fake `fetch`.",
+  },
+  {
+    file: "packages/core/src/lifecycle/publish-targets.ts",
+    primitives: ["fetch"],
+    phase: "apply",
+    destination: "the registries and forges a member's `release.publish` declares, and the CI job's OIDC token endpoint",
+    why: "The default HTTP client of every `chant release publish --yes` target: the global `fetch`, which sends an idempotent request again when the connection fails. A test injects its own `fetch`, which is used as it is.",
+  },
+  {
+    file: "packages/core/src/lifecycle/release-verify.ts",
+    primitives: ["fetch"],
+    phase: "apply",
+    destination: "the npm registry of a release's packages, `registry.npmjs.org` by default",
+    why: "`chant release verify` reads the signatures from the local `chant/lifecycle` branch, and reads each npm package's provenance from its registry, with a 30s timeout. `fetch` is injectable.",
   },
   {
     file: "packages/core/src/lifecycle/publish-oci.ts",
