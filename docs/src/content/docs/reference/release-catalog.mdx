@@ -90,6 +90,14 @@ An engine adds its parts through `sections`. Both `sections.component(component)
 
 A page of a deprecated or yanked version says so, with its reason, and links the replacement when the catalog lists it.
 
+## Writing and reading it
+
+`writeReleaseCatalog` in `@intentius/chant/lifecycle/release-catalog-write` writes the site for the components a repository publishes. It reads their release and status records from one ledger directory, `env`. The engine describes a version through `describe(dir, component, version)`, where `dir` holds the component's files at the release's commit. A version already in the catalog keeps its fields and changelog, and a second run with nothing new writes nothing. When `chant/lifecycle` cannot be read from the remote, or has diverged from it, the write is refused.
+
+`setComponentStatus` in the same module marks one version `deprecated`, `yanked` or `active` again and pushes the record. Deprecating or yanking takes a reason.
+
+`readReleaseCatalog(registry, { token, fetch, scheme })` in `@intentius/chant/lifecycle/release-catalog-read` fetches `catalog/index.json` from a host or a base URL and checks it. `token` is the value to send, or a function given the host. A registry with no catalog gives `null`. Any other failure throws `CatalogReadError`, whose `code` is `unreachable`, `token-wanted`, `token-refused`, `bad-status` or `not-a-catalog`.
+
 ## Terraform modules
 
 The terraform lexicon fills the `terraform` key ([#4598](https://github.com/INTENTIUS/chant/issues/4598)). `moduleDocs(dir, { parser, terraformDocs })` in `lexicons/terraform/src/registry/docs.ts` reads a module directory with chant's HCL parse, `.tf` and `.tf.json` alike. The result holds the module's README and its `examples/` directories. Each input keeps what its `variable` block declares. A sensitive input never carries its default. The outputs and the `required_providers` entries come from the same parse.

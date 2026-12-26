@@ -981,11 +981,11 @@ export const EGRESS_CATALOGUE: readonly EgressSite[] = [
     why: "Migrations into and between choudoufu estates read and write state through the stores in `state/`. The module declares the `fetch` option and passes it down to them; it opens no connection of its own.",
   },
   {
-    file: "lexicons/terraform/src/registry/catalog-read.ts",
+    file: "packages/core/src/lifecycle/release-catalog-read.ts",
     primitives: ["fetch"],
     phase: "apply",
     destination: "`catalog/index.json` under the registry's root, at the host or base URL the caller passes",
-    why: "Reads a registry's release catalog with the token the CLIs would send that host, through the global `fetch` unless the caller injects one.",
+    why: "Reads a registry's release catalog with the token the caller passes for that host, through the global `fetch` unless the caller injects one.",
   },
   {
     file: "lexicons/terraform/src/registry/edge/edge.ts",

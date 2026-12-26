@@ -548,11 +548,23 @@
       "import": "./dist/lifecycle/release-catalog.js",
       "default": "./dist/lifecycle/release-catalog.js"
     },
+    "./lifecycle/release-catalog-read": {
+      "@intentius/chant-source": "./src/lifecycle/release-catalog-read.ts",
+      "types": "./dist/lifecycle/release-catalog-read.d.ts",
+      "import": "./dist/lifecycle/release-catalog-read.js",
+      "default": "./dist/lifecycle/release-catalog-read.js"
+    },
     "./lifecycle/release-catalog-site": {
       "@intentius/chant-source": "./src/lifecycle/release-catalog-site.ts",
       "types": "./dist/lifecycle/release-catalog-site.d.ts",
       "import": "./dist/lifecycle/release-catalog-site.js",
       "default": "./dist/lifecycle/release-catalog-site.js"
+    },
+    "./lifecycle/release-catalog-write": {
+      "@intentius/chant-source": "./src/lifecycle/release-catalog-write.ts",
+      "types": "./dist/lifecycle/release-catalog-write.d.ts",
+      "import": "./dist/lifecycle/release-catalog-write.js",
+      "default": "./dist/lifecycle/release-catalog-write.js"
     },
     "./lifecycle/release-changelog": {
       "@intentius/chant-source": "./src/lifecycle/release-changelog.ts",
