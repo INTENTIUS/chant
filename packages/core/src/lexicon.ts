@@ -1586,6 +1586,24 @@ export interface PipelinePromoteStageInputs {
   agentSteps?: { keyEnvs: string[] };
 }
 
+/** What a lexicon renders the release cut of a `promote.first` pipeline from (#5677, {@link LexiconPlugin.generatePipelineReleaseCut}). */
+export interface PipelineReleaseCutInput {
+  /** The pipeline's name: the workflow is `<name>-release`. */
+  pipeline: string;
+  /** The command the job runs, core's `releaseCutHook` for the pipeline. */
+  command: readonly string[];
+  /** The branches a merge pushes to, as an Op waves spec names them. Default core's default branch. */
+  branches?: readonly string[];
+  /** The repository's default branch too, by its run-time name. */
+  defaultBranch?: boolean;
+  /** Where the job runs. Default the forge's default runner. */
+  runner?: import("./ci-jobs").CiRunner;
+  /** The job's container image. Default the forge's default image. */
+  image?: string;
+  /** Install lines the job runs before the command. */
+  beforeScript?: string[];
+}
+
 export interface OpWavesPipelineResult {
   files: OpPipelineFile[];
   jobs: OpWaveJob[];
@@ -2203,6 +2221,13 @@ export interface LexiconPlugin {
    * lexicons implement this.
    */
   generatePipelinePromote?(input: PipelinePromoteInput): OpPipelineFile[];
+
+  /**
+   * Render the job that cuts a pipeline's release on a merge (#5677), for a
+   * pipeline with `promote.first`, whose merge applies nothing and so has no
+   * wave to cut the release after. Only CI-provider lexicons implement this.
+   */
+  generatePipelineReleaseCut?(input: PipelineReleaseCutInput): OpPipelineFile[];
 
   /**
    * The shell lines that install this lexicon's engine into the default CI

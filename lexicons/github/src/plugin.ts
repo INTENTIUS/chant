@@ -38,6 +38,7 @@ import { generateGithubPipeline } from "./components/generate-pipeline";
 import { generateGithubOpPipeline } from "./components/generate-op-pipeline";
 import { generateGithubOpWavesPipeline } from "./components/generate-op-waves-pipeline";
 import { generateGithubPipelinePromote } from "./components/generate-pipeline-promote";
+import { generateGithubPipelineReleaseCut } from "./components/generate-pipeline-release-cut";
 
 export const githubPlugin: LexiconPlugin = {
   name: "github",
@@ -50,6 +51,8 @@ export const githubPlugin: LexiconPlugin = {
   generateOpWavesPipeline: (spec, options) => generateGithubOpWavesPipeline(spec, options),
   // A delivery pipeline's manual promote jobs (#5324).
   generatePipelinePromote: (input) => generateGithubPipelinePromote(input),
+  // #5677: the release cut on a merge, for a pipeline with promote.first (<pipeline>-release.yml).
+  generatePipelineReleaseCut: (input) => generateGithubPipelineReleaseCut(input),
   serializer: githubSerializer,
   // `needs`, reusable-workflow `uses:` and `workflow_run` as graph edges (#3910).
   graphEdges: (entities) => githubGraphEdges(entities),

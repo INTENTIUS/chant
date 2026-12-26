@@ -29,6 +29,7 @@ import { generateGitlabPipeline } from "./components/generate-pipeline";
 import { generateGitlabOpPipeline } from "./components/generate-op-pipeline";
 import { generateGitlabOpWavesPipeline } from "./components/generate-op-waves-pipeline";
 import { generateGitlabPipelinePromote } from "./components/generate-pipeline-promote";
+import { generateGitlabPipelineReleaseCut } from "./components/generate-pipeline-release-cut";
 
 export const gitlabPlugin: LexiconPlugin = {
   name: "gitlab",
@@ -42,6 +43,8 @@ export const gitlabPlugin: LexiconPlugin = {
   generateOpWavesPipeline: (spec, options) => generateGitlabOpWavesPipeline(spec, options),
   // A delivery pipeline's manual promote jobs (#5324).
   generatePipelinePromote: (input) => generateGitlabPipelinePromote(input),
+  // #5677: the release cut on a merge, for a pipeline with promote.first (<pipeline>-release.gitlab-ci.yml).
+  generatePipelineReleaseCut: (input) => generateGitlabPipelineReleaseCut(input),
   // Self-upgrade: where the pinned GitLab schema version lives + its upstream (#685).
   upstreamPin: {
     file: "src/codegen/fetch.ts",

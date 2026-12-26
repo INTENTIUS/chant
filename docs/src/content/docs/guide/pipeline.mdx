@@ -117,7 +117,7 @@ export default pipeline({
 ```
 
 - `through: "waves"` runs a stage's own op waves for a member that declares components too. The waves run in order, with the holds, hooks and locks they have on a merge.
-- `first: true` promotes into the first stage as well. `chant pipeline generate` then writes the promote workflow alone, with a job for every stage. Cut the release with [`chant release cut`](/chant/guide/release-from-workstation/), and promote it to the first stage straight from its cut.
+- `first: true` promotes into the first stage as well. `chant pipeline generate` then writes the promote workflow, with a job for every stage, and a release workflow whose `release-cut` job cuts the release on a merge. Promote that release to the first stage straight from its cut. With `release.cut: false` a person cuts it with [`chant release cut`](/chant/guide/release-from-workstation/).
 - `approval` names the approval that covers the plans a promotion makes.
 
 ```bash
@@ -127,6 +127,12 @@ chant components promote --to prod --release v1.4.0
 ```
 
 A promote with waves applies the stage as a whole, so it takes no `--component`.
+
+### The release workflow
+
+`shop-release.yml` runs on a push to the pipeline's branch, from `defaults.branches`. Its `release-cut` job checks out the full history and runs `chant release cut auto --first 0.1.0 --yes --wait-checks`, with the label, first version and command that `release` names. Under `release.green: forge-checks` it waits for the merge commit's checks from the other workflows. On GitHub the job has `contents: write` for the version tag and the ledger, and `actions: read`, `checks: read` and `statuses: read` for the checks.
+
+On GitLab the file is `shop-release.gitlab-ci.yml`, and the job is in the `.post` stage of the merge's own pipeline. GitLab starts a pipeline when it has a job in another stage, so include the file beside a job that runs on the merge. Under `forge-checks` the job counts the jobs of that pipeline a product names in `generatePipeline`'s `releaseCut.ownRunJobs`, and reads them with the `CHANT_FORGE_TOKEN` CI/CD variable, a token with `read_api`.
 
 ### Approvals and moved plans
 

@@ -188,7 +188,7 @@ A hold, a freeze window, a pause and a rejection refuse an urgent promote as the
 |---|---|
 | `chant build` | folds the file and writes `.chant/pipeline.json`; a finding fails the build |
 | `chant pipeline spec [--stage <stage> [--own-run-jobs <name,...>]] [--at <commit>]` | prints the folded spec, or one stage's op-waves spec; `--own-run-jobs` gives the jobs its release cut counts, which `pipeline generate` writes into the wave jobs' render command |
-| `chant pipeline generate <github\|gitlab\|forgejo> [--output <dir>]` | writes the first stage's waves workflow and the `<pipeline>-promote` workflow |
+| `chant pipeline generate <github\|gitlab\|forgejo> [--output <dir>]` | writes the first stage's waves workflow and the `<pipeline>-promote` workflow. With `promote.first` the `<pipeline>-release` workflow, which cuts the release on a merge, takes the place of the waves workflow |
 | `chant pipeline artifacts publish --stage <stage> [--release <ref>] [--dry-run] [--json]` | publishes the stage's artifacts for the release named, else the release cut from `HEAD`, reading `publish` from the pipeline on the default branch |
 | `chant pipeline artifacts read --stage <stage> [--release <ref>] [--name <artifact>] [--from <dir>] [--json]` | prints a stage's artifacts for the release named, else the one in `CHANT_CONTROL_RELEASE`, else the release it last published for. `--name` prints one value; `--from` reads another repository's `chant/lifecycle` |
 | `chant pipeline release-of <commit>` | prints the digest of the release cut from a commit, or exits 1 |

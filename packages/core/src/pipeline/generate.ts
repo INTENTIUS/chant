@@ -14,6 +14,10 @@
  *   <stage> --release <release>`. A stage with agent steps (#5358) gets a
  *   job before its promote that holds a read token only and runs them.
  *
+ * With `promote.first` (#5677) a merge applies nothing, so the merge's waves
+ * give way to the release cut: the lexicon's `generatePipelineReleaseCut`
+ * renders one job that runs `releaseCutHook`'s command on a merge.
+ *
  * Each stage's jobs log in as that stage alone and take that stage's config
  * and secret set (#5348): the first stage's waves trade for the apply
  * identity `ci.identity.cloud` gives the first stage, and each promote job
@@ -32,7 +36,7 @@ import { opWaveBinArgv, type OpWaveJob } from "../op/op-waves";
 import { opWavesNamer } from "../op/op-waves-names";
 import { PR_STALE_JOB } from "../components/pr-pipeline";
 import type { PipelineSpec } from "./spec";
-import { releaseCutOwnRunJobs, stageWavesSpec } from "./stages";
+import { releaseCutHook, releaseCutOwnRunJobs, stageWavesSpec } from "./stages";
 import { stageAgentKeyEnvs, stageAgentSteps } from "./agent-steps";
 
 /**
@@ -46,11 +50,14 @@ import { stageAgentKeyEnvs, stageAgentSteps } from "./agent-steps";
  * workflow, which a merge starts, marks the open pull requests' plan notes
  * stale (#5709); the product plan's `mergeWorkflow` leaves the job out of
  * the pull request workflow. It is refused with `promote.first`, where a
- * merge starts no waves.
+ * merge starts no waves. `releaseCut.ownRunJobs` goes with `promote.first`
+ * on GitLab: the jobs of the merge's pipeline that the release cut counts as
+ * the commit's checks, since the cut runs in that pipeline.
  */
 export type PipelineGenerateOptions = Omit<OpWavesPipelineOptions, "specFile" | "renderSpec"> & {
   identity?: CloudIdentityDeclaration;
   member?: string;
+  releaseCut?: { ownRunJobs?: readonly string[] };
 };
 
 /** The forges a pipeline renders for, as the set's forge words spell them. */
@@ -134,7 +141,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
   try {
     const first = spec.stages[0]!.name;
     const bin = options.bin ?? activeProductWords().bin;
-    const { identity, member, ...waveOptions } = options;
+    const { identity, member, releaseCut: cutOptions, ...waveOptions } = options;
     const generate = found.generateOpWavesPipeline.bind(found);
     const render = (ownRunJobs: readonly string[]) =>
       generate(withStageIdentity(stageWavesSpec(spec, first, { ownRunJobs }), first, identity, member), {
@@ -146,6 +153,8 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
     // #5677: with promote.first a merge applies nothing, so the first stage has a promote job like the others and there is no waves workflow.
     const promotesFirst = spec.promote?.first === true;
     if (promotesFirst && options.staleNotes) throw new Error("staleNotes runs beside the first stage's waves on a merge, and with promote.first a merge starts none; leave the stale-notes job in the pull request workflow");
+    const cutOwnRunJobs = cutOptions?.ownRunJobs ?? [];
+    if (cutOwnRunJobs.length > 0 && !(promotesFirst && lexicon === "gitlab")) throw new Error("releaseCut.ownRunJobs names the jobs of the merge's GitLab pipeline that the release cut counts under promote.first; on GitHub and Forgejo that cut has a workflow of its own, and without promote.first chant names the jobs itself");
     let waves: ReturnType<typeof render> = promotesFirst ? { files: [], jobs: [] } : render([]);
     // terragucci#1531: the merge's release cut counts the jobs its wave depended on, named as this render named them.
     const ownRunJobs = spec.release?.cut === false ? [] : mergeCutJobs(stageWavesSpec(spec, first), lexicon, waves.jobs, options);
@@ -173,7 +182,21 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
           // #5339: with verify-failed among agentFacts' triggers, the promote jobs record failed verifies and soaks for the agent.
           ...(options.agentFacts?.triggers?.includes("verify-failed") ? { agentFacts: { ...(options.agentFacts.relayKeyEnv ? { relayKeyEnv: options.agentFacts.relayKeyEnv } : {}) } } : {}),
         });
-    return { success: true, files: [...waves.files, ...promote], jobs: waves.jobs };
+    // #5677: with promote.first no wave runs on a merge, so the release cut has a job of its own.
+    const cut = promotesFirst ? releaseCutHook(spec, cutOwnRunJobs) : undefined;
+    const defaults = spec.defaults;
+    const release = cut
+      ? (found.generatePipelineReleaseCut?.({
+          pipeline: spec.name,
+          command: cut.command,
+          ...(defaults?.branches ? { branches: defaults.branches } : {}),
+          ...(defaults?.defaultBranch ? { defaultBranch: true } : {}),
+          ...(defaults?.runner ? { runner: defaults.runner } : {}),
+          ...(options.image ? { image: options.image } : {}),
+          ...(options.beforeScript && options.beforeScript.length > 0 ? { beforeScript: [...options.beforeScript] } : {}),
+        }) ?? [])
+      : [];
+    return { success: true, files: [...waves.files, ...release, ...promote], jobs: waves.jobs };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }

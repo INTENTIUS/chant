@@ -85,8 +85,9 @@ describe("the first stage under promote.first", () => {
         seen.push(input.stages.map((s) => s.name));
         return [{ name: "promote.yml", yaml: "" }];
       },
+      generatePipelineReleaseCut: () => [{ name: "release.yml", yaml: "" }],
     } as never;
-    expect((await generatePipeline(spec, "github", {}, plugin)).files?.map((f) => f.name)).toEqual(["promote.yml"]);
+    expect((await generatePipeline(spec, "github", {}, plugin)).files?.map((f) => f.name)).toEqual(["release.yml", "promote.yml"]);
     expect((await generatePipeline(asPipelineSpec(declaration()), "github", {}, plugin)).files?.map((f) => f.name)).toEqual(["waves.yml", "promote.yml"]);
     expect(seen).toEqual([["dev", "prod"], ["prod"]]);
   });

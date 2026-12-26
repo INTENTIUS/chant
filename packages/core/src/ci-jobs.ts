@@ -208,6 +208,12 @@ export function githubRunsOn(runner: CiRunner | undefined): string | string[] | 
   return [...runner];
 }
 
+/** The job that cuts a pipeline's release on a merge that applies nothing (`promote.first`, #5677), on every forge. */
+export const PIPELINE_RELEASE_CUT_JOB = "release-cut";
+
+/** That job's timeout: longer than the hour `release cut --wait-checks` waits for the merge commit's checks. */
+export const PIPELINE_RELEASE_CUT_TIMEOUT_MINUTES = 90;
+
 /** The job token, which GitHub and Forgejo both mint for every run. */
 export const GITHUB_JOB_TOKEN = "${{ github.token }}";
 
