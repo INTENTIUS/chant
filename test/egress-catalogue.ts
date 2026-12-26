@@ -988,6 +988,13 @@ export const EGRESS_CATALOGUE: readonly EgressSite[] = [
     why: "Reads a registry's release catalog with the token the caller passes for that host, through the global `fetch` unless the caller injects one.",
   },
   {
+    file: "packages/core/src/rollout/forge.ts",
+    primitives: ["fetch"],
+    phase: "apply",
+    destination: "the forge API of each repository a rollout moves, through `pr-forge.ts` and `pr-forge-reads.ts`",
+    why: "A rollout reads and opens its waves' pull requests. The module declares the `fetch` option and passes it to the forge clients; it opens no connection of its own.",
+  },
+  {
     file: "lexicons/terraform/src/registry/edge/edge.ts",
     primitives: ["fetch"],
     phase: "apply",
