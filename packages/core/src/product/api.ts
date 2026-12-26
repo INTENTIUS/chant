@@ -32,6 +32,7 @@ export type { ForgeKind } from "../pr-forge";
 export type { ProductAgentOptions, ProductCommentJob, ProductPipelineJobs, ProductPipelineOptions, ProductWavesBeforeMerge } from "../components/product-pipeline";
 export type { ComponentPipelineOptions, OpPipelineFile, OpPipelineResult, ScheduledOpSpec } from "../lexicon";
 export type { PendingGateByPlan } from "../lifecycle/gate-pending-by-plan";
+export type { ApprovalGroupConfig, ApprovalRulesConfig } from "../pipeline/product";
 
 /** What a product calls from `@intentius/chant/ci-product`. */
 export type CiProductModule = Pick<
@@ -126,7 +127,8 @@ export type CiControlModule = Pick<
 export type { GatedRequest } from "../lifecycle/gated-request-digest";
 export type { GatedRequestRead } from "../lifecycle/gated-request";
 export type { GatedOpAct, GatedOpInput, GatedOpResult } from "../lifecycle/gated-op";
-export type { AppliedGateRecord } from "../lifecycle/gate-applied";
+export type { AppliedGateLine, AppliedGateRecord, FinishedGateRecord } from "../lifecycle/gate-applied";
+export type { GateResolutionRecord, PendingGateRecord } from "../lifecycle/gate-ledger";
 export type { GateAuditApply, GateAuditEntry, GateAuditGap, GateAuditInput, GateAuditLedger } from "../lifecycle/gate-audit";
 export type { GateLedgerPort } from "../op/gate";
 

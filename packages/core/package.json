@@ -962,6 +962,12 @@
       "import": "./dist/product/import/env0.js",
       "default": "./dist/product/import/env0.js"
     },
+    "./product/import/hcl": {
+      "@intentius/chant-source": "./src/product/import/hcl.ts",
+      "types": "./dist/product/import/hcl.d.ts",
+      "import": "./dist/product/import/hcl.js",
+      "default": "./dist/product/import/hcl.js"
+    },
     "./product/import/spacelift": {
       "@intentius/chant-source": "./src/product/import/spacelift.ts",
       "types": "./dist/product/import/spacelift.d.ts",
