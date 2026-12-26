@@ -938,6 +938,18 @@
       "import": "./dist/product/viewer.js",
       "default": "./dist/product/viewer.js"
     },
+    "./product/import/env0": {
+      "@intentius/chant-source": "./src/product/import/env0.ts",
+      "types": "./dist/product/import/env0.d.ts",
+      "import": "./dist/product/import/env0.js",
+      "default": "./dist/product/import/env0.js"
+    },
+    "./product/import/spacelift": {
+      "@intentius/chant-source": "./src/product/import/spacelift.ts",
+      "types": "./dist/product/import/spacelift.d.ts",
+      "import": "./dist/product/import/spacelift.js",
+      "default": "./dist/product/import/spacelift.js"
+    },
     "./*": {
       "@intentius/chant-source": "./src/*.ts",
       "types": "./dist/*.d.ts",

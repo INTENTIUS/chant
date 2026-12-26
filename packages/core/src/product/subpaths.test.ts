@@ -20,7 +20,7 @@ describe("the supported product subpaths (chant#5711)", () => {
 
   test("core's export map names each of core's explicitly", () => {
     const unnamed = SUPPORTED_PRODUCT_SUBPATHS.filter((s) => s === "@intentius/chant" || s.startsWith("@intentius/chant/")).filter(
-      (s) => !Object.hasOwn(exportsMap, `.${s.slice("@intentius/chant".length)}`),
+      (s) => !Object.keys(exportsMap).includes(`.${s.slice("@intentius/chant".length)}`),
     );
     expect(unnamed).toEqual([]);
   });
