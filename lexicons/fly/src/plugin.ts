@@ -13,6 +13,7 @@ import type { TypeScriptGenerator } from "@intentius/chant/import/generator";
 import { flySerializer } from "./serializer";
 import { flyConfigSchema } from "./config";
 import { createFlyOpRuntime } from "./op/runtime";
+import { createSpritesOpRuntime } from "./op/sprites-runtime";
 import { rules } from "./lint/rules";
 import { postSynthChecks } from "./lint/post-synth";
 import { completions } from "./lsp/completions";
@@ -40,6 +41,8 @@ export const flyPlugin: LexiconPlugin = {
 
   // `chant run <op> --on fly` (#5717). The profile is resolved on the first call, so loading the plugin costs nothing.
   opRuntime: createFlyOpRuntime(),
+  // `chant run <op> --on sprites`, on a Sprite that is kept between runs.
+  opRuntimes: [createSpritesOpRuntime()],
 
   // ── Required lifecycle methods ────────────────────────────────
 

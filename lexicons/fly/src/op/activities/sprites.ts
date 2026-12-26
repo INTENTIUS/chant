@@ -82,15 +82,18 @@ export function resolveSpritesToken(
 /**
  * The headers every Sprites request carries: the API version it speaks (#5721)
  * and the bearer token when one is set. The HTTP clients here and in
- * `./sprite-fs.ts` and the exec WebSocket all go through it.
+ * `./sprite-fs.ts` and the exec WebSocket all go through it. `speaks` names the
+ * version for a caller that works with one version whatever
+ * `SPRITES_API_VERSION` says, as the sprites op runtime does.
  */
 export function spritesRequestHeaders(
   url: string,
   token?: string,
   extra: Record<string, string> = {},
+  speaks?: SpritesApiVersion,
 ): Record<string, string> {
   const h: Record<string, string> = { ...extra };
-  const version = spritesApiVersionFor(url);
+  const version = spritesApiVersionFor(url, speaks ? { SPRITES_API_VERSION: speaks } : process.env);
   if (version) h[SPRITES_API_VERSION_HEADER] = version;
   const tok = resolveSpritesToken(token);
   if (tok) h["authorization"] = `Bearer ${tok}`;
@@ -124,6 +127,8 @@ export const STREAM_STDOUT = 1;
 export const STREAM_STDERR = 2;
 export const STREAM_EXIT = 3;
 export const STREAM_STDIN_EOF = 4;
+/** The most stdin bytes one frame carries. */
+const STDIN_FRAME_BYTES = 16 * 1024;
 
 function toBytes(data: unknown): Uint8Array {
   if (data instanceof Uint8Array) return data;
@@ -222,14 +227,14 @@ export function spriteExecWsUrl(
   base: string,
   id: string,
   cmd: string | readonly string[],
-  opts: { env?: Record<string, string>; dir?: string } = {},
+  opts: { env?: Record<string, string>; dir?: string; stdin?: boolean } = {},
 ): string {
   const wsBase = base.replace(/^http(s?):\/\//i, (_m, s: string) => `ws${s}://`);
   const argv = typeof cmd === "string" ? splitCommand(cmd) : cmd;
   const params = new URLSearchParams();
   for (const a of argv) params.append("cmd", a);
   params.set("path", argv[0] ?? "");
-  params.set("stdin", "false");
+  params.set("stdin", String(opts.stdin ?? false));
   params.set("cc", "true");
   if (opts.dir) params.set("dir", opts.dir);
   if (opts.env) {
@@ -438,9 +443,9 @@ export type SpritesHttp = (
  * `Authorization: Bearer <token>` when a token is set (real Sprites); the fake
  * ignores it. The token defaults to `SPRITES_API_TOKEN` at call time. `fetchImpl` is injectable for tests.
  */
-export function defaultSpritesHttp(token?: string, fetchImpl: typeof fetch = fetch): SpritesHttp {
+export function defaultSpritesHttp(token?: string, fetchImpl: typeof fetch = fetch, speaks?: SpritesApiVersion): SpritesHttp {
   return async (method, url, body, headers, signal) => {
-    const h = spritesRequestHeaders(url, token, headers);
+    const h = spritesRequestHeaders(url, token, headers, speaks);
     if (body !== undefined) h["content-type"] = "application/json";
     const res = await fetchImpl(url, {
       method,
@@ -500,14 +505,17 @@ export async function spriteExec(args: SpriteExecArgs, signal?: AbortSignal): Pr
  * Rejects when the socket closes before the exit code arrives, with the
  * server's own error when it sent one. The output may be cut short then, so it
  * is not a result.
+ *
+ * `stdin` is written to the command and then closed. It is the way to hand
+ * over a secret: `env` and `argv` are part of the request's URL.
  */
 export async function runSpriteCommand(
-  args: Omit<SpriteExecArgs, "cmd"> & { argv: readonly string[]; label?: string },
+  args: Omit<SpriteExecArgs, "cmd"> & { argv: readonly string[]; label?: string; stdin?: string; speaks?: SpritesApiVersion },
   signal?: AbortSignal,
 ): Promise<SpriteExecResult> {
   const base = resolveSpritesEndpoint(args);
-  const url = spriteExecWsUrl(base, args.id, args.argv, { env: args.env, dir: args.dir });
-  const headers = spritesRequestHeaders(url, args.token);
+  const url = spriteExecWsUrl(base, args.id, args.argv, { env: args.env, dir: args.dir, stdin: args.stdin !== undefined });
+  const headers = spritesRequestHeaders(url, args.token, {}, args.speaks);
   const label = args.label ?? args.argv.join(" ");
   const { default: WebSocket } = await import("ws");
 
@@ -550,6 +558,10 @@ export async function runSpriteCommand(
       }, args.timeoutMs);
     }
     ws.on("open", () => {
+      const input = Buffer.from(args.stdin ?? "", "utf8");
+      for (let at = 0; at < input.length; at += STDIN_FRAME_BYTES) {
+        ws.send(Buffer.concat([Buffer.of(STREAM_STDIN), input.subarray(at, at + STDIN_FRAME_BYTES)]));
+      }
       // No stdin: signal EOF immediately (belt and braces with stdin=false).
       ws.send(Uint8Array.of(STREAM_STDIN_EOF));
     });
