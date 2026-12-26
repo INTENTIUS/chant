@@ -223,6 +223,9 @@ The mechanism ships as `resolveEnvironmentSet` and `environmentSetJobInputs` fro
 | `apply.merge_token_env` | the variable holding the token that merges | a secret or variable name | `--merge-token-env` |
 | `apply.merge_method` | how the merge is made | `merge`, `squash`, `rebase` | `--merge-method` |
 | `apply.requires` | the checks that pass before an apply | a list of check names | the pull request pipeline's required checks |
+| `apply.runtime` | the machine a merge's waves apply on, in place of the forge's runner | a map | `waves[].runtime` in the op-waves spec |
+| `apply.runtime.profile` | the runtime's profile, which holds the machine's identity, image and region | a profile's name in `chant.config.ts` | `waves[].runtime.profile` |
+| `apply.runtime.role` | the cloud identity the applying jobs take to start the machine, which may start a run and nothing else | a role | `waves[].runtime.cloud` |
 | `branches.<branch>` | the members a branch applies, by glob | a list of globs | `ci.branches` |
 | `labels.<label>` | the members a labelled pull request plans, by glob | a list of globs | `ci.labels` |
 | `locks.when` | when a pull request takes its locks, in the product's stage words | `plan`, `apply`, `preview`, `up` | `ci.locks` |
