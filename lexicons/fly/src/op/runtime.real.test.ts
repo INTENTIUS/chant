@@ -117,7 +117,7 @@ describe.skipIf(!TOKEN || !ORG || !REGION || !PACKS)("a run on a real Fly Machin
       dependencies[`@intentius/${name}`] = `file:packs/${file}`;
     }
     const profile = {
-      app: NAME, region: "ord", image: IMAGE, size: { cpus: 1, memoryMb: 2048 }, repo: repo.cloneUrlHttp,
+      app: NAME, region: "iad", image: IMAGE, size: { cpus: 1, memoryMb: 2048 }, repo: repo.cloneUrlHttp,
       identity: { aws: { roleArn: `arn:aws:iam::${account}:role/${NAME}` }, gcp: { provider: PROVIDER }, azure: { clientId: "client", tenantId: "tenant" } },
       env: {
         AWS_REGION: REGION!,
@@ -220,7 +220,7 @@ describe.skipIf(!TOKEN || !ORG || !REGION || !PACKS)("a run on a real Fly Machin
   /** Prints what Fly does where its docs leave room. Only what the runtime needs is asserted. */
   it("the Machines API facts the runtime rests on", async () => {
     const create = (name: string, script: string, config = {}) => flaps("POST", `/${NAME}/machines`, {
-      name, region: "ord", config: { image: "public.ecr.aws/docker/library/debian:bookworm-slim", guest: GUEST, restart: { policy: "no" }, init: { exec: ["bash", "-c", script] }, ...config },
+      name, region: "iad", config: { image: "public.ecr.aws/docker/library/debian:bookworm-slim", guest: GUEST, restart: { policy: "no" }, init: { exec: ["bash", "-c", script] }, ...config },
     });
     const a = (await create("fact", "sleep 5; exit 3")).json as Live;
     const twin = await create("fact", "true");
