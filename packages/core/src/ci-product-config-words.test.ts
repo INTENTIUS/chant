@@ -226,6 +226,20 @@ describe("productConfigProblems", () => {
     expect(productConfigProblems({ promotion: ["dev", "prod"], environments: { "*-dev": "dev" } }, { product: "plywood" }).filter((p) => p.level === "error")).toEqual([]);
   });
 
+  test("a key the product does not support is a warning, at the outermost place it is set (#5708)", () => {
+    const check = (config: unknown, product: string) => productConfigProblems(config, { product }).map((p) => [p.level, p.path, p.message]);
+    expect(check({ locks: { when: "apply", grain: "stack" }, labels: { hotfix: ["envs/*"] } }, "terragucci")).toEqual([
+      ["warning", "labels.hotfix", "is not supported by terragucci"],
+      ["warning", "locks.grain", "is not supported by terragucci"],
+    ]);
+    expect(check({ approval_rules: [{ roles: ["sre"], count: 1, not_author: true }] }, "plywood")).toEqual([["warning", "approval_rules[0].not_author", "is not supported by plywood"]]);
+    expect(productConfigProblems({ ci: { locks: { when: "apply" } } }, { product: "sql-yodeler", case: "camel", scopes: ["ci"] }).map((p) => p.path)).toEqual(["ci.locks.when"]);
+    // The outermost key alone: agent.schedule, and not its cron and task too.
+    expect(productConfigProblems({ ci: { agent: { schedule: { cron: "0 6 * * *", task: "tidy" } } } }, { product: "sql-yodeler", case: "camel", scopes: ["ci"] }).map((p) => p.path)).toEqual(["ci.agent.schedule"]);
+    // A name chant holds no list for is not judged.
+    expect(check({ labels: { hotfix: ["envs/*"] } }, "acme")).toEqual([]);
+  });
+
   test("keys the vocabulary does not hold, and configs that are not maps, give nothing", () => {
     expect(productConfigProblems({ roots: ["a"], stacks: { a: { dir: "a" } } }, { product: "terragucci" })).toEqual([]);
     expect(productConfigProblems(null, { product: "plywood" })).toEqual([]);

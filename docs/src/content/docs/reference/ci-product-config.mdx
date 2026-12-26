@@ -415,4 +415,4 @@ const problems = productConfigProblems(config, { product: "plywood" });
 - a value outside a key's words, or a secret name, URL, duration or cron line in the wrong form, is an error;
 - `promotion` is an error unless it is a list of distinct environment names, each a key of `environments` when the config has that map.
 
-`case: "camel"` reads a TypeScript config's camelCase keys, and `scopes: ["ci"]` also reads the keys under `ci`, as sql-yodeler keeps them. A key this page does not list is the product's own and is not read. `productConfigWord(key)` returns one row of the table. A product feature-detects all of this on `PRODUCT_CONFIG_WORDS_FLOOR`.
+`case: "camel"` reads a TypeScript config's camelCase keys, and `scopes: ["ci"]` also reads the keys under `ci`, as sql-yodeler keeps them. Each row of the table names the products that support its key in `products`. A key the product does not support is a warning. A key this page does not list is the product's own and is not read. `productConfigWord(key)` returns one row of the table. A product feature-detects all of this on `PRODUCT_CONFIG_WORDS_FLOOR`.
