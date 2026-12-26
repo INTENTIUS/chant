@@ -36,6 +36,15 @@ describe("gitlab pipeline promote", () => {
     expect(yaml({ ...input, runner: "big-box" })).toContain("big-box");
   });
 
+  test("a stage's own runner, for its promote and its recheck", () => {
+    const own = (runner: NonNullable<PipelinePromoteInput["runner"]>) => yaml({ ...input, runner: "shared", recheck: { schedule: "0 * * * *" }, stages: [input.stages[0]!, { ...input.stages[1]!, runner }] });
+    const doc = parseYAML(own(["self-hosted", "prod"])) as Record<string, { tags?: string[] }>;
+    expect(doc["promote-staging"]!.tags).toEqual(["shared"]);
+    expect(doc["promote-prod"]!.tags).toEqual(["self-hosted", "prod"]);
+    expect(doc["recheck-prod"]!.tags).toEqual(["self-hosted", "prod"]);
+    expect(() => own({ group: "prod" })).toThrow(/stage "prod" runner is the runner group/);
+  });
+
   test("environment", () => {
     const out = yaml(input);
     expect(out).toContain("environment:");

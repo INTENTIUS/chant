@@ -53,6 +53,8 @@ Anything else is refused with a finding: EVL001 or EVL003 for an expression outs
 
 The pipeline itself also takes `recheck`: `{ schedule }`, a five-field cron line. With it, `chant pipeline generate` renders a `recheck-<stage>` job per later stage that runs `components promote --to <stage> --pending --checkout-release` on that schedule, which promotes again the release a soak holds. Absent, no scheduled job is rendered.
 
+A stage's promote and recheck jobs run on the `runner` its waves name when every wave names the same one, and on `defaults.runner` otherwise.
+
 ## Approval rule groups
 
 A gate's `quorum` lists rules and groups, and every entry must be met. A group is `{ all: [...] }`, met when every entry in it is, or `{ any: [...] }`, met when one is. Groups nest up to three deep (`QUORUM_MAX_DEPTH`); a fourth is refused when the spec is read. Each rule and group may take a `name`, lowercase letters, digits, `-` and `_`, once per gate.

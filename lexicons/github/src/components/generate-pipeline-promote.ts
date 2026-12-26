@@ -117,7 +117,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
     const job = (condition: string, step: string, command: string, own: Record<string, string>, answers = false) => ({
       ...(answers ? { needs: agentJob } : {}),
       if: condition,
-      "runs-on": githubRunsOn(input.runner),
+      "runs-on": githubRunsOn(stage.runner ?? input.runner),
       ...(stage.environment ? { environment: environmentDoc(stage.environment) } : {}),
       ...(oidc || reads.length > 0 ? { permissions: { contents: "write", ...Object.fromEntries(reads.map((scope) => [scope, "read"])), ...(oidc ? { "id-token": "write" } : {}) } } : {}),
       "timeout-minutes": timeout.minutes,

@@ -73,6 +73,13 @@ function withStageIdentity(shape: OpWavesSpec, stage: string, identity: CloudIde
   return { ...shape, waves: shape.waves.map((w) => (w.cloud ? w : { ...w, cloud })) };
 }
 
+/** The runner every wave of a stage names, which its one promote job then runs on. Waves that differ, or name none, leave it to the pipeline's `defaults.runner`. */
+function promoteRunner(stage: PipelineSpec["stages"][number]): Pick<PipelinePromoteStageInputs, "runner"> {
+  const runner = stage.waves?.[0]?.runner;
+  const one = JSON.stringify(runner);
+  return runner !== undefined && stage.waves!.every((w) => JSON.stringify(w.runner) === one) ? { runner } : {};
+}
+
 /** What one later stage's promote job adds: its identity and its set. */
 function promoteStageInputs(stage: string, lexicon: string, options: PipelineGenerateOptions): PipelinePromoteStageInputs {
   const cloud = options.identity ? resolveCloudIdentity(options.identity, stage, options.member)?.apply : undefined;
@@ -192,6 +199,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
           stages: later.map((s) => ({
             name: s.name,
             ...(s.forgeEnvironment ? { environment: s.forgeEnvironment } : {}),
+            ...promoteRunner(s),
             ...promoteStageInputs(s.name, lexicon, options),
             // #5677: the read scopes a review, the change's author or a drift soak needs, and the token to read with.
             ...(stagePromoteForgeReads(spec, s.name).length > 0 ? { forgeReads: stagePromoteForgeReads(spec, s.name) } : {}),

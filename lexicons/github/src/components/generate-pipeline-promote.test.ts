@@ -36,6 +36,16 @@ describe("github pipeline promote", () => {
     expect(yaml({ ...input, runner: "big-box" })).toContain("big-box");
   });
 
+  test("a stage's own runner, for its promote and its recheck", () => {
+    const doc = parseYAML(yaml({ ...input, runner: "shared", recheck: { schedule: "0 * * * *" }, stages: [input.stages[0]!, { ...input.stages[1]!, runner: ["self-hosted", "prod"] }] })) as { jobs: Record<string, { "runs-on": unknown }> };
+    expect(Object.fromEntries(Object.entries(doc.jobs).map(([name, j]) => [name, j["runs-on"]]))).toEqual({
+      "promote-staging": "shared",
+      "recheck-staging": "shared",
+      "promote-prod": ["self-hosted", "prod"],
+      "recheck-prod": ["self-hosted", "prod"],
+    });
+  });
+
   test("environment", () => {
     const out = yaml(input);
     expect(out).toContain("environment:");

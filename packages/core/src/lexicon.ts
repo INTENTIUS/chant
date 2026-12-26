@@ -1581,6 +1581,8 @@ export interface PipelinePromoteControl {
  * gives it from the stage's config and secret set and its cloud identity.
  */
 export interface PipelinePromoteStageInputs {
+  /** Where the stage's promote and recheck jobs run. Default: {@link PipelinePromoteInput.runner}. */
+  runner?: import("./ci-jobs").CiRunner;
   /** The job's variables, as the forge reads them: the set's config, its record and its forge secrets. */
   variables?: Record<string, string>;
   /** Shell lines run in the promote's step before the command, after the trade: the read of the set's store secrets. */

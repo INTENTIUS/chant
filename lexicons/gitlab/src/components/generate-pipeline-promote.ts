@@ -72,6 +72,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     if (!STAGE_NAME.test(stage.name)) throw new Error(`${subject}: stage ${JSON.stringify(stage.name)} is not a valid name; use lowercase letters, digits, "-" and "_".`);
     if (seen.has(stage.name)) throw new Error(`${subject}: stage "${stage.name}" is listed twice.`);
     seen.add(stage.name);
+    assertRunnerLabels(subject, `stage "${stage.name}" runner`, stage.runner, "GitLab");
     if (stage.environment) assertGitlabEnvironment(`${input.pipeline}/${stage.name}`, stage.environment);
     const tokens = stage.idTokens !== undefined ? idTokensProblem(`stage "${stage.name}" idTokens`, stage.idTokens) : undefined;
     if (tokens) throw new Error(`${subject}: ${tokens}`);
@@ -93,7 +94,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
   const job = (stage: PipelinePromoteInput["stages"][number], rule: string, command: string, after: { job: string; record: string } | undefined = undefined) => ({
     ...(after ? { needs: [{ job: after.job, artifacts: true }] } : {}),
     image,
-    ...(tags ? { tags } : {}),
+    ...(stage.runner ? { tags: gitlabTags(stage.runner) } : tags ? { tags } : {}),
     timeout: `${timeout.minutes} minutes`,
     ...(stage.environment ? { environment: environmentDoc(stage.environment) } : {}),
     resource_group: `${input.pipeline}-promote-${stage.name}`,
