@@ -358,8 +358,12 @@ export interface ParsedArgs {
   waveGate?: string;
   /** `chant components fan-out --wave <n>` (#3049) — run wave `n` of a `--wave-gate` fan-out and no other. Also `chant run wave --wave <k>` (#3679). */
   wave?: number;
-  /** `chant run wave --decide` (#3679) — plan a wide wave and decide its gate, applying nothing. */
+  /** `chant run wave --decide` (#3679) — plan a wide wave and decide its gate, applying nothing. Also `chant components promote --decide`: make the promote's decisions and write the promotion file its wave jobs run under. */
   decide?: boolean;
+  /** `chant components promote --to <stage> --finish`: after the wave jobs of a decided promotion, write the stage log and publish its artifacts. */
+  finish?: boolean;
+  /** `chant run wave --promotion <file>`: run the wave of a promoted stage under the file its deciding job wrote. */
+  promotion?: string;
   /** `chant run wave --policy-only` (#4926) — plan the wave and run its policy hold, applying nothing: the wave job's policy step. */
   policyOnly?: boolean;
   /** `chant run wave --render-spec` (#4982) — run the command `CHANT_WAVES_SPEC_COMMAND` names to print the spec at base, and run the wave on it. */

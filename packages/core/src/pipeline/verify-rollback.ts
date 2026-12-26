@@ -6,7 +6,7 @@
  * applied, or mixed, and `workspace status` prints the rollback line for a
  * person to run.
  *
- * Two failures count:
+ * Three failures count:
  *
  * - verify: a promote into the stage failed at a verify step, as
  *   `isVerifyStep` (`../components/verify-step.ts`) names one: a step in a
@@ -14,7 +14,10 @@
  *   #5339 reads a failed verify by the same function. A failed apply is not
  *   one, so the stage holds as before;
  * - soak: a check of the stage's soak failed while a promote out of it read
- *   the soak (`./soak-gate.ts`).
+ *   the soak (`./soak-gate.ts`);
+ * - apply: a run of a stage whose waves apply on an op runtime failed. The
+ *   apply and its checks end in one record there, which the promotion's
+ *   finish job reads (`./promotion-file.ts`).
  *
  * On either, {@link requestStageRollback} writes three things on the stage's
  * ledger (`./stage-ledger.ts`): a `failed` line, with each member's state
@@ -204,10 +207,19 @@ export function memberLines(members: readonly StageMemberState[]): string[] {
   return members.map((m) => `${m.member}: ${m.state}${m.rollback === undefined ? "" : m.rollback === "requested" ? ", rolled back by the request" : `, not rolled back: ${m.rollback}`}`);
 }
 
+/** What failed in the stage. */
+export type StageFailure = NonNullable<StagePauseLine["failure"]>;
+
+const FAILED: Record<StageFailure, { a: string; after: string }> = {
+  verify: { a: "a verify", after: "a failed verify" },
+  soak: { a: "a soak check", after: "a failed soak check" },
+  apply: { a: "a wave's apply", after: "a failed apply" },
+};
+
 export interface StageRollbackInput {
   spec: Pick<PipelineSpec, "name" | "stages">;
   stage: string;
-  failure: "verify" | "soak";
+  failure: StageFailure;
   /** The release that failed in the stage, or the promotion's digest when it named none. */
   failed: StageRelease;
   /** Each member's state. */
@@ -265,7 +277,7 @@ export async function requestStageRollback(input: StageRollbackInput): Promise<S
   await stages.append(failure);
 
   const previous = await previousRelease({ records: input.records, exclude: input.exclude, check: input.check, ...(input.label ? { label: input.label } : {}) });
-  const failedLine = `${input.failure === "verify" ? "a verify" : "a soak check"} failed in stage ${input.stage} on ${input.failed.label ?? input.failed.digest}`;
+  const failedLine = `${FAILED[input.failure].a} failed in stage ${input.stage} on ${input.failed.label ?? input.failed.digest}`;
   const held = async (reason: string, members: readonly StageMemberState[]): Promise<StageRollbackOutcome> => {
     await stages.append({ ...base, kind: "rollback-held", failureId, held: reason });
     return { status: "held", failure, reason, lines: [failedLine, ...memberLines(members)] };
@@ -289,7 +301,7 @@ export async function requestStageRollback(input: StageRollbackInput): Promise<S
     environment: input.stage,
     now: at,
     timeout: ROLLBACK_REQUEST_EXPIRY,
-    description: `roll stage ${input.stage} back to release ${what} after ${input.failure === "verify" ? "a failed verify" : "a failed soak check"}: ${members.filter((m) => m.rollback === "requested").map((m) => m.member).join(", ")}`,
+    description: `roll stage ${input.stage} back to release ${what} after ${FAILED[input.failure].after}: ${members.filter((m) => m.rollback === "requested").map((m) => m.member).join(", ")}`,
     ...(input.gitSha ? { gitSha: input.gitSha } : {}),
     ...(stage?.gate?.quorum && stage.gate.quorum.length > 0 ? { approval: { quorum: stage.gate.quorum, mode: "enforce" as const } } : {}),
   });

@@ -1094,6 +1094,15 @@ export function opWaveReleaseCommitPath(spec: Pick<OpWavesSpec, "name">): string
 }
 
 /**
+ * Where a promote's deciding job writes the promotion file the stage's wave
+ * jobs run under (`../pipeline/promotion-file.ts`), beside the outcomes. A
+ * deciding job that let nothing through writes none.
+ */
+export function opWavePromotionPath(spec: Pick<OpWavesSpec, "name">): string {
+  return `${opWaveOutcomeDir(spec)}/promotion.json`;
+}
+
+/**
  * Where a wave job's steps leave the claim files of the checks they ran
  * (#4926), for the wave's evidence job: `plan-<wave>.json` from the wave's
  * command, `policy-<wave>.json` from its policy step. Beside the outcome

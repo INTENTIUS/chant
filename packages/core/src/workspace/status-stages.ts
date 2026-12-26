@@ -157,7 +157,7 @@ export interface StatusStageRollback {
   id: string;
   requestedAt: string;
   by: string;
-  failure: "verify" | "soak" | null;
+  failure: "verify" | "soak" | "apply" | null;
   /** The release that failed in the stage. */
   failed: StatusStageReleaseRef | null;
   /** The release the rollback goes back to. */
@@ -178,7 +178,7 @@ export interface StatusStageRollbackHeld {
   failureId: string;
   at: string;
   reason: string;
-  failure: "verify" | "soak" | null;
+  failure: "verify" | "soak" | "apply" | null;
   failed: StatusStageReleaseRef | null;
 }
 

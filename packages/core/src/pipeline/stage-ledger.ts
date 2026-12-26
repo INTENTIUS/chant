@@ -93,8 +93,8 @@ export interface StagePauseLine {
   approval?: { by: string; at: string; role?: string; note?: string };
   /** On `failed` and `rollback-requested` (#5328): the line's own id, which later lines link to. */
   id?: string;
-  /** On `failed` (#5328): what failed, a verify after a promote or a check of the stage's soak. */
-  failure?: "verify" | "soak";
+  /** On `failed` (#5328): what failed, a verify after a promote, a check of the stage's soak, or a wave's apply on a runtime. */
+  failure?: "verify" | "soak" | "apply";
   /** On `failed` (#5328): the release that failed in the stage, or the promotion's digest when it named none. */
   failed?: StageRelease;
   /** On `failed`: each member's state. On `rollback-requested`: each member, and whether the rollback restores it. On `rolled-back`: the members restored. */

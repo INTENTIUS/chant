@@ -116,6 +116,7 @@ const BOOLEAN_FLAGS = new Set([
   "--root-only",
   "--generated",
   "--decide",
+  "--finish",
   "--policy-only",
   "--render-spec",
   "--record-plans",
@@ -522,6 +523,11 @@ export function parseArgs(args: string[]): ParsedArgs {
       result.wave = wave;
     } else if (arg === "--decide") {
       result.decide = true;
+    } else if (arg === "--finish") {
+      result.finish = true;
+    } else if (arg === "--promotion") {
+      result.promotion = args[++i];
+      if (!result.promotion || result.promotion.startsWith("-")) throw new Error("--promotion needs the file a promote's --decide wrote: --promotion <file>");
     } else if (arg === "--policy-only") {
       // `chant run wave --policy-only` (#4926): plan the wave and run its policy hold, as a step of its own.
       result.policyOnly = true;

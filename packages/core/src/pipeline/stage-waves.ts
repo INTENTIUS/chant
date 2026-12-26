@@ -176,7 +176,7 @@ export interface StageWavesRun {
 type StageRunOptions = Omit<Partial<RunOpWaveOptions>, "spec" | "specFile" | "wave" | "base" | "cwd">;
 
 /** The stage's spec, written over its rendered spec file for the step and the hooks that read it. */
-function writeStageSpec(pipeline: PipelineSpec, stage: string, cwd: string): { spec: OpWavesSpec; specFile: string } {
+export function writeStageSpec(pipeline: PipelineSpec, stage: string, cwd: string): { spec: OpWavesSpec; specFile: string } {
   const spec = stageRunSpec(pipeline, stage);
   const specFile = pipelineStageSpecFile(pipeline, stage);
   const path = isAbsolute(specFile) ? specFile : join(cwd, specFile);
@@ -277,6 +277,40 @@ async function waveMoved(binding: PromoteApproval, earlier: readonly string[], r
 }
 
 /**
+ * Record the digest a promoted wave planned with the release and the stage,
+ * under `per-wave` and `pull-request` (#5677), and return the wave's result:
+ * the one it ended with, or a refusal as moved when its approval was given
+ * for plans that have moved. Every other binding returns `result`.
+ */
+export async function bindStageWave(input: {
+  spec: PipelineSpec;
+  stage: string;
+  cwd: string;
+  release: { releaseDigest: string; label?: string };
+  options?: StageRunOptions;
+  wave: number;
+  name: string;
+  result: RunOpWaveResult;
+  promotions?: PromotionLogPort;
+}): Promise<RunOpWaveResult> {
+  const { result, wave, name } = input;
+  const binding = promoteApprovalOf(input.spec);
+  const digest = result.decision?.digest;
+  if ((binding !== "per-wave" && binding !== "pull-request") || !digest) return result;
+  const promotions = input.promotions ?? gitPromotionLogPort({ cwd: input.cwd });
+  const at = { stage: input.stage, releaseDigest: input.release.releaseDigest, digest };
+  const lines = await promotions.read(input.spec.name);
+  const why = await waveMoved(binding, earlierPlans(lines, { ...at, wave }), result, input.options?.gates ?? gitGateLedgerPort({ cwd: input.cwd }));
+  if (!lines.some((l) => l.kind === "wave" && l.wave === wave && l.stage === at.stage && l.releaseDigest === at.releaseDigest && l.digest === digest)) {
+    await promotions.append({ version: 1, kind: "wave", op: input.spec.name, ...at, wave, name, timestamp: new Date().toISOString(), ...(input.release.label ? { label: input.release.label } : {}) });
+  }
+  if (!why) return result;
+  const decision = result.decision!;
+  const message = `the plans of wave ${wave} (${name}) moved since they were approved: ${why}, and the wave now plans ${digest}`;
+  return { ...result, exitCode: CHANT_EXIT.moved, decision: { ...decision, status: "refused", refused: { reason: "moved", runs: decision.members.map((m) => m.member).sort(), message } } };
+}
+
+/**
  * Run stage `stage`'s op waves for a release (#5427), in order, through
  * `run` (`runOpWave`), as a wave job of the stage would. `spec` is the
  * pipeline folded at `base`, the default branch's commit. Call it only once
@@ -325,20 +359,7 @@ export async function runStageWaves(input: {
       ...(approved && input.approved ? { promotion: { digest: approved.digest, approvedBy: input.approved.approvedBy, approvedAt: input.approved.approvedAt } } : {}),
       ...(binding === "pull-request" ? { pullRequestOps: [input.spec.name, spec.op] } : {}),
     });
-    const digest = result.decision?.digest;
-    if (promotions && digest) {
-      const at = { stage: input.stage, releaseDigest: input.release.releaseDigest, digest };
-      const lines = await promotions.read(input.spec.name);
-      const why = await waveMoved(binding, earlierPlans(lines, { ...at, wave: i + 1 }), result, own.gates ?? gitGateLedgerPort({ cwd: input.cwd }));
-      if (!lines.some((l) => l.kind === "wave" && l.wave === i + 1 && l.stage === at.stage && l.releaseDigest === at.releaseDigest && l.digest === digest)) {
-        await promotions.append({ version: 1, kind: "wave", op: input.spec.name, ...at, wave: i + 1, name: wave.name, timestamp: new Date().toISOString(), ...(input.release.label ? { label: input.release.label } : {}) });
-      }
-      if (why) {
-        const decision = result.decision!;
-        const message = `the plans of wave ${i + 1} (${wave.name}) moved since they were approved: ${why}, and the wave now plans ${digest}`;
-        result = { ...result, exitCode: CHANT_EXIT.moved, decision: { ...decision, status: "refused", refused: { reason: "moved", runs: decision.members.map((m) => m.member).sort(), message } } };
-      }
-    }
+    if (promotions) result = await bindStageWave({ ...input, wave: i + 1, name: wave.name, result, promotions });
     const ran = { wave: i + 1, name: wave.name, result };
     waves.push(ran);
     await input.afterWave?.(ran, spec);

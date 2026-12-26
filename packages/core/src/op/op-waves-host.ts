@@ -33,6 +33,8 @@ export interface OpWaveHost {
   bin?: string;
   /** More arguments of `run wave` on the machine, such as `--render-spec`. */
   args?: readonly string[];
+  /** More files the machine is handed beside the decision, by path in the clone. None may hold a secret. */
+  files?: Readonly<Record<string, string>>;
   /** Variables of the command on the machine. They stand in the machine's script, so none may be a secret. */
   env?: Readonly<Record<string, string>>;
   /** Stops the machine when it aborts: the forge cancelled the job. */
@@ -106,6 +108,7 @@ export async function runHostedOpWave(host: OpWaveHost, job: HostedOpWaveJob, lo
   const unit = opWaveHostUnit(job);
   let record: OpRunRecord | undefined;
   const files: Record<string, string> = {
+    ...host.files,
     [opWaveRecordPath(job.spec, job.wave)]: `${JSON.stringify(job.decision)}\n`,
     ...(job.decided ? { [`${opWaveOutcomeDir(job.spec)}/${waveOutcomeFileName(job.wave)}`]: `${JSON.stringify(job.decided)}\n` } : {}),
   };

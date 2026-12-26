@@ -53,6 +53,8 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
   if (args.merge !== undefined) return runBeforeMergeDone(ctx);
   // #4987: the job after a wave posts its apply status, at the default branch's commit.
   if (args.applyStatus !== undefined) return runApplyStatus(ctx);
+  // A wave of a promoted stage, under the file the promote's deciding job wrote.
+  if (args.promotion !== undefined) return (await import("./promoted-wave")).runPromotedWave(ctx);
   const specFile = args.opsSpec;
   if (specFile && args.recordPlans) {
     try {

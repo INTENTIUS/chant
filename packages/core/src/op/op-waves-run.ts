@@ -330,6 +330,8 @@ export interface OpWaveDecision {
   base: string;
   digest: string;
   members: OpWaveMember[];
+  /** The digest of the promotion file the wave was decided under, when a promoted stage's waves apply on a runtime. */
+  promotionId?: string;
   /**
    * `approved`: an approval of this digest stands. `not-required`: the policy
    * lets it through. `waiting`: neither. `refused`: the product's policy
@@ -1024,6 +1026,8 @@ export interface RunOpWaveOptions {
    * another digest is refused as moved (exit 4), unless it changes nothing.
    */
   promotion?: { digest: string; approvedBy: string; approvedAt: string };
+  /** The digest of the promotion file the job runs under, which the decision records. */
+  promotionId?: string;
   /**
    * The ops whose ledgers hold a pull request's approval beside the spec's
    * own (#5677). A stage's waves run under a spec named for the stage, and
@@ -3868,6 +3872,7 @@ async function openWaveDecision(
     digest: "",
     members: [],
     status: "not-required",
+    ...(options.promotionId !== undefined ? { promotionId: options.promotionId } : {}),
     ...(Object.keys(hooks).length > 0 ? { hooks } : {}),
     ...(rules.spend ? { spend: "base" as const } : spec.approvals?.spend === true ? { spend: "change" as const } : {}),
     ...(rules.remainder ? { remainder: true as const } : {}),

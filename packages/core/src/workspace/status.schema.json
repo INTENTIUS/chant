@@ -1169,7 +1169,7 @@
                 "id": { "type": "string" },
                 "requestedAt": { "type": "string" },
                 "by": { "type": "string" },
-                "failure": { "oneOf": [{ "type": "null" }, { "enum": ["verify", "soak"] }] },
+                "failure": { "oneOf": [{ "type": "null" }, { "enum": ["verify", "soak", "apply"] }] },
                 "failed": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/stageRef" }], "description": "The release that failed in the stage." },
                 "to": { "$ref": "#/$defs/stageRef", "description": "The release the rollback goes back to." },
                 "members": {
@@ -1203,7 +1203,7 @@
                 "failureId": { "type": "string" },
                 "at": { "type": "string" },
                 "reason": { "type": "string" },
-                "failure": { "oneOf": [{ "type": "null" }, { "enum": ["verify", "soak"] }] },
+                "failure": { "oneOf": [{ "type": "null" }, { "enum": ["verify", "soak", "apply"] }] },
                 "failed": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/stageRef" }] }
               }
             }

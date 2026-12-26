@@ -71,6 +71,7 @@ import type { ChangeSetDocument } from "../../change-set";
 import { resolveCliBuildParams, parseParamFlags } from "../build-params-cli";
 import { formatError, formatWarning, formatSuccess, formatBold, formatInfo } from "../format";
 import { GATED_EXIT_CODE } from "./run";
+import { onReleaseCommit, productWaveOptions, type ReleaseCheckout } from "./release-checkout";
 import type { CommandContext } from "../registry";
 import { withComponentEndpoint } from "../component-endpoint";
 import { redeployLine, releaseRollbackLine, rollbackTarget, unsettledComponents } from "../../lifecycle/mixed-environment";
@@ -91,7 +92,7 @@ import { failureDetail, memberStatesOf, soakFailureOf, requestedRollbackGate, re
 import { activeProductWords } from "../../ci-product-words";
 
 const PROMOTE_USAGE =
-  "chant components promote --to <env> [--from <env>] [--allow-skip] [--pending] [--checkout-release [--after-checkout <command>]] [--release <label|digest> [--plan-only]] [--urgent --reason <text>] [--component <name> [--digest <sha256:...>] | --digest <component>=<sha256:...> ...] [--wave-gate <gate>] [--resume <file>] [--dry-run] [--json]";
+  "chant components promote --to <env> [--from <env>] [--allow-skip] [--pending] [--checkout-release [--after-checkout <command>]] [--release <label|digest> [--plan-only]] [--decide | --finish] [--urgent --reason <text>] [--component <name> [--digest <sha256:...>] | --digest <component>=<sha256:...> ...] [--wave-gate <gate>] [--resume <file>] [--dry-run] [--json]";
 const ROLLBACK_USAGE =
   "chant components rollback <env> (--component <name> [--digest <sha256:...>] | --release <label|digest> | --requested) [--dry-run] [--json]";
 const REDEPLOY_USAGE =
@@ -1113,7 +1114,18 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
     console.error(formatError({ message: "--after-checkout runs a command on the release's commit: it needs --checkout-release", hint: PROMOTE_USAGE }));
     return 1;
   }
-  if (args.pendingPromotion) return runPendingPromotion(ctx, to);
+  if (args.decide || args.finish) {
+    const clash = args.decide && args.finish ? "--decide and --finish are two different jobs" : args.dryRun ? `--${args.decide ? "decide" : "finish"} takes no --dry-run` : args.finish && (args.release || args.pendingPromotion) ? "--finish reads the release from the promotion file, so it takes only --to" : undefined;
+    if (clash) {
+      console.error(formatError({ message: clash, hint: PROMOTE_USAGE }));
+      return 1;
+    }
+  }
+  if (args.finish) return finishPromotion(ctx, to);
+  if (args.pendingPromotion) {
+    if (args.decide) await clearPromotionFile(resolve("."), to);
+    return runPendingPromotion(ctx, to);
+  }
   const who = actorOrRefuse(ctx);
   if (typeof who === "number") return who;
 
@@ -1190,6 +1202,21 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
       return 1;
     }
   }
+
+  // A stage whose waves apply on an op runtime is promoted by several jobs: this one decides and hands them the promotion file.
+  const hosted = waves ? pipeline.stages.find((s) => s.name === to)!.waves.find((w) => w.runtime !== undefined) : undefined;
+  if (hosted && !args.decide && !args.dryRun) {
+    console.error(formatError({
+      message: `stage "${to}" wave "${hosted.name}" applies on the ${hosted.runtime!.name} runtime, so this promote cannot apply it here`,
+      hint: "Run it with --decide, then the stage's wave jobs and --finish, as the promote file `chant pipeline generate` renders does.",
+    }));
+    return 1;
+  }
+  if (args.decide && !hosted) {
+    console.error(formatError({ message: `--decide hands the waves of stage "${to}" to jobs that apply them on an op runtime, and none of its waves has one`, hint: "Set runtime on a wave of the stage, or leave --decide out." }));
+    return 1;
+  }
+  if (args.decide) await clearPromotionFile(project.projectPath, to);
 
   // Without --component, each --digest is <component>=<digest> (#2602): a
   // generated promote job pins every component to the release its own
@@ -1406,6 +1433,8 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
     // #5355: an urgent entry is marked on the stage's ledger and told to the pipeline's notify.
     if (gates.urgent && under) await recordUrgent({ spec: pipeline, to, port: stagePort, by: who.actor ?? "unknown", reason: args.reason!, release: { digest: under.release.releaseDigest, label: under.label }, approval: gates.urgent.approval, role: gates.urgent.role });
   }
+  // The stage is entered; its waves and the stage log's last line are the jobs' after this one.
+  if (args.decide && pipeline && under) return writePromotionFile(project.projectPath, pipeline, to, under, releaseCheckoutOf(args), approved, entered, who.actor);
   let ran: DriverRunResult | undefined;
   // #5427: after the stage's gate passed, its op waves run in place of the component driver.
   const code = await withReads(() =>
@@ -1438,7 +1467,7 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
   }
   // #5356: the stage publishes its artifacts once the deploy applied, after the stage log says so.
   if (code !== 0 || !pipeline || args.dryRun || args.planOnly) return code;
-  return publishAfterPromote(project.projectPath, pipeline, to, under);
+  return publishAfterPromote(project.projectPath, pipeline, to, under ? { digest: under.release.releaseDigest, label: under.label, gitSha: under.release.commit } : undefined);
 }
 
 /**
@@ -1485,96 +1514,8 @@ function stageWavesPlan(from: string, to: string, under: UnderRelease, items: Pr
   return { error: `release ${name} has not applied in "${from}": its ledger has no record of the release or of the commit it was cut from (${under.release.commit.slice(0, 12)}), so nothing of it is promoted into "${to}". Promote it into ${from} first` };
 }
 
-/** The product's in-process hooks and capabilities a stage's waves plan and apply with, as `chant run wave` takes them. */
-async function productWaveOptions(): Promise<Pick<import("../../op/op-waves-run").RunOpWaveOptions, "afterPlan" | "capabilities" | "hookExec" | "runHooks" | "inProcessHooks">> {
-  const { activeProductWaveHook } = await import("../../op/op-waves-after-plan");
-  const product = activeProductWaveHook();
-  return {
-    ...(product?.afterPlan ? { afterPlan: product.afterPlan } : {}),
-    ...(product?.capabilities ? { capabilities: product.capabilities } : {}),
-    ...(product?.hookExec ? { hookExec: product.hookExec } : {}),
-    ...(product?.runHooks ? { runHooks: product.runHooks } : {}),
-    ...(product?.hooks ? { inProcessHooks: product.hooks } : {}),
-  };
-}
-
-/** How a promote puts the checkout on the release's commit: `--checkout-release`, and `--after-checkout`'s shell line. */
-interface ReleaseCheckout {
-  move: boolean;
-  after?: string;
-  /** The shell `after` runs in. Default `sh`. */
-  shell?: "sh" | "bash";
-}
-
 function releaseCheckoutOf(args: Pick<CommandContext["args"], "checkoutRelease" | "afterCheckout" | "afterCheckoutShell">): ReleaseCheckout {
   return { move: args.checkoutRelease === true, ...(args.afterCheckout !== undefined ? { after: args.afterCheckout } : {}), ...(args.afterCheckoutShell !== undefined ? { shell: args.afterCheckoutShell } : {}) };
-}
-
-/**
- * Run `waves` with this checkout on the commit release `under` was cut from,
- * since a stage's waves plan and apply the files checked out. Any other
- * commit is refused (exit 1), unless `move` (`--checkout-release`) puts the
- * checkout on that commit for the waves and back afterwards. `waves` gets
- * the commit the gates are read at, resolved before the checkout moves, so
- * the pipeline as the default branch has it still judges an older release.
- *
- * With `after` (`--after-checkout`) that shell line runs on the release's
- * commit before the waves, whether or not the checkout had to move: a
- * project whose roots are synthesised writes the release's own. A line that
- * fails applies nothing (exit 1). Its output goes to stderr.
- */
-async function onReleaseCommit<T>(projectPath: string, to: string, under: UnderRelease, { move, after, shell }: ReleaseCheckout, waves: (base: string) => Promise<T>): Promise<T | number> {
-  const name = under.label ?? under.release.releaseDigest;
-  const base = promoteBase(projectPath);
-  if (!base) {
-    console.error(formatError({ message: `the default branch's commit cannot be read, so the gates of stage "${to}"'s waves cannot be read and nothing was applied` }));
-    return 1;
-  }
-  const { spawnSync } = await import("node:child_process");
-  const git = (...argv: string[]) => {
-    const r = spawnSync("git", argv, { cwd: projectPath, encoding: "utf-8" });
-    return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
-  };
-  const { commit } = under.release;
-  const run = async (): Promise<T | number> => {
-    if (after === undefined) return waves(base);
-    console.error(formatInfo(`running on ${commit.slice(0, 12)}: ${after}`));
-    const [bin, flags] = shell === "bash" ? ["bash", ["-eo", "pipefail", "-c"]] : ["sh", ["-e", "-c"]];
-    const r = spawnSync(bin!, [...flags!, after], { cwd: projectPath, stdio: ["ignore", 2, 2] });
-    if (r.status === 0) return waves(base);
-    console.error(formatError({ message: `--after-checkout ended with ${r.status !== null ? `exit ${r.status}` : r.signal ?? r.error?.message ?? "no exit code"} on ${commit.slice(0, 12)}, so stage "${to}"'s waves did not run and nothing was applied` }));
-    return 1;
-  };
-  const head = git("rev-parse", "HEAD").out;
-  if (head === commit) return run();
-  if (!git("merge-base", "--is-ancestor", commit, "HEAD").ok) {
-    console.error(formatError({
-      message: `release ${name} was cut from ${under.release.commit.slice(0, 12)}, which this checkout does not hold, so stage "${to}"'s waves would not apply it; nothing was applied`,
-      hint: "Run the promote in a checkout of the default branch with its full history (fetch-depth: 0 on GitHub and Forgejo, GIT_DEPTH: \"0\" on GitLab).",
-    }));
-    return 1;
-  }
-  if (!move) {
-    console.error(formatError({
-      message: `release ${name} was cut from ${commit.slice(0, 12)} and this checkout is at ${head.slice(0, 12)}, so stage "${to}"'s waves would apply other files than the release's; nothing was applied`,
-      hint: `Add --checkout-release to the promote, or run it after: git checkout ${commit}`,
-    }));
-    return 1;
-  }
-  // The branch when one is checked out, so the checkout comes back as it was.
-  const was = git("symbolic-ref", "--short", "-q", "HEAD").out || head;
-  const moved = git("checkout", "--quiet", "--detach", commit);
-  if (!moved.ok) {
-    console.error(formatError({ message: `the checkout could not be put on ${commit.slice(0, 12)}, which release ${name} was cut from, so nothing was applied: ${moved.err}` }));
-    return 1;
-  }
-  console.error(formatInfo(`checked out ${commit.slice(0, 12)}, which release ${name} was cut from, for stage "${to}"'s waves`));
-  try {
-    return await run();
-  } finally {
-    const back = git("checkout", "--quiet", ...(was === head ? ["--detach"] : []), was);
-    if (!back.ok) console.error(formatWarning({ message: `the checkout stays at ${commit.slice(0, 12)}: it could not be put back on ${was}: ${back.err}` }));
-  }
 }
 
 /**
@@ -1689,26 +1630,148 @@ async function promoteByStageWaves(ctx: CommandContext, projectPath: string, pip
   return 0;
 }
 
+/** Take away a promotion file an earlier run left in this checkout, so the jobs after a deciding job that let nothing through find none. */
+async function clearPromotionFile(projectPath: string, to: string): Promise<void> {
+  const pipeline = readPromotePipeline(projectPath, to);
+  if (!pipeline || typeof pipeline === "number") return;
+  const { opWavePromotionPath } = await import("../../op/op-waves");
+  const { stageWavesName } = await import("../../pipeline/stages");
+  rmSync(join(projectPath, opWavePromotionPath({ name: stageWavesName(pipeline, to) })), { force: true });
+}
+
+/**
+ * `--decide`: write the promotion file (`../../pipeline/promotion-file.ts`)
+ * the stage's wave jobs run under, and the commit the control dispatch
+ * names. Nothing applies here.
+ */
+async function writePromotionFile(projectPath: string, pipeline: import("../../pipeline/spec").PipelineSpec, to: string, under: UnderRelease, checkout: ReleaseCheckout, approved: StagePromotionApproval | undefined, entered: import("../../lifecycle/stage-log").StageLine | undefined, actor: string | undefined): Promise<number> {
+  const { writeStageSpec } = await import("../../pipeline/stage-waves");
+  const { opWavePromotionPath, opWaveReleaseCommitPath } = await import("../../op/op-waves");
+  const { parsePromotionFile } = await import("../../pipeline/promotion-file");
+  const base = promoteBase(projectPath);
+  if (!base) {
+    console.error(formatError({ message: `the default branch's commit cannot be read, so stage "${to}"'s waves cannot be handed on and nothing was applied` }));
+    return 1;
+  }
+  const { spec } = writeStageSpec(pipeline, to, projectPath);
+  const promotion: import("../../pipeline/promotion-file").PromotionFile = {
+    version: 1,
+    pipeline: pipeline.name,
+    stage: to,
+    base,
+    release: { digest: under.release.releaseDigest, commit: under.release.commit, ...(under.label ? { label: under.label } : {}) },
+    ...(approved ? { approval: { approvedBy: approved.approvedBy, approvedAt: approved.approvedAt } } : {}),
+    waves: spec.waves.map((w, i) => {
+      const digest = approved?.waves.find((a) => a.wave === i + 1)?.digest;
+      return { wave: i + 1, name: w.name, ...(digest !== undefined ? { digest } : {}) };
+    }),
+    checkout,
+    ...(entered ? { entered } : {}),
+    ...(actor ? { actor } : {}),
+  };
+  const text = `${JSON.stringify(promotion, null, 2)}\n`;
+  const file = opWavePromotionPath(spec);
+  const { id } = parsePromotionFile(text, file);
+  mkdirSync(dirname(join(projectPath, file)), { recursive: true });
+  writeFileSync(join(projectPath, opWaveReleaseCommitPath(spec)), `${under.release.commit}\n`);
+  writeFileSync(join(projectPath, file), text);
+  console.error(formatSuccess(`release ${formatBold(under.label ?? under.release.releaseDigest)} may enter ${to}: ${file} (${id}) hands its ${promotion.waves.length} wave(s) to the jobs that apply them`));
+  return 0;
+}
+
+/**
+ * `components promote --to <stage> --finish`: after the wave jobs of a
+ * decided promotion, however they ended. It writes the stage log's last
+ * line unless a wave waits, requests the stage's rollback when a run failed
+ * and the stage asks for one, and publishes the stage's artifacts once every
+ * wave applied. Returns the promotion's exit code; a deciding job that let
+ * nothing through left no file, and this returns 0.
+ */
+async function finishPromotion(ctx: CommandContext, to: string): Promise<number> {
+  const projectPath = resolve(".");
+  const { args } = ctx;
+  const { opWavePromotionPath } = await import("../../op/op-waves");
+  const { stageWavesName } = await import("../../pipeline/stages");
+  const { parsePromotionFile, promotionEnd } = await import("../../pipeline/promotion-file");
+  const { stageRunSpec } = await import("../../pipeline/stage-waves");
+  const now = readPromotePipeline(projectPath, to);
+  if (typeof now === "number") return now;
+  if (!now) {
+    console.error(formatError({ message: `the member's pipeline has no stage "${to}"`, hint: PROMOTE_USAGE }));
+    return 1;
+  }
+  const file = opWavePromotionPath({ name: stageWavesName(now, to) });
+  if (!existsSync(join(projectPath, file))) {
+    console.error(formatInfo(`no release entered ${to} in this run, so there is nothing to finish`));
+    return 0;
+  }
+  const who = actorOrRefuse(ctx);
+  if (typeof who === "number") return who;
+  const { promotion, id } = parsePromotionFile(readFileSync(join(projectPath, file), "utf-8"), file);
+  const read = readPipelineAt(promotion.base, projectPath);
+  if (read.status !== "folded" || promotion.stage !== to || read.spec.name !== promotion.pipeline || !read.spec.stages.some((s) => s.name === to)) {
+    console.error(formatError({ message: `${file} is not a promotion into stage "${to}" of the pipeline at ${promotion.base.slice(0, 12)}` }));
+    return 1;
+  }
+  const pipeline = read.spec;
+  const name = promotion.release.label ?? promotion.release.digest;
+  const end = promotionEnd(stageRunSpec(pipeline, to), promotion, id, projectPath);
+  for (const line of end.lines) console.error(formatInfo(line));
+  if (args.json) console.log(JSON.stringify({ to, releaseDigest: promotion.release.digest, label: promotion.release.label ?? null, exitCode: end.exitCode, ...(end.wave !== undefined ? { wave: end.wave } : {}), members: Object.fromEntries([...end.members].map(([m, o]) => [m, o.status])) }, null, 2));
+  if (end.exitCode === GATED_EXIT_CODE) {
+    console.error(formatWarning({ message: `release ${name} entered stage "${to}", and wave ${end.wave} waits for an approval; then run the same promote again` }));
+    return end.exitCode;
+  }
+  await fetchLifecycle().catch(() => false);
+  if (promotion.entered) {
+    const { gitStageLogPort } = await import("../../lifecycle/stage-log");
+    try {
+      await pipelineStageFinished(gitStageLogPort(), promotion.entered, end.exitCode === 0 ? "applied" : "failed", new Date());
+    } catch (err) {
+      console.error(formatError({ message: `the waves ended, but the stage log was not written: ${err instanceof Error ? err.message : String(err)}`, hint: "Run this job again." }));
+      return end.exitCode === 0 ? 1 : end.exitCode;
+    }
+  }
+  if (end.exitCode !== 0) {
+    console.error(formatError({ message: `promote of release ${name} into "${to}" stopped at wave ${end.wave} (exit ${end.exitCode})` }));
+    if (end.failed.length === 0) return end.exitCode;
+    const requested = await requestRollbackAfterFailure({
+      pipeline,
+      stage: to,
+      failure: "apply",
+      failed: { digest: promotion.release.digest, label: promotion.release.label ?? null },
+      // A run with no report may have changed something, so it counts as left applied.
+      members: [...end.members].map(([member, o]) => ({ member, state: o.status === "applied" ? "applied" as const : o.status === "failed" || o.status === "decided" ? "left-applied" as const : "not-applied" as const })),
+      detail: end.lines.slice(-1),
+      exclude: new Set([promotion.release.digest]),
+      actor: who.actor ?? "unknown",
+    });
+    return requested ?? end.exitCode;
+  }
+  console.error(formatSuccess(`Promoted release ${formatBold(name)} into ${to} through ${promotion.waves.length} wave(s)`));
+  return publishAfterPromote(projectPath, pipeline, to, { digest: promotion.release.digest, label: promotion.release.label ?? null, gitSha: promotion.release.commit });
+}
+
 /**
  * #5356: once a promote under a release deployed, the stage publishes the
  * artifacts it declares for that release. A promote of digests alone names
  * no release, so it publishes none and says so. A refused publish fails the
  * promote after the deploy (exit 1), naming the artifacts and never a value.
  */
-async function publishAfterPromote(projectPath: string, pipeline: import("../../pipeline/spec").PipelineSpec, to: string, under: UnderRelease | undefined): Promise<number> {
+async function publishAfterPromote(projectPath: string, pipeline: import("../../pipeline/spec").PipelineSpec, to: string, release: { digest: string; label: string | null; gitSha: string } | undefined): Promise<number> {
   const declared = pipeline.stages.find((s) => s.name === to)?.publish;
   if (!declared || Object.keys(declared).length === 0) return 0;
-  if (!under) {
+  if (!release) {
     console.error(formatWarning({ message: `stage "${to}" publishes artifacts for the release it takes, and this promote named none, so none were published` }));
     return 0;
   }
   const { publishStageFrom, publishRefusedMessage } = await import("./pipeline-artifacts");
-  const result = await publishStageFrom({ cwd: projectPath, spec: pipeline, stage: to, release: { digest: under.release.releaseDigest, label: under.label, gitSha: under.release.commit } });
+  const result = await publishStageFrom({ cwd: projectPath, spec: pipeline, stage: to, release });
   if (result.status === "refused") {
     console.error(formatError({ message: `${publishRefusedMessage(result)}; the release was deployed` }));
     return 1;
   }
-  if (result.status === "published") console.error(formatInfo(`stage "${to}" published ${Object.keys(result.record.artifacts).sort().join(", ")} for release ${under.label ?? under.release.releaseDigest}`));
+  if (result.status === "published") console.error(formatInfo(`stage "${to}" published ${Object.keys(result.record.artifacts).sort().join(", ")} for release ${release.label ?? release.digest}`));
   return 0;
 }
 
@@ -1722,7 +1785,7 @@ async function publishAfterPromote(projectPath: string, pipeline: import("../../
 async function requestRollbackAfterFailure(input: {
   pipeline: import("../../pipeline/spec").PipelineSpec;
   stage: string;
-  failure: "verify" | "soak";
+  failure: "verify" | "soak" | "apply";
   failed: { digest: string; label: string | null };
   members: import("../../pipeline/stage-ledger").StageMemberState[];
   detail: string[];
