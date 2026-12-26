@@ -33,6 +33,13 @@ describe("the supported product subpaths (chant#5711)", () => {
     expect(missing).toEqual([]);
   });
 
+  test("release delivery's generators are listed for the three forges, and each lexicon's export map serves them", () => {
+    for (const forge of ["github", "gitlab", "forgejo"]) {
+      for (const name of ["generate-pipeline-promote", "generate-pipeline-release-cut"]) expect(SUPPORTED_PRODUCT_SUBPATHS).toContain(`@intentius/chant-lexicon-${forge}/components/${name}`);
+      expect(JSON.parse(readFileSync(join(repoRoot, "lexicons", forge, "package.json"), "utf-8")).exports).toHaveProperty(["./*"]);
+    }
+  });
+
   test("the types-only entries are listed", () => {
     expect(TYPES_ONLY_PRODUCT_SUBPATHS.filter((s) => !SUPPORTED_PRODUCT_SUBPATHS.includes(s))).toEqual([]);
   });
