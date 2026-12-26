@@ -762,7 +762,7 @@ With `"resume": { "schedule": "*/10 * * * *" }` in the spec, the rendered pipeli
 | Forge | The resume job |
 |---|---|
 | GitHub | `<name>-resume.yml`, on the cron, with `permissions: { contents: read, actions: write }` and the job's own token |
-| GitLab | `<name>-resume` in the same file, run only in scheduled pipelines. Create a pipeline schedule with the cron, and set `CHANT_FORGE_TOKEN` to a project access token as in the table above |
+| GitLab | `<name>-resume` in the same file, run by a pipeline schedule that names no other job. A schedule that sets `CHANT_NOTE_COMMANDS`, `CHANT_PLAN_NOTES`, `CHANT_APPROVAL_STATUS`, `CHANT_REVIEW_NOTES` or `CHANT_SCHEDULED_OP` runs the job it names alone; `noteSchedule` names a product's own note poll schedule. Create a pipeline schedule with the cron, and set `CHANT_FORGE_TOKEN` to a project access token as in the table above |
 | Forgejo | `<name>-resume.yml`, on the cron, with the `CHANT_FORGE_TOKEN` secret |
 
 On GitHub and Forgejo the resume workflow has its own concurrency group, `<name>-resume`, so two scheduled runs queue. On GitLab the resume job has no `resource_group` unless the product names one with `resumeGroup`, such as terragucci's `terragucci-resume` ([#5053](https://github.com/INTENTIUS/chant/issues/5053)); then two scheduled pipelines that overlap do not both retry the same waiting job. GitHub and Forgejo refuse `resumeGroup`. Floor: `OP_WAVES_GROUPS_FLOOR`.

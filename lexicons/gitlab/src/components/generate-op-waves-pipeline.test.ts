@@ -31,7 +31,7 @@ describe("generateGitlabOpWavesPipeline", () => {
     const { files } = generateGitlabOpWavesPipeline({ ...spec, resume: { schedule: "*/10 * * * *" } }, { specFile: "waves.json" });
     const yaml = files[0]!.yaml;
     expect(yaml).toContain(`${spec.name}-resume:`);
-    expect(yaml).toContain('$CI_PIPELINE_SOURCE == "schedule"');
+    expect(yaml).toContain('$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1"');
     expect(yaml).toContain(`chant run resume --op ${spec.name}`);
     expect(yaml).toContain('give the schedule the cron "*/10 * * * *"');
     expect(generateGitlabOpWavesPipeline(spec, { specFile: "waves.json" }).files[0]!.yaml).not.toContain("resume");

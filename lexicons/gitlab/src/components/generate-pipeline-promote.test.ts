@@ -60,7 +60,7 @@ describe("gitlab pipeline promote", () => {
     const out = yaml({ ...input, recheck: { schedule: "0 * * * *" } });
     await expect(out).toMatchFileSnapshot("./__golden__/pipeline-promote-recheck.gitlab.yml");
     expect(out).toContain("recheck-staging:");
-    expect(out.split(`- if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1"'`)).toHaveLength(input.stages.length + 1);
+    expect(out.split(`- if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1" && $CHANT_PLAN_NOTES != "1" && $CHANT_APPROVAL_STATUS != "1" && $CHANT_REVIEW_NOTES != "1" && $CHANT_SCHEDULED_OP == null'`)).toHaveLength(input.stages.length + 1);
     expect(out).toContain("components promote --to prod --pending --checkout-release");
     expect(yaml(input)).not.toContain("recheck-");
   });

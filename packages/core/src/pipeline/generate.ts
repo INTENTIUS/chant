@@ -60,7 +60,7 @@ export type PipelineGenerateOptions = Omit<OpWavesPipelineOptions, "specFile" | 
   releaseCut?: { ownRunJobs?: readonly string[] };
   /** The shell line the promote and recheck jobs run on the release's commit before the stage's waves (`PipelinePromoteInput.afterCheckout`). */
   promoteAfterCheckout?: string;
-  /** GitLab: the product's own note poll schedule, `noteCommandsJob.schedule`, which starts no recheck job (`PipelinePromoteInput.noteSchedule`). */
+  /** GitLab: the product's own note poll schedule, `noteCommandsJob.schedule`, which starts no recheck or resume job (`PipelinePromoteInput.noteSchedule`). */
   noteSchedule?: { variable: string; value: string };
 };
 
@@ -183,6 +183,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
     const render = (ownRunJobs: readonly string[]) =>
       generate(withStageIdentity(stageWavesSpec(spec, first, { ownRunJobs }), first, identity, member), {
         ...waveOptions,
+        ...(noteSchedule ? { noteSchedule } : {}),
         ...(spec.release?.cut === false ? {} : cutCommandToken(stageWavesSpec(spec, first), first, lexicon, options)),
         ...(bin ? { bin } : {}),
         specFile: pipelineStageSpecFile(spec, first),

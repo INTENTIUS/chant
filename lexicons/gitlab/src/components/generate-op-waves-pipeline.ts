@@ -137,7 +137,6 @@ import {
   environmentDoc,
   GITLAB_FULL_HISTORY,
   GITLAB_MERGE_REQUEST_SOURCE,
-  GITLAB_SCHEDULE_SOURCE,
   gitlabIdTokensDoc,
   gitlabPushRule,
   gitlabSetupScript,
@@ -197,6 +196,7 @@ import { PR_STALE_JOB } from "@intentius/chant/components/pr-pipeline";
 import { assertOpWavesBeforeMerge, BEFORE_MERGE_DONE_JOB, BEFORE_MERGE_HEAD_ENV, BEFORE_MERGE_TOKEN_ENV, beforeMergeCheckoutScript, beforeMergeDoneCommand } from "@intentius/chant/op/before-merge";
 import { followOnCommitScript, followOnControlSkip, OP_WAVES_COMMIT_ENV, OP_WAVES_FOLLOW_ON_ENV, OP_WAVES_WAVE_ENV, opWaveRestPath, opWavesFollowOnEnv, opWavesRestWave } from "@intentius/chant/op/op-waves-follow-on";
 import { emitGitlabFile } from "./ci-jobs";
+import { GITLAB_APPROVAL_STATUS_RULE, gitlabPlainScheduleRule } from "./workflow-rules";
 
 /**
  * The rule of a push's follow-on pipeline (#4992): an API, web or trigger
@@ -375,7 +375,7 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
         image,
         ...(specTags ? { tags: specTags } : {}),
         variables: { ...GITLAB_FULL_HISTORY },
-        rules: [{ if: `${GITLAB_SCHEDULE_SOURCE} && $${OP_WAVES_APPROVAL_STATUS_VAR} == "1"` }],
+        rules: [{ if: GITLAB_APPROVAL_STATUS_RULE }],
         script: [...dropControl, ...(options.beforeScript ?? []), opWavesApprovalStatusCommand(options.specFile, "gitlab", options.bin).join(" ")],
       },
     ]);
@@ -672,7 +672,8 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
         stage: resumeStage,
         image,
         ...(specTags ? { tags: specTags } : {}),
-        rules: [{ if: GITLAB_SCHEDULE_SOURCE }],
+        // A schedule that names another job, the note poll's above all, runs that job alone.
+        rules: [{ if: gitlabPlainScheduleRule(options.noteSchedule) }],
         ...(resumeGroup !== undefined ? { resource_group: resumeGroup } : {}),
         script: [...dropControl, ...(options.beforeScript ?? []), opWavesResumeCommand(spec, options.bin).join(" ")],
       },

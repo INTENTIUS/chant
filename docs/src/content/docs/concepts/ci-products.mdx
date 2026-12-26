@@ -164,6 +164,7 @@ The product plan takes the pull request loop's settings too, so a product whose 
 | `recordOnMerge` | The `record` job alone, for a product that applies from a release. |
 | `staleNotes` | With waves on merge, the waves workflow marks the notes. Otherwise the plan's own workflow has the `stale-notes` job. |
 | `productPlan.mergeWorkflow` | For a promotion pipeline, whose first stage runs on a merge from a workflow of its own. Give `generatePipeline` the same `staleNotes` command and that workflow has the `stale-notes` job, in place of the plan's. On GitLab the root file admits the push that starts it. A pipeline with `promote.first` starts nothing on a merge, so its job stays in the plan's workflow. |
+| `includedFiles` | GitLab: the text of each file the root includes that this pipeline does not render, such as a promotion's promote and recheck jobs or a scheduled Op's file. GitLab creates a pipeline only when the root's `workflow: rules` match, so the root admits each pipeline a job of those files runs in, under that job's own condition. The waves', the agent's and the commit jobs' pipelines are admitted from the options. |
 | `actionJob` | The `action` job, described below. |
 
 `previewJobNames: "replan"` names the comment preview's jobs `replan` and `replan-note`, the product plan's names. The default is `comment-preview` and `comment-preview-note`.

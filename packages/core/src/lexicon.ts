@@ -1432,6 +1432,14 @@ export interface OpWavesPipelineOptions
    * spec. Absent: no resource group, as before.
    */
   resumeGroup?: string;
+  /**
+   * GitLab: the variable and value that start the note poll's schedule, the
+   * product's `noteCommandsJob.schedule`. That schedule starts no resume
+   * job, so a token among its variables reaches the poll job alone.
+   * `productPipelineJobs` gives it in `waves.pipeline`. Default
+   * `CHANT_NOTE_COMMANDS` and `1`.
+   */
+  noteSchedule?: { variable: string; value: string };
 }
 
 /** A run step a product adds to a generated job (#4791): its name, and its shell lines in order. */

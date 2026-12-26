@@ -4,7 +4,7 @@
  * The pull request loop (`./generate-pipeline.ts`) and the product plan
  * (`./product-plan-pipeline.ts`) both render them.
  */
-import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_NOTE_COMMANDS_VAR, GITLAB_PLAN_NOTES_VAR, prLoopSetup, prEnvJobs, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, type PrActionJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
+import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_PLAN_NOTES_VAR,prLoopSetup, prEnvJobs, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, type PrActionJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
 import { memberRepoPath } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
@@ -12,6 +12,7 @@ import { EVIDENCE_KEY_ENV } from "@intentius/chant/ci-evidence-jobs";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
 import { PRODUCT_ACTION_ENV } from "@intentius/chant/ci-product-words";
+import { gitlabNotNotePoll } from "./workflow-rules";
 
 type PrLoop = NonNullable<GenerateGitlabOptions["prLoop"]>;
 
@@ -93,21 +94,6 @@ export const PR_ENV_STAGE = "env";
 
 /** The rule of a scheduled pipeline, which runs `env-sweep` (#4298). */
 export const GITLAB_SCHEDULE_RULE = '$CI_PIPELINE_SOURCE == "schedule"';
-
-/**
- * The end of a scheduled job's rule that keeps it out of the note poll's
- * schedule: ` && $CHANT_NOTE_COMMANDS != "1"`, or the variable and value of
- * the product's own poll (`noteCommandsJob.schedule`). GitLab gives a
- * schedule's variables to every job of its pipeline, so a token set on that
- * schedule reaches the poll job alone. GitLab reads an unset variable as
- * different from any value, so every other schedule still starts the job.
- */
-export function gitlabNotNotePoll(schedule: { variable: string; value: string } = { variable: GITLAB_NOTE_COMMANDS_VAR, value: "1" }): string {
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(schedule.variable) || !/^[A-Za-z0-9_.-]+$/.test(schedule.value)) {
-    throw new Error(`the note poll's schedule ${JSON.stringify(schedule)} is a variable name and a value of letters, digits, _, . and -, such as { variable: "TERRAGUCCI_SCHEDULE", value: "comments" }`);
-  }
-  return ` && $${schedule.variable} != "${schedule.value}"`;
-}
 
 /**
  * A pull request environment's jobs on GitLab (#4298). `env-up` runs in the

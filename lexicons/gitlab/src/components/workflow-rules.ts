@@ -1,0 +1,77 @@
+/**
+ * The pipelines a root GitLab file admits for the files it includes.
+ *
+ * GitLab reads one root file, and its `workflow: rules` decide whether a
+ * pipeline is created at all, for the jobs of every included file too. A job
+ * whose own rule matches never runs when the root's rules match nothing, so
+ * the root names each pipeline an included file is started by: the exact
+ * condition of the job, never a whole pipeline source.
+ */
+import { GITLAB_NOTE_COMMANDS_VAR, GITLAB_PLAN_NOTES_VAR } from "@intentius/chant/components/pr-pipeline";
+import { OP_WAVES_APPROVAL_STATUS_VAR } from "@intentius/chant/op/op-waves";
+import { parseYAMLDocument } from "@intentius/chant/yaml";
+import { GITLAB_REVIEW_NOTES_VAR } from "./review-jobs";
+
+/** The variable that names the scheduled Op a pipeline runs. */
+const SCHEDULED_OP_VAR = "CHANT_SCHEDULED_OP";
+
+/** The schedule that posts each open merge request's approval status. */
+export const GITLAB_APPROVAL_STATUS_RULE = `$CI_PIPELINE_SOURCE == "schedule" && $${OP_WAVES_APPROVAL_STATUS_VAR} == "1"`;
+
+/** The note poll's schedule:the variable and the value it sets. */
+export interface GitlabNoteSchedule {
+  variable: string;
+  value: string;
+}
+
+/**
+ * The end of a scheduled job's rule that keeps it out of the note poll's
+ * schedule: ` && $CHANT_NOTE_COMMANDS != "1"`, or the variable and value of
+ * the product's own poll (`noteCommandsJob.schedule`). GitLab gives a
+ * schedule's variables to every job of its pipeline, so a token set on that
+ * schedule reaches the poll job alone. GitLab reads an unset variable as
+ * different from any value, so every other schedule still starts the job.
+ */
+export function gitlabNotNotePoll(schedule: GitlabNoteSchedule = { variable: GITLAB_NOTE_COMMANDS_VAR, value: "1" }): string {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(schedule.variable) || !/^[A-Za-z0-9_.-]+$/.test(schedule.value)) {
+    throw new Error(`the note poll's schedule ${JSON.stringify(schedule)} is a variable name and a value of letters, digits, _, . and -, such as { variable: "TERRAGUCCI_SCHEDULE", value: "comments" }`);
+  }
+  return ` && $${schedule.variable} != "${schedule.value}"`;
+}
+
+/**
+ * The rule of a job that a plain schedule starts (a waves pipeline's resume,
+ * a promotion's recheck): a schedule that names no other job. The note poll,
+ * the plan notes, the approval statuses, the review notes and a scheduled Op
+ * each have a schedule of their own, whose variables stay with the job it
+ * names.
+ */
+export function gitlabPlainScheduleRule(noteSchedule?: GitlabNoteSchedule): string {
+  const others = [GITLAB_PLAN_NOTES_VAR, OP_WAVES_APPROVAL_STATUS_VAR, GITLAB_REVIEW_NOTES_VAR].map((v) => ` && $${v} != "1"`).join("");
+  return `$CI_PIPELINE_SOURCE == "schedule"${gitlabNotNotePoll(noteSchedule)}${others} && $${SCHEDULED_OP_VAR} == null`;
+}
+
+/** Top-level keys of a GitLab CI file that are not jobs. */
+const NOT_JOBS = new Set(["stages", "variables", "default", "include", "workflow", "image", "services", "before_script", "after_script", "cache", "spec"]);
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Every condition a job of the file `text` runs under, each once, in file
+ * order: the `if` of each rule that is not `when: never`. A root file that
+ * admits these creates the pipelines the file has a job for, and no other. A
+ * rule with no `if`, and a job with no rules, adds nothing. Throws when the
+ * text is not a GitLab CI file.
+ */
+export function gitlabPipelineRules(text: string): string[] {
+  const doc: unknown = parseYAMLDocument(text);
+  if (!isObject(doc)) throw new Error("an included GitLab file is a map of jobs");
+  const out: string[] = [];
+  for (const [name, job] of Object.entries(doc)) {
+    if (NOT_JOBS.has(name) || !isObject(job) || !Array.isArray(job.rules)) continue;
+    for (const r of job.rules) {
+      if (isObject(r) && typeof r.if === "string" && r.when !== "never" && !out.includes(r.if)) out.push(r.if);
+    }
+  }
+  return out;
+}

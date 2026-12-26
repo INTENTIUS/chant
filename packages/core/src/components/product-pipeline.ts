@@ -343,7 +343,7 @@ export interface ProductPipelineJobs {
      * #5022: with them, `wavesBeforeMerge`'s `workflowFile` and
      * `dispatchInputs`, which the comment job dispatches by.
      */
-    pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames">;
+    pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames" | "noteSchedule">;
   };
   /**
    * The comment lock and unlock jobs (#4588), under `locks: "plan"`:
@@ -761,7 +761,9 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
     ? { ...(wavesBeforeMerge.merge ? { merge: wavesBeforeMerge.merge } : {}), ...(wavesBeforeMerge.mergeTokenSecret ? { mergeTokenSecret: wavesBeforeMerge.mergeTokenSecret } : {}), ...(wavesBeforeMerge.mergeMethod !== undefined ? { mergeMethod: wavesBeforeMerge.mergeMethod } : {}), ...(wavesBeforeMerge.environment !== undefined ? { environment: wavesBeforeMerge.environment } : {}), ...(productPlan?.reach?.gate ? { gate: productPlan.reach.gate } : {}) }
     : undefined;
   // #4987: the apply statuses after each wave, and with a product plan the stale marking beside wave 1, one --member per target.
-  const pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames"> = {
+  const pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames" | "noteSchedule"> = {
+    // GitLab: the product's own note poll schedule, which starts no resume job.
+    ...(out.noteCommands?.schedule ? { noteSchedule: { ...out.noteCommands.schedule } } : {}),
     ...(beforeMerge ? { beforeMerge } : {}),
     // #5027: the same job names the comment job's re-run looks for.
     ...(wavesJobNames ? { jobNames: wavesJobNames } : {}),

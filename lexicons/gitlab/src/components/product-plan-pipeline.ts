@@ -77,6 +77,12 @@ import {
 import { emitGitlabFile } from "./ci-jobs";
 import { GITLAB_SCHEDULE_RULE, gitlabActionJob, gitlabActionRule, gitlabApplyJob, gitlabApplyPrRule, prEnvGitlabJobs } from "./pr-side-jobs";
 import { gitlabCheckJobs, gitlabOpenEvidenceJob, withCheckStages } from "./pr-check-jobs";
+import { opWavesPostsApprovalStatus } from "@intentius/chant/op/op-waves";
+import { opWavesRestWave } from "@intentius/chant/op/op-waves-follow-on";
+import { GITLAB_AGENT_RULE } from "./agent-jobs";
+import { gitlabCommitRule } from "./commit-jobs";
+import { gitlabBeforeMergeRule, gitlabFollowOnRule } from "./generate-op-waves-pipeline";
+import { GITLAB_APPROVAL_STATUS_RULE, gitlabPipelineRules, gitlabPlainScheduleRule } from "./workflow-rules";
 
 /** What {@link generateGitlabProductPlanPipeline} takes: the product pipeline's options with `productPlan`, and how the jobs are set up. */
 export interface GitlabProductPlanPipelineOptions extends ProductPipelineOptions {
@@ -91,6 +97,14 @@ export interface GitlabProductPlanPipelineOptions extends ProductPipelineOptions
   header?: string[];
   /** The plan jobs' `cache:` (#4899): GitLab's own for what a GitHub plan job restores with a `uses` setup step. */
   cache?: unknown;
+  /**
+   * The text of each file the root includes that this pipeline does not know
+   * of: a promotion pipeline's promote and recheck jobs, a scheduled Op's
+   * file. The root's `workflow: rules` admit each pipeline a job of theirs
+   * runs in, and no other. The waves, the agent and the commit jobs of this
+   * pipeline's own options need no text here.
+   */
+  includedFiles?: readonly string[];
 }
 
 /** The product plan pipeline: its YAML, its top-level entries in order, the product pipeline's jobs, and the file it goes in. */
@@ -174,9 +188,33 @@ function mergePushRules(options: GitlabProductPlanPipelineOptions, jobs: Product
   return [...new Set([target, ...gitlabWavesBranches(jobs.waves.spec).map((b) => b.operand)])].map(gitlabPushRule);
 }
 
+/**
+ * The pipelines the included files' jobs run in besides a merge's push, each
+ * under its job's own rule: the agent and the commit jobs, which the note
+ * poll starts with the merge request; the waves' follow-on, before-merge,
+ * resume and approval status pipelines; and what `includedFiles` holds.
+ */
+function includedRules(options: GitlabProductPlanPipelineOptions, jobs: ProductPipelineJobs): string[] {
+  const out: string[] = [];
+  if (jobs.agent) out.push(GITLAB_AGENT_RULE);
+  for (const commit of jobs.commits ?? []) out.push(gitlabCommitRule(commit));
+  const waves = jobs.waves;
+  if (waves) {
+    const branches = gitlabWavesBranches(waves.spec).map((b) => b.operand);
+    if (waves.beforeMerge) {
+      out.push(...branches.map(gitlabBeforeMergeRule));
+      if (opWavesRestWave(waves.spec) !== undefined) out.push(...branches.map(gitlabFollowOnRule));
+    }
+    if (waves.spec.resume) out.push(gitlabPlainScheduleRule(waves.pipeline.noteSchedule));
+    if (opWavesPostsApprovalStatus(waves.spec)) out.push(GITLAB_APPROVAL_STATUS_RULE);
+  }
+  for (const text of options.includedFiles ?? []) out.push(...gitlabPipelineRules(text));
+  return out;
+}
+
 /** The product plan pipeline on GitLab CI (#4799): a plan job and a plan-note job per target. */
 export function generateGitlabProductPlanPipeline(env: string, options: GitlabProductPlanPipelineOptions): GitlabProductPlanPipeline {
-  const { image: given, beforeScript = [], extraScript = [], header = [], cache, ...pipeline } = options;
+  const { image: given, beforeScript = [], extraScript = [], header = [], cache, includedFiles: _included, ...pipeline } = options;
   const image = given ?? CI_IMAGE;
   if (options.branch !== undefined) assertGitlabBranch("The merge-request pipeline", options.branch);
   const jobs = productPipelineJobs("gitlab", env, pipeline);
@@ -249,9 +287,20 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
     ...(replans.length > 0 ? [REPLAN_JOB, REPLAN_NOTE_JOB] : []),
     ...side.stages,
   ];
-  const onMerge = mergePushRules(options, jobs, target);
+  const admitted = [
+    ...new Set([
+      onMergeRequest,
+      ...mergePushRules(options, jobs, target),
+      onPlanNotes,
+      ...(onReplan ? [onReplan] : []),
+      ...(onNotes ? [onNotes] : []),
+      ...commentLocks.map((c) => c.rule),
+      ...side.rules,
+      ...includedRules(options, jobs),
+    ]),
+  ];
   const entries: Array<[string, unknown]> = [
-    ["workflow", { name: plan.workflow ?? productPlanWorkflowName(env, options.member), rules: [{ if: onMergeRequest }, ...onMerge.map((rule) => ({ if: rule })), { if: onPlanNotes }, ...(onReplan ? [{ if: onReplan }] : []), ...(onNotes ? [{ if: onNotes }] : []), ...commentLocks.map((c) => ({ if: c.rule })), ...side.rules.filter((rule) => !onMerge.includes(rule)).map((rule) => ({ if: rule }))] }],
+    ["workflow", { name: plan.workflow ?? productPlanWorkflowName(env, options.member), rules: admitted.map((rule) => ({ if: rule })) }],
     // #4870: the evidence jobs sign each plan job's checks, in a stage of their own after the plans.
     ["stages", withCheckStages(stagesBefore, checkEntries, PR_PLAN_NOTE_JOB)],
     ["variables", { CHANT_ENV: env, ...GITLAB_FULL_HISTORY }],

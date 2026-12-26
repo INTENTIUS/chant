@@ -47,7 +47,7 @@ import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitP
 import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, CONTROL_TOKEN_VARS, controlDispatchJob } from "@intentius/chant/control/dispatch";
 import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
 import { emitGitlabFile } from "./ci-jobs";
-import { GITLAB_SCHEDULE_RULE, gitlabNotNotePoll } from "./pr-side-jobs";
+import { gitlabPlainScheduleRule } from "./workflow-rules";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
@@ -109,8 +109,8 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     ...(control?.stage === stage.name ? outcomes : {}),
   });
   const rule = (stage: string) => `$CI_PIPELINE_SOURCE == "web" && $CHANT_PROMOTE_STAGE == "${stage}"`;
-  // The note poll's schedule runs the poll alone: its variables, such as a team token, would reach these jobs.
-  const onRecheck = `${GITLAB_SCHEDULE_RULE}${gitlabNotNotePoll(input.noteSchedule)}`;
+  // A schedule that names another job runs that job alone: its variables, such as the note poll's team token, would reach these jobs.
+  const onRecheck = gitlabPlainScheduleRule(input.noteSchedule);
   const entries: Array<readonly [string, unknown]> = input.stages.flatMap((stage): Array<readonly [string, unknown]> => {
     const agent = stage.agentSteps;
     const dir = gitlabAgentStepsDir(stage.name);
