@@ -352,5 +352,7 @@ export {
   type PipelineEnvironmentConfig,
   type PipelineFileCheck,
   type PipelineSourceOptions,
+  type RiskConfig,
   type StageHookConfig,
 } from "./pipeline/product";
+export { strictestGate, wavesPerStage, type WavesPerStageOptions } from "./pipeline/product-waves";
