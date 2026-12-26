@@ -25,7 +25,7 @@ Anything else is refused with a finding: EVL001 or EVL003 for an expression outs
 | `name` | the pipeline's name: lowercase letters, digits, `-`, `_`. Stage gates and skips are recorded under it |
 | `stages` | the stages in promotion order, first to last; at least one |
 | `defaults` | op-waves settings every stage shares: `op`, `step` or `plan` and `apply`, `runner`, `notify`, `respond`, `evidence`, `approvals` without `quorum`, `hooks`, `holds`, `point` |
-| `release` | `{ cut, label, bin, first }`: the merge cuts a release once the first stage applied. `cut` defaults to `true`, `label` to `auto`, `bin` to `["chant"]`. `first` is the version an `auto` cut takes when the member has no release in its ledger or its version tags, so a repository's first merge cuts its first release; it defaults to `0.1.0` |
+| `release` | `{ cut, label, bin, first }`: the merge cuts a release once the first stage applied. `cut` defaults to `true`, `label` to `auto`, `bin` to `["chant"]`. A cut run where `bin` is not installed compiles with chant itself. For `["npx", "--no-install", "<name>"]` that is a name found neither in `node_modules/.bin` nor on the `PATH`. `first` is the version an `auto` cut takes when the member has no release in its ledger or its version tags, so a repository's first merge cuts its first release; it defaults to `0.1.0` |
 | `control` | the control repo told once the first stage applied, as an op-waves spec's `control` |
 
 ## Stage
