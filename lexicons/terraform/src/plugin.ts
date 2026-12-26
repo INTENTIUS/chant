@@ -1,4 +1,5 @@
 import type { AuditEntitiesInput, LexiconPlugin } from "@intentius/chant/lexicon";
+import { terraformCheckSteps } from "./check-step";
 import { terraformCiSetup } from "./ci-setup";
 import { terraformBehaviourKinds } from "./behaviour/kinds";
 import type { CompletionContext, HoverContext } from "@intentius/chant/lsp/types";
@@ -51,6 +52,24 @@ export const terraformPlugin: LexiconPlugin = {
   // #4550: the engine install lines for the pull request pipeline's default image.
   ciSetup(ctx: { dir: string }): string[] {
     return terraformCiSetup(ctx);
+  },
+
+  // #5712: init without a backend and validate, per terraform or choudoufu member in chant's check stage.
+  checkSteps() {
+    return terraformCheckSteps();
+  },
+
+  // #5712: plan tips (a rename without a moved block, a replacement forced by a name) as a note section per member.
+  async prNoteDetail(input) {
+    if (input.stage !== "plan") return undefined;
+    const [{ terraformTipsDetail }, { activeProductWords }] = await Promise.all([import("./plan-tips"), import("@intentius/chant/ci-product-words")]);
+    return terraformTipsDetail({ member: input.member, changeSet: input.changeSet, noun: activeProductWords().noun[0] });
+  },
+
+  // #5712: terraform_remote_state and terraform_estate_outputs reads between members, for `chant workspace graph`; see ./workspace-stack-reads.ts.
+  async workspaceStackReads(ctx) {
+    const { terraformWorkspaceStackReads } = await import("./workspace-stack-reads");
+    return terraformWorkspaceStackReads(ctx);
   },
 
   // ── Required lifecycle methods ────────────────────────────────
