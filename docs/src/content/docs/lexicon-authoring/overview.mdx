@@ -168,10 +168,10 @@ best-known readers.
 | `generateOpPipeline()` | `OpPipelineResult` | Turn a set of scheduled Ops into cron-triggered CI YAML, one file per Op (one job config on prow). CI-provider lexicons only (gitlab, github, forgejo and prow) |
 | `ciSetup(ctx)` | `string[]` | Shell lines that install this lexicon's engine into the default CI image: OpenTofu, plus choudoufu where a member uses it, for terraform; Pulumi or plunge for pulumi. The pull request pipeline joins the lines of the lexicons its project lists, and a caller's own image turns them off. `ctx.dir` is the project. Return none when the project needs nothing ([chant #4550](https://github.com/INTENTIUS/chant/issues/4550)) |
 | `ciServices(ctx)` | `CiService[]` | Job services this lexicon's CI jobs start beside them, each image pinned by the lexicon, such as the sql lexicon's replay server per dialect. A product's job renders them for its forge. Return none when the project needs none ([chant #4572](https://github.com/INTENTIUS/chant/issues/4572)) |
-| `prNoteDetail(input)` | `{ title?, lines } \| undefined` | A section of the pull request note for one member, from its own part of the change set: rows a resource table does not carry, such as a SQL member's statements with their class. chant puts it under the member table in a collapsed block and leaves it out when the note would pass the forge's comment limit ([chant #4573](https://github.com/INTENTIUS/chant/issues/4573)) |
+| `prNoteDetail(input)` | `{ title?, lines } \| undefined` | A section of the pull request note for one member, from its own part of the change set: rows a resource table does not carry, such as a SQL member's statements with their class. The terraform and pulumi lexicons give plan tips. chant puts it under the member table in a collapsed block and leaves it out when the note would pass the forge's comment limit ([chant #4573](https://github.com/INTENTIUS/chant/issues/4573)) |
 | `prEnvTemplate(template)` | `string \| undefined` | Whether `ci.prEnvironment.template` names one of this lexicon's own stacks instead of a `chant.config.ts` environment. The pulumi lexicon takes `<project>/<stack>`. It returns a short description of the stack for the log line, or undefined, and then `pr-env up` checks the template against the declared environments ([chant #4609](https://github.com/INTENTIUS/chant/issues/4609)) |
 | `prEnvTeardown(ctx)` | `PrEnvTeardownAdapter \| undefined` | A teardown for what this lexicon made in a pull request's environment and its own `teardownOwned` does not reach. The pulumi lexicon removes each review stack `pr-<n>` the environment's record names. `pr-env down` and `sweep` run it beside the other teardowns, under the same marker check ([chant #4609](https://github.com/INTENTIUS/chant/issues/4609)) |
-| `checkSteps()` | `CheckStepsAdapter \| undefined` | This lexicon's steps in the check stage. `chant ci check` runs them after the `ci.hooks.check` hooks for each workspace member of the adapter's kinds, with the check job's environment (no forge token, no cloud credentials). The pulumi lexicon runs `pulumi install`, a stack config check and `pulumi about --json` per pulumi member ([chant #4633](https://github.com/INTENTIUS/chant/issues/4633)) |
+| `checkSteps()` | `CheckStepsAdapter \| undefined` | This lexicon's steps in the check stage. `chant ci check` runs them after the `ci.hooks.check` hooks for each workspace member of the adapter's kinds, with the check job's environment (no forge token, no cloud credentials). The pulumi lexicon runs `pulumi install`, a stack config check and `pulumi about --json` per pulumi member, and the terraform lexicon runs `init -backend=false` and `validate -json` per root ([chant #4633](https://github.com/INTENTIUS/chant/issues/4633)) |
 | `productHooks` | `ProductHooks` | For a lexicon behind a CI product: each of `PRODUCT_LEXICON_HOOKS` as `"implemented"`, or `{ refused }` with the engine concept that rules it out. `chant dev check-lexicon` fails when one is missing. See [Hooks a CI product relies on](#hooks-a-ci-product-relies-on) |
 | `opRuntime` | `OpRuntimeProvider` | Host Op runs: `chant run <op> --on <this lexicon>` starts, watches, cancels and wakes runs through it. Core ships the built-in `local` runtime and selects it when no `--on` is passed |
 | `buildRoots()` | `Promise<BuildRootContribution>` | Render config-declared build roots that are not typed chant source into entities, merged into the build before partitioning — k8s implements it for `k8s.kustomize.roots`, and sql reads the `.sql` files in the build's source directory (`ctx.sourceDir`, listed with `findSourceFiles` from `@intentius/chant/discovery/files`) |
@@ -180,11 +180,83 @@ best-known readers.
 | `graphEdges(entities)` | `{ references, pipelines? } \| undefined` | Edges the lexicon's entities write as strings, resolved to entity keys: each `{ from, to, kind }`, or `dangling` with the string as written when nothing declared matches. `pipelines` maps a workflow or pipeline name to its entities. The github, forgejo and gitlab lexicons report CI `needs`, `uses:`, `trigger:`, `include:` and `extends` this way. See [`chant graph`](/chant/cli/graph/#ci-edges) |
 | `workspaceOutputs(entities, unread?)` | `{ outputs, gaps? } \| undefined` | The names this lexicon's declarations expose as workspace outputs, so another member's link can target them without an `output(...)`. The sql lexicon reports each table as `<schema>.<table>` and each column as `<schema>.<table>.<column>`. `chant workspace check` calls it offline on the folded source, and a file that did not fold makes the list a gap, so a link to a name outside it is unresolved rather than missing. See [Workspace outputs](/chant/lexicons/sql/workspace-outputs/) ([#3931](https://github.com/INTENTIUS/chant/issues/3931)) |
 | `workspaceLinks(entities, unread?)` | `{ links, gaps? } \| undefined` | The outputs of other workspace members this lexicon's declarations read or write. Each link names an `output`, an optional `anchor` that picks the producing member (a column is anchored on its table), an optional `member`, and the `entity` that states it. The otel lexicon reports the ClickHouse tables and columns a `clickhouse` exporter writes. `chant workspace check` calls it offline on the folded source and checks each link as it checks one a kind's reader found (WSP093 to WSP095, WSP099 for `gaps`), at the declaring entity's file and line ([#4397](https://github.com/INTENTIUS/chant/issues/4397)) |
-| `workspaceStackReads(ctx)` | `{ lexicon, stacks, reads } \| undefined` | Reads between workspace members that sit in the members' files, such as a Pulumi program's `StackReference` to a stack another member applies. `ctx` holds the workspace `root`, the run's `env` and every declared member (`name`, `dir`, `kind`). `chant workspace graph` draws each read as an edge from the reader's stack node (from `stacks`) to the upstream member's, with the output as `viaAttr`, or to a node with `attrs.external: true` when no member applies the stack ([#5331](https://github.com/INTENTIUS/chant/issues/5331)) |
+| `workspaceStackReads(ctx)` | `{ lexicon, stacks, reads } \| undefined` | Reads between workspace members that sit in the members' files, such as a Pulumi program's `StackReference` to a stack another member applies, or a Terraform root's `terraform_remote_state`. `ctx` holds the workspace `root`, the run's `env` and every declared member (`name`, `dir`, `kind`). `chant workspace graph` draws each read as an edge from the reader's stack node (from `stacks`) to the upstream member's, with the output as `viaAttr`, or to a node with `attrs.external: true` when no member applies the stack ([#5331](https://github.com/INTENTIUS/chant/issues/5331)) |
 | `configSchema` | `LexiconConfigSchema` (a `ZodObject`) | The shape of this lexicon's own `chant.config.ts` namespace — see [Owning a config namespace](#owning-a-config-namespace) |
 | `upstreamPin` | `UpstreamPin` | How this lexicon pins its upstream schema and where to look for a newer one, for self-upgrade tooling |
 | `upstreamPins` | `(UpstreamPin & { label: string })[]` | More pins, for a lexicon that pins several upstreams (sql: one Postgres server per major). Each needs a unique `label` |
 | `init()` | `void \| Promise<void>` | Called once when the plugin loads. No shipped lexicon uses this |
+
+## Hooks a CI product relies on
+
+A CI product built on one engine reads the engine through its lexicon. The
+members it reads are optional on `LexiconPlugin`, so `PRODUCT_LEXICON_HOOKS`
+lists them, and a lexicon behind a product answers each one in `productHooks`:
+
+```typescript
+productHooks: {
+  checkSteps: "implemented",
+  prEnvTemplate: { refused: "a Terraform root has no named stack a template could pick out" },
+  // ... one entry per hook
+},
+```
+
+A name that starts with `./` is a module of the package, such as
+`@intentius/chant-lexicon-pulumi/plan-policy`. A refusal names the concept of
+the engine that rules the hook out. `chant dev check-lexicon` fails on a hook
+with no entry, an `"implemented"` hook the plugin does not have, a refused hook
+it does have, and a refusal with no reason. A lexicon without `productHooks` is
+not checked.
+
+| Hook | Carries | terraform | pulumi |
+|---|---|---|---|
+| `ciSetup` | Installs the engine in a pull request job | yes | yes |
+| `checkSteps` | The engine's steps in `chant ci check` | yes | yes |
+| `changedUnits` | The deploy units a change touched | yes | yes |
+| `prNoteDetail` | A member's tips section in the pull request note | yes | yes |
+| `prEnvTemplate` | Whether a review template names one of the engine's own stacks | refused | yes |
+| `prEnvTeardown` | Removes a review environment | refused | yes |
+| `buildRoots` | A member's nodes in the graph | yes | yes |
+| `graphMeta` | What the graph read of the member | yes | yes |
+| `referenceCatalog` | How resources name each other | yes | yes |
+| `workspaceStackReads` | Reads between members | yes | yes |
+| `describeResources` | Whether each declared resource exists | yes | yes |
+| `readDrift` | Drift records for a member | yes | yes |
+| `classifyDisruption` | What applying an update interrupts | yes | yes |
+| `healthTargets` | Which resources have a health read | yes | yes |
+| `ownershipChannel` | Where the ownership marker is | yes | refused |
+| `ambientKinds` | Kinds a read can list beyond the declaration | yes | refused |
+| `observeAmbient` | Resources nobody declared | yes | refused |
+| `teardownOwned` | Deletes by ownership marker | yes | refused |
+| `behaviourKinds` | Rows for a behaviour engine | yes | yes |
+| `predictBehaviour` | A prediction at a traffic level | yes | yes |
+| `capabilityPack` | The mapping capability rules read | yes | yes |
+| `postSynthChecks` | Checks over the built member | yes | yes |
+| `auditCatalog` | Severity and fix per check | yes | yes |
+| `auditEntities` | Reads the engine's files for `chant audit` | yes | yes |
+| `lintPresets` | The `recommended` set of checks | yes | yes |
+| `detectTemplate` | Recognises the engine's files | yes | yes |
+| `commands` | `pin-rollout` | yes | refused |
+| `./change-set` | The plan as change-set entries | yes | yes |
+| `./plan-shape` | The shape two plans are compared by | yes | yes |
+| `./plan-policy` | TypeScript policies over the plan | yes | yes |
+| `./cost-hold` | Holds a wave over a cost bound | yes | yes |
+| `./lock-rows` | Who holds a state lock | yes | yes |
+| `./exit-codes` | The engine's exit codes | yes | yes |
+| `./browser` | The readers a page can load | yes | yes |
+| `./lint/browser` | `chant audit` checks in a page | yes | yes |
+
+The refusals:
+
+| Lexicon | Hook | Reason |
+|---|---|---|
+| terraform | `prEnvTemplate` | A root has no named stack. A copy of a root is the same configuration with a suffixed state key, so the template is a `chant.config.ts` environment |
+| terraform | `prEnvTeardown` | `terraform destroy` needs the root's configuration at the commit it was applied from. `terraformPrEnvTeardown` in `./pr-env` takes the checkout, the binary and the destroy's environment variables |
+| pulumi | `ownershipChannel` | Ownership is membership of a stack, recorded in the backend's state. The engine puts no marker on the resource |
+| pulumi | `ambientKinds`, `observeAmbient` | A stack's state lists the resources its program registered. Pulumi has no listing of the rest of the account |
+| pulumi | `teardownOwned` | Pulumi destroys a stack as a whole from its state. `prEnvTeardown` removes a review stack |
+| pulumi | `commands` | A program pins its providers and packages in its language's manifest, which that ecosystem's updater edits |
+
+Both review teardowns run with the environment variables their caller passes.
 
 ## Owning a config namespace
 

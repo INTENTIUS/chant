@@ -53,6 +53,7 @@ describe("the lexicons in this repository", () => {
 
   const declaring: string[] = [];
   const problems: string[] = [];
+  const loadedHooks: Record<string, ProductHooks> = {};
 
   // Loading a lexicon takes seconds, so only the ones that could declare the hooks are loaded.
   beforeAll(async () => {
@@ -63,9 +64,20 @@ describe("the lexicons in this repository", () => {
       const { plugin: loaded } = await loadLexiconFromDir(dir);
       if (!loaded?.productHooks) continue;
       declaring.push(entry.name);
+      loadedHooks[entry.name] = loaded.productHooks;
       problems.push(...productHookProblems(loaded, (subpath) => existsSync(join(dir, "src", `${subpath}.ts`))));
     }
   }, 60_000);
+
+  test("the authoring page's table says the same as the two lexicons, hook by hook", () => {
+    const page = readFileSync(join(__dirname, "../../../docs/src/content/docs/lexicon-authoring/overview.mdx"), "utf-8");
+    const said = (hooks: ProductHooks, h: keyof ProductHooks) => (hooks[h] === "implemented" ? "yes" : "refused");
+    for (const hook of PRODUCT_LEXICON_HOOKS) {
+      const row = page.split("\n").find((l) => l.startsWith(`| \`${hook}\` |`) && / \| (yes|refused) \| (yes|refused) \|$/.test(l));
+      expect(row, hook).toBeDefined();
+      expect(row!.split("|").slice(-3, -1).map((c) => c.trim()), hook).toEqual([said(loadedHooks.terraform, hook), said(loadedHooks.pulumi, hook)]);
+    }
+  });
 
   test("terraform and pulumi are behind a product, each says every hook, and chant audit covers each", () => {
     expect(problems).toEqual([]);
