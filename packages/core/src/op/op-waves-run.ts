@@ -96,6 +96,8 @@ import { ciRunIdFromEnv, resolveGateRunLocator } from "./gate-run-locator";
 import { opWaveSplitResumeLocator } from "./op-waves-split-resume";
 import { appendRunRecord, DEFAULT_RUN_ENV } from "../lifecycle/run-ledger";
 import { LifecyclePushLostError, pushLifecycleRebasing } from "../lifecycle/git";
+import { HOSTED_RUN_ID_ENV } from "./host/scripts";
+import { runHostedOpWave, type HostedOpWaveEnd, type OpWaveHost } from "./op-waves-host";
 import { opWaveEvidenceRefusal, signOpWaveChecks } from "./op-waves-evidence";
 import { writeCheckClaimFile } from "../ci-evidence-claims";
 import { opWavesEvidenceProblems, type OpWavesEvidence } from "./op-waves-evidence-spec";
@@ -115,7 +117,7 @@ import { gitOpWaveReleasePort } from "./op-waves-release-port";
 import type { LockGrain } from "../lifecycle/lock-rows";
 import type { LockLiveness, LockRowsLease } from "../lifecycle/resource-lock";
 import type { GatePolicyExec } from "../gate-policy";
-import { gitOpWaveNewerCommit, opWaveDefaultBranch, opWaveStandDownReason, tipAppliesTargets, type OpWaveNewerCommitPort } from "./op-waves-stand-down";
+import { gitOpWaveNewerCommit, opWaveDefaultBranch, opWaveRunBranch, opWaveStandDownReason, tipAppliesTargets, type OpWaveNewerCommitPort } from "./op-waves-stand-down";
 import { keyedSerial, mapLimited, type SerialSection } from "../parallelism";
 import {
   applyOpWaveStep,
@@ -1075,6 +1077,19 @@ export interface RunOpWaveOptions {
   inProcessHooks?: Readonly<Record<string, OpWaveInProcessHook>>;
   /** The seams of the soak of the wave before this one (#5326): its check reader, what it applied, and the time. Default: the job's own. */
   soak?: OpWaveSoakOptions;
+  /**
+   * Run this applying job (`share` or `group`) on an op runtime and take its
+   * result from the record the machine wrote (`./op-waves-host.ts`). The
+   * machine plans its runs again and applies those whose plan digest the
+   * decision holds; this process holds no apply identity.
+   */
+  host?: OpWaveHost;
+  /**
+   * This job is the one a runtime's machine runs: its run record takes this
+   * id and is printed as one JSON line. Default for an applying job: the id
+   * in `CHANT_HOSTED_RUN_ID`, which is then taken out of the environment.
+   */
+  hosted?: { runId: string; print?: (line: string) => void };
 }
 
 /** Where an op wave job's run record goes (#4551). */
@@ -2600,6 +2615,15 @@ export async function runOpWave(options: RunOpWaveOptions): Promise<RunOpWaveRes
   if (runHooksWrong.length > 0) throw new Error(`Op waves "${options.spec.name}": ${runHooksWrong.join("; ")}`);
   // #4926: the policy step applies nothing, so it keeps no run record and no outcome file.
   if (options.policyOnly) return runOpWavePolicyOnly(options);
+  const applying = options.share !== undefined || options.group !== undefined;
+  if (options.host && (!applying || options.phase !== undefined)) {
+    throw new Error(`Op waves "${options.spec.name}": only a share's or a job group's job after merge applies on a runtime; wave ${options.wave}'s ${options.phase ?? (options.decide ? "deciding" : "whole-wave")} job runs here`);
+  }
+  if (applying && options.phase === undefined && !options.host && !options.hosted && process.env[HOSTED_RUN_ID_ENV]) {
+    // Taken out of the environment first: a command of the wave that runs chant again starts a run of its own.
+    options = { ...options, hosted: { runId: process.env[HOSTED_RUN_ID_ENV]! } };
+    delete process.env[HOSTED_RUN_ID_ENV];
+  }
   // #4551: one run record per job, on every way the job ends.
   const started = new Date().toISOString();
   // #4555: the job's run events and its trace, when a reader or an exporter wants them.
@@ -2610,15 +2634,96 @@ export async function runOpWave(options: RunOpWaveOptions): Promise<RunOpWaveRes
   try {
     result = await runOpWaveJob(options);
   } catch (err) {
-    const { lost: _lost, ...record } = await recordOpWaveRun(options, started, { error: err });
+    const { lost, ...record } = await recordOpWaveRun(options, started, { error: err });
+    printHostedRecord(options, record, lost);
     await closeOpWaveEvents(options, events, record);
     throw err;
   }
   const { lost, ...record } = await recordOpWaveRun(options, started, { result });
+  printHostedRecord(options, record, lost);
   await closeOpWaveEvents(options, events, record, result);
   // plywood#22 finding 9: a run record that never reached the remote fails a job that would have passed.
   if (lost !== undefined && result.exitCode === CHANT_EXIT.done) result.exitCode = CHANT_EXIT.failed;
   return result;
+}
+
+/** On a runtime's machine: the job's record as one JSON line, which the forge job waiting for the run reads. */
+function printHostedRecord(options: RunOpWaveOptions, record: OpRunRecordInput, lost: string | undefined): void {
+  if (!options.hosted) return;
+  // A record that never reached the remote fails the job here, so it says so there too.
+  const wave = record.wave && lost !== undefined && record.wave.exitCode === CHANT_EXIT.done ? { ...record.wave, exitCode: CHANT_EXIT.failed } : record.wave;
+  (options.hosted.print ?? ((line: string) => void process.stdout.write(`${line}\n`)))(JSON.stringify({ version: 1, ...record, id: options.hosted.runId, ...(wave ? { wave } : {}) }));
+}
+
+/** How each hosted applying job's run ended, by its options: whose record the job's is. */
+const hostedEnds = new WeakMap<RunOpWaveOptions, HostedOpWaveEnd>();
+
+/**
+ * An applying job on its runtime. Undefined when there is nothing to start a
+ * machine for (no run left, a wave that waits or was refused, a job the wave
+ * does not have), which the ordinary job answers without planning. A missing
+ * decision throws there too.
+ */
+async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (line: string) => void, dir: string, blocked: ReadonlyMap<string, string>): Promise<RunOpWaveResult | undefined> {
+  const { spec, wave: k } = options;
+  const cwd = options.cwd ?? process.cwd();
+  let decision: OpWaveDecision;
+  try {
+    decision = JSON.parse(readFileSync(join(cwd, opWaveRecordPath(spec, k)), "utf-8")) as OpWaveDecision;
+  } catch {
+    return undefined;
+  }
+  if (decision.status === "waiting" || decision.status === "refused") return undefined;
+  const found = opWaveAt(spec, k)?.discover ? decision.members.map((m) => ({ target: m.member })) : undefined;
+  const targets = jobRuns(options, found).filter((t) => !blocked.has(t));
+  if (targets.length === 0) return undefined;
+  let commit = options.head;
+  if (commit === undefined) {
+    try {
+      commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      // The runtime reads the commit itself, and refuses a checkout with none.
+    }
+  }
+  const decided = readWaveOutcomeFile([dir], waveOutcomeFileName(k));
+  let host = on;
+  if (options.standDown ?? spec.standDown === true) {
+    // The machine checks out a commit, so it is told the branch a newer commit would be on.
+    const branch = await opWaveRunBranch(cwd);
+    const main = options.defaultBranch ?? opWaveDefaultBranch();
+    host = { ...host, env: { ...(branch ? { GITHUB_REF_NAME: branch } : {}), ...(main ? { CHANT_DEFAULT_BRANCH: main } : {}), ...host.env } };
+  }
+  const end = await runHostedOpWave(host, {
+    spec,
+    specFile: options.specFile,
+    wave: k,
+    ...(options.share !== undefined ? { share: options.share } : {}),
+    ...(options.group !== undefined ? { group: options.group } : {}),
+    ...(commit ? { commit } : {}),
+    decision,
+    ...(decided ? { decided } : {}),
+    targets,
+  }, log);
+  hostedEnds.set(options, end);
+  if (!end.record) {
+    log(`wave ${k}: ${end.problem}; ${shareLabel(options)} fails, and its runs (${targets.join(", ")}) may have changed something`);
+    return { exitCode: CHANT_EXIT.failed, decision, applied: [], failed: targets, moved: [], hooks: [] };
+  }
+  const w = end.record.wave;
+  for (const t of w.moved) log(`${t}: its plan moved since wave ${k} was decided, so the machine did not apply it`);
+  return {
+    exitCode: w.exitCode,
+    decision,
+    applied: [...w.applied],
+    failed: [...w.failed],
+    moved: [...w.moved],
+    hooks: [],
+    ...(w.outcome ? { outcome: { outcome: w.outcome } } : {}),
+    ...(w.supersededBy ? { supersededBy: w.supersededBy } : {}),
+    ...(w.blocked ? { blocked: w.blocked } : {}),
+    ...(w.targets ? { targets: w.targets } : {}),
+    ...(w.plans ? { plans: w.plans } : {}),
+  };
 }
 
 /** Each running job's events (#4555), by its options, which every step of the job is handed. */
@@ -2805,9 +2910,16 @@ async function recordOpWaveRun(options: RunOpWaveOptions, started: string, outco
     }
   }
   const ci = resolveCiJob();
-  const record = opWaveRunRecord(options, { started, ended: new Date().toISOString(), ...(gitSha ? { gitSha } : {}), ...(ci ? { runOrigin: ci.runOrigin } : {}) }, outcome);
+  // On a machine, and for a hosted run that left no record of its own, the record takes the hosted run's id.
+  const end = hostedEnds.get(options);
+  const id = options.hosted?.runId ?? (end?.recorded === false ? end.runId : undefined);
+  const record: OpRunRecordInput = {
+    ...opWaveRunRecord(options, { started, ended: new Date().toISOString(), ...(gitSha ? { gitSha } : {}), ...(ci ? { runOrigin: ci.runOrigin } : {}) }, outcome),
+    ...(id !== undefined ? { id } : {}),
+  };
+  if (end && !end.record) record.failure = { code: end.status.failure?.code ?? "command-failed", reason: end.problem!, exitCode: CHANT_EXIT.failed };
   // The record is built either way: the job's run events settle from it (#4555).
-  if (!port) return record;
+  if (!port || end?.recorded) return record;
   try {
     const wrote = await port.append(record);
     if (wrote && wrote.pushWarning) log(`wave ${options.wave}: the run record was written and not pushed: ${wrote.pushWarning}`);
@@ -2880,7 +2992,8 @@ async function runOpWaveJob(options: RunOpWaveOptions): Promise<RunOpWaveResult>
   let result: RunOpWaveResult;
   const applied: string[] = [];
   try {
-    result = await runOpWaveLoop(options, log, applied, blocked);
+    const hosted = options.host ? await runOpWaveOnHost(options, options.host, log, dir, blocked) : undefined;
+    result = hosted ?? (await runOpWaveLoop(options, log, applied, blocked));
   } catch (err) {
     writeOpWaveOutcome(options, dir, { exitCode: 1, applied, failed: [], moved: [], hooks: [], ...(blocked.size > 0 ? { blocked: Object.fromEntries(blocked) } : {}) });
     throw err;
