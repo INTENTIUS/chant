@@ -215,6 +215,19 @@ describe("requestFromTemplate", () => {
     expect(ledger.map((l) => JSON.parse(l))).toMatchObject([{ kind: "request", timestamp: "2026-10-06T00:00:00.000Z", template: "acme/bucket/aws", templateVersion: "1.2.0", app: "orders", requestedBy: "alice", pullRequest: 7 }]);
   });
 
+  test("in a workspace member the line is the member's, and with ledgerPrefix '' it is in the branch's root file", async () => {
+    const declaration = JSON.stringify({ name: "acme", schema: 1, members: [{ name: "infra", dir: "infra", kind: "other", because: "test" }] });
+    for (const [ledgerPrefix, path] of [[undefined, `_members/infra/${TEMPLATE_REQUESTS_FILE}`], ["", TEMPLATE_REQUESTS_FILE]] as const) {
+      const { dir, bare } = repo({ "chant.workspace.json": declaration, "infra/README.md": "x\n" });
+      const { forge } = fakeForge();
+      const notes: string[] = [];
+      const got = await requestFromTemplate(ask(join(dir, "infra"), { forge, log: (l) => void notes.push(l), ...(ledgerPrefix !== undefined ? { ledgerPrefix } : {}) }));
+      expect(got).toMatchObject({ ok: true });
+      expect(notes).toEqual([]);
+      expect(git(bare, "ls-tree", "-r", "--name-only", "chant/lifecycle").split("\n").filter((f) => f.endsWith("template-requests.jsonl"))).toEqual([path]);
+    }
+  });
+
   test.each<[string, Partial<RequestFromTemplateOptions>]>([
     ["not-active", { version: "1.1.0" }],
     ["unsigned", { version: "1.3.0" }],

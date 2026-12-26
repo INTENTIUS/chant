@@ -77,6 +77,13 @@ export interface RequestFromTemplateOptions {
   rootFiles?(root: string): RenderedFile[];
   /** A paragraph after the pull request's body. */
   footer?: string;
+  /**
+   * Where on `chant/lifecycle` the request's line goes: a prefix before
+   * {@link TEMPLATE_REQUESTS_FILE}, `""` for the file at the branch's root or
+   * `_members/<member>/`. Default: the workspace member `repo` is in, and the
+   * branch's root outside a member.
+   */
+  ledgerPrefix?: string;
   words?: CiProductWords;
   env?: NodeJS.ProcessEnv;
   /** Where a note goes. Default: stderr. */
@@ -301,7 +308,7 @@ async function record(o: RequestFromTemplateOptions, r: Extract<RequestFromTempl
   const what = request.addon !== undefined ? `the add-on ${request.addon} for ${request.app}` : request.app;
   try {
     await requireLifecycleLedger({ cwd: o.repo });
-    await appendLedgerLine(REQUESTS_DIR, REQUESTS_NAME, JSON.stringify(line), `Request ${what} from ${request.template} ${request.version}`, { cwd: o.repo });
+    await appendLedgerLine(REQUESTS_DIR, REQUESTS_NAME, JSON.stringify(line), `Request ${what} from ${request.template} ${request.version}`, { cwd: o.repo, ...(o.ledgerPrefix !== undefined ? { ledgerPrefix: o.ledgerPrefix } : {}) });
     const { pushed, pushWarning } = await pushLifecycleRebasing({ cwd: o.repo, requireLanded: true });
     if (!pushed && pushWarning) throw new Error(pushWarning);
   } catch (e) {

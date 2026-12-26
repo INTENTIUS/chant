@@ -109,7 +109,7 @@ A version is a template when its engine fields hold a `template`, the parsed `te
 | `templateAppRows(apps, engine, catalog)` | Each app and add-on with its version, its upgrade and whether its version is yanked |
 | `requestFromTemplate(options)` | One pull request that adds an app, or an add-on to an app |
 
-`requestFromTemplate` checks the request against the catalog and the template's inputs. The engine then renders the files, and one commit on the default branch is pushed to `request/<template>/<app>` without force. A refusal has a `code` and pushes nothing. With `dryRun` it lists the branch and the files. A second call for the same names returns the open pull request with `existing: true`. Each request leaves a line in `_gates/template-requests.jsonl` on `chant/lifecycle`.
+`requestFromTemplate` checks the request against the catalog and the template's inputs. The engine then renders the files, and one commit on the default branch is pushed to `request/<template>/<app>` without force. A refusal has a `code` and pushes nothing. With `dryRun` it lists the branch and the files. A second call for the same names returns the open pull request with `existing: true`. Each request leaves a line in `_gates/template-requests.jsonl` on `chant/lifecycle`, under `_members/<member>/` when `repo` is in a workspace member. `ledgerPrefix` names the place instead: `""` is the file at the branch's root, whichever member asks.
 
 An engine is a `TemplateEngine`: it reads an app's root and renders the files.
 
