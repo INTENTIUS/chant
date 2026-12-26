@@ -517,7 +517,22 @@ export async function waitForUnlaunched(
 
 // ── Resource operations ────────────────────────────────────────────────────────
 
-/** Create the app if absent (idempotent). A create-time conflict means it exists. */
+/**
+ * True when an app create was refused because the name is in use: the 422
+ * `name_taken` the Machines API answers. Pure.
+ */
+export function isNameTaken(status: number, text: string): boolean {
+  if (status !== 422) return false;
+  const body = parseJson(text) as { status?: unknown } | undefined;
+  return body?.status === "name_taken" || /name has already been taken/i.test(text);
+}
+
+/**
+ * Create the app if absent (idempotent). A create that finds the name in use
+ * (409, or 422 `name_taken`) means a concurrent create won. App names are
+ * global, so on `name_taken` the app is read again: a name held by an app this
+ * token cannot read fails.
+ */
 export async function applyApp(
   ctx: ApplyCtx,
   req: FlapsRequest,
@@ -531,6 +546,10 @@ export async function applyApp(
 
   const res = await http("POST", appsUrl(ctx.base), req.body, undefined, signal);
   if (res.status === 409) return { app, created: false }; // already exists (raced)
+  if (isNameTaken(res.status, res.text)) {
+    const again = await http("GET", appUrl(ctx.base, app), undefined, undefined, signal);
+    if (again.status === 200) return { app, created: false };
+  }
   if (res.status >= 300) throw new Error(`app ${app} create failed (${res.status}): ${res.text}`);
   return { app, created: true };
 }

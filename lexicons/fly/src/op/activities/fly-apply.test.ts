@@ -172,6 +172,31 @@ describe("applyApp", () => {
     const http: FlyHttp = async (method) => (method === "GET" ? { status: 200, text: "{}" } : { status: 500, text: "" });
     expect(await applyApp(CTX, req, http)).toEqual({ app: "demo", created: false });
   });
+
+  /** An app that appears between the lookup and the create, which then answers `refusal`. */
+  const raced = (refusal: { status: number; text: string }, mine = true): FlyHttp => {
+    let gets = 0;
+    return async (method) => {
+      if (method === "GET") return gets++ > 0 && mine ? { status: 200, text: "{}" } : { status: 404, text: "" };
+      return refusal;
+    };
+  };
+  const taken = { status: 422, text: JSON.stringify({ error: "Name has already been taken", status: "name_taken" }) };
+
+  test.each([
+    ["409", { status: 409, text: JSON.stringify({ error: "app already exists" }) }],
+    ["422 name_taken", taken],
+  ])("a raced create answered %s is an existing app", async (_label, refusal) => {
+    expect(await applyApp(CTX, req, raced(refusal))).toEqual({ app: "demo", created: false });
+  });
+
+  test("name_taken by an app this token cannot read fails", async () => {
+    await expect(applyApp(CTX, req, raced(taken, false))).rejects.toThrow(/app demo create failed \(422\).*name_taken/);
+  });
+
+  test("any other 422 fails", async () => {
+    await expect(applyApp(CTX, req, raced({ status: 422, text: JSON.stringify({ error: "invalid org" }) }))).rejects.toThrow(/create failed \(422\)/);
+  });
 });
 
 // ── applyMachine ─────────────────────────────────────────────────────────────

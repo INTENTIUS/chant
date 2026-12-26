@@ -144,7 +144,7 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
     if (!app) {
       if (method === "POST") {
         const name = String(b.app_name);
-        if (apps.has(name)) return json(409, { error: "app exists" });
+        if (apps.has(name)) return json(422, { error: "Name has already been taken", status: "name_taken" });
         apps.add(name);
         return json(201, { name, status: "deployed" });
       }
