@@ -61,6 +61,14 @@ describe("SPRITES_CONTRACT", () => {
     expect(normalizeEndpoint("WS", "/v1/sprites/{id}/exec")).toBe("GET /v1/sprites/{}/exec");
   });
 
+  test("the calls Sprites 2 dropped are the ones done through exec (#5721)", () => {
+    expect(SPRITES_CONTRACT.filter((e) => e.sprites2 === "exec").map((e) => e.activity)).toEqual([
+      "spriteReadFile",
+      "spriteListDir",
+      "spriteRemove",
+    ]);
+  });
+
   test("contractKeys is the deduped normalized set", () => {
     const keys = contractKeys();
     expect(keys.has("POST /v1/sprites")).toBe(true);

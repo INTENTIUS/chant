@@ -11,6 +11,8 @@ import { flyAuditCatalog } from "./lint/audit-catalog";
 import type { TemplateParser } from "@intentius/chant/import/parser";
 import type { TypeScriptGenerator } from "@intentius/chant/import/generator";
 import { flySerializer } from "./serializer";
+import { flyConfigSchema } from "./config";
+import { createFlyOpRuntime } from "./op/runtime";
 import { rules } from "./lint/rules";
 import { postSynthChecks } from "./lint/post-synth";
 import { completions } from "./lsp/completions";
@@ -34,6 +36,10 @@ export const flyPlugin: LexiconPlugin = {
   emulator: [MUDFLAPS_EMULATOR, SPRITZER_EMULATOR],
   auditCatalog: () => flyAuditCatalog,
   serializer: flySerializer,
+  configSchema: flyConfigSchema,
+
+  // `chant run <op> --on fly` (#5717). The profile is resolved on the first call, so loading the plugin costs nothing.
+  opRuntime: createFlyOpRuntime(),
 
   // ── Required lifecycle methods ────────────────────────────────
 

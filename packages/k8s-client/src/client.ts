@@ -48,7 +48,7 @@ import { asFieldManagerConflict } from "./conflict";
 import { assertValidFieldManager, CHANT_FIELD_MANAGER } from "./field-manager";
 import { DEFAULT_CONCURRENCY, mapConcurrent } from "./concurrency";
 import { loadKubeConfig } from "./kubeconfig";
-import { isExpiredFrame, parseWatchFrames, resourceVersionOf, streamLines, type WatchFrame } from "./watch";
+import { isExpiredFrame, parseWatchFrames, resourceVersionOf, streamLines, streamText, type WatchFrame } from "./watch";
 import type {
   ApiResourceInfo,
   ClientProvenance,
@@ -192,8 +192,17 @@ export interface ApplyOptions {
   signal?: AbortSignal;
 }
 
+/** Options for {@link K8sClient.create}. */
+export interface CreateOptions {
+  /** Field manager recorded on the fields this create sets. Defaults to the bare `chant`. */
+  fieldManager?: string;
+  signal?: AbortSignal;
+}
+
 /** Options for {@link K8sClient.delete}. */
 export interface DeleteOptions {
+  /** Delete only the object with this uid. The server answers 409 when the name has since been given to another. */
+  uid?: string;
   /** `Foreground`, `Background` or `Orphan`. Omitted leaves the server's default. */
   propagationPolicy?: "Foreground" | "Background" | "Orphan";
   /** Server-side dry run — validates, deletes nothing. */
@@ -223,6 +232,15 @@ export interface ReadLogOptions {
   /** Prefix each line with its RFC3339 timestamp. */
   timestamps?: boolean;
   signal?: AbortSignal;
+}
+
+/** Options for {@link K8sClient.followLog} (#5718). */
+export interface FollowLogOptions extends ReadLogOptions {
+  /**
+   * Only entries at or after this RFC 3339 time. The server reads it to the
+   * second, so a caller that reconnects gets that second's lines again.
+   */
+  sinceTime?: string;
 }
 
 /**
@@ -321,14 +339,29 @@ export interface K8sClient {
   watch(selector: ResourceSelector, options?: WatchOptions): Promise<WatchHandle>;
   /**
    * GET a Pod's `/log` subresource — plain text, not JSON, which is why this
-   * is its own method rather than a `read` variant. A snapshot only: the
-   * server's log endpoint supports `follow` as a chunked stream, but this
-   * client's transport seam (`ResponseContextLike.body.text()`) reads a
-   * response to completion rather than exposing it as a stream, so `--follow`
-   * is out of reach without widening that seam — chant #1079 leaves it there
-   * deliberately rather than half-implementing it.
+   * is its own method rather than a `read` variant. A snapshot: the log as it
+   * is now. {@link followLog} is the stream.
    */
   readLog(ref: ObjectRef, options?: ReadLogOptions): Promise<string>;
+  /**
+   * Follow a Pod's log over one connection (#5718): what is there already,
+   * then text as the container prints it, in pieces that do not end on line
+   * boundaries. The iteration ends when the server closes the stream, which it
+   * does when the container ends and also when a proxy or the kubelet gives up
+   * on the connection, so a caller that needs the whole log looks at the Pod
+   * and follows again with `sinceTime`. Aborting `signal` ends it quietly.
+   *
+   * Throws {@link K8sApiError} when the server refuses (a container that has
+   * not started is a 400) and {@link K8sTransportError} when the connection
+   * breaks.
+   */
+  followLog(ref: ObjectRef, options?: FollowLogOptions): AsyncGenerator<string>;
+  /**
+   * POST a new object. Throws {@link K8sApiError} with reason `AlreadyExists`
+   * when the name is taken, which is what makes it a lock where {@link apply}
+   * would update the object that is there.
+   */
+  create(object: K8sObject, options?: CreateOptions): Promise<K8sObject>;
   /** Server-side apply one object. Creates it when absent. */
   apply(object: K8sObject, options?: ApplyOptions): Promise<K8sObject>;
   /** DELETE one object. Throws {@link K8sApiError} with `notFound` when absent. */
@@ -783,7 +816,7 @@ export async function createK8sClient(options: K8sClientOptions = {}): Promise<K
     query: Record<string, string>,
     signal: AbortSignal,
     target: string,
-  ): Promise<{ status: number; lines: AsyncIterable<string> }> {
+  ): Promise<{ status: number; stream?: unknown; text?: string }> {
     const ctx = configuration.baseServer.makeRequestContext(path, "GET" as k8s.HttpMethod);
     ctx.setHeaderParam("Accept", "application/json");
     for (const [key, value] of Object.entries(query)) ctx.setQueryParam(key, value);
@@ -807,10 +840,9 @@ export async function createK8sClient(options: K8sClientOptions = {}): Promise<K
     // which a fake NDJSON fixture does, and a live watch never can.
     const raw = response.body.stream?.();
     if (raw === undefined || raw === null) {
-      const text = await response.body.text();
-      return { status: response.httpStatusCode, lines: (async function* () { yield* text.split("\n"); })() };
+      return { status: response.httpStatusCode, text: await response.body.text() };
     }
-    return { status: response.httpStatusCode, lines: streamLines(raw) };
+    return { status: response.httpStatusCode, stream: raw };
   }
 
   async function watch(selector: ResourceSelector, opts: WatchOptions = {}): Promise<WatchHandle> {
@@ -865,7 +897,8 @@ export async function createK8sClient(options: K8sClientOptions = {}): Promise<K
           };
           if (resourceVersion) query.resourceVersion = resourceVersion;
 
-          const { lines } = await openStream(listPath, query, controller.signal, target);
+          const { stream, text } = await openStream(listPath, query, controller.signal, target);
+          const lines = streamLines(stream ?? (async function* () { yield text ?? ""; })());
           let expired = false;
           // Read the stream one line at a time, racing each read against the
           // abort. `for await` would not do: a watch that is quiet is parked
@@ -979,13 +1012,7 @@ export async function createK8sClient(options: K8sClientOptions = {}): Promise<K
 
   async function readLog(ref: ObjectRef, opts: ReadLogOptions = {}): Promise<string> {
     const info = await resolveOrThrow({ apiVersion: ref.apiVersion, kind: ref.kind }, opts.signal);
-    const query: Record<string, string> = {};
-    if (opts.container) query.container = opts.container;
-    if (opts.previous) query.previous = "true";
-    if (opts.tailLines !== undefined) query.tailLines = String(opts.tailLines);
-    if (opts.sinceSeconds !== undefined) query.sinceSeconds = String(opts.sinceSeconds);
-    if (opts.timestamps) query.timestamps = "true";
-
+    const query = logQuery(opts);
     const target = `${refText(ref)} logs`;
     const { status, body } = await send(`${objectPath(info, ref.name, ref.namespace)}/log`, "GET", {
       query: Object.keys(query).length > 0 ? query : undefined,
@@ -998,14 +1025,78 @@ export async function createK8sClient(options: K8sClientOptions = {}): Promise<K
     return body;
   }
 
+  async function* followLog(ref: ObjectRef, opts: FollowLogOptions = {}): AsyncGenerator<string> {
+    // Own controller, so that a caller that stops iterating closes the connection too.
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    if (opts.signal?.aborted) return;
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    const target = `${refText(ref)} logs`;
+    try {
+      const info = await resolveOrThrow({ apiVersion: ref.apiVersion, kind: ref.kind }, controller.signal);
+      const query = { ...logQuery(opts), follow: "true", ...(opts.sinceTime ? { sinceTime: opts.sinceTime } : {}) };
+      const { stream, text } = await openStream(`${objectPath(info, ref.name, ref.namespace)}/log`, query, controller.signal, target);
+      if (text !== undefined) {
+        if (text) yield text;
+        return;
+      }
+      // Raced against the abort, as in `watch`: a quiet log is parked in `next()`.
+      const pieces = streamText(stream);
+      const stopped = new Promise<{ done: true; value: undefined }>((resolve) => {
+        controller.signal.addEventListener("abort", () => resolve({ done: true, value: undefined }), { once: true });
+      });
+      for (;;) {
+        const reading = pieces.next();
+        reading.catch(() => {});
+        const next = await Promise.race([reading, stopped]);
+        if (next.done || controller.signal.aborted) return;
+        if (next.value) yield next.value;
+      }
+    } catch (err) {
+      if (opts.signal?.aborted) return;
+      if (err instanceof K8sApiError || err instanceof K8sTransportError || err instanceof UnknownResourceError) throw err;
+      throw noted(new K8sTransportError(`the log stream broke: ${err instanceof Error ? err.message : String(err)}`, target, { cause: err }));
+    } finally {
+      opts.signal?.removeEventListener("abort", onAbort);
+      controller.abort();
+    }
+  }
+
+  async function create(object: K8sObject, opts: CreateOptions = {}): Promise<K8sObject> {
+    const { apiVersion, kind } = object;
+    if (!apiVersion || !kind) {
+      throw new KubeConfigError(
+        `cannot create an object without both apiVersion and kind (got apiVersion=${String(apiVersion)}, kind=${String(kind)})`,
+      );
+    }
+    const fieldManager = opts.fieldManager ?? CHANT_FIELD_MANAGER;
+    assertValidFieldManager(fieldManager);
+    const info = await resolveOrThrow({ apiVersion, kind }, opts.signal);
+    return sendJson<K8sObject>(objectPath(info, undefined, object.metadata?.namespace), "POST", {
+      body: JSON.stringify(object),
+      query: { fieldManager },
+      signal: opts.signal,
+      target: refText({ apiVersion, kind, name: object.metadata?.name ?? "(generated name)", namespace: object.metadata?.namespace }),
+    });
+  }
+
   async function remove(ref: ObjectRef, opts: DeleteOptions = {}): Promise<void> {
     const info = await resolveOrThrow({ apiVersion: ref.apiVersion, kind: ref.kind }, opts.signal);
     const query: Record<string, string> = {};
     if (opts.propagationPolicy) query.propagationPolicy = opts.propagationPolicy;
     if (opts.dryRun) query.dryRun = "All";
+    // The server reads the options from the body or from the query, never
+    // both, and preconditions exist only in the body. So with a uid all of them go there.
+    const body = opts.uid && {
+      apiVersion: "v1",
+      kind: "DeleteOptions",
+      preconditions: { uid: opts.uid },
+      ...(opts.propagationPolicy ? { propagationPolicy: opts.propagationPolicy } : {}),
+      ...(opts.dryRun ? { dryRun: ["All"] } : {}),
+    };
     await sendJson<unknown>(objectPath(info, ref.name, ref.namespace), "DELETE", {
       signal: opts.signal,
-      query: Object.keys(query).length > 0 ? query : undefined,
+      ...(body ? { body: JSON.stringify(body) } : { query: Object.keys(query).length > 0 ? query : undefined }),
       target: refText(ref),
     });
   }
@@ -1068,7 +1159,9 @@ export async function createK8sClient(options: K8sClientOptions = {}): Promise<K
     readIfPresent,
     list,
     readLog,
+    followLog,
     watch,
+    create,
     apply,
     delete: remove,
     concurrently: (items, fn) => mapConcurrent(items, fn, concurrency),
@@ -1076,6 +1169,17 @@ export async function createK8sClient(options: K8sClientOptions = {}): Promise<K
     preferredGroupVersions,
     selfSubjectReview,
     discoveryCacheKeys: () => [...discoveryCache.keys()].sort(),
+  };
+}
+
+/** The `/log` query parameters {@link K8sClient.readLog} and {@link K8sClient.followLog} share. */
+function logQuery(opts: ReadLogOptions): Record<string, string> {
+  return {
+    ...(opts.container ? { container: opts.container } : {}),
+    ...(opts.previous ? { previous: "true" } : {}),
+    ...(opts.tailLines !== undefined ? { tailLines: String(opts.tailLines) } : {}),
+    ...(opts.sinceSeconds !== undefined ? { sinceSeconds: String(opts.sinceSeconds) } : {}),
+    ...(opts.timestamps ? { timestamps: "true" } : {}),
   };
 }
 

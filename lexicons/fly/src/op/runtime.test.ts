@@ -1,0 +1,153 @@
+/** `chant run <op> --on fly` over the in-memory Machines API and run ledger. */
+
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { describe, expect, it } from "vitest";
+import type { ChantConfig } from "@intentius/chant/config";
+import type { OpConfig, StepRecord } from "@intentius/chant/op";
+import { memoryRunLedger } from "@intentius/chant/op/host/fake";
+import { flyConfigSchema, resolveFlyProfile, type FlyProfile } from "../config";
+import { flyPlugin } from "../plugin";
+import { createMachinesFake } from "./activities/machines-fake";
+import { AZURE_AUDIENCE, gcpAudience, gcpCredentialConfig, identityPreamble } from "./identity";
+import { createFlyOpRuntime, flyRunTarget } from "./runtime";
+
+const OP = { name: "deploy", overview: "Deploy", phases: [], labels: {} } as unknown as OpConfig;
+const STEP: StepRecord = { phase: "Apply", fn: "shellCmd", status: "ok", durationMs: 5 };
+const ENV = { FLY_API_TOKEN: "t" };
+const PROVIDER = "projects/123/locations/global/workloadIdentityPools/fly/providers/fly";
+
+function setup(opts: { output?: (runId: string) => string; exitCode?: number; hold?: boolean } = {}) {
+  let text = "";
+  const fake = createMachinesFake({
+    onStart: (_app, m) => { text = opts.output?.(m.config.metadata!["chant/run-id"]) ?? ""; },
+    exec: (app, m, command) => {
+      const [offset, most] = command.slice(-2).map(Number);
+      const part = Buffer.from(text).subarray(offset, offset + most);
+      if (part.length === 0 && !opts.hold) fake.exit(app, m.id, { exit_code: opts.exitCode ?? 0 });
+      return { exit_code: 0, stdout: `${opts.hold ? "running" : "ended"}\n${part.toString("base64")}` };
+    },
+  });
+  fake.apps.add("acme-ops");
+  const ledger = memoryRunLedger();
+  const stderr: string[] = [];
+  const git: Record<string, string> = { "remote get-url origin": "git@github.com:acme/infra.git", "rev-parse HEAD": "0".repeat(40) };
+  const runtime = createFlyOpRuntime({
+    config: { fly: { profiles: { prod: { app: "acme-ops", volume: { sizeGb: 20 } } }, defaultProfile: "prod" } } as ChantConfig,
+    env: ENV,
+    git: async (args) => git[args.join(" ")] ?? "",
+    ledger,
+    stderr: (c) => void stderr.push(c),
+    tuning: { http: fake.http, pollMs: 1, detachMs: 50 },
+  });
+  return { fake, ledger, stderr, runtime };
+}
+
+describe("a run", () => {
+  it("starts a machine, streams its steps, and leaves nothing behind", async () => {
+    const { fake, ledger, stderr, runtime } = setup({
+      output: (id) => `cloning\n${JSON.stringify(STEP)}\n${JSON.stringify({
+        version: 1, id, op: "deploy", env: "prod", started: "2026-12-01T10:00:00.000Z", ended: "2026-12-01T10:01:00.000Z",
+        status: "ok", labels: {}, outcomes: {}, phases: [{ name: "Apply", status: "ok", steps: [{ fn: "shellCmd", status: "ok", durationMs: 5 }] }],
+      })}\n`,
+    });
+    const steps: StepRecord[] = [];
+    const handle = await runtime.start(OP, { progress: (s) => void steps.push(s) });
+    expect(await handle.result()).toMatchObject({ runId: handle.runId, state: "completed" });
+    expect(steps).toEqual([STEP]);
+    expect(stderr.join("")).toBe("cloning\n");
+    // The machine could not push it, so this client did.
+    expect(ledger.records.map((r) => r.id)).toEqual([handle.runId]);
+    expect(fake.machines.get("acme-ops")).toEqual([]);
+    expect(fake.volumes.get("acme-ops")).toEqual([]);
+  });
+
+  it("that could not be prepared says why", async () => {
+    const { runtime } = setup({ output: () => "fly runtime: commit 000 is not on https://github.com/acme/infra.git; push it first\n", exitCode: 125 });
+    const status = await (await runtime.start(OP, {})).result();
+    expect(status).toMatchObject({ state: "failed", failure: { code: "setup-failed", exitCode: 125 }, error: expect.stringContaining("push it first") });
+  });
+
+  it("is running, busy and cancelled as the Machines API has it", async () => {
+    const { runtime, fake } = setup({ hold: true });
+    const handle = await runtime.start(OP, {});
+    expect(await runtime.status("deploy")).toMatchObject({ state: "running", runId: handle.runId });
+    await expect(runtime.start(OP, {})).rejects.toThrow("is running op");
+    await runtime.cancel("deploy", { force: true });
+    expect(await handle.result()).toMatchObject({ state: "cancelled" });
+    expect(fake.machines.get("acme-ops")).toEqual([]);
+  });
+});
+
+describe("the profile", () => {
+  const profile = (over: Partial<FlyProfile> = {}): FlyProfile => ({ app: "acme-ops", ...over });
+
+  it("is on the plugin, validated, and never falls back to another", () => {
+    expect(flyPlugin.opRuntime?.name).toBe("fly");
+    expect(flyPlugin.configSchema).toBe(flyConfigSchema);
+    expect(flyConfigSchema.safeParse({ profiles: { a: { app: "x", gitToken: "literal" } } }).success).toBe(false);
+    expect(flyConfigSchema.safeParse({ profiles: { a: { app: "x", identity: { gcp: { provider: "fly" } } } } }).success).toBe(false);
+    const fly = { profiles: { a: profile() }, defaultProfile: "a" };
+    expect(resolveFlyProfile({ fly })).toBe(fly.profiles.a);
+    expect(() => resolveFlyProfile({ fly }, "b")).toThrow('no profile "b"');
+    expect(() => resolveFlyProfile({})).toThrow("Declare fly.profiles");
+  });
+
+  it("needs a token for the real API and none for an emulator", () => {
+    expect(() => flyRunTarget(profile(), {})).toThrow("FLY_API_TOKEN is not set");
+    expect(() => flyRunTarget(profile(), { FLY_FLAPS_BASE_URL: "http://127.0.0.1:4280" })).not.toThrow();
+    expect(() => flyRunTarget(profile({ apiUrl: "http://127.0.0.1:4280", apiToken: { env: "OPS_FLY" } }), ENV)).toThrow("OPS_FLY is not set");
+  });
+
+  it("puts the clone and TMPDIR on the volume", () => {
+    expect(flyRunTarget(profile(), ENV)).not.toHaveProperty("preamble");
+    expect(flyRunTarget(profile({ volume: { sizeGb: 20 } }), ENV)).toMatchObject({ dir: "/chant/run", preamble: "mkdir -p /chant/tmp && export TMPDIR=/chant/tmp" });
+  });
+
+  it("sets AWS_ROLE_ARN in the machine's environment, beside its own", () => {
+    const roleArn = "arn:aws:iam::123456789012:role/ops";
+    expect(flyRunTarget(profile({ env: { AWS_REGION: "eu-central-1" }, identity: { aws: { roleArn } } }), ENV).env).toEqual({ AWS_REGION: "eu-central-1", AWS_ROLE_ARN: roleArn });
+  });
+});
+
+describe("the identity preamble", () => {
+  it("is absent without an identity", () => {
+    expect(identityPreamble(undefined)).toBeUndefined();
+    expect(identityPreamble({})).toBeUndefined();
+  });
+
+  it("writes each cloud's token and sets what its SDK reads", async () => {
+    // Under /tmp: a unix socket's path has to be short.
+    const dir = await mkdtemp("/tmp/cfly-");
+    const asked: string[] = [];
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => { body += c; }).on("end", () => {
+        asked.push(`${req.method} ${req.url} ${JSON.parse(body).aud}`);
+        res.end(`token-for-${JSON.parse(body).aud}\n`);
+      });
+    });
+    await new Promise<void>((done) => server.listen(join(dir, "api"), done));
+    try {
+      const gcp = { provider: PROVIDER, serviceAccount: "ops@acme.iam.gserviceaccount.com" };
+      const preamble = identityPreamble({ aws: { roleArn: "arn:aws:iam::123456789012:role/ops" }, gcp, azure: { clientId: "c", tenantId: "t" } }, `${dir}/id`)!
+        .replaceAll("/.fly/api", join(dir, "api"));
+      const { stdout } = await promisify(execFile)("bash", ["-c", `set -euo pipefail\n${preamble}\nkill $!\nenv`], { env: { PATH: process.env.PATH, FLY_MACHINE_ID: "m1" } });
+      const env = Object.fromEntries(stdout.trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+      expect(env).toMatchObject({
+        AWS_ROLE_ARN: "arn:aws:iam::123456789012:role/ops", AWS_ROLE_SESSION_NAME: "chant-m1", AWS_WEB_IDENTITY_TOKEN_FILE: `${dir}/id/aws-token`,
+        GOOGLE_APPLICATION_CREDENTIALS: `${dir}/id/gcp-credentials.json`,
+        AZURE_CLIENT_ID: "c", AZURE_TENANT_ID: "t", AZURE_FEDERATED_TOKEN_FILE: `${dir}/id/azure-token`,
+      });
+      expect(asked).toEqual(["sts.amazonaws.com", gcpAudience(PROVIDER), AZURE_AUDIENCE].map((aud) => `POST /v1/tokens/oidc ${aud}`));
+      expect(await readFile(env.AWS_WEB_IDENTITY_TOKEN_FILE, "utf8")).toBe("token-for-sts.amazonaws.com");
+      expect((await stat(env.AZURE_FEDERATED_TOKEN_FILE)).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(await readFile(env.GOOGLE_APPLICATION_CREDENTIALS, "utf8"))).toEqual(gcpCredentialConfig(gcp, `${dir}/id/gcp-token`));
+    } finally {
+      server.close();
+    }
+  });
+});

@@ -50,8 +50,16 @@ The steward runs the commit this checkout is at, fetched from the repository,
 so **push first**. Uncommitted changes are not sent; the run warns about them.
 
 One run at a time: a run while the steward is busy is refused, naming the run
-in progress. A client that dies mid-run (Ctrl-C excepted) leaves the run going;
-`status` reports it, and the steward pauses itself when it is done.
+in progress. A client that dies mid-run (Ctrl-C excepted) leaves the run going
+until the awake window runs out, 20 to 30 minutes later. A longer run is paused
+partway; `status` or `list` resumes it for 30 minutes more. Its run record
+stays in the steward until the next run pushes it.
+
+## Cloud credentials
+
+The runtime gives the sandbox no cloud identity. For testing, name a stored key
+in the profile's `env`, as `{ NAME: { env: "YOUR_VARIABLE" } }`. The run's
+command gets it and it is not written to the sandbox's disk.
 
 ## Gates
 

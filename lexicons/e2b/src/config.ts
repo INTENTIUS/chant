@@ -59,6 +59,12 @@ export const e2bProfileSchema = z.strictObject({
    * command in the sandbox and never written to its disk.
    */
   gitToken: envRef.optional(),
+  /**
+   * Variables a run gets in the sandbox, each read from a variable of the
+   * client's, such as a stored cloud key. They are handed to the run's command
+   * only and never written to the sandbox's disk.
+   */
+  env: z.record(z.string(), envRef).optional(),
 });
 
 export const e2bConfigSchema = z.strictObject({

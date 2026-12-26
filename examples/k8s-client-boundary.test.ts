@@ -139,6 +139,8 @@ describe("chant #1074 — the build path cannot reach the k8s API client (static
       "export-resources.ts",
       "api/connect.ts",
       "op/activities/kubectl.ts",
+      // chant #5718 — the Jobs of `chant run --on k8s`, imported by op/runtime.ts on the first run.
+      "op/job-host.ts",
       "deep-observe.ts",
       // chant #1079 — `chant kube`'s verb modules, reached only through
       // ./kube/group.ts's per-verb `await import(...)` (mirroring the

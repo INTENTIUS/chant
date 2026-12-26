@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { flapsUp, flapsDown } from "./flaps";
+import { MUDFLAPS_IMAGE } from "./emulator-images";
 import { defaultFlyHttp, deleteApp } from "./fly-apply";
 import { findMachine } from "./machine-release";
 import { readMachineRelease } from "../../release-metadata";
@@ -19,6 +20,8 @@ import type { EffectReceiptRef } from "@intentius/chant/op/receipt-store";
 // ./fly-apply.integration.test.ts. No Fly credentials: mudflaps ignores tokens.
 
 const APP = "chant-release-it";
+/** Test-only: `CHANT_MUDFLAPS_IMAGE` runs this file against another mudflaps image, such as a local build. */
+const IMAGE = process.env.CHANT_MUDFLAPS_IMAGE || MUDFLAPS_IMAGE;
 const CONTAINER = "chant-mudflaps-release-it";
 const PORT = 4284;
 const WAIT = { intervalMs: 50, timeoutSecs: 5, deadlineMs: 30_000 };
@@ -32,7 +35,7 @@ beforeAll(async () => {
   if (process.env.CI && !process.env.FLY_IT) return;
   tmp = mkdtempSync(join(tmpdir(), "fly-release-it-"));
   try {
-    endpoint = (await flapsUp({ name: CONTAINER, port: PORT, timeoutMs: 30_000 })).endpoint;
+    endpoint = (await flapsUp({ name: CONTAINER, port: PORT, timeoutMs: 30_000, image: IMAGE })).endpoint;
     available = true;
   } catch {
     available = false;

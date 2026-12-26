@@ -17,11 +17,20 @@
  *  - `GET /checkpoints` returning a bare array of `{ id, comment, create_time, is_auto }`;
  *  - `POST /checkpoints/{id}/restore` returning NDJSON.
  * Checkpoint ids are server versions (`v1`, `v2`, ...).
+ *
+ * `createSpritesFake({ sprites2: true })` answers as Sprites 2 does (#5721):
+ * the calls it dropped get a 409, or a 404 when the request names
+ * `2026-12-01`; a versioned policy update answers 200 with the rules; and exec
+ * opens with a `session_info` message and runs the file commands
+ * `./sprite-fs.ts` sends. Services, tasks and the JSON `POST /exec` answer as
+ * without the mode, so the fake proves nothing about those on Sprites 2.
  */
 
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
+import { SPRITES_2_API_VERSION, SPRITES_API_VERSION_HEADER } from "./sprites-api-version";
+import { listArgv } from "./sprite-fs";
 
 type SpriteStatus = "starting" | "running" | "paused" | "destroyed";
 
@@ -222,12 +231,81 @@ export function fakeListDir(fs: Record<string, string>, dir: string): Array<{ na
   ];
 }
 
+/** The calls Sprites 2 does not have, by method and the path under `/v1/sprites/{id}`. */
+const REMOVED_ON_SPRITES_2: ReadonlyArray<{ method: string; path: RegExp; name: string }> = [
+  { method: "GET", path: /^\/fs\/read$/, name: "/fs/read" },
+  { method: "GET", path: /^\/fs\/list$/, name: "/fs/list" },
+  { method: "DELETE", path: /^\/fs\/delete$/, name: "/fs/delete" },
+  ...["rename", "copy", "chmod", "chown"].map((op) => ({
+    method: "POST",
+    path: new RegExp(`^/fs/${op}$`),
+    name: `/fs/${op}`,
+  })),
+  ...["privileges", "resources"].flatMap((p) =>
+    ["GET", "POST", "DELETE"].map((method) => ({ method, path: new RegExp(`^/policy/${p}$`), name: `/policy/${p}` })),
+  ),
+  { method: "POST", path: /^\/services\/[^/]+\/signal$/, name: "/services/signal" },
+];
+
+/**
+ * The file commands `./sprite-fs.ts` runs on Sprites 2, answered as the real
+ * programs do. `undefined` leaves the command to {@link fakeExec}.
+ */
+function fakeFileCommand(sprite: SpriteState, argv: string[]): ExecResult | undefined {
+  const fail = (exitCode: number, stderr: string): ExecResult => ({ stdout: "", stderr, exitCode });
+  const list = listArgv("");
+  if (argv.length === list.length && list.slice(0, -1).every((a, i) => argv[i] === a)) {
+    const dir = argv[argv.length - 1];
+    const entries = fakeListDir(sprite.fs, dir);
+    // The fake keeps no empty directories, so one with no entries does not exist.
+    if (entries.length === 0) return fail(2, `sh: 1: cd: can't cd to ${dir}\n`);
+    return { stdout: entries.map((e) => `${e.type}\t${e.size ?? ""}\t${e.name}\0`).join(""), stderr: "", exitCode: 0 };
+  }
+  if (argv[0] === "cat" && argv.length === 2) {
+    const content = sprite.fs[argv[1]];
+    if (content === undefined) return fail(1, `cat: ${argv[1]}: No such file or directory\n`);
+    return { stdout: content, stderr: "", exitCode: 0 };
+  }
+  // As root the command is wrapped in `sh -c ... sh rm ...`.
+  const rm = argv[0] === "sh" && argv[4] === "rm" ? argv.slice(4) : argv;
+  if (rm[0] === "rm" && rm.length === 3 && (rm[1] === "-f" || rm[1] === "-rf")) {
+    const target = rm[2].replace(/\/+$/, "");
+    const inside = Object.keys(sprite.fs).filter((k) => k.startsWith(`${target}/`));
+    if (rm[1] === "-f" && inside.length > 0) return fail(1, `rm: cannot remove '${rm[2]}': Is a directory\n`);
+    for (const key of [target, ...inside]) delete sprite.fs[key];
+    return { stdout: "", stderr: "", exitCode: 0 };
+  }
+  return undefined;
+}
+
+/** One request the fake served: `version` is the `Sprites-Api-Version` it named. */
+export interface FakeSpritesRequest {
+  /** The HTTP method, or `WS` for the exec WebSocket. */
+  method: string;
+  path: string;
+  version: string | undefined;
+}
+
+export interface SpritesFake {
+  url: string;
+  /** Every request so far, in order. */
+  requests: FakeSpritesRequest[];
+  close(): Promise<void>;
+}
+
 /**
  * Start the in-process Sprites fake on an ephemeral port. Returns its base
- * `url` (feed it to `SPRITES_BASE_URL`) and a `close()`.
+ * `url` (feed it to `SPRITES_BASE_URL`) and a `close()`. `sprites2` answers as
+ * Sprites 2 does; see the module doc for what that covers.
  */
-export function createSpritesFake(): Promise<{ url: string; close(): Promise<void> }> {
+export function createSpritesFake(opts: { sprites2?: boolean } = {}): Promise<SpritesFake> {
   const sprites = new Map<string, SpriteState>();
+  const requests: FakeSpritesRequest[] = [];
+  const backend = opts.sprites2 ? "sprites_2" : "sprites_1";
+  const versionOf = (req: IncomingMessage): string | undefined => {
+    const v = req.headers[SPRITES_API_VERSION_HEADER.toLowerCase()];
+    return Array.isArray(v) ? v[0] : v;
+  };
 
   const server: Server = createServer((req, res) => {
     void handle(req, res).catch((err) => {
@@ -248,10 +326,12 @@ export function createSpritesFake(): Promise<{ url: string; close(): Promise<voi
       return;
     }
     const id = decodeURIComponent(m[1]);
+    requests.push({ method: "WS", path: url.pathname, version: versionOf(req) });
     wss.handleUpgrade(req, socket, head, (ws) => runExec(ws, sprites.get(id), url));
   });
 
   function runExec(ws: WebSocket, sprite: SpriteState | undefined, url: URL): void {
+    if (opts.sprites2) ws.send(JSON.stringify({ type: "session_info", session_id: "s1", tty: false }));
     if (!sprite || sprite.status === "destroyed") {
       ws.send(frame(STREAM_STDERR, Buffer.from(`no sprite\n`)));
       ws.send(frame(STREAM_EXIT, Buffer.of(127)));
@@ -267,7 +347,7 @@ export function createSpritesFake(): Promise<{ url: string; close(): Promise<voi
     const script = argv.join(" ");
     const dir = url.searchParams.get("dir") ?? undefined;
     const env = url.searchParams.getAll("env");
-    const result = fakeExec(sprite, script, { dir, env });
+    const result = (opts.sprites2 ? fakeFileCommand(sprite, argv) : undefined) ?? fakeExec(sprite, script, { dir, env });
     const send = (): void => {
       // The client may already have aborted/timed out and closed its end;
       // sending on a closed socket would throw, so this is a plain no-op.
@@ -301,6 +381,23 @@ export function createSpritesFake(): Promise<{ url: string; close(): Promise<voi
       res.end(events.map((e) => JSON.stringify(e)).join("\n") + "\n");
     };
 
+    const version = versionOf(req);
+    requests.push({ method, path, version });
+    const versioned = version === SPRITES_2_API_VERSION;
+
+    if (opts.sprites2) {
+      const under = path.match(/^\/v1\/sprites\/[^/]+(\/.+?)\/?$/)?.[1];
+      const removed = REMOVED_ON_SPRITES_2.find((e) => e.method === method && under !== undefined && e.path.test(under));
+      if (removed) {
+        // services/signal answers 409 to a versioned call too.
+        if (versioned && removed.name !== "/services/signal") return send(404, { error: `not found: ${method} ${path}` });
+        return send(409, {
+          error: `${method} ${removed.name} is not supported on Sprites 2`,
+          code: "unsupported_on_sprites_2",
+        });
+      }
+    }
+
     // POST /v1/sprites — create.
     if (method === "POST" && /^\/v1\/sprites\/?$/.test(path)) {
       const body = ((await readBody(req)) ?? {}) as { name?: string; policy?: unknown };
@@ -319,7 +416,7 @@ export function createSpritesFake(): Promise<{ url: string; close(): Promise<voi
         tasks: {},
       };
       sprites.set(id, sprite);
-      return send(201, { id: sprite.id, url: sprite.url });
+      return send(201, { id: sprite.id, url: sprite.url, backend });
     }
 
     // Keep-alive tasks: /v1/sprites/{id}/tasks[/{name}].
@@ -362,6 +459,7 @@ export function createSpritesFake(): Promise<{ url: string; close(): Promise<voi
       if (method === "POST") {
         const body = ((await readBody(req)) ?? {}) as { rules?: Array<{ domain: string; action: string }> };
         sprite.netPolicy = body.rules ?? [];
+        if (opts.sprites2 && versioned) return send(200, { rules: sprite.netPolicy });
         // 204 with no body — matches every official SDK and wisp (#2719).
         return sendEmpty(204);
       }
@@ -576,6 +674,7 @@ export function createSpritesFake(): Promise<{ url: string; close(): Promise<voi
           id: sprite.id,
           status: sprite.status,
           url: sprite.url,
+          backend,
           fs: sprite.fs,
           checkpoints: sprite.checkpoints.map((c) => c.id),
           netPolicy: sprite.netPolicy,
@@ -594,6 +693,7 @@ export function createSpritesFake(): Promise<{ url: string; close(): Promise<voi
       const port = typeof addr === "object" && addr ? addr.port : 0;
       resolve({
         url: `http://127.0.0.1:${port}`,
+        requests,
         close: () =>
           new Promise<void>((res, rej) => {
             wss.close();

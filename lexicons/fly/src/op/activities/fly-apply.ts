@@ -210,9 +210,33 @@ export function isChantOwned(metadata: Record<string, string> | null | undefined
   return hasOwnershipMarker(metadata ?? undefined, FLY_METADATA_OWNERSHIP_KEYS);
 }
 
-/** Structural equality over two config values, order-insensitive. Pure. */
+/** The `autostop` strings the Machines API reads back as booleans. `"suspend"` reads back as it was sent. */
+const AUTOSTOP_READ_BACK: Record<string, boolean> = { off: false, stop: true };
+
+/**
+ * A Machine config in the form the Machines API reads it back: each service's
+ * `autostop` of `"off"` or `"stop"` as `false` or `true`. Anything else is
+ * returned as it is. Pure.
+ */
+export function asReadBack<T>(config: T): T {
+  const services = (config as { services?: unknown } | null | undefined)?.services;
+  if (!Array.isArray(services)) return config;
+  return {
+    ...config,
+    services: services.map((service) => {
+      const autostop = (service as { autostop?: unknown } | null)?.autostop;
+      return autostop === "off" || autostop === "stop" ? { ...service, autostop: AUTOSTOP_READ_BACK[autostop] } : service;
+    }),
+  };
+}
+
+/**
+ * Structural equality over two config values, order-insensitive. Two Machine
+ * configs that read back the same ({@link asReadBack}) are equal, so a declared
+ * `autostop: "stop"` matches a live `true`. Pure.
+ */
 export function configEqual(a: unknown, b: unknown): boolean {
-  return canonical(a) === canonical(b);
+  return canonical(asReadBack(a)) === canonical(asReadBack(b));
 }
 
 function canonical(v: unknown): string {
@@ -485,6 +509,33 @@ export function skipsLaunch(body: Record<string, unknown>): boolean {
 /** The states a Machine rests in when nothing started it. */
 const UNLAUNCHED_STATES = new Set(["created", "stopped", "suspended"]);
 
+/** Poll the Machine until it is in one of `states` at `version` (any, when empty). */
+async function waitForState(
+  ctx: ApplyCtx,
+  app: string,
+  id: string,
+  version: string,
+  states: ReadonlySet<string>,
+  what: string,
+  http: FlyHttp,
+  signal: AbortSignal | undefined,
+  opts: WaitOpts,
+): Promise<string> {
+  const interval = opts.intervalMs ?? 1_000;
+  const deadline = Date.now() + (opts.deadlineMs ?? 300_000);
+  let seen = "";
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw new Error("waiting for a machine to settle aborted");
+    const res = await http("GET", machineUrl(ctx.base, app, id), undefined, undefined, signal);
+    if (res.status >= 300) throw new Error(`machine ${app}/${id} read failed (${res.status}): ${res.text}`);
+    const m = parseMachine(res.text);
+    seen = m.state;
+    if (states.has(m.state) && (!version || m.instance_id === version)) return m.state;
+    await sleep(interval, signal);
+  }
+  throw new Error(`machine ${app}/${id} did not ${what} within the deadline (last ${seen || "unknown"})`);
+}
+
 /**
  * Poll the Machine until it rests unstarted (`created`, `stopped` or
  * `suspended`) at `version` (its new `instance_id`, when known): what a
@@ -500,24 +551,71 @@ export async function waitForUnlaunched(
   signal?: AbortSignal,
   opts: WaitOpts = {},
 ): Promise<string> {
-  const interval = opts.intervalMs ?? 1_000;
-  const deadline = Date.now() + (opts.deadlineMs ?? 300_000);
-  let seen = "";
-  while (Date.now() < deadline) {
-    if (signal?.aborted) throw new Error("waitForUnlaunched aborted");
-    const res = await http("GET", machineUrl(ctx.base, app, id), undefined, undefined, signal);
-    if (res.status >= 300) throw new Error(`machine ${app}/${id} lookup failed (${res.status}): ${res.text}`);
-    const m = parseMachine(res.text);
-    seen = m.state;
-    if (UNLAUNCHED_STATES.has(m.state) && (!version || m.instance_id === version)) return m.state;
-    await sleep(interval, signal);
+  return waitForState(ctx, app, id, version, UNLAUNCHED_STATES, "settle unstarted", http, signal, opts);
+}
+
+// ── Updating a Machine that is not running ──────────────────────────────────
+
+/** The live states an update leaves unstarted: nothing is running, or nothing will be. */
+const NOT_RUNNING_STATES = new Set([...UNLAUNCHED_STATES, "stopping", "suspending"]);
+
+/**
+ * Wait for the new version of an updated Machine to be `started`, where
+ * `previousState` is the state it was listed in before the update. The Machines
+ * API boots an update only when the Machine was running: a `created`,
+ * `stopped` or `suspended` one rests unstarted with its new config. An update
+ * without `skip_launch` asks for a running Machine, so that one is started once
+ * it rests. A start refused with 412 (the new version is still replacing the
+ * old one, or the Machine is still `created`) is sent again until the deadline.
+ */
+export async function waitForUpdatedStart(
+  ctx: ApplyCtx,
+  app: string,
+  id: string,
+  version: string,
+  previousState: string,
+  http: FlyHttp,
+  signal?: AbortSignal,
+  opts: WaitOpts = {},
+): Promise<void> {
+  if (NOT_RUNNING_STATES.has(previousState)) {
+    const interval = opts.intervalMs ?? 1_000;
+    const deadline = Date.now() + (opts.deadlineMs ?? 300_000);
+    const restsOrRuns = new Set([...UNLAUNCHED_STATES, "started"]);
+    let state = await waitForState(ctx, app, id, version, restsOrRuns, "settle", http, signal, opts);
+    while (state !== "started") {
+      const res = await withLease(ctx, app, id, http, signal, (nonce) =>
+        http("POST", `${machineUrl(ctx.base, app, id)}/start`, undefined, { [LEASE_NONCE_HEADER]: nonce }, signal),
+      );
+      if (res.status < 300) break;
+      if (res.status !== 412 || Date.now() >= deadline) {
+        throw new Error(`machine ${app}/${id} start after update failed (${res.status}): ${res.text}`);
+      }
+      await sleep(interval, signal);
+      state = await waitForState(ctx, app, id, version, restsOrRuns, "settle", http, signal, opts);
+    }
   }
-  throw new Error(`machine ${app}/${id} did not settle unstarted within the deadline (last ${seen || "unknown"})`);
+  await waitForMachine(ctx, app, id, version, http, signal, opts);
 }
 
 // ── Resource operations ────────────────────────────────────────────────────────
 
-/** Create the app if absent (idempotent). A create-time conflict means it exists. */
+/**
+ * True when an app create was refused because the name is in use: the 422
+ * `name_taken` the Machines API answers. Pure.
+ */
+export function isNameTaken(status: number, text: string): boolean {
+  if (status !== 422) return false;
+  const body = parseJson(text) as { status?: unknown } | undefined;
+  return body?.status === "name_taken" || /name has already been taken/i.test(text);
+}
+
+/**
+ * Create the app if absent (idempotent). A create that finds the name in use
+ * (409, or 422 `name_taken`) means a concurrent create won. App names are
+ * global, so on `name_taken` the app is read again: a name held by an app this
+ * token cannot read fails.
+ */
 export async function applyApp(
   ctx: ApplyCtx,
   req: FlapsRequest,
@@ -531,6 +629,10 @@ export async function applyApp(
 
   const res = await http("POST", appsUrl(ctx.base), req.body, undefined, signal);
   if (res.status === 409) return { app, created: false }; // already exists (raced)
+  if (isNameTaken(res.status, res.text)) {
+    const again = await http("GET", appUrl(ctx.base, app), undefined, undefined, signal);
+    if (again.status === 200) return { app, created: false };
+  }
   if (res.status >= 300) throw new Error(`app ${app} create failed (${res.status}): ${res.text}`);
   return { app, created: true };
 }
@@ -552,7 +654,8 @@ export async function listMachines(
 /**
  * Reconcile one machine: create it when absent; when present, update it only if
  * its config drifted (else no-op). A create/update is followed by a wait on the
- * machine's new `instance_id`. Updates go through a lease. The declared machine
+ * machine's new `instance_id`. Updates go through a lease, and an update of a
+ * Machine that was not running starts it ({@link waitForUpdatedStart}). The declared machine
  * is identified by name (falling back to the plan entity name), so re-applying
  * an unchanged machine is a no-op.
  *
@@ -607,7 +710,8 @@ export async function applyMachine(
   );
   if (res.status >= 300) throw new Error(`machine ${app}/${name} update failed (${res.status}): ${res.text}`);
   const m = parseMachine(res.text);
-  await settle(m);
+  if (unlaunched) await settle(m);
+  else await waitForUpdatedStart(ctx, app, m.id, m.instance_id, live.state, http, signal, opts);
   return { action: "updated", id: m.id, name, ...(m.updated_at ? { updatedAt: m.updated_at } : {}) };
 }
 
@@ -625,10 +729,10 @@ export interface DestroyOpts extends WaitOpts {
 }
 
 /**
- * States flaps destroys without `force`. A started machine answers a bare
- * DELETE with 412 failed_precondition (#3115).
+ * States flaps destroys without `force`. A started or `created` machine
+ * answers a bare DELETE with 412 failed_precondition (#3115).
  */
-const DESTROYABLE_STATES = new Set(["stopped", "suspended", "failed", "created"]);
+const DESTROYABLE_STATES = new Set(["stopped", "suspended", "failed"]);
 
 /** True when a destroy response is flaps refusing a machine that is not stopped. Pure. */
 export function isNotStoppedRefusal(status: number, text: string): boolean {
@@ -674,7 +778,9 @@ async function stopForDestroy(
  * on a running machine (412, #3115), so by default a machine that is not
  * stopped is stopped first (each mutation under a lease), and a 412 from the
  * delete (a machine that started after it was listed) gets one stop and retry.
- * With `force`, the delete carries `?force=true` and no stop is sent.
+ * With `force`, the delete carries `?force=true` and no stop is sent. A
+ * `created` machine is destroyed the same way: it never ran, so there is no
+ * process to drain.
  */
 export async function destroyMachine(
   ctx: ApplyCtx,
@@ -690,16 +796,17 @@ export async function destroyMachine(
   const gone = state === "destroyed" || state === "destroying";
 
   if (!gone) {
-    if (!force && state !== undefined && !DESTROYABLE_STATES.has(state)) {
+    const kill = force || state === "created";
+    if (!kill && state !== undefined && !DESTROYABLE_STATES.has(state)) {
       await stopForDestroy(ctx, app, id, http, signal, opts, state);
     }
-    const url = force ? `${machineUrl(ctx.base, app, id)}?force=true` : machineUrl(ctx.base, app, id);
+    const url = kill ? `${machineUrl(ctx.base, app, id)}?force=true` : machineUrl(ctx.base, app, id);
     const del = () =>
       withLease(ctx, app, id, http, signal, (nonce) =>
         http("DELETE", url, undefined, { [LEASE_NONCE_HEADER]: nonce }, signal),
       );
     let res = await del();
-    if (!force && isNotStoppedRefusal(res.status, res.text)) {
+    if (!kill && isNotStoppedRefusal(res.status, res.text)) {
       await stopForDestroy(ctx, app, id, http, signal, opts, undefined);
       res = await del();
     }

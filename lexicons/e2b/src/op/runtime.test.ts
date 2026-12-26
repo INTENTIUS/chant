@@ -12,6 +12,7 @@ import type { ChantConfig } from "@intentius/chant/config";
 import type { OpConfig, StepRecord } from "@intentius/chant/op";
 import {
   createE2bOpRuntime,
+  RUN_AWAKE_MS,
   httpsRemote,
   ledgerScript,
   parseLedger,
@@ -241,6 +242,25 @@ describe("start", () => {
     }
   });
 
+  it("hands the profile's env to the run's command only", async () => {
+    const config = {
+      lexicons: ["e2b"],
+      e2b: { profiles: { test: { env: { AWS_SECRET_ACCESS_KEY: { env: "TEST_KEY" } } } }, defaultProfile: "test" },
+    } as unknown as ChantConfig;
+    const fake = fakeSandboxes({ answers: { run: { chunks: [`${JSON.stringify(record())}\n`] } } });
+    const { provider } = runtime(fake, { config, env: { TEST_KEY: "k3y" } });
+    await (await provider.start(OP, {})).result();
+    expect(fake.calls.map((c) => [c.kind, c.envs.AWS_SECRET_ACCESS_KEY])).toEqual([
+      ["prepare", undefined],
+      ["run", "k3y"],
+      ["finish", undefined],
+    ]);
+    for (const call of fake.calls) expect(call.script).not.toContain("k3y");
+
+    const unset = runtime(fakeSandboxes(), { config });
+    await expect(unset.provider.start(OP, {})).rejects.toThrow(/env AWS_SECRET_ACCESS_KEY reads TEST_KEY, which is not set/);
+  });
+
   it("warns that uncommitted changes don't travel", async () => {
     const fake = fakeSandboxes({ answers: { run: { chunks: [`${JSON.stringify(record())}\n`] } } });
     const { provider, stderr } = runtime(fake, { git: { "status --porcelain --untracked-files=no": " M src/app.ts" } });
@@ -328,6 +348,24 @@ describe("reads", () => {
     expect(states.get("deploy")).toMatchObject({ runId: "b" });
     expect(states.get("migrate")).toMatchObject({ runId: "m-2", state: "running" });
     expect(states.get("never")).toBeUndefined();
+  });
+
+  it.each([
+    ["status", (p: ReturnType<typeof runtime>["provider"]) => p.status("deploy")],
+    ["list", (p: ReturnType<typeof runtime>["provider"]) => p.list([OP])],
+  ])("%s wakes a paused run for a full window", async (_name, read) => {
+    const fake = fakeSandboxes({ existing: "paused", processes: [{ pid: 7, envs: { [RUN_OP_ENV]: "deploy" } }] });
+    await read(runtime(fake).provider);
+    expect(fake.events).toContain(`awake ${RUN_AWAKE_MS}`);
+    expect(fake.events).not.toContain("pause");
+  });
+
+  it("leaves an idle steward to pause itself after a read", async () => {
+    const fake = fakeSandboxes({ existing: "paused" });
+    const { provider } = runtime(fake);
+    await provider.status("deploy");
+    await provider.list([OP]);
+    expect(fake.events.filter((e) => e.startsWith("awake"))).toEqual([]);
   });
 
   it("cancels only the op that is running", async () => {

@@ -10,6 +10,7 @@ import { loadActivities, loadProfiles } from "../../op/activity-registry";
 import { runOpLocally, findPolicyGateStep, OpRunFailure, type StepRecord } from "../../op/local-executor";
 import { approveCommand, describeGateMismatch, gateIsSealed } from "../../op/gate";
 import { summaryLedgerPrefix, writeGatedRunSummary, type GatedRunSummary } from "../../op/gate-summary";
+import { HOSTED_RUN_ID_ENV } from "../../op/host/scripts";
 import { createLocalOpRuntime } from "../../op/runtimes/local";
 import type { OpRuntimeProvider, OpRunRecord, OpRunStatus } from "../../op/runtime";
 import { pointAnswerCommand, renderHuman, renderJson } from "../../op/local-output";
@@ -289,6 +290,7 @@ function renderRuntimeStatus(label: string, name: string, runtime: string, statu
   if (status.gate) {
     console.log(`  Gate        : ${status.gate.name} (pending since ${status.gate.since})`);
   }
+  if (status.failure) console.log(`  Failure     : ${status.failure.code}`);
   if (status.error) console.log(`  Error       : ${status.error}`);
 }
 
@@ -1660,7 +1662,12 @@ async function runOpOnResolvedRuntime(ctx: CommandContext): Promise<number> {
     // has no use for it; fountain reads `agent` to pick the steward and posts
     // the rest on the command line it hands the sandbox.
     const params = parseParamFlags(ctx.args.param);
+    // #5716: a run on a machine made for it takes the id the machine was started under, so its record and the machine's
+    // metadata name one run. Taken out of the environment first: a step that runs chant again starts a run of its own.
+    const hostedRunId = process.env[HOSTED_RUN_ID_ENV];
+    delete process.env[HOSTED_RUN_ID_ENV];
     const handle = await runtime.start(config, {
+      ...(hostedRunId && runtime.name === "local" ? { runId: hostedRunId } : {}),
       env: ctx.args.env,
       ...(params ? { params } : {}),
       ...(ctx.args.profile !== undefined ? { profile: ctx.args.profile } : {}),

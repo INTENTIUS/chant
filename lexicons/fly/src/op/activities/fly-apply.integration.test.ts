@@ -3,8 +3,11 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { flapsUp, flapsDown } from "./flaps";
+import { MUDFLAPS_IMAGE } from "./emulator-images";
 import {
   flyApply,
+  applyApp,
+  destroyMachine,
   defaultFlyHttp,
   listMachines,
   listVolumes,
@@ -24,16 +27,21 @@ import {
 // version, owned-only prune) are proven here against real wire behavior.
 
 const APP = "chant-it";
+/** Test-only: `CHANT_MUDFLAPS_IMAGE` runs this file against another mudflaps image, such as a local build. */
+const IMAGE = process.env.CHANT_MUDFLAPS_IMAGE || MUDFLAPS_IMAGE;
 const CONTAINER = "chant-mudflaps-it";
 const PORT = 4281;
 const http = defaultFlyHttp();
 
-// mudflaps (0.4.1, and 0.5.0) creates certificates at POST .../certificates and
-// answers 405 at .../certificates/acme, the path real flaps uses (#3114,
-// INTENTIUS/mudflaps#69). Until the pin moves past that, route the applier's
-// ACME create to the path mudflaps serves. Remove this once it does.
-const mudflapsHttp: typeof http = (method, url, body, headers, signal) =>
-  http(method, method === "POST" ? url.replace(/\/certificates\/acme$/, "/certificates") : url, body, headers, signal);
+// The pinned mudflaps creates certificates at POST .../certificates and answers
+// 405 at .../certificates/acme, the path real flaps uses (#3114,
+// INTENTIUS/mudflaps#69). A mudflaps that serves the ACME path answers the
+// first request; only a 405 is sent again to the path the pin serves.
+const mudflapsHttp: typeof http = async (method, url, body, headers, signal) => {
+  const res = await http(method, url, body, headers, signal);
+  if (res.status !== 405 || method !== "POST" || !url.endsWith("/certificates/acme")) return res;
+  return http(method, url.replace(/\/acme$/, ""), body, headers, signal);
+};
 const WAIT = { intervalMs: 50, timeoutSecs: 5, deadlineMs: 30_000 };
 
 let endpoint = "";
@@ -81,7 +89,7 @@ beforeAll(async () => {
   }
   tmp = mkdtempSync(join(tmpdir(), "fly-it-"));
   try {
-    const up = await flapsUp({ name: CONTAINER, port: PORT, timeoutMs: 30_000 });
+    const up = await flapsUp({ name: CONTAINER, port: PORT, timeoutMs: 30_000, image: IMAGE });
     endpoint = up.endpoint;
     available = true;
   } catch {
@@ -249,4 +257,61 @@ describe("flyApply against live mudflaps (#739)", () => {
     expect((await listVolumes(cctx, APP, http)).map((v) => v.name)).toContain("data");
     expect((await listMachines(cctx, APP, http)).map((m) => m.name)).toContain("web");
   }, 120_000);
+
+  test("a stopped Machine is started by an update; a created one is destroyed; a raced app create is an existing app", async (ctx) => {
+    if (!available) ctx.skip();
+    const cctx: ApplyCtx = { base: endpoint };
+    const app = "chant-it-states";
+    const req = { endpoint: "/v1/apps", method: "POST", body: { app_name: app, org_slug: "personal" } };
+    const web = (image: string) => ({
+      endpoint: `/v1/apps/${app}/machines`,
+      method: "POST",
+      body: { name: "web", region: "iad", config: { image, metadata: { "managed-by": "chant" } } },
+    });
+    await flyApply({ planPath: planFile("s1", { app: req, web: web("nginx:1") }), endpoint, wait: WAIT });
+
+    // The lookup misses once, so the create reaches an app that exists (409 on the pin, 422 name_taken after it).
+    let missed = false;
+    const late: typeof http = async (method, url, body, headers, signal) => {
+      if (!missed && method === "GET" && url.endsWith(`/v1/apps/${app}`)) {
+        missed = true;
+        return { status: 404, text: "" };
+      }
+      return http(method, url, body, headers, signal);
+    };
+    expect(await applyApp(cctx, req, late)).toEqual({ app, created: false });
+
+    const id = (await listMachines(cctx, app, http)).find((m) => m.name === "web")!.id;
+    expect((await http("POST", `${endpoint}/v1/apps/${app}/machines/${id}/stop`)).status).toBe(200);
+    expect((await http("GET", `${endpoint}/v1/apps/${app}/machines/${id}/wait?state=stopped&timeout=10`)).status).toBe(200);
+    const updated = await flyApply({ planPath: planFile("s2", { app: req, web: web("nginx:2") }), endpoint, wait: WAIT });
+    expect(updated.machines).toEqual([{ app, name: "web", action: "updated" }]);
+    expect((await listMachines(cctx, app, http)).find((m) => m.id === id)?.state).toBe("started");
+
+    const made = await http("POST", `${endpoint}/v1/apps/${app}/machines`, { name: "idle", region: "iad", skip_launch: true, config: { image: "nginx:1" } });
+    const idle = (JSON.parse(made.text) as { id: string }).id;
+    await destroyMachine(cctx, app, idle, http, undefined, { ...WAIT, state: "created" });
+    expect((await listMachines(cctx, app, http)).map((m) => m.name)).not.toContain("idle");
+  }, 90_000);
+
+  test.for(["off", "stop", "suspend"])("a service with autostop %j is a no-op on a second apply", { timeout: 90_000 }, async (autostop, ctx) => {
+    // The pinned mudflaps drops `autostop` from the config it reads back.
+    if (!available || IMAGE === MUDFLAPS_IMAGE) ctx.skip();
+    const app = `chant-it-autostop-${autostop}`;
+    const plan = {
+      app: { endpoint: "/v1/apps", method: "POST", body: { app_name: app, org_slug: "personal" } },
+      web: {
+        endpoint: `/v1/apps/${app}/machines`,
+        method: "POST",
+        body: {
+          name: "web",
+          region: "iad",
+          config: { image: "nginx:1", metadata: { "managed-by": "chant" }, services: [{ protocol: "tcp", internal_port: 80, autostop }] },
+        },
+      },
+    };
+    await flyApply({ planPath: planFile(`a-${autostop}`, plan), endpoint, wait: WAIT });
+    const again = await flyApply({ planPath: planFile(`a2-${autostop}`, plan), endpoint, wait: WAIT });
+    expect(again.machines).toEqual([{ app, name: "web", action: "noop" }]);
+  });
 });

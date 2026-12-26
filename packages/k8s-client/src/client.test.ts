@@ -14,7 +14,7 @@ import { describe, test, expect } from "vitest";
 import { createK8sClient } from "./client";
 import { K8sApiError, K8sTransportError, ExecCredentialNotAllowedError, FieldManagerError, KubeConfigError, UnknownResourceError } from "./errors";
 import { FieldManagerConflictError } from "./conflict";
-import { apiResourceList, fakeKubeconfig, fakeRequestLayer, statusBody } from "./testing";
+import { apiResourceList, fakeKubeconfig, fakeRequestLayer, fakeWatchStream, statusBody } from "./testing";
 import type { RecordedRequest } from "./testing";
 
 const CORE_V1 = apiResourceList("v1", [
@@ -529,7 +529,90 @@ describe("readLog (chant #1079)", () => {
   });
 });
 
+describe("followLog (#5718)", () => {
+  const POD = { apiVersion: "v1", kind: "Pod", name: "web", namespace: "prod" };
+  const LOG = "/api/v1/namespaces/prod/pods/web/log";
+  const collect = async (log: AsyncIterable<string>, into: string[] = []) => {
+    for await (const text of log) into.push(text);
+    return into;
+  };
+
+  test("yields text as it arrives and ends with the stream", async () => {
+    const stream = fakeWatchStream();
+    const layer = cluster({}, (req) => (req.path === LOG ? { stream } : undefined));
+    const got: string[] = [];
+    const reading = collect((await client(layer)).followLog(POD, { container: "run", sinceTime: "2026-12-01T10:00:00Z", timestamps: true }), got);
+    stream.push("one\n");
+    await expect.poll(() => got).toEqual(["one\n"]);
+    stream.push("two\n");
+    stream.close();
+    expect(await reading).toEqual(["one\n", "two\n"]);
+    expect(layer.requests.find((r) => r.path === LOG)!.query).toEqual({
+      follow: "true", container: "run", sinceTime: "2026-12-01T10:00:00Z", timestamps: "true",
+    });
+  });
+
+  test("a character split between two pieces comes out whole", async () => {
+    const bytes = new TextEncoder().encode("caf\u00e9\n");
+    const layer = cluster({}, (req) =>
+      req.path === LOG ? { stream: (async function* () { yield bytes.slice(0, 4); yield bytes.slice(4); })() } : undefined,
+    );
+    expect((await collect((await client(layer)).followLog(POD))).join("")).toBe("caf\u00e9\n");
+  });
+
+  test("an abort ends a quiet stream without an error", async () => {
+    const stream = fakeWatchStream();
+    const layer = cluster({}, (req) => (req.path === LOG ? { stream } : undefined));
+    const stop = new AbortController();
+    const got: string[] = [];
+    const reading = collect((await client(layer)).followLog(POD, { signal: stop.signal }), got);
+    stream.push("one\n");
+    await expect.poll(() => got.length).toBe(1);
+    stop.abort();
+    expect(await reading).toEqual(["one\n"]);
+  });
+
+  test("a container that has not started is the server's 400, and a broken stream a transport error", async () => {
+    const waiting = cluster({}, (req) =>
+      req.path === LOG ? { status: 400, body: statusBody(400, "BadRequest", 'container "run" is waiting to start: ContainerCreating') } : undefined,
+    );
+    await expect(collect((await client(waiting)).followLog(POD))).rejects.toMatchObject({ name: "K8sApiError", statusCode: 400 });
+
+    const broken = cluster({}, (req) =>
+      req.path === LOG ? { stream: (async function* () { yield "one\n"; throw new Error("socket hang up"); })() } : undefined,
+    );
+    const got: string[] = [];
+    await expect(collect((await client(broken)).followLog(POD), got)).rejects.toBeInstanceOf(K8sTransportError);
+    expect(got).toEqual(["one\n"]);
+  });
+});
+
+describe("create (#5718)", () => {
+  test("POSTs to the collection as chant's field manager", async () => {
+    const layer = cluster({}, (req) => (req.method === "POST" ? { status: 201, body: req.body as string } : undefined));
+    const made = await (await client(layer)).create(deployment("web"));
+    expect(made.metadata?.name).toBe("web");
+    const req = layer.requests.find((r) => r.method === "POST")!;
+    expect(req.path).toBe("/apis/apps/v1/namespaces/prod/deployments");
+    expect(req.query).toEqual({ fieldManager: "chant" });
+  });
+
+  test("a name that is taken is AlreadyExists, and the object there is not touched", async () => {
+    const layer = cluster({}, (req) => (req.method === "POST" ? { status: 409, body: statusBody(409, "AlreadyExists", "exists") } : undefined));
+    await expect((await client(layer)).create(deployment("web"))).rejects.toMatchObject({ reason: "AlreadyExists" });
+    expect(layer.requests.filter((r) => r.method !== "GET")).toHaveLength(1);
+  });
+});
+
 describe("delete (chant #1075 — the prune path)", () => {
+  test("a uid is a precondition, and takes the other options into the body with it", async () => {
+    const layer = cluster({}, (req) => (req.method === "DELETE" ? { body: statusBody(200, "", "ok") } : undefined));
+    await (await client(layer)).delete({ apiVersion: "apps/v1", kind: "Deployment", name: "web", namespace: "prod" }, { uid: "u-1", propagationPolicy: "Background" });
+    const req = layer.requests.find((r) => r.method === "DELETE")!;
+    expect(JSON.parse(String(req.body))).toEqual({ apiVersion: "v1", kind: "DeleteOptions", preconditions: { uid: "u-1" }, propagationPolicy: "Background" });
+    expect(req.query).toEqual({});
+  });
+
   test("DELETEs the addressed object", async () => {
     const layer = cluster({}, (req) => (req.method === "DELETE" ? { body: statusBody(200, "", "ok") } : undefined));
     const c = await client(layer);

@@ -145,6 +145,26 @@ describe("plan classification + app resolution", () => {
     expect(configEqual({ image: "a" }, { image: "b" })).toBe(false);
   });
 
+  const service = (autostop: unknown) => ({ image: "a", services: [{ internal_port: 80, autostop }] });
+
+  test.each([
+    ["off", false],
+    ["stop", true],
+    ["suspend", "suspend"],
+  ])("configEqual: autostop %j matches the read-back %j", (declared, live) => {
+    expect(configEqual(service(declared), service(live))).toBe(true);
+  });
+
+  test.each([
+    ["off", true],
+    ["stop", false],
+    ["stop", "suspend"],
+    ["suspend", true],
+    ["off", undefined],
+  ])("configEqual: autostop %j differs from %j", (declared, live) => {
+    expect(configEqual(service(declared), service(live))).toBe(false);
+  });
+
   test("isLeaseConflict: 409 lease bodies only", () => {
     expect(isLeaseConflict(409, '{"code":"lease_currently_held"}')).toBe(true);
     expect(isLeaseConflict(409, '{"error":"machine is leased; supply the header"}')).toBe(true);
@@ -171,6 +191,31 @@ describe("applyApp", () => {
   test("present (GET 200) → no create", async () => {
     const http: FlyHttp = async (method) => (method === "GET" ? { status: 200, text: "{}" } : { status: 500, text: "" });
     expect(await applyApp(CTX, req, http)).toEqual({ app: "demo", created: false });
+  });
+
+  /** An app that appears between the lookup and the create, which then answers `refusal`. */
+  const raced = (refusal: { status: number; text: string }, mine = true): FlyHttp => {
+    let gets = 0;
+    return async (method) => {
+      if (method === "GET") return gets++ > 0 && mine ? { status: 200, text: "{}" } : { status: 404, text: "" };
+      return refusal;
+    };
+  };
+  const taken = { status: 422, text: JSON.stringify({ error: "Name has already been taken", status: "name_taken" }) };
+
+  test.each([
+    ["409", { status: 409, text: JSON.stringify({ error: "app already exists" }) }],
+    ["422 name_taken", taken],
+  ])("a raced create answered %s is an existing app", async (_label, refusal) => {
+    expect(await applyApp(CTX, req, raced(refusal))).toEqual({ app: "demo", created: false });
+  });
+
+  test("name_taken by an app this token cannot read fails", async () => {
+    await expect(applyApp(CTX, req, raced(taken, false))).rejects.toThrow(/app demo create failed \(422\).*name_taken/);
+  });
+
+  test("any other 422 fails", async () => {
+    await expect(applyApp(CTX, req, raced({ status: 422, text: JSON.stringify({ error: "invalid org" }) }))).rejects.toThrow(/create failed \(422\)/);
   });
 });
 
@@ -344,7 +389,7 @@ describe("owned-only prune", () => {
 
 /**
  * #3115: flaps destroys a machine only when it is stopped (or suspended,
- * failed, created) unless the DELETE carries ?force=true; a bare DELETE on a
+ * failed) unless the DELETE carries ?force=true; a bare DELETE on a
  * started machine is a 412 failed_precondition. The in-memory flaps answers the
  * same way, so a bare delete of a running machine fails here.
  */
@@ -378,7 +423,7 @@ describe("destroying a running machine (#3115)", () => {
         return { status: 200, text: JSON.stringify({ ok: want === "destroyed" || want === state }) };
       }
       if (method === "DELETE" && /\/machines\/m1(\?force=true)?$/.test(path)) {
-        if (!path.endsWith("?force=true") && !["stopped", "suspended", "failed", "created"].includes(state)) {
+        if (!path.endsWith("?force=true") && !["stopped", "suspended", "failed"].includes(state)) {
           return { status: 412, text: JSON.stringify({ error: "failed_precondition: unable to destroy machine, not currently stopped" }) };
         }
         return { status: 200, text: "{}" };
@@ -412,6 +457,24 @@ describe("destroying a running machine (#3115)", () => {
       "DELETE /v1/apps/demo/machines/m1",
       "DELETE /v1/apps/demo/machines/m1/lease",
     ]);
+  });
+
+  test("a created machine is destroyed with force and no stop", async () => {
+    const { http, calls } = scripted("created");
+    await destroyMachine(CTX, "demo", "m1", http, undefined, { ...NO_WAIT, state: "created" });
+    expect(mutations(calls)).toEqual([
+      "POST /v1/apps/demo/machines/m1/lease",
+      "DELETE /v1/apps/demo/machines/m1?force=true",
+      "DELETE /v1/apps/demo/machines/m1/lease",
+    ]);
+  });
+
+  test("the in-memory flaps refuses a bare DELETE on a created machine", async () => {
+    const fake = createMachinesFake();
+    await fake.http("POST", `${CTX.base}/v1/apps`, { app_name: "demo" });
+    const made = await fake.http("POST", `${CTX.base}/v1/apps/demo/machines`, { name: "web", skip_launch: true, config: {} });
+    const { id } = JSON.parse(made.text) as { id: string };
+    expect((await fake.http("DELETE", `${CTX.base}/v1/apps/demo/machines/${id}`)).status).toBe(412);
   });
 
   test("a stopping machine is waited on, not stopped again", async () => {
@@ -1369,4 +1432,102 @@ describeApplyConformance({
       foreign: "m-foreign",
     },
   ],
+});
+
+describe("a deprecated region in the in-memory flaps", () => {
+  test.each(["machines", "volumes"])("refuses new %s in ams", async (kind) => {
+    const fake = createMachinesFake();
+    await fake.http("POST", `${CTX.base}/v1/apps`, { app_name: "demo" });
+    const res = await fake.http("POST", `${CTX.base}/v1/apps/demo/${kind}`, { name: "x", region: "ams", config: {} });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Region ams is deprecated");
+  });
+});
+
+describe("a declared autostop", () => {
+  test.each([
+    ["off", false],
+    ["stop", true],
+    ["suspend", "suspend"],
+  ])("%j reads back as %j, and a second apply is a no-op", async (declared, readBack) => {
+    const fake = createMachinesFake();
+    await fake.http("POST", `${CTX.base}/v1/apps`, { app_name: "demo" });
+    const req: FlapsRequest = {
+      endpoint: "/v1/apps/demo/machines",
+      method: "POST",
+      body: { name: "web", config: { ...machineConfig("img:1"), services: [{ internal_port: 80, autostop: declared }] } },
+    };
+    await applyMachine(CTX, "demo", "web", req, fake.http, undefined, NO_WAIT);
+    expect(fake.machine("demo", "web")!.config.services).toEqual([{ internal_port: 80, autostop: readBack }]);
+    expect((await applyMachine(CTX, "demo", "web", req, fake.http, undefined, NO_WAIT)).action).toBe("noop");
+  });
+});
+
+// ── Updating a Machine that is not running ──────────────────────────────────
+
+describe("updating a Machine that is not running", () => {
+  const request = (image: string): FlapsRequest => ({
+    endpoint: "/v1/apps/demo/machines",
+    method: "POST",
+    body: { name: "web", config: machineConfig(image) },
+  });
+
+  async function atRest(state: "created" | "stopped" | "suspended") {
+    const fake = createMachinesFake();
+    await fake.http("POST", `${CTX.base}/v1/apps`, { app_name: "demo" });
+    await applyMachine(CTX, "demo", "web", request("img:1"), fake.http, undefined, NO_WAIT);
+    fake.machine("demo", "web")!.state = state;
+    fake.calls.length = 0;
+    return fake;
+  }
+
+  test("the in-memory flaps leaves it stopped, as the Machines API does", async () => {
+    const fake = await atRest("suspended");
+    const id = fake.machine("demo", "web")!.id;
+    await fake.http("POST", `${CTX.base}/v1/apps/demo/machines/${id}`, { config: machineConfig("img:2") });
+    expect(fake.machine("demo", "web")!.state).toBe("stopped");
+  });
+
+  test.each(["created", "stopped", "suspended"] as const)("an update of a %s Machine starts it", async (state) => {
+    const fake = await atRest(state);
+    const res = await applyMachine(CTX, "demo", "web", request("img:2"), fake.http, undefined, NO_WAIT);
+    expect(res.action).toBe("updated");
+    expect(fake.machine("demo", "web")!.state).toBe("started");
+    expect(fake.calls.filter((c) => c.endsWith("/start"))).toHaveLength(1);
+  });
+
+  test("an unchanged stopped Machine is left stopped", async () => {
+    const fake = await atRest("stopped");
+    expect((await applyMachine(CTX, "demo", "web", request("img:1"), fake.http, undefined, NO_WAIT)).action).toBe("noop");
+    expect(fake.machine("demo", "web")!.state).toBe("stopped");
+  });
+
+  test("an update of a running Machine sends no start", async () => {
+    const fake = createMachinesFake();
+    await fake.http("POST", `${CTX.base}/v1/apps`, { app_name: "demo" });
+    await applyMachine(CTX, "demo", "web", request("img:1"), fake.http, undefined, NO_WAIT);
+    await applyMachine(CTX, "demo", "web", request("img:2"), fake.http, undefined, NO_WAIT);
+    expect(fake.calls.filter((c) => c.endsWith("/start"))).toHaveLength(0);
+  });
+
+  test("a start refused while the new version is replacing is sent again", async () => {
+    const fake = await atRest("stopped");
+    let refused = 0;
+    const http: FlyHttp = async (method, url, body, headers) =>
+      url.endsWith("/start") && refused++ < 2
+        ? { status: 412, text: JSON.stringify({ error: "failed_precondition: machine getting replaced, refusing to start" }) }
+        : fake.http(method, url, body, headers);
+    await applyMachine(CTX, "demo", "web", request("img:2"), http, undefined, NO_WAIT);
+    expect(fake.machine("demo", "web")!.state).toBe("started");
+    expect(refused).toBe(3);
+  });
+
+  test("a start refused for another reason fails", async () => {
+    const fake = await atRest("stopped");
+    const http: FlyHttp = async (method, url, body, headers) =>
+      url.endsWith("/start") ? { status: 500, text: "boom" } : fake.http(method, url, body, headers);
+    await expect(applyMachine(CTX, "demo", "web", request("img:2"), http, undefined, NO_WAIT)).rejects.toThrow(
+      /start after update failed \(500\): boom/,
+    );
+  });
 });

@@ -88,6 +88,18 @@ describe("Machines activities against the fake", () => {
     expect(again.release.previousDigest).toBe("sha256:one");
   });
 
+  test("a release and a restore of a stopped Machine start it", async () => {
+    const fake = createMachinesFake();
+    const args = { plan: PLAN, endpoint: ENDPOINT, wait: NO_WAIT };
+    const one = await flyMachineRelease({ ...args, release: { digest: "sha256:one" } }, undefined, fake.http);
+    fake.machine("shop", "web")!.state = "stopped";
+    await flyMachineRelease({ ...args, release: { digest: "sha256:two" } }, undefined, fake.http);
+    expect(fake.machine("shop", "web")!.state).toBe("started");
+    fake.machine("shop", "web")!.state = "suspended";
+    await flyMachineRestore({ app: "shop", machine: "web", config: one.config, endpoint: ENDPOINT, wait: NO_WAIT }, undefined, fake.http);
+    expect(fake.machine("shop", "web")!.state).toBe("started");
+  });
+
   test("exec runs a command in the Machine and fails on a non-zero exit", async () => {
     const fake = createMachinesFake({ exec: (_app, _m, cmd) => (cmd.join(" ").includes("bad") ? { exit_code: 3, stderr: "no table" } : { exit_code: 0, stdout: "ok" }) });
     await flyMachineRelease({ plan: PLAN, endpoint: ENDPOINT, release: { digest: "sha256:one" }, wait: NO_WAIT }, undefined, fake.http);
