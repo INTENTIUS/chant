@@ -344,6 +344,12 @@
       "import": "./dist/cli/handlers/pr-comment.js",
       "default": "./dist/cli/handlers/pr-comment.js"
     },
+    "./cli/handlers/wave-host": {
+      "@intentius/chant-source": "./src/cli/handlers/wave-host.ts",
+      "types": "./dist/cli/handlers/wave-host.d.ts",
+      "import": "./dist/cli/handlers/wave-host.js",
+      "default": "./dist/cli/handlers/wave-host.js"
+    },
     "./components/capability": {
       "@intentius/chant-source": "./src/components/capability.ts",
       "types": "./dist/components/capability.d.ts",

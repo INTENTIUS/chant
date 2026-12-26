@@ -578,6 +578,9 @@ Ops:
                         pipeline runs. --decide plans and decides only;
                         --share <i> applies one share of a decided wave;
                         --group <name> applies one job group's runs.
+                        --on <lexicon> [--profile <name>] with either starts
+                        the apply on that lexicon's op runtime and waits for
+                        it; the machine applies the decided plans.
                         --policy-only plans the wave and runs its policy
                         hold, applying nothing, and exits 0 only when the
                         policy ran and denied nothing: the wave job's

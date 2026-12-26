@@ -35,6 +35,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/ci-product-words",
   "@intentius/chant/ci-system",
   "@intentius/chant/cli/handlers/pr-comment",
+  "@intentius/chant/cli/handlers/wave-host",
   "@intentius/chant/components",
   "@intentius/chant/components/capability",
   "@intentius/chant/components/check-hooks",

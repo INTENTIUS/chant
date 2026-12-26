@@ -9,6 +9,7 @@ import { notifyOpWave } from "../../op/op-waves-notify";
 import { gitShowAtBase, parseOpWavesSpec, recordOpWaveHeadPlans, runOpWave } from "../../op/op-waves-run";
 import { activeProductWaveHook } from "../../op/op-waves-after-plan";
 import type { OpWavesSpec } from "../../op/op-waves";
+import type { OpWaveHost } from "../../op/op-waves-host";
 import type { OpWaveShowAtBase } from "../../op/op-waves-run";
 import { formatError, formatWarning } from "../format";
 import { ledgerRecordingOff, NO_RECORD_ENV, noRecordEndNote, noRecordStartNote, resetNoRecordLedger } from "../../lifecycle/no-record";
@@ -116,6 +117,12 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
     console.error(formatError({ message: `--phase is one of ${OP_WAVE_PHASES.join(", ")}: a split wave's plan, gate, apply or record job`, hint: `got ${JSON.stringify(args.phase ?? "")}` }));
     return 1;
   }
+  // An applying job with --on starts its apply on that lexicon's op runtime and waits for it. `local` is this job's own process.
+  const on = args.on === "local" ? undefined : args.on;
+  if (on !== undefined && (phase !== undefined || (args.share === undefined && args.group === undefined))) {
+    console.error(formatError({ message: "--on runs an applying job's apply on a runtime: pass it with --share or --group, after merge", hint: "The deciding job (--decide) and the phases of a wave before merge run where they are started." }));
+    return 1;
+  }
   // The gate and record jobs run at the default branch; a before-merge run's applied commit is its decided head.
   const decidedHead = phase === "gate" || phase === "record" ? beforeMergeRunFromEnv().head : undefined;
   let spec: OpWavesSpec | undefined;
@@ -171,7 +178,18 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       : undefined;
     // #4614: a product running chant in process hands its after-plan hooks and capabilities.
     const product = activeProductWaveHook();
+    // A forge that cancels the job stops the machine with it.
+    const stop = new AbortController();
+    const onStop = () => stop.abort();
+    let host: OpWaveHost | undefined;
+    if (on !== undefined) {
+      const { opWaveHostOn } = await import("./wave-host");
+      host = await opWaveHostOn({ on, ...(args.profile !== undefined ? { profile: args.profile } : {}), ...(args.renderSpec ? { renderSpec: true } : {}), plugins: ctx.plugins, signal: stop.signal });
+      process.on("SIGINT", onStop);
+      process.on("SIGTERM", onStop);
+    }
     const result = await runOpWave({
+      ...(host ? { host } : {}),
       ...(stream ? { events: stream.emit } : {}),
       ...(product?.afterPlan ? { afterPlan: product.afterPlan } : {}),
       ...(product?.capabilities ? { capabilities: product.capabilities } : {}),
@@ -190,6 +208,9 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       ...(show ? { show } : {}),
       ...(phase ? { phase } : {}),
       ...(decidedHead ? { head: decidedHead } : {}),
+    }).finally(() => {
+      process.off("SIGINT", onStop);
+      process.off("SIGTERM", onStop);
     });
     // #4992: the rest wave's record job starts the follow-on run for the next wave its plan found.
     if (phase === "record") result.exitCode = await (await import("../../op/op-waves-follow-on")).followOnAfterRecord({ spec, wave: args.wave, exitCode: result.exitCode });

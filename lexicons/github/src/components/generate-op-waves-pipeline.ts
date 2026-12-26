@@ -156,6 +156,7 @@ import {
   opWaveChecksDir,
   opWaveGroupOf,
   opWaveJobCloud,
+  opWaveJobRuntime,
   opWaveJobs,
   opWaveJobArtifactName,
   opWaveJobArtifactPaths,
@@ -400,7 +401,9 @@ export function buildGithubOpWavesDoc(
     // #4332: the job's cloud identities, traded before the checkout.
     const cloud = opWaveJobCloud(spec, job);
     const environment = group?.environment ?? wave.environment;
-    const idTokens = group?.idTokens ?? wave.idTokens;
+    // An applying job on a runtime starts a machine: the wave's own tokens are for its deciding job.
+    const runtime = opWaveJobRuntime(spec, job);
+    const idTokens = runtime ? undefined : (group?.idTokens ?? wave.idTokens);
     // #4870: the deciding job's command signs the wave's checks; #4869: keyless, from the job's own OIDC token.
     // #4926: a wave that trades cloud credentials and signs keyless signs in its evidence job instead, since after
     // the trade no step may request the signing token; a wave's policy is signed there from its own step's result.
@@ -477,7 +480,7 @@ export function buildGithubOpWavesDoc(
       ...(idToken || commandToken ? { permissions: { ...permissions, ...(commandToken?.scopes ?? {}), ...(idToken ? { "id-token": "write" } : {}) } } : {}),
       "timeout-minutes": timeout.minutes,
       // #5022: in a product's workflow the notify variables are the wave jobs' own, not its every job's.
-      env: { ...(names.runIf !== undefined ? notifyEnv : {}), ...timeout.env, ...renderEnv, ...bmEnv, ...(group || idTokens ? { ...wave.variables, ...group?.variables, ...idTokenAudienceEnv(idTokens) } : wave.variables) },
+      env: { ...(names.runIf !== undefined ? notifyEnv : {}), ...timeout.env, ...renderEnv, ...bmEnv, ...(group || idTokens ? { ...wave.variables, ...group?.variables, ...idTokenAudienceEnv(idTokens) } : wave.variables), ...runtime?.variables },
       steps,
     };
     if (evidence?.evidenceJob) jobsDoc[evidence.evidenceJob.name] = evidenceJob(spec, options, forge, job, evidence, commandStep, image, permissions, names, bmEnv);

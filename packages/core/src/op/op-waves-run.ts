@@ -2624,6 +2624,13 @@ export async function runOpWave(options: RunOpWaveOptions): Promise<RunOpWaveRes
     options = { ...options, hosted: { runId: process.env[HOSTED_RUN_ID_ENV]! } };
     delete process.env[HOSTED_RUN_ID_ENV];
   }
+  const runtime = opWaveAt(options.spec, options.wave)?.runtime;
+  if (runtime && !options.decide && !options.host && !options.hosted) {
+    throw new Error(
+      `Op waves "${options.spec.name}": wave ${options.wave} applies on the ${runtime.name} runtime, and this job was given none, so it applies nothing. ` +
+        (applying ? `Run it with --on ${runtime.name}, as a rendered pipeline does.` : "Run its deciding job (--decide), then its applying jobs."),
+    );
+  }
   // #4551: one run record per job, on every way the job ends.
   const started = new Date().toISOString();
   // #4555: the job's run events and its trace, when a reader or an exporter wants them.

@@ -70,6 +70,7 @@ function assertAdoWaves(spec: OpWavesSpec, options: OpWavesPipelineOptions): voi
   if (spec.respond && Object.values(spec.respond).includes("summary")) refuse("respond wave-refused: summary", "a model's summary posted on the pull request through the forge's API");
   for (const wave of spec.waves) {
     const where = `wave "${wave.name}"`;
+    if (wave.runtime) refuse(`${where} runtime`, "an apply on an op runtime, which chant starts from GitHub, GitLab and Forgejo jobs");
     if (wave.rest) refuse(`${where} rest`, "a wave whose record job starts the next run through the forge's API");
     if (wave.approval === "pr-review" || wave.approval === "pull-request") refuse(`${where} approval ${wave.approval}`, "an approval read from the pull request's reviews through the forge's API");
     if (wave.idTokens && Object.keys(wave.idTokens).length > 0) refuse(`${where} idTokens`, "OIDC tokens by audience, which an Azure Pipelines job requests per service connection; use cloud");

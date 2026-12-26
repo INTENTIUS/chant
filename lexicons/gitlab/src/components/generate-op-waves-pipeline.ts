@@ -150,6 +150,7 @@ import {
   opWaveChecksDir,
   opWaveGroupOf,
   opWaveJobCloud,
+  opWaveJobRuntime,
   opWaveJobs,
   opWaveJobArtifactName,
   opWaveJobArtifactPaths,
@@ -398,7 +399,9 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
     const environment = group?.environment ?? wave.environment;
     // #4332: the job's cloud identities, traded first.
     const cloud = opWaveJobCloud(spec, job);
-    const declared = gitlabIdTokensDoc(group?.idTokens ?? wave.idTokens);
+    // An applying job on a runtime starts a machine: the wave's own tokens are for its deciding job.
+    const runtime = opWaveJobRuntime(spec, job);
+    const declared = gitlabIdTokensDoc(runtime ? undefined : (group?.idTokens ?? wave.idTokens));
     // #4870: the deciding job signs the wave's checks; #4869: signing keyless, it requests the signing token too.
     // #4926: a keyless wave that trades cloud credentials signs in its evidence job, as on GitHub and Forgejo, and a
     // wave's policy runs in a job of its own, whose status the evidence job signs `policy:<wave>` from.
@@ -465,6 +468,7 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
           ...renderEnv,
           ...(wave.variables ?? {}),
           ...(group?.variables ?? {}),
+          ...(runtime?.variables ?? {}),
           ...(cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(cloud) } : {}),
           [JOB_GUARD_ENV]: JSON.stringify(guard),
           ...(signs ? evidenceKeyEnv("gitlab", options.evidence!) : {}),

@@ -69,12 +69,14 @@ const SET_FORGES = new Set(["github", "gitlab", "forgejo"]);
 
 /**
  * The first stage's op-waves spec with each wave's cloud identity, from
- * `identity` for the stage, on every wave that names none of its own.
+ * `identity` for the stage, on every wave that names none of its own: the
+ * apply identity, or for a wave that applies on a runtime the plan identity,
+ * since its deciding job plans here and the machine applies with its own.
  */
 function withStageIdentity(shape: OpWavesSpec, stage: string, identity: CloudIdentityDeclaration | undefined, member: string | undefined): OpWavesSpec {
-  const cloud = identity ? resolveCloudIdentity(identity, stage, member)?.apply : undefined;
-  if (!cloud) return shape;
-  return { ...shape, waves: shape.waves.map((w) => (w.cloud ? w : { ...w, cloud })) };
+  const found = identity ? resolveCloudIdentity(identity, stage, member) : undefined;
+  if (!found) return shape;
+  return { ...shape, waves: shape.waves.map((w) => (w.cloud ? w : { ...w, cloud: w.runtime ? found.plan : found.apply })) };
 }
 
 /** The runner every wave of a stage names, which its one promote job then runs on. Waves that differ, or name none, leave it to the pipeline's `defaults.runner`. */
@@ -196,6 +198,10 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
     const ownRunJobs = spec.release?.cut === false ? [] : mergeCutJobs(stageWavesSpec(spec, first), lexicon, waves.jobs, options);
     if (ownRunJobs.length > 0) waves = render(ownRunJobs);
     const later = promotesFirst ? spec.stages : spec.stages.slice(1);
+    for (const s of later) {
+      const wave = s.waves.find((w) => w.runtime !== undefined);
+      if (wave) throw new Error(`stage "${s.name}" wave "${wave.name}" has runtime, and a promotion applies its stage's waves in the promote job; only the waves a merge applies run on a runtime`);
+    }
     const promote = later.length === 0
       ? []
       : found.generatePipelinePromote({
