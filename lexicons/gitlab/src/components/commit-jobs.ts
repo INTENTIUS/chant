@@ -4,18 +4,20 @@
  * agent's are laid out (./agent-jobs.ts):
  *
  * - a comment commit job runs in a pipeline of the default branch that the
- *   API, a trigger or a person starts with `CHANT_COMMIT_PR` (the merge
- *   request's iid) and `CHANT_COMMIT` (the command's word). Whoever starts
- *   that pipeline is who asked.
+ *   note poll starts with `CHANT_COMMIT_PR` (the merge request's iid),
+ *   `CHANT_COMMIT_NOTE` (the note's id) and `CHANT_COMMIT` (the command's
+ *   word), or a person starts from the form without the note. Both jobs read
+ *   the note from GitLab, and its author is who asked.
  * - a check commit job follows the Op's job in the merge request pipeline
  *   and runs when its run exits with one of the spec's finding codes. It is
  *   off unless the spec sets `gitlabCheck`: the push token is a protected
  *   variable, which a merge request pipeline of an unprotected branch does
  *   not get.
  * - the commit job unsets every forge token variable before the command
- *   runs and keeps the commit directory as an artifact. The push job runs
- *   under environment `<job>-push` and pushes with `tokenEnv`
- *   (`CHANT_FORGE_TOKEN` by default), which is scoped to that environment.
+ *   runs, after a comment job's decision has read the note, and keeps the
+ *   commit directory as an artifact. The push job runs under environment
+ *   `<job>-push` and pushes with `tokenEnv` (`CHANT_FORGE_TOKEN` by
+ *   default), which is scoped to that environment.
  *   A job token cannot push on GitLab, so a spec's `jobToken` is refused.
  * - after a check in a branch pipeline (`onPush`, #4749), both jobs fetch the
  *   pushed commit as the head, and chant finds the branch's merge request
@@ -123,9 +125,10 @@ export function gitlabCommitJobs(i: GitlabCommitJobsInput): { commit: Record<str
       LEDGER_FETCH,
       PLAIN_REMOTE,
       ...i.script,
-      // No forge token reaches the command: the decision needs none on GitLab, and the push job checks the merge request.
-      GITLAB_DROP_JOB_TOKENS,
+      // No forge token reaches the command. A comment job's decision reads who wrote the note first; a check's needs none.
+      ...(comment ? [] : [GITLAB_DROP_JOB_TOKENS]),
       lines.prepare,
+      ...(comment ? [GITLAB_DROP_JOB_TOKENS] : []),
       lines.run,
     ],
     artifacts: { when: "always", paths: [COMMIT_DIR], expire_in: COMMIT_ARTIFACT_EXPIRY },

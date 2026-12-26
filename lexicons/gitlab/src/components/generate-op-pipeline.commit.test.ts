@@ -18,9 +18,10 @@ describe("commit jobs on GitLab (#4722)", () => {
     const { doc, yaml } = gen(COMMENT);
     const commit = doc["chant-fmt"]!;
     expect(commit.rules![0]!.if).toBe('$CI_PIPELINE_SOURCE =~ /^(web|api|trigger|chat)$/ && $CHANT_COMMIT_PR =~ /^[0-9]+$/ && $CHANT_COMMIT == "fmt" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH');
-    const unset = commit.script.findIndex((l) => l.startsWith("unset "));
-    expect(unset).toBeGreaterThan(-1);
-    expect(unset).toBeLessThan(commit.script.findIndex((l) => l.includes("chant commit run")));
+    // The decision reads the note's author, and no forge token is left for the command.
+    expect(commit.script.at(-3)).toContain("chant commit prepare");
+    expect(commit.script.at(-2)).toMatch(/^unset .*\bCHANT_GITLAB_TOKEN\b.*\bGITLAB_TOKEN\b.*\bCI_JOB_TOKEN\b/);
+    expect(commit.script.at(-1)).toContain("chant commit run");
     const push = doc["chant-fmt-push"]!;
     expect(push.environment).toEqual({ name: "chant-fmt-push", action: "access" });
     expect(push.script.join("\n")).toContain('export CHANT_GITLAB_TOKEN="$CHANT_FORGE_TOKEN"');

@@ -26,7 +26,7 @@ import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_TOKEN_ENV, commentAllowFromEnv, type C
 import { COMMENT_JOBS_ENV, type CommentJobs } from "../../ci-comment-commands";
 import { beforeMergeDeps, commentJobsFromEnv } from "./pr-comment";
 import { forgeFromEnv, forgeTargetFromEnv, type PrForge } from "../../pr-forge";
-import { forgeReadsFor } from "../../pr-forge-reads";
+import { forgeReadsFor, gitlabNoteReads } from "../../pr-forge-reads";
 import { azureForgeClient, azureForgeTarget } from "../../pr-forge-azure-devops";
 import { formatError, formatInfo, formatWarning } from "../format";
 import type { CommandContext } from "../registry";
@@ -43,7 +43,7 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
   if (args.forge !== "gitlab") return fail("pr-notes polls GitLab's merge request notes and Azure DevOps's pull request threads: --forge gitlab or --forge azure-devops (GitHub and Forgejo start a workflow on a comment)");
   const env = process.env;
   if (args.requester) {
-    const who = await actionRequester({ words: activeProductWords(), env, reads: () => forgeReadsFor(forgeTargetFromEnv(env, { kind: "gitlab" })) });
+    const who = await actionRequester({ words: activeProductWords(), env, reads: gitlabNoteReads(env) });
     if ("refused" in who) return fail(`nobody is named as the requester, so the action does not run: ${who.refused}`);
     process.stdout.write(`${who.login}\n`);
     return 0;

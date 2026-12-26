@@ -307,9 +307,17 @@ describe("pollNoteCommands: the jobs a command starts", () => {
     };
     const got = await poll(w, { jobs: { applyBeforeMerge: true, locks: true, agent: true, commits: true } });
     expect(got.outcomes.every((o) => o.ran && o.replied)).toBe(true);
-    expect(started()).toEqual([{ CHANT_APPLY_PR: "3" }, { CHANT_LOCK_PR: "3" }, { CHANT_UNLOCK_PR: "3" }, { CHANT_AGENT_PR: "3", CHANT_AGENT_ASK: "fix the bucket" }, { CHANT_COMMIT_PR: "3", CHANT_COMMIT: "fmt" }]);
+    expect(started()).toEqual([{ CHANT_APPLY_PR: "3" }, { CHANT_LOCK_PR: "3" }, { CHANT_UNLOCK_PR: "3" }, { CHANT_AGENT_PR: "3", CHANT_AGENT_NOTE: "44", CHANT_AGENT_ASK: "fix the bucket" }, { CHANT_COMMIT_PR: "3", CHANT_COMMIT_NOTE: "45", CHANT_COMMIT: "fmt" }]);
     expect(posts(/\/pipeline$/).every((c) => c.body.ref === "main")).toBe(true);
     expect(got.outcomes[0]!.reason).toBe(`started pipeline http://gitlab/acme/infra/-/pipelines/78 on main to update !3's head ${HEAD.slice(0, 8)} for alice`);
+  });
+
+  test("an edited note starts neither the agent nor a commit job, and its reply asks for a new one", async () => {
+    const edited = { updated_at: recent(5) };
+    const got = await poll({ mrs: [mr(3)], notes: { 3: [note(44, "/plywood agent fix the bucket", "alice", edited), note(45, "/plywood fmt", "alice", edited)] }, members }, { jobs: { agent: true, commits: true } });
+    expect(started()).toEqual([]);
+    expect(got.outcomes.map((o) => [o.ran, o.replied])).toEqual([[false, true], [false, true]]);
+    for (const o of got.outcomes) expect(o.reason).toMatch(/was edited after it was written.*write a new one/);
   });
 
   test("an action starts the action job with the member and the action, never the note's text (#5709)", async () => {

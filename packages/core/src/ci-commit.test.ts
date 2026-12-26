@@ -40,6 +40,9 @@ import { assertProductWords, commitWordOf, parseProductComment } from "./ci-prod
 import { PLYWOOD } from "./__fixtures__/product-words";
 import type { OpRunRecord, OpRunRecordInput } from "./op/runtime";
 import type { PullRequestHead } from "./pr-forge";
+import type { PullRequestNote } from "./pr-forge-reads";
+import type { NoteReads } from "./ci-note-requester";
+import { changeInvolvement, involvedWhy } from "./op/gate-quorum";
 
 const words = assertProductWords({ ...PLYWOOD, commands: { ...PLYWOOD.commands, fmt: "commit" as const } });
 const NOW = new Date("2026-11-07T12:00:00Z");
@@ -123,7 +126,8 @@ function world(): World {
   return w;
 }
 
-async function cycle(w: World, s: CommitSettings, o: { event?: unknown; command?: CommitRunCommand; env?: Record<string, string>; runEnv?: Record<string, string>; refusalReply?: CommitRefusalReply; between?: () => void } = {}) {
+async function cycle(w: World, s: CommitSettings, o: { event?: unknown; command?: CommitRunCommand; env?: Record<string, string>; runEnv?: Record<string, string>; refusalReply?: CommitRefusalReply; between?: () => void; notes?: NoteReads } = {}) {
+  const notes = o.notes ? { notes: o.notes } : {};
   const d = tmp("dir");
   const forge = {
     pullRequestHead: async () => w.heads(),
@@ -139,7 +143,7 @@ async function cycle(w: World, s: CommitSettings, o: { event?: unknown; command?
   const approval = async (_pr: number, sha: string) => w.approvals.get(sha);
   const readRuns = async () => w.records;
   const pullRequestBase = async () => w.heads().base;
-  const decision = await prepareCommitRun({ settings: s, words, dir: d, env, event, forge, pullRequestBase, readRuns, approval, git: w.r.git, now: NOW });
+  const decision = await prepareCommitRun({ settings: s, words, dir: d, env, event, forge, ...notes, pullRequestBase, readRuns, approval, git: w.r.git, now: NOW });
   const ran = await runCommit({ settings: s, dir: d, checkout: w.r.checkout, workDir: join(tmp("work"), "w"), env: { PATH: process.env.PATH, ...o.runEnv }, git: w.r.git, runCommand: o.command ?? formatter() });
   o.between?.();
   let t = NOW.getTime();
@@ -152,6 +156,7 @@ async function cycle(w: World, s: CommitSettings, o: { event?: unknown; command?
     env,
     event,
     forge,
+    ...notes,
     git: w.r.git,
     push: ({ cwd, ref }) => {
       w.r.git(["push", "-q", "origin", `HEAD:${ref}`], { cwd });
@@ -566,7 +571,7 @@ describe("the comment's argument (#4820)", () => {
   test("GitLab takes the argument from its own pipeline variable", async () => {
     const w = world();
     const argvs: (readonly string[])[] = [];
-    const env = { GITLAB_CI: "true", CHANT_COMMIT_PR: "7", CHANT_COMMIT: "fmt", [GITLAB_COMMIT_ARG_VAR]: "add-note", GITLAB_USER_LOGIN: "ana" };
+    const env = { GITLAB_CI: "true", CI_PIPELINE_SOURCE: "web", CHANT_COMMIT_PR: "7", CHANT_COMMIT: "fmt", [GITLAB_COMMIT_ARG_VAR]: "add-note", GITLAB_USER_LOGIN: "ana" };
     const { out } = await cycle(w, named(), { event: {}, env, command: seeing(argvs) });
     expect(out.result).toBe("pushed");
     expect(argvs).toEqual([["terraform", "add-note", "fmt", "-recursive"]]);
@@ -577,6 +582,44 @@ describe("the comment's argument (#4820)", () => {
 
   test("the floor is the release that shipped it", () => {
     expect(CI_COMMIT_ARG_FLOOR).toBe("0.124.78");
+  });
+});
+
+describe("who asked for a commit the GitLab note poll started", () => {
+  const named = () => settings({ commentArg: { pattern: "^[a-z0-9]+(?:[-_][a-z0-9]+)*$", position: 1 } });
+  const at = "2026-11-07T11:50:00Z";
+  const env = { GITLAB_CI: "true", CI_PIPELINE_SOURCE: "api", CHANT_COMMIT_PR: "7", CHANT_COMMIT_NOTE: "41", CHANT_COMMIT: "fmt", [GITLAB_COMMIT_ARG_VAR]: "add-note", GITLAB_USER_LOGIN: "plywood-bot" };
+  const written = (over: Partial<PullRequestNote> = {}): NoteReads => () => ({ pullRequestNotes: async () => [{ id: 41, body: "/plywood fmt add-note", system: false, author: "ana", created: at, updated: at, ...over }] });
+
+  test("is the note's author, whose own approval of the commit does not count, and never the token's owner", async () => {
+    const w = world();
+    const { decision, out } = await cycle(w, named(), { event: {}, env, notes: written() });
+    expect(decision).toMatchObject({ go: true, user: "ana", arg: "add-note" });
+    expect(out).toMatchObject({ result: "pushed", requestedBy: "ana" });
+    expect(w.records[0]!.outcomes.commit).toMatchObject({ requestedBy: "ana" });
+    const involved = changeInvolvement({ commits: [{ sha: out.commit!, message: featureLog(w).slice(0, 400) }], principal: (login) => `gitlab:${login}` });
+    expect(involvedWhy(involved, "gitlab:ana")).toMatch(/ana asked for/);
+    expect(involvedWhy(involved, "gitlab:plywood-bot")).toBeUndefined();
+  });
+
+  test("a note that does not ask for this command, an edited one, no reads and an API pipeline with no note push nothing", async () => {
+    const { CHANT_COMMIT_NOTE: _, ...noNote } = env;
+    const cases: Array<[Record<string, string>, NoteReads | undefined, RegExp]> = [
+      [env, written({ body: "/plywood fmt other" }), /does not ask for the command/],
+      [env, written({ body: "/plywood fmt add-note --by bob" }), /does not ask for the command/],
+      [env, written({ body: "looks good" }), /does not ask for the command/],
+      [env, written({ updated: "2026-11-07T11:55:00Z" }), /was edited/],
+      [env, () => { throw new Error("no token"); }, /could not read note 41 of !7 from GitLab \(no token\)/],
+      [env, undefined, /cannot read the merge request's notes/],
+      [noNote, written(), /CHANT_COMMIT_NOTE, and this one names none/],
+    ];
+    for (const [e, notes, why] of cases) {
+      const w = world();
+      const { decision, out } = await cycle(w, named(), { event: {}, env: e, ...(notes ? { notes } : {}) });
+      expect(decision).toMatchObject({ go: false, reason: expect.stringMatching(why) });
+      expect(out).toMatchObject({ result: "refused", reason: expect.stringMatching(why) });
+      expect(sh(["rev-parse", "refs/heads/feature"], w.r.origin).trim()).toBe(w.r.head);
+    }
   });
 });
 
@@ -600,7 +643,7 @@ describe("a comment refused as it is read gets a reply (#4838)", () => {
 
   test("GitLab answers a bad argument from its pipeline variables", async () => {
     const w = world();
-    const env = { GITLAB_CI: "true", CHANT_COMMIT_PR: "7", CHANT_COMMIT: "fmt", [GITLAB_COMMIT_ARG_VAR]: "Bad", GITLAB_USER_LOGIN: "ana" };
+    const env = { GITLAB_CI: "true", CI_PIPELINE_SOURCE: "web", CHANT_COMMIT_PR: "7", CHANT_COMMIT: "fmt", [GITLAB_COMMIT_ARG_VAR]: "Bad", GITLAB_USER_LOGIN: "ana" };
     const { out } = await cycle(w, named(), { event: {}, env });
     expect(out.result).toBe("refused");
     expect(w.replies).toEqual([expect.stringMatching(/^plywood: `\/plywood fmt Bad` was refused: `\/plywood fmt` takes nothing, or one name after it/)]);

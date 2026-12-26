@@ -28,11 +28,9 @@ describe("the comment agent on GitLab", () => {
     expect(agent.timeout).toBe("45 minutes");
   });
 
-  test("the agent job drops every forge token before the decision and the model", () => {
-    const unset = agent.script.findIndex((l) => l.startsWith("unset "));
-    const prepare = agent.script.findIndex((l) => l.includes("chant agent prepare"));
-    expect(unset).toBeGreaterThan(-1);
-    expect(unset).toBeLessThan(prepare);
+  test("the agent job reads the note's author in its decision, then drops every forge token before the model", () => {
+    expect(agent.script.at(-3)).toContain("chant agent prepare --forge gitlab");
+    expect(agent.script.at(-2)).toMatch(/^unset .*\bCHANT_GITLAB_TOKEN\b.*\bGITLAB_TOKEN\b.*\bCI_JOB_TOKEN\b/);
     expect(agent.script.at(-1)).toContain("chant agent run --forge gitlab");
     expect(agent.artifacts?.paths).toEqual([".chant/agent"]);
   });

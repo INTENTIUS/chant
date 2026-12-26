@@ -29,6 +29,7 @@ import {
   type GithubForgeOptions,
   type GitlabForgeOptions,
   type OpenPullRequest,
+  forgeTargetFromEnv,
 } from "./pr-forge";
 
 export { TeamReadError };
@@ -1078,4 +1079,9 @@ export function forgeReadsFor(target: ForgeTarget, fetchImpl?: ForgeFetch): Forg
   }
   const opts = { apiBase: target.apiBase, repo: target.repo, token: target.token, host: target.host, ...f };
   return target.kind === "forgejo" ? forgejoReads(opts) : githubReads(opts);
+}
+
+/** The reads that name who wrote a GitLab note (./ci-note-requester.ts), with the token of the job's environment. Opened when a note is read, so a job with no token fails there. */
+export function gitlabNoteReads(env: Record<string, string | undefined> = process.env): () => Pick<ForgeReads, "pullRequestNotes"> {
+  return () => forgeReadsFor(forgeTargetFromEnv(env, { kind: "gitlab" }));
 }
