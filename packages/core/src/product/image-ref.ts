@@ -54,7 +54,7 @@ export type ImageDigests = Readonly<Record<string, string>>;
 /** The image `name` (`<product>-<image>`) at `tag`, with its digest when the build recorded one. */
 export function productImage(name: string, tag: string, digests: ImageDigests, registry: string = PRODUCT_REGISTRY): ImageRef {
   const repository = `${registry}/${name}`;
-  const digest = Object.hasOwn(digests, `${repository}:${tag}`) ? digests[`${repository}:${tag}`] : undefined;
+  const digest: string | undefined = digests[`${repository}:${tag}`];
   return { repository, tag, ...(digest ? { digest } : {}) };
 }
 

@@ -54,7 +54,7 @@ describe("wavesPerStage", () => {
   });
 
   test("moves each run to the stage's own target, and keeps the wave's settings and an empty wave", () => {
-    const waves = [{ ...wave("one", "app/dev"), canary: true, environment: "dev" }, wave("two", "net/dev")];
+    const waves = [{ ...wave("one", "app/dev"), canary: true, environment: { name: "dev" } }, wave("two", "net/dev")];
     const out = wavesPerStage({
       stages: ["dev", "prod"],
       waves,
@@ -63,7 +63,7 @@ describe("wavesPerStage", () => {
       wave: ({ environment: _environment, ...rest }, runs) => ({ ...rest, gate: strictestGate(runs.map((r) => (r.target === "app/prod" ? "always" : undefined))) }),
     });
     expect(out.prod).toEqual([{ name: "one", canary: true, gate: "always", runs: [{ target: "app/prod" }] }, { name: "two", runs: [] }]);
-    expect(waves[0]).toMatchObject({ environment: "dev", runs: [{ target: "app/dev" }] });
+    expect(waves[0]).toMatchObject({ environment: { name: "dev" }, runs: [{ target: "app/dev" }] });
   });
 
   test("a stage no run belongs to has no waves", () => {

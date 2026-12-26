@@ -53,6 +53,8 @@ export interface NormalisedConfig {
   problems: NormaliseProblem[];
 }
 
+const own = (map: Doc, key: string): boolean => Object.prototype.hasOwnProperty.call(map, key);
+
 interface Hit {
   path: string[];
   names: Record<string, string>;
@@ -64,13 +66,13 @@ function hits(doc: unknown, pattern: readonly string[], path: string[] = [], nam
   if (head === undefined) return [{ path, names }];
   if (!isMap(doc)) return [];
   if (head.startsWith("<")) return Object.keys(doc).flatMap((k) => hits(doc[k], rest, [...path, k], { ...names, [head]: k }));
-  return Object.hasOwn(doc, head) ? hits(doc[head], rest, [...path, head], names) : [];
+  return own(doc, head) ? hits(doc[head], rest, [...path, head], names) : [];
 }
 
-const at = (doc: unknown, path: readonly string[]): unknown => path.reduce<unknown>((d, k) => (isMap(d) && Object.hasOwn(d, k) ? d[k] : undefined), doc);
+const at = (doc: unknown, path: readonly string[]): unknown => path.reduce<unknown>((d, k) => (isMap(d) && own(d, k) ? d[k] : undefined), doc);
 const has = (doc: Doc, path: readonly string[]): boolean => {
   const parent = at(doc, path.slice(0, -1));
-  return isMap(parent) && Object.hasOwn(parent, path.at(-1)!);
+  return isMap(parent) && own(parent, path.at(-1)!);
 };
 const within = (inner: readonly string[], outer: readonly string[]): boolean => inner.length > outer.length && outer.every((k, i) => inner[i] === k);
 const targetOf = (to: string, names: Record<string, string>): string[] => to.split(".").map((k) => names[k] ?? k);
@@ -86,7 +88,7 @@ function set(doc: Doc, path: readonly string[], value: unknown, over: boolean): 
     map = map[k] as Doc;
   }
   const last = path.at(-1)!;
-  if (over || !Object.hasOwn(map, last)) map[last] = value;
+  if (over || !own(map, last)) map[last] = value;
 }
 
 function apply(doc: Doc, rule: SpellingMove, whenBoth: "from" | "to"): void {
@@ -123,8 +125,8 @@ function namedPairs(doc: Doc, rules: readonly SpellingRule[]): NormaliseProblem[
 }
 
 function problemsOf(settings: Doc, where: string, o: NormaliseOptions): NormaliseProblem[] {
-  const own = productConfigProblems(settings, { product: o.product }).map((p): NormaliseProblem => ({ ...p, kind: p.level === "warning" ? "earlier" : p.message.includes("are both set") ? "pair" : "value" }));
-  return [...own, ...namedPairs(settings, o.rules)].map((p) => (where === "" ? p : { ...p, path: `${where}.${p.path}` }));
+  const found = productConfigProblems(settings, { product: o.product }).map((p): NormaliseProblem => ({ ...p, kind: p.level === "warning" ? "earlier" : p.message.includes("are both set") ? "pair" : "value" }));
+  return [...found, ...namedPairs(settings, o.rules)].map((p) => (where === "" ? p : { ...p, path: `${where}.${p.path}` }));
 }
 
 /** `config` in the spelling the product reads, and every problem the vocabulary finds in it as written. The input is not changed. */
