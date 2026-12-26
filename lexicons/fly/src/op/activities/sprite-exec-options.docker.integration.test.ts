@@ -39,12 +39,13 @@ beforeAll(async () => {
 }, 90_000);
 
 afterAll(async () => {
-  if (prevBaseUrl === undefined) delete process.env.SPRITES_BASE_URL;
-  else process.env.SPRITES_BASE_URL = prevBaseUrl;
   if (available) {
     await spriteDelete({ id: SPRITE }).catch(() => {});
     await spritesContainerDown({ name: CONTAINER });
   }
+  // After the delete, which reads it: the default endpoint is the real API.
+  if (prevBaseUrl === undefined) delete process.env.SPRITES_BASE_URL;
+  else process.env.SPRITES_BASE_URL = prevBaseUrl;
 }, 30_000);
 
 describe("spriteExec env/dir/timeoutMs against real spritzer 0.6.1, container mode (#2765)", () => {
