@@ -118,6 +118,36 @@ An engine is a `TemplateEngine`: it reads an app's root and renders the files.
 
 A sensitive input is never in a request. Terraform's root declares a sensitive variable for it, and the Pulumi project a secret config key.
 
+## Rollouts
+
+`@intentius/chant/rollout` moves one package's version across many roots, one pull request per wave. `runRollout(options)` takes at most one step per run, so a job runs it on a schedule or after a merge:
+
+1. The engine reads every root on the default branch. A root is at the old version, at the new one, at another, or refused because it names a range.
+2. The canary roots form wave 1. The other roots follow in dependency order. A root on a yanked version moves right after the canaries.
+3. The next wave opens once every pull request of the last one merged, its roots applied, and its soak is up. A closed pull request or a failed apply stops the rollout.
+
+The dry run is the default and opens nothing. `rolloutExit` gives 0 for a step taken or a complete rollout, 1 for a stopped one, and 3 while it waits.
+
+| Function | Does |
+|---|---|
+| `openRolloutCheckout(repo, forge)` | Checks the default branch out in a directory of its own, and pushes a wave's branch |
+| `rolloutForge(target)` | Reads and opens the waves' pull requests |
+| `continueRollouts(forges, run)` | Finds every rollout in flight by its pull requests and runs each one more step |
+| `watchReleases(options)` | Starts a rollout for a package with a newer release, with an open Renovate or Dependabot pull request as the canary |
+
+`soak` takes the same words as a [stage's soak](/chant/guide/soak/). A person with write access ends a wave's soak with the comment `/<product> skip-soak`, which the gate ledger records.
+
+An engine is a `PinEngine` with `find`, `edit` and, where a lock file goes with the pin, `relock`. `pulumiPins()` in `@intentius/chant-lexicon-pulumi/pin` reads exact pins in these files:
+
+| File | Lock file it updates |
+|---|---|
+| `package.json` | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` or `bun.lock` |
+| `requirements.txt`, `pyproject.toml` | `uv.lock` or `poetry.lock` |
+| `go.mod` | `go.sum` |
+| `Pulumi.yaml`, under `packages:` | None |
+
+The lock file is updated by the project's own package manager, with install scripts off.
+
 ## Terraform modules
 
 The terraform lexicon fills the `terraform` key ([#4598](https://github.com/INTENTIUS/chant/issues/4598)). `moduleDocs(dir, { parser, terraformDocs })` in `lexicons/terraform/src/registry/docs.ts` reads a module directory with chant's HCL parse, `.tf` and `.tf.json` alike. The result holds the module's README and its `examples/` directories. Each input keeps what its `variable` block declares. A sensitive input never carries its default. The outputs and the `required_providers` entries come from the same parse.

@@ -136,6 +136,8 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/ref-gate-init",
   "@intentius/chant/ref-gate-rules",
   "@intentius/chant/report-store",
+  "@intentius/chant/rollout",
+  "@intentius/chant/rollout/waves",
   "@intentius/chant/runner-start",
   "@intentius/chant/state-migration",
   "@intentius/chant/state-unlock",

@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { MANIFESTS, manifestPins, type ManifestPin, type PackageKind } from "./manifest";
 
+export { pulumiPins, spawnPinExec } from "./engine";
 export { editPackagePin, manifestPins, namesPackage, MANIFESTS, type ManifestPin, type PackageKind, type PackagePinEdit } from "./manifest";
 
 /** One use of a package by a project. */

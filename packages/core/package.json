@@ -47,6 +47,18 @@
       "import": "./dist/yaml.js",
       "default": "./dist/yaml.js"
     },
+    "./rollout": {
+      "@intentius/chant-source": "./src/rollout/index.ts",
+      "types": "./dist/rollout/index.d.ts",
+      "import": "./dist/rollout/index.js",
+      "default": "./dist/rollout/index.js"
+    },
+    "./rollout/waves": {
+      "@intentius/chant-source": "./src/rollout/waves.ts",
+      "types": "./dist/rollout/waves.d.ts",
+      "import": "./dist/rollout/waves.js",
+      "default": "./dist/rollout/waves.js"
+    },
     "./toml": {
       "@intentius/chant-source": "./src/toml.ts",
       "types": "./dist/toml.d.ts",

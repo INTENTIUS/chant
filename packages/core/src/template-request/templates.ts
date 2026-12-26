@@ -179,6 +179,12 @@ function triple(text: string | null | undefined): Triple | undefined {
 
 const order = (a: Triple, b: Triple): number => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
+/** Compare two plain versions, as a sort does; undefined when either is not `major.minor.patch`. */
+export function comparePlainVersions(a: string, b: string): number | undefined {
+  const [x, y] = [triple(a), triple(b)];
+  return x && y ? order(x, y) : undefined;
+}
+
 /** The version a call pins, without a leading `=`: `1.2.0` for `= 1.2.0`; null for none. */
 export function pinnedVersion(version: string | null | undefined): string | null {
   return version?.trim().replace(/^=\s*/, "") || null;
