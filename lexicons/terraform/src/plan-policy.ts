@@ -25,185 +25,28 @@
 import {
   definePlanPolicy,
   deny,
+  guardPlanValue,
+  planPathMarked,
+  planPathSteps,
   warn,
   UnknownPlanValueError,
+  type AttributePath,
+  type PathStep,
+  type PlanAttributes,
   type PlanFinding,
   type PlanPolicy,
   type PlanPolicyResult,
+  type PlanValue,
 } from "@intentius/chant/plan-policy";
 
 export { deny, warn, UnknownPlanValueError };
-export type { PlanFinding, PlanPolicy, PlanPolicyResult };
+export type { AttributePath, PathStep, PlanAttributes, PlanFinding, PlanPolicy, PlanPolicyResult, PlanValue };
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** An attribute value. Untyped by design: a plan carries whatever the provider schema says. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type PlanValue = any;
-
-/** A resource's attributes as the plan has them. */
-export type PlanAttributes = Readonly<Record<string, PlanValue>>;
-
-/** One step of an attribute path: a key, or an index into a list. */
-export type PathStep = string | number;
-
-/** `"ingress.0.cidr_blocks"`, `"ingress[0].cidr_blocks"` or `["ingress", 0, "cidr_blocks"]`. */
-export type AttributePath = string | readonly PathStep[];
-
 /** What a plan does to a resource, with a replacement as one action. */
 export type PlanAction = "create" | "update" | "delete" | "replace" | "read" | "no-op";
-
-function parsePath(path: AttributePath): PathStep[] {
-  if (Array.isArray(path)) return [...path];
-  return String(path)
-    .replace(/\[(\d+)\]/g, ".$1")
-    .split(".")
-    .filter((s) => s !== "")
-    .map((s) => (/^\d+$/.test(s) ? Number(s) : s));
-}
-
-function showPath(steps: readonly PathStep[]): string {
-  return steps.map((s, i) => (typeof s === "number" ? `[${s}]` : i === 0 ? s : `.${s}`)).join("");
-}
-
-/** Whether a mark tree (`after_unknown`, `after_sensitive`) marks `path`: `true` on the path or on a prefix of it, or anywhere under it. */
-function markedAt(tree: unknown, path: readonly PathStep[]): boolean {
-  let at: unknown = tree;
-  for (const step of path) {
-    if (at === true) return true;
-    if (Array.isArray(at) && typeof step === "number") at = at[step];
-    else if (isObject(at)) at = at[String(step)];
-    else return false;
-  }
-  return marksAnything(at);
-}
-
-function marksAnything(v: unknown): boolean {
-  if (v === true) return true;
-  if (Array.isArray(v)) return v.some(marksAnything);
-  if (isObject(v)) return Object.values(v).some(marksAnything);
-  return false;
-}
-
-function childMark(tree: unknown, key: PropertyKey): unknown {
-  if (Array.isArray(tree)) return typeof key === "string" && /^\d+$/.test(key) ? tree[Number(key)] : undefined;
-  if (isObject(tree) && typeof key === "string") return tree[key];
-  return undefined;
-}
-
-const UNKNOWN_HINT = (path: readonly PathStep[]) =>
-  `Ask r.isKnown(${JSON.stringify(showPath(path))}) first to decide what an unknown value means for this rule.`;
-
-/** Node's inspection hook (`util.inspect.custom`), named by its registered symbol so this module needs no `node:util`. */
-const INSPECT = Symbol.for("nodejs.util.inspect.custom");
-
-/** What inspecting a guarded value shows for a value the plan knows only after apply (#5665). */
-const UNKNOWN_SHOWN = Object.freeze({ [INSPECT]: () => "(known after apply)" });
-
-/**
- * A read-only view of `value` that throws {@link UnknownPlanValueError} when
- * a read reaches a value `unknown` marks. Enumerating keys includes the
- * unknown ones, so `Object.entries` and `JSON.stringify` refuse too rather
- * than skip them.
- *
- * Every trap that hands back a value or a descriptor is guarded (#5663):
- * `get`; `getOwnPropertyDescriptor` (and so `Object.getOwnPropertyDescriptors`,
- * `Object.keys`, `Object.assign`, spread and `for...in`), which gives a
- * known value guarded and refuses an unknown one, as a read of it would;
- * `has` and `ownKeys`, which give names only. Every trap that would change
- * the target refuses: `set`, `defineProperty`, `deleteProperty`,
- * `setPrototypeOf` and `preventExtensions` (so `Object.freeze` too).
- * `getPrototypeOf` and `isExtensible` give what the target has; `apply` and
- * `construct` do not apply to plan values, which are data.
- *
- * Inspection (#5665): the proxy's target is a shadow holding only Node's
- * `util.inspect.custom` hook, which renders the guarded value with
- * `(known after apply)` for each unknown one. `util.inspect`, `console.log`
- * and `%o` therefore never see the plan's own object.
- */
-function guarded(value: unknown, unknown: unknown, address: string, base: string, path: PathStep[]): unknown {
-  if (value === null || typeof value !== "object") return value;
-  const target = value as Json;
-  const cache = new Map<PropertyKey, unknown>();
-  const unknownKeys = (): string[] => {
-    if (Array.isArray(unknown)) return unknown.flatMap((m, i) => (m === true ? [String(i)] : []));
-    if (isObject(unknown)) return Object.entries(unknown).flatMap(([k, m]) => (m === true ? [k] : []));
-    return [];
-  };
-  const refuse = (): never => {
-    throw new Error(`${address}: ${base} is read-only in a plan policy`);
-  };
-  const stepsTo = (t: Json, key: PropertyKey): PathStep[] => [
-    ...path,
-    typeof key === "string" && Array.isArray(t) && /^\d+$/.test(key) ? Number(key) : (key as string),
-  ];
-  /** The guarded value at an own key, or a throw when the plan knows it only after apply. */
-  const read = (t: Json, key: string): unknown => {
-    const mark = childMark(unknown, key);
-    if (mark === true) {
-      const steps = stepsTo(t, key);
-      throw new UnknownPlanValueError(address, `${base}.${showPath(steps)}`, UNKNOWN_HINT(steps));
-    }
-    if (cache.has(key)) return cache.get(key);
-    const out = guarded(t[key as keyof typeof t], mark, address, base, stepsTo(t, key));
-    cache.set(key, out);
-    return out;
-  };
-  /**
-   * What inspecting this value shows (#5665): each known value, guarded, and
-   * `(known after apply)` for each unknown one, so `util.inspect` and
-   * `console.log` show no more than `after` gives and nothing `raw` hides.
-   */
-  const shown = (): unknown => {
-    const out: Json = Array.isArray(target) ? ([] as unknown as Json) : {};
-    const keys = Array.isArray(target)
-      ? Array.from({ length: Math.max(target.length, Array.isArray(unknown) ? unknown.length : 0) }, (_, i) => String(i))
-      : [...new Set([...Object.keys(target), ...unknownKeys()])];
-    for (const key of keys) {
-      const value = childMark(unknown, key) === true ? UNKNOWN_SHOWN : read(target, key);
-      Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
-    }
-    return out;
-  };
-  // Node's util.inspect formats a proxy's target and reads the inspection hook from it, without any trap. So the
-  // target is a shadow that holds no plan value, only the hook: every trap below reads the plan's own object (#5665).
-  const shadow: Json = Array.isArray(target) ? (new Array(target.length) as unknown as Json) : Object.create(Object.getPrototypeOf(target));
-  Object.defineProperty(shadow, INSPECT, { value: shown, configurable: true });
-  return new Proxy(shadow, {
-    get(s, key, receiver) {
-      // A symbol names no plan value: the hook above, or what the prototype gives.
-      if (typeof key === "symbol") return Reflect.get(s, key, receiver);
-      if (childMark(unknown, key) === true) return read(target, key);
-      if (!Object.prototype.hasOwnProperty.call(target, key)) return Reflect.get(target, key, receiver);
-      return read(target, key);
-    },
-    has(_s, key) {
-      return Reflect.has(target, key) || (typeof key === "string" && unknownKeys().includes(key));
-    },
-    ownKeys() {
-      const keys = Reflect.ownKeys(target);
-      for (const k of unknownKeys()) if (!keys.includes(k)) keys.push(k);
-      return keys;
-    },
-    getOwnPropertyDescriptor(_s, key) {
-      const t = target;
-      if (typeof key === "symbol") return Reflect.getOwnPropertyDescriptor(t, key);
-      const own = Reflect.getOwnPropertyDescriptor(t, key);
-      if (childMark(unknown, key) === true) return read(t, key) as never;
-      if (!own) return undefined;
-      // A non-configurable property (an array's length) must be reported as it is; it holds no plan value.
-      if (!("value" in own) || !own.configurable) return own;
-      // Reported configurable, so the proxy may give a value other than the target's.
-      return { value: read(t, key), writable: false, enumerable: own.enumerable, configurable: true };
-    },
-    set: refuse,
-    defineProperty: refuse,
-    deleteProperty: refuse,
-    setPrototypeOf: refuse,
-    preventExtensions: refuse,
-  });
-}
 
 /** One entry of the plan's `resource_changes`. */
 export class ResourceChange {
@@ -248,19 +91,19 @@ export class ResourceChange {
     this.providerName = String(entry.provider_name ?? "");
     this.actions = Object.freeze(Array.isArray(change.actions) ? change.actions.map(String) : []);
     this.action = actionOf(this.actions);
-    this.before = guarded(isObject(change.before) ? change.before : {}, undefined, this.address, "before", []) as PlanAttributes;
-    this.after = guarded(isObject(change.after) ? change.after : {}, change.after_unknown, this.address, "after", []) as PlanAttributes;
+    this.before = guardPlanValue(isObject(change.before) ? change.before : {}, undefined, this.address, "before", []) as PlanAttributes;
+    this.after = guardPlanValue(isObject(change.after) ? change.after : {}, change.after_unknown, this.address, "after", []) as PlanAttributes;
   }
 
   /** Whether the plan knows the value at `path` in `after`; false when it, or anything under it, is known only after apply. */
   isKnown(path: AttributePath): boolean {
-    return !markedAt(this.#change.after_unknown, parsePath(path));
+    return !planPathMarked(this.#change.after_unknown, planPathSteps(path));
   }
 
   /** Whether the value at `path` in `after` (or in `before`, with `{ before: true }`) is marked sensitive, or holds one that is. */
   isSensitive(path: AttributePath, opts?: { before?: boolean }): boolean {
     const tree = opts?.before ? this.#change.before_sensitive : this.#change.after_sensitive;
-    return markedAt(tree, parsePath(path));
+    return planPathMarked(tree, planPathSteps(path));
   }
 }
 
