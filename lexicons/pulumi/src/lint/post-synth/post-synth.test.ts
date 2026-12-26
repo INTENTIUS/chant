@@ -1,10 +1,13 @@
+import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import * as path from "node:path";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { PostSynthContext } from "@intentius/chant/lint/post-synth";
 import { PULUMI_SECRET_SIG, PULUMI_SIG_KEY } from "../../values";
 import { setLastMemberRead, setLastMemberReport } from "../../workspace-member";
+import { pulumiMemberFacts } from "../../member-read";
 import { postSynthChecks } from "./index";
 import { pul001 } from "./pul001";
 import { pul002 } from "./pul002";
@@ -51,9 +54,11 @@ function readWith(resources: unknown[], opts: { dir?: string; stack?: string; en
   const doc: Record<string, unknown> = { deployment: { resources } };
   if (!("version" in opts)) doc.version = 3;
   else if (opts.version !== undefined) doc.version = opts.version;
+  const member = { dir: opts.dir ?? stockDir, ...(opts.engine ? { engine: opts.engine } : {}) };
   setLastMemberRead({
-    dir: opts.dir ?? stockDir,
+    dir: member.dir,
     label: "infra",
+    ...pulumiMemberFacts({ fs, path }, member, process.env),
     ...(opts.stack ? { stack: opts.stack } : {}),
     ...(opts.engine ? { engine: opts.engine } : {}),
     doc,
@@ -230,10 +235,12 @@ describe("pulumi post-synth checks", () => {
     expect(fromEngine).toHaveLength(1);
     expect(fromEngine[0].message).toContain("plywood.yml says engine: plunge");
     writeFileSync(join(root, "plywood.yml"), "backend: plunge+file:///state\n");
+    readWith([], { dir: member, engine: "pulumi" });
     const fromBackend = pul015.check(ctx);
     expect(fromBackend).toHaveLength(1);
     expect(fromBackend[0].message).toContain("plywood.yml names the plunge backend plunge+file:///state");
     writeFileSync(join(root, "plywood.yml"), "engine: pulumi\n");
+    readWith([], { dir: member, engine: "pulumi" });
     expect(pul015.check(ctx)).toEqual([]);
   });
 

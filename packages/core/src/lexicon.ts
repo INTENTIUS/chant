@@ -1709,6 +1709,8 @@ export interface AuditEntitiesInput {
   dir?: string;
   /** Absolute path of the audited root: the boundary a lexicon may read within. */
   baseDir?: string;
+  /** A bundle's files by path inside it (a Pulumi project's `Pulumi.yaml` and `stack-export.json`), also where no directory can be read. */
+  files?: Readonly<Record<string, string>>;
 }
 
 /**

@@ -14,25 +14,28 @@
  * stack owner's, outside chant.
  */
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { lastMemberReport, PULUMI_EXPORT_FILE } from "../../member-report";
+import { PULUMI_EXPORT_FILE } from "../../member-report";
+import { memberReads } from "./member-read-helpers";
 
 export const pul002: PostSynthCheck = {
   id: "PUL002",
   description: "The pulumi member's stack export records operations an interrupted update left pending",
 
-  check(_ctx: PostSynthContext): PostSynthDiagnostic[] {
-    const pending = lastMemberReport()?.pendingOperations ?? 0;
-    if (pending === 0) return [];
-    return [
-      {
-        checkId: "PUL002",
-        severity: "warning",
-        message:
-          `${PULUMI_EXPORT_FILE} records ${pending} pending operation(s): an update was interrupted and the stack may hold ` +
-          `resources its state does not list, so the graph is missing them too. Resolve them with \`pulumi refresh\` ` +
-          `(or export, edit and \`pulumi stack import\`), then export the stack again.`,
-        lexicon: "pulumi",
-      },
-    ];
+  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
+    return memberReads(ctx).flatMap(({ report }) => {
+      const pending = report?.pendingOperations ?? 0;
+      if (pending === 0) return [];
+      return [
+        {
+          checkId: "PUL002",
+          severity: "warning" as const,
+          message:
+            `${PULUMI_EXPORT_FILE} records ${pending} pending operation(s): an update was interrupted and the stack may hold ` +
+            `resources its state does not list, so the graph is missing them too. Resolve them with \`pulumi refresh\` ` +
+            `(or export, edit and \`pulumi stack import\`), then export the stack again.`,
+          lexicon: "pulumi",
+        },
+      ];
+    });
   },
 };

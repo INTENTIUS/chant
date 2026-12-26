@@ -119,7 +119,7 @@ export async function pageReport(page: AuditPage, root: string, options: AuditOp
 export const ruleIds = (report: AuditReport): string[] => [...new Set(report.findings.map((f) => f.checkId))].sort();
 
 /** The lexicons `chant audit` checks files with. */
-export const COVERED = ["aws", "k8s", "terraform", "helm", "docker", "github", "gitlab", "azure", "gcp", "forgejo", "fountain"] as const;
+export const COVERED = ["aws", "k8s", "terraform", "helm", "docker", "github", "gitlab", "azure", "gcp", "forgejo", "fountain", "pulumi"] as const;
 
 export interface LexiconAuditSuite {
   lexicon: (typeof COVERED)[number];

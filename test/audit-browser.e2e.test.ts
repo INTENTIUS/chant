@@ -25,6 +25,7 @@ const files = (): Record<string, string> => ({
   ...fixtureFiles(`${FIXTURES}/audit-helm`, "helm"),
   ...fixtureFiles(`${FIXTURES}/audit-fountain`, "fountain"),
   ...fixtureFiles(`${FIXTURES}/audit-terraform`, "tf"),
+  "pulumi/Pulumi.yaml": "name: site\nruntime: nodejs\n",
   ".gitlab-ci.yml": 'variables:\n  DB_PASSWORD: "s3cr3t-hunter2-password-value"\nbuild:\n  stage: build\n  script:\n    - echo hi\n',
   ".forgejo/workflows/ci.yml": "name: CI\non:\n  push:\npermissions: write-all\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n",
   "argo/app.yaml":
@@ -65,7 +66,7 @@ describe("auditFolder and `chant audit --format json`", () => {
 
   test("find something with each lexicon, and give fix diffs", async () => {
     const report = await pageReport(page, checkout(files()));
-    expect([...new Set(report.findings.map((f) => f.lexicon))]).toEqual(expect.arrayContaining(["aws", "azure", "docker", "forgejo", "fountain", "gcp", "github", "gitlab", "helm", "k8s", "terraform"]));
+    expect([...new Set(report.findings.map((f) => f.lexicon))]).toEqual(expect.arrayContaining(["aws", "azure", "docker", "forgejo", "fountain", "gcp", "github", "gitlab", "helm", "k8s", "pulumi", "terraform"]));
     expect(report.quickWins.some((q) => q.diff)).toBe(true);
     expect(report.skipped).toBeUndefined();
   }, TIMEOUT);

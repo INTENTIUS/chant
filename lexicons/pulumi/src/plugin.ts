@@ -45,7 +45,8 @@
  */
 import { pulumiCheckSteps } from "./check-step";
 import { pulumiCiSetup } from "./ci-setup";
-import { basename, isAbsolute, resolve } from "node:path";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import type { InitTemplateSet, LexiconPlugin } from "@intentius/chant/lexicon";
 import type { CompletionContext, HoverContext } from "@intentius/chant/lsp/types";
 import { createSkillsLoader } from "@intentius/chant/lexicon-plugin-helpers";
@@ -54,10 +55,11 @@ import { pulumiSerializer } from "./serializer";
 import { lastMemberReport, setLastMemberRead, setLastMemberReport } from "./member-report";
 import { rules } from "./lint/rules";
 import { postSynthChecks } from "./lint/post-synth";
+import { auditPulumiEntities } from "./lint/audit-member";
+import { looksLikePulumi, pulumiLintPresets } from "./lint/lexicon-checks";
 import { pulumiAuditCatalog } from "./lint/audit-catalog";
 import { completions } from "./lsp/completions";
 import { hover } from "./lsp/hover";
-import { PULUMI_RUNTIME_NAMES } from "./lsp/keys";
 import { pulumiInitTemplates } from "./init-templates";
 import { pulumiTemplateStack, reviewStackTeardown } from "./review-stack";
 import { PULUMI_REFERENCE_CATALOG } from "./reference-catalog";
@@ -134,17 +136,18 @@ export const pulumiPlugin: LexiconPlugin = {
     const configured = (ctx.config as { pulumi?: PulumiConfig }).pulumi?.member;
     if (!configured) return { entities: new Map() };
     const member =
-      ctx.projectRoot && !isAbsolute(configured.dir) ? { ...configured, dir: resolve(ctx.projectRoot, configured.dir) } : configured;
+      ctx.projectRoot && !path.isAbsolute(configured.dir) ? { ...configured, dir: path.resolve(ctx.projectRoot, configured.dir) } : configured;
     // The export the last apply through chant wrote to the index store
     // (#4546), else the checked-in stack-export.json.
     const { readStoredPulumiExport } = await import("./stack-export-snapshot");
     const fromStore = await readStoredPulumiExport({ dir: member.dir, ...(member.stack ? { stack: member.stack } : {}) });
-    const { readPulumiMember } = await import("./workspace-member");
+    const [{ readPulumiMember }, { pulumiMemberFacts }] = await Promise.all([import("./workspace-member"), import("./member-read")]);
     const read = readPulumiMember({ member, ...(fromStore ? { stored: { doc: fromStore.doc, where: fromStore.where, key: fromStore.key } } : {}) });
     setLastMemberReport(read.report);
     setLastMemberRead({
       dir: member.dir,
-      label: member.label ?? basename(member.dir),
+      label: member.label ?? path.basename(member.dir),
+      ...pulumiMemberFacts({ fs, path }, member, process.env),
       ...(member.engine ? { engine: member.engine } : {}),
       ...(member.stack ? { stack: member.stack } : {}),
       ...(read.doc !== undefined ? { doc: read.doc } : {}),
@@ -223,6 +226,12 @@ export const pulumiPlugin: LexiconPlugin = {
     return pulumiAuditCatalog;
   },
 
+  // `lint: { presets: { pulumi: "recommended" } }` runs the merge-worthy checks and not the report-only ones; "all" is every check (#5712).
+  lintPresets: pulumiLintPresets,
+
+  // A Pulumi.yaml and the stack-export.json beside it, read as a build reads a member, for `chant audit` (#5712).
+  auditEntities: auditPulumiEntities,
+
   /**
    * No `mcpTools()` and no `mcpResources()`, deliberately, as in the
    * terraform lexicon (#2220, #4494). The two shapes other lexicons serve
@@ -235,32 +244,8 @@ export const pulumiPlugin: LexiconPlugin = {
    */
   skills: loadSkills,
 
-  /**
-   * A `pulumi stack export` document or a parsed `Pulumi.yaml`, recognised by
-   * content (#4510), so `chant import` names this lexicon for either and then
-   * says it has no template import, rather than finding no lexicon at all.
-   *
-   * A stack export is `{ version: <number>, deployment: { ... } }` with the
-   * deployment holding a `manifest` or a `resources` list. A `Pulumi.yaml` has
-   * a string `name` and a `runtime` that is one of Pulumi's runtime names,
-   * as a string or as `{ name }`. Nothing else Pulumi writes carries either
-   * shape, and neither matches a CloudFormation template, a Kubernetes
-   * manifest or a Compose file. Anything else, a raw string included, is
-   * false: neither file is read from text here.
-   */
-  detectTemplate(data: unknown) {
-    if (typeof data !== "object" || data === null || Array.isArray(data)) return false;
-    const doc = data as Record<string, unknown>;
-    const deployment = doc.deployment as Record<string, unknown> | undefined;
-    if (typeof doc.version === "number" && typeof deployment === "object" && deployment !== null && !Array.isArray(deployment)) {
-      return typeof deployment.manifest === "object" || Array.isArray(deployment.resources);
-    }
-    if (typeof doc.name !== "string" || doc.name.length === 0) return false;
-    const runtime = doc.runtime as unknown;
-    const runtimeName =
-      typeof runtime === "string" ? runtime : typeof runtime === "object" && runtime !== null ? (runtime as { name?: unknown }).name : undefined;
-    return typeof runtimeName === "string" && PULUMI_RUNTIME_NAMES.includes(runtimeName);
-  },
+  // A `pulumi stack export` or a `Pulumi.yaml`, by content (#4510); see ./lint/lexicon-checks.ts.
+  detectTemplate: looksLikePulumi,
 
   /**
    * `chant init --lexicon pulumi [--template <name>]` (#4510): a project that

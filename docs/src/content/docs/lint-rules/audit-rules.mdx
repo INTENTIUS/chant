@@ -3856,6 +3856,100 @@ Remove `exempted_members` from each `audit_log_config` of the `google_*_iam_audi
 | Authority | [Google Cloud — Security best practices](https://cloud.google.com/security/best-practices) |
 | Prior art | [chant `WGC503`](https://intentius.io/chant/lint-rules/audit-rules/#wgc503) (equivalent) |
 
+## Pulumi (PUL)
+
+Run against Pulumi projects: a `Pulumi.yaml` and the `stack-export.json` checked in beside it, as `pulumi stack export` writes it. The same rules fire on `chant build` over a pulumi workspace member and on `chant audit`.
+
+### PUL001
+
+**Pulumi member has no readable stack-export.json, so it has no nodes in the graph** (report-only · guidance)
+
+Run `pulumi stack export --file stack-export.json` in the member's directory (beside Pulumi.yaml) and check the file in, so the graph can link to the member's resources and drift records land on nodes.
+
+### PUL002
+
+**Pulumi member's stack export records pending operations from an interrupted update** (report-only · guidance)
+
+Resolve the pending operations with `pulumi refresh` (or `pulumi stack export`, edit, `pulumi stack import`), then export the stack again and check in the new stack-export.json.
+
+### PUL003
+
+**Pulumi member's stack export holds secret values in plaintext** (merge-worthy · guidance)
+
+Export the stack again without --show-secrets (`pulumi stack export --file stack-export.json`), commit that file, and rotate every secret the plaintext export exposed in the repository's history.
+
+### PUL004
+
+**Pulumi member's stack export holds replaced resources whose delete failed** (report-only · guidance)
+
+Run `pulumi up` so Pulumi retries the pending delete, then export the stack again and check in the new stack-export.json.
+
+### PUL005
+
+**Pulumi member's stack export holds resources deleted for a replacement that was never created** (report-only · guidance)
+
+Run `pulumi up` to finish the replacement, then export the stack again and check in the new stack-export.json.
+
+### PUL006
+
+**Pulumi member's stack export holds tainted resources the next update replaces** (report-only · guidance)
+
+Expect the replacement in the member's preview, or clear the mark with `pulumi state untaint \<urn>` and export again.
+
+### PUL007
+
+**pulumi.member.stack names a stack other than the one the stack export was taken from** (report-only · guidance)
+
+Export the configured stack (`pulumi stack export --stack \<name> --file stack-export.json`), or set pulumi.member.stack to the stack the export names.
+
+### PUL008
+
+**Pulumi member's stack export names more than one stack or project** (report-only · guidance)
+
+Replace stack-export.json with one `pulumi stack export` of the member's stack.
+
+### PUL009
+
+**Pulumi member's stack export belongs to a project other than the one Pulumi.yaml names** (report-only · guidance)
+
+Export this member's own stack again from the directory that holds its Pulumi.yaml, and check in that file.
+
+### PUL010
+
+**A resource in the Pulumi member's stack export names a parent or dependency the export does not hold** (report-only · guidance)
+
+Replace stack-export.json with a fresh `pulumi stack export`; an export Pulumi wrote holds every parent and dependency it names.
+
+### PUL011
+
+**Two live resources in the Pulumi member's stack export share a URN** (report-only · guidance)
+
+Replace stack-export.json with a fresh `pulumi stack export` instead of a merged or edited one.
+
+### PUL012
+
+**Pulumi member's stack export holds resources the stack reads and does not manage** (report-only · guidance)
+
+Nothing to fix in the member: read drift on these nodes as another owner's changes, and look for their owner's member in the workspace.
+
+### PUL013
+
+**Pulumi member's stack export has a deployment version other than 3** (report-only · guidance)
+
+Export the stack with the Pulumi CLI (`pulumi stack export --file stack-export.json`), which writes version 3.
+
+### PUL014
+
+**Pulumi member's stack export holds no resources** (report-only · guidance)
+
+If the stack has been deployed, export it again after `pulumi up`; if it is empty on purpose, nothing to do.
+
+### PUL015
+
+**pulumi.member.engine says pulumi, but Pulumi.yaml names a plunge backend** (report-only · guidance)
+
+Remove `engine` from pulumi.member so the backend URL decides, or set it to "plunge".
+
 ## Terraform, converted from Checkov (checkov:)
 
 The `checkov` rule set, off until a project turns it on: rules converted from Checkov's YAML policies, each with a source face and a plan face. See the [Checkov rule set](/chant/lexicons/terraform/checkov/) for how to turn it on and how a policy is converted.

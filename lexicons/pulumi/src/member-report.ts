@@ -20,6 +20,10 @@ export interface PulumiMemberRead {
   dir: string;
   /** The label the entities are keyed by. */
   label: string;
+  /** `name` from the member's `Pulumi.yaml`, when it has one. */
+  project?: string;
+  /** The engine the member's files and environment name when the config is left out, set only beside `engine`. */
+  implied?: { engine: "pulumi" | "plunge"; because: string };
   /** `pulumi.member.engine`, when the config sets it. */
   engine?: "pulumi" | "plunge";
   /** `pulumi.member.stack`, when the config sets it. */

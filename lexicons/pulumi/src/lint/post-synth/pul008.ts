@@ -9,27 +9,27 @@
  */
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { PULUMI_EXPORT_FILE } from "../../member-report";
-import { finding, memberExport, urnScopes } from "./member-read-helpers";
+import { finding, memberExports, urnScopes } from "./member-read-helpers";
 
 export const pul008: PostSynthCheck = {
   id: "PUL008",
   description: "The pulumi member's stack export names more than one stack or project in its URNs",
 
-  check(_ctx: PostSynthContext): PostSynthDiagnostic[] {
-    const exp = memberExport();
-    if (!exp) return [];
-    const { stacks, projects } = urnScopes(exp.resources);
-    const parts: string[] = [];
-    if (stacks.length > 1) parts.push(`stacks ${stacks.join(", ")}`);
-    if (projects.length > 1) parts.push(`projects ${projects.join(", ")}`);
-    if (parts.length === 0) return [];
-    return [
-      finding(
-        "PUL008",
-        "warning",
-        `${PULUMI_EXPORT_FILE} names ${parts.join(" and ")} in its URNs. Node ids drop the stack and project, ` +
-          `so resources of different stacks share nodes. Replace the file with one \`pulumi stack export\`.`,
-      ),
-    ];
+  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
+    return memberExports(ctx).flatMap((exp) => {
+      const { stacks, projects } = urnScopes(exp.resources);
+      const parts: string[] = [];
+      if (stacks.length > 1) parts.push(`stacks ${stacks.join(", ")}`);
+      if (projects.length > 1) parts.push(`projects ${projects.join(", ")}`);
+      if (parts.length === 0) return [];
+      return [
+        finding(
+          "PUL008",
+          "warning",
+          `${PULUMI_EXPORT_FILE} names ${parts.join(" and ")} in its URNs. Node ids drop the stack and project, ` +
+            `so resources of different stacks share nodes. Replace the file with one \`pulumi stack export\`.`,
+        ),
+      ];
+    });
   },
 };
