@@ -20,6 +20,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/ci-agent",
   "@intentius/chant/ci-audit",
   "@intentius/chant/ci-base",
+  "@intentius/chant/ci-comment-reject",
   "@intentius/chant/ci-commit",
   "@intentius/chant/ci-control",
   "@intentius/chant/ci-estate",

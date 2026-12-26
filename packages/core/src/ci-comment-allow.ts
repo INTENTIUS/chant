@@ -1,11 +1,12 @@
 /**
  * `comment_allow` on GitHub, Forgejo and GitLab (INTENTIUS/terragucci#1461): who may
- * run `plan`, `apply`, `lock`, `unlock` and `agent` beyond write access.
+ * run `plan`, `apply`, `lock`, `unlock`, `agent` and `reject` beyond write
+ * access.
  *
  * Every comment command already needs write access. A product that wants a
  * narrower rule gives the pipeline a map of command to logins and teams
  * (`commentAllow` in `productPipelineJobs`), and `default` for every one of
- * the five it does not name:
+ * the six it does not name:
  *
  *     { apply: ["team:acme/release", "alice"], default: ["team:acme/engineering"] }
  *
@@ -21,8 +22,8 @@
  * Where it is checked:
  *
  * - the comment job (./ci-comment-commands.ts), after the write-access check,
- *   for every command it answers: apply, lock, unlock, and plan and agent
- *   that other jobs run. It posts the reply, so one job speaks;
+ *   for every command it answers: apply, lock, unlock, reject, and plan and
+ *   agent that other jobs run. It posts the reply, so one job speaks;
  * - the product plan's re-plan decision (`replanDecideJs({ allow })`), which
  *   runs before the checkout with the token alone, in a script of its own
  *   ({@link COMMENT_ALLOW_GATE_JS}) that makes the same requests. It posts the
@@ -39,7 +40,7 @@
  */
 
 /** The commands a list names, besides `default`. */
-export const COMMENT_ALLOW_COMMANDS = ["plan", "apply", "lock", "unlock", "agent"] as const;
+export const COMMENT_ALLOW_COMMANDS = ["plan", "apply", "lock", "unlock", "agent", "reject"] as const;
 export type CommentAllowCommand = (typeof COMMENT_ALLOW_COMMANDS)[number];
 
 /** A list of logins and `team:<org>/<team>` entries per command, and `default` for the commands it does not name. */
@@ -107,7 +108,7 @@ export function commentAllowList(allow: CommentAllow | undefined, command: Comme
   return list && list.length > 0 ? list : undefined;
 }
 
-/** The commands whose list is not empty: the ones `allow` names, or all five with a `default`. */
+/** The commands whose list is not empty: the ones `allow` names, or all six with a `default`. */
 export function commentAllowCovers(allow: CommentAllow | undefined): CommentAllowCommand[] {
   return COMMENT_ALLOW_COMMANDS.filter((c) => commentAllowList(allow, c) !== undefined);
 }

@@ -254,6 +254,12 @@
       "import": "./dist/ci-base.js",
       "default": "./dist/ci-base.js"
     },
+    "./ci-comment-reject": {
+      "@intentius/chant-source": "./src/ci-comment-reject.ts",
+      "types": "./dist/ci-comment-reject.d.ts",
+      "import": "./dist/ci-comment-reject.js",
+      "default": "./dist/ci-comment-reject.js"
+    },
     "./ci-commit": {
       "@intentius/chant-source": "./src/ci-commit.ts",
       "types": "./dist/ci-commit.d.ts",

@@ -134,7 +134,7 @@ beforeEach(() => {
 const mr = (iid: number, over: Record<string, unknown> = {}) => ({ iid, state: "opened", sha: HEAD, source_branch: `feat-${iid}`, target_branch: "main", source_project_id: 7, target_project_id: 7, updated_at: recent(5), ...over });
 const note = (id: number, body: string, by = "alice", over: Record<string, unknown> = {}) => ({ id, body, system: false, author: user(by), created_at: recent(10), updated_at: recent(10), ...over });
 
-async function poll(w: World, o: { jobs?: ChantNoteJobs; runs?: NoteCommandRuns; log?: ReturnType<typeof memoryNoteLog>; minRole?: "developer" | "maintainer"; stops?: NoteCommandsOptions["stops"]; allow?: NoteCommandsOptions["allow"]; teams?: NoteCommandsOptions["teams"] } = {}) {
+async function poll(w: World, o: { jobs?: ChantNoteJobs; runs?: NoteCommandRuns; log?: ReturnType<typeof memoryNoteLog>; minRole?: "developer" | "maintainer"; stops?: NoteCommandsOptions["stops"]; allow?: NoteCommandsOptions["allow"]; teams?: NoteCommandsOptions["teams"]; words?: NoteCommandsOptions["words"] } = {}) {
   world = w;
   const opts = { apiBase: base, project: "7", token: "t", host: "gitlab" };
   const log = o.log ?? memoryNoteLog();
@@ -142,7 +142,7 @@ async function poll(w: World, o: { jobs?: ChantNoteJobs; runs?: NoteCommandRuns;
     reads: gitlabReads(opts),
     forge: gitlabForge(opts),
     pipelines: gitlabPipelines(opts),
-    words: WORDS,
+    words: o.words ?? WORDS,
     base: "main",
     runs: o.runs ?? chantNoteRuns(o.jobs ?? {}),
     log,
@@ -242,6 +242,17 @@ describe("pollNoteCommands: plan", () => {
       const w: World = { mrs: [mr(3)], notes: { 3: [note(41, "/plywood preview", "rita"), note(42, "/plywood lock", "bo")] }, members: { ...members, [uid("rita")]: 20 } };
       const got = await poll(w, { allow: { default: ["rita"] }, jobs: { locks: true } });
       expect(got.outcomes.map((o) => [o.note, o.ran, o.replied])).toEqual([[41, false, false], [42, false, true]]);
+    });
+
+    test.each([[{ reject: ["alice"] }], [{ default: ["alice"] }]])("a reject note is judged by %j, and an edited one records nothing", async (allow) => {
+      const words = resolveProductWords({ product: "plywood", commands: { reject: "reject" } });
+      const reached: string[] = [];
+      const runs: NoteCommandRuns = ({ note: n }) => (reached.push(n.author!), { kind: "reply", text: "recorded" });
+      const w = asks(note(41, "/plywood reject it locks the table"), note(42, "/plywood reject it locks the table", "bo"), note(43, "/plywood reject another reason", "alice", { updated_at: recent(2) }));
+      const got = await poll(w, { allow, words, runs });
+      expect(reached).toEqual(["alice"]);
+      expect(got.outcomes[1]!.reason).toContain("bo may not run `reject` here: it is limited to `alice`");
+      expect(got.outcomes[2]!.reason).toContain("the note was edited after it was written");
     });
 
     test("a team is read with the team token's reads; one that cannot be read starts nothing and says so", async () => {

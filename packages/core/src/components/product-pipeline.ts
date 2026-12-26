@@ -183,8 +183,8 @@ export interface ProductPipelineOptions extends Omit<PrLoopPipelineOptions, "wor
    */
   noteCommandsJob?: ProductNoteCommandsJobOptions;
   /**
-   * Limit `plan`, `apply`, `lock`, `unlock` and `agent` to logins and teams
-   * (INTENTIUS/terragucci#1461, `../ci-comment-allow.ts`).
+   * Limit `plan`, `apply`, `lock`, `unlock`, `agent` and `reject` to logins
+   * and teams (INTENTIUS/terragucci#1461, `../ci-comment-allow.ts`).
    * The map is written into the workflow as `CHANT_COMMENT_ALLOW` in the
    * comment job, the product plan's re-plan decision and the agent's jobs, so
    * it is read from the default branch's copy of the workflow and a pull
@@ -265,7 +265,7 @@ export interface ProductWavesBeforeMerge {
 
 /** The comment limits the pipeline writes into its jobs (INTENTIUS/terragucci#1461): {@link ProductPipelineOptions.commentAllow}, with the secret team membership is read with. */
 export interface ProductCommentAllow {
-  /** Command to logins and `team:<org>/<team>` entries, and `default` for the five commands it does not name. */
+  /** Command to logins and `team:<org>/<team>` entries, and `default` for the commands it does not name. */
   allow: CommentAllow;
   /** The secret that holds a token that can read the teams' members (GitHub: `read:org`, or Members: read; Forgejo: `read:organization`; GitLab: `read_api`, on a token that can see the group). Default: the job's own token, which GitHub's cannot do. */
   tokenSecret?: string;
