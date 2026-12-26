@@ -41,7 +41,7 @@ describe("the action command in the product pipeline (#4654)", () => {
   test("the inputs can be named, and the job is refused where it cannot run", () => {
     expect(prActionJob("forgejo", { words: TG, actionJob: { inputs: { member: "root", action: "address" } } })!.inputs).toEqual({ member: "root", action: "address" });
     expect(prActionJob("github", { words: PW })).toBeUndefined();
-    expect(() => prActionJob("gitlab", { words: PW, actionJob: true })).toThrow(/GitHub and Forgejo/);
+    expect(() => prActionJob("azure-devops", { words: PW, actionJob: true })).toThrow(/GitHub, Forgejo and GitLab/);
     expect(() => prActionJob("github", { words: { ...PW, commands: { preview: "plan" as const } }, actionJob: true })).toThrow(/name no action command/);
     expect(() => prActionJob("github", { words: { ...PW, bin: undefined }, actionJob: true })).toThrow(/no bin/);
     expect(() => prActionJob("github", { words: PW, actionJob: { inputs: { member: "a b" } } })).toThrow(/plain name/);

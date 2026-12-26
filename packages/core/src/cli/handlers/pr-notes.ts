@@ -74,6 +74,7 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
         ...(args.applyBeforeMerge ? { applyBeforeMerge: true } : {}),
         ...(args.applyOnMerge ? { applyOnMerge: true } : {}),
         ...(args.locks ? { locks: true } : {}),
+        ...(args.actionJob ? { actions: true } : {}),
         ...(more.waves ? { waves: more.waves } : {}),
         ...(more.wavesBeforeMerge ? { wavesBeforeMerge: more.wavesBeforeMerge } : {}),
       },
@@ -112,7 +113,7 @@ function report(polled: Awaited<ReturnType<typeof pollNoteCommands>>, at: (mr: n
 /** `--forge azure-devops` (#5350): the pull requests' threads, read on a schedule. */
 async function runAzurePrNotes(ctx: CommandContext): Promise<number> {
   const { args } = ctx;
-  if (args.previewComment || args.applyBeforeMerge || args.applyOnMerge || args.locks) return fail("pr-notes --forge azure-devops answers the plan and reject comments of a loop that records on merge; it takes no --preview-comment, --apply-before-merge, --apply-on-merge or --locks");
+  if (args.previewComment || args.applyBeforeMerge || args.applyOnMerge || args.locks || args.actionJob) return fail("pr-notes --forge azure-devops answers the plan and reject comments of a loop that records on merge; it takes no --preview-comment, --apply-before-merge, --apply-on-merge, --locks or --action-job");
   const env = process.env;
   let forge: PrForge;
   let target: ReturnType<typeof forgeTargetFromEnv>;

@@ -29,9 +29,9 @@
 
 import { GITLAB_AGENT_ASK_VAR, GITLAB_AGENT_PR_VAR } from "./ci-agent";
 import { GITLAB_COMMIT_ARG_VAR, GITLAB_COMMIT_PR_VAR, GITLAB_COMMIT_WORD_VAR } from "./ci-commit";
-import { parseProductComment, productStatusContext, type CiProductCommand, type CiProductWords, type ParsedProductComment } from "./ci-product-words";
+import { parseProductComment, PRODUCT_ACTION_ENV, productStatusContext, type CiProductCommand, type CiProductWords, type ParsedProductComment } from "./ci-product-words";
 import { commandLine, commentTerms, forkReply, memberReply, notRunReply, rejectNotRecorded } from "./ci-comment-replies";
-import { GITLAB_APPLY_PR_VAR, GITLAB_LOCK_PR_VAR, GITLAB_PREVIEW_PR_VAR, GITLAB_UNLOCK_PR_VAR, PREVIEW_COMMENT_ENV } from "./components/pr-pipeline";
+import { GITLAB_ACTION_PR_VAR, GITLAB_APPLY_PR_VAR, GITLAB_LOCK_PR_VAR, GITLAB_PREVIEW_PR_VAR, GITLAB_UNLOCK_PR_VAR, PREVIEW_COMMENT_ENV } from "./components/pr-pipeline";
 import { azureDevOpsForge } from "./pr-forge-azure-devops";
 import { ForgeApiError, type ForgeFetch, type ForgeKind, type GitlabForgeOptions, type PrForge } from "./pr-forge";
 import type { ForgeReads, PullRequestDetail, PullRequestNote, RunJob, WorkflowRun } from "./pr-forge-reads";
@@ -514,6 +514,8 @@ export interface ChantNoteJobs {
   applyOnMerge?: boolean;
   /** The lock and unlock jobs (`ci.locks: plan`), started with `CHANT_LOCK_PR` and `CHANT_UNLOCK_PR`. */
   locks?: boolean;
+  /** The action job (#5709, `--action-job`), started with `CHANT_ACTION_MEMBER`, `CHANT_ACTION` and `CHANT_ACTION_PR`. */
+  actions?: boolean;
   /** The agent's jobs, started with `CHANT_AGENT_PR` and `CHANT_AGENT_ASK`. */
   agent?: boolean;
   /** The commit jobs, started with `CHANT_COMMIT_PR`, `CHANT_COMMIT` and `CHANT_COMMIT_ARG`. */
@@ -625,6 +627,8 @@ export function chantNoteRuns(jobs: ChantNoteJobs, opts: ChantNoteRunsOptions = 
         });
       }
       case "action":
+        // #5709: the action runs from the default branch, whatever the merge request's state; its own gate holds it.
+        if (jobs.actions) return { kind: "pipeline", ref: base, variables: { [GITLAB_ACTION_PR_VAR]: iid, [PRODUCT_ACTION_ENV.member]: parsed.member, [PRODUCT_ACTION_ENV.action]: parsed.address }, doing: `run \`${parsed.address}\` on ${parsed.member}` };
         return { kind: "reply", text: `${line("action")} does not run from a merge request note on GitLab: run \`${words.bin ?? words.product} action ${parsed.member} ${parsed.address}\` from a checkout of the default branch` };
     }
   };

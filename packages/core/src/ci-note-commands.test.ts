@@ -262,6 +262,12 @@ describe("pollNoteCommands: the jobs a command starts", () => {
     expect(got.outcomes[0]!.reason).toBe(`started pipeline http://gitlab/acme/infra/-/pipelines/78 on main to update !3's head ${HEAD.slice(0, 8)} for alice`);
   });
 
+  test("an action starts the action job with the member and the action, never the note's text (#5709)", async () => {
+    const got = await poll({ mrs: [mr(3)], notes: { 3: [note(41, "/plywood action shop/prod-us rotate")] }, members }, { jobs: { actions: true } });
+    expect(started()).toEqual([{ CHANT_ACTION_PR: "3", CHANT_ACTION_MEMBER: "shop/prod-us", CHANT_ACTION: "rotate" }]);
+    expect(got.outcomes[0]!.reason).toContain("to run `rotate` on shop/prod-us for alice");
+  });
+
   test("a product's own runs: its variables, and its refusal", async () => {
     const runs: NoteCommandRuns = ({ mr: m, note: n, parsed }) =>
       parsed.kind === "apply" ? { kind: "pipeline", ref: "main", variables: { TERRAGUCCI_MR: String(m.number), TERRAGUCCI_NOTE: String(n.id), TERRAGUCCI_HEAD: m.headSha! }, doing: "apply it" } : { kind: "reply", text: "no" };

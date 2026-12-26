@@ -303,6 +303,17 @@ export interface PrLoopPipelineOptions {
    */
   prEnvironment?: boolean;
   /**
+   * The environment jobs' own command lines (#5709), for a product that
+   * plans and applies its environments with a verb of its own, written on
+   * `prEnvUp`, `prEnvDown` and `prEnvSweep` (./pr-env-run.ts) with the
+   * product's adapter. Each is one shell line in place of the job's `chant
+   * components pr-env` line, and reads the same variables ({@link
+   * PrEnvJob.command}). `{output}` is the report directory. `up` runs the
+   * change's code with no forge token, so it hands its report and record on
+   * in that directory, as `pr-env up --no-push` does. Absent: chant's.
+   */
+  prEnvironmentCommands?: { up?: string; post?: string; down?: string; sweep?: string };
+  /**
    * `ci.locks: plan` (#4293, #4327): a `lock` job after the plan that runs
    * `chant lock --from-report`, and an `unlock` job when the pull request
    * closes that runs `chant unlock`. Both check out the target branch's
@@ -670,6 +681,8 @@ export function prCommentLockJobs(forge: ForgeKind, options: Pick<PrLoopPipeline
 
 /** The job answering the action comment and the action dispatch (#4654). */
 export const PR_ACTION_JOB = "action";
+/** The merge request whose note asked for an action (#5709), beside {@link PRODUCT_ACTION_ENV}'s member and action. */
+export const GITLAB_ACTION_PR_VAR = "CHANT_ACTION_PR";
 
 /** The action job's settings (#4654). */
 export interface PrActionJobOptions {
@@ -708,14 +721,21 @@ const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
  * action once an approval counts. The comment and the inputs reach the verb
  * as variables ({@link PRODUCT_ACTION_ENV}), never as shell text.
  *
- * Undefined without `actionJob`. Throws on GitLab, which starts no pipeline
- * on a note; for words that name no `action` command or no `bin`, since
+ * GitLab starts no pipeline on a note (#5709), so there the job runs in a
+ * pipeline of the target branch started with the member and the action in
+ * {@link PRODUCT_ACTION_ENV}'s variables: by the note poll (`noteCommands`),
+ * which read them from the note and checked its author's role, or by a
+ * person from the pipeline form. Those variables are the inputs, so
+ * `inputs` names nothing there.
+ *
+ * Undefined without `actionJob`. Throws on Azure DevOps; for words that name
+ * no `action` command or no `bin`, since
  * chant has no action verb of its own; and for input names that are not
  * plain names or are the same.
  */
 export function prActionJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "actionJob" | "words"> = {}): PrActionJob | undefined {
   if (!options.actionJob) return undefined;
-  if (forge === "gitlab" || forge === "azure-devops") throw new Error(`the action job runs on GitHub and Forgejo, whose workflows start on a comment and on a dispatch with inputs; on ${forge === "gitlab" ? "GitLab" : "Azure DevOps"}, run the product's action verb from a pipeline of its own`);
+  if (forge === "azure-devops") throw new Error("the action job runs on GitHub, Forgejo and GitLab; on Azure DevOps, run the product's action verb from a pipeline of its own");
   const words = resolveProductWords(options.words);
   const typed = commandWord(words, "action");
   if (typed === undefined) throw new Error(`--action-job answers /${words.product} <action command>, and the words name no action command; name one in the words' commands, or drop --action-job`);
@@ -727,6 +747,20 @@ export function prActionJob(forge: ForgeKind, options: Pick<PrLoopPipelineOption
   }
   if (inputs.member === inputs.action) throw new Error(`the action job's two inputs need two names, and both are ${inputs.action}`);
   const command = withProductBin(["chant", typed, PRODUCT_ACTION_EVENT_FLAG].join(" "), words.bin);
+  if (forge === "gitlab") {
+    return {
+      jobName: PR_ACTION_JOB,
+      comment: `/${words.product} ${typed}`,
+      inputs: { member: PRODUCT_ACTION_ENV.member, action: PRODUCT_ACTION_ENV.action },
+      command,
+      // The runner's shell stops at a failed line, so the exit is taken in one.
+      script: [
+        `if [ -n "\${${GITLAB_ACTION_PR_VAR}:-}" ]; then export PR_NUMBER="$${GITLAB_ACTION_PR_VAR}"; fi`,
+        `code=0; ${command} || code="$?"; if [ "$code" -eq ${CHANT_EXIT.waiting} ]; then echo "The action waits for an approval."; exit 0; fi; exit "$code"`,
+      ].join("\n"),
+      env: {},
+    };
+  }
   return {
     jobName: PR_ACTION_JOB,
     comment: `/${words.product} ${typed}`,
@@ -760,7 +794,7 @@ export const GITLAB_NOTE_COMMANDS_VAR = "CHANT_NOTE_COMMANDS";
  * `noteCommands`; refused on GitHub and Forgejo, which start a workflow on
  * a comment.
  */
-export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "noteCommands" | "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "waveGate" | "locks" | "branch" | "words"> = {}): { command: string } | undefined {
+export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "noteCommands" | "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "waveGate" | "locks" | "actionJob" | "branch" | "words"> = {}): { command: string } | undefined {
   if (!options.noteCommands) return undefined;
   if (forge !== "gitlab" && forge !== "azure-devops") throw new Error(`--note-commands polls the merge request notes of GitLab and the pull request threads of Azure DevOps, and ${forge} starts a workflow on a comment; drop --note-commands`);
   const words = resolveProductWords(options.words);
@@ -771,6 +805,7 @@ export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipeline
     ...(options.applyBeforeMerge ? ["--apply-before-merge"] : []),
     ...(options.applyOnMerge || options.waveGate ? ["--apply-on-merge"] : []),
     ...(options.locks === "plan" ? ["--locks"] : []),
+    ...(options.actionJob ? ["--action-job"] : []),
   ].join(" ");
   return { command: withProductBin(command, words.bin) };
 }
@@ -1493,7 +1528,13 @@ export function prEnvJobs(forge: ForgeKind, options: PrLoopPipelineOptions = {},
   const prNumber = github ? "${{ github.event.pull_request.number }}" : "$CI_MERGE_REQUEST_IID";
   const prEnv = { CHANT_ENV: `pr-${prNumber}` };
   const buildLines = prLoopBuildLines('"$CHANT_ENV"', options);
-  return [
+  // #5709: the product's own verbs, each one line.
+  const own = options.prEnvironmentCommands ?? {};
+  for (const [verb, line] of Object.entries(own)) {
+    if (!["up", "post", "down", "sweep"].includes(verb)) throw new Error(`prEnvironmentCommands gives up, post, down and sweep, not ${verb}`);
+    if (typeof line !== "string" || line.trim() === "" || /[\r\n]/.test(line)) throw new Error(`prEnvironmentCommands.${verb} is one shell line`);
+  }
+  const jobs: PrEnvJob[] = [
     {
       jobName: "env-up",
       // #4295: no --forge and no token; the record stays in the report directory for env-post.
@@ -1519,4 +1560,8 @@ export function prEnvJobs(forge: ForgeKind, options: PrLoopPipelineOptions = {},
       env: { ...token },
     },
   ];
+  return jobs.map((job) => {
+    const line = own[job.jobName.slice("env-".length) as keyof typeof own];
+    return line === undefined ? job : { ...job, command: line.replaceAll("{output}", PR_ENV_REPORT_DIR) };
+  });
 }

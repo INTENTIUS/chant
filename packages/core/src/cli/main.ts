@@ -1417,7 +1417,7 @@ Component release ledger + status:
                             Developer or above start the job that answers
                             it (--forge gitlab [--branch <b>]
                             [--preview-comment] [--apply-before-merge]
-                            [--apply-on-merge] [--locks]); each answered
+                            [--apply-on-merge] [--locks] [--action-job]); each answered
                             note is recorded on chant/lifecycle. Azure
                             DevOps (#5350): --forge azure-devops reads the
                             pull requests' threads, and a plan comment
