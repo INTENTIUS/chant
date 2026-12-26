@@ -24,7 +24,7 @@ recheck-staging:
   variables:
     GIT_DEPTH: '0'
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1"'
   script:
     - npx --no-install plywood components promote --to staging --pending --checkout-release
 
@@ -52,6 +52,6 @@ recheck-prod:
   variables:
     GIT_DEPTH: '0'
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1"'
   script:
     - npx --no-install plywood components promote --to prod --pending --checkout-release

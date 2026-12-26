@@ -11,7 +11,8 @@
  * With `recheck` (#5326) each stage also gets `recheck-<stage>`, which runs
  * on a scheduled pipeline (`$CI_PIPELINE_SOURCE == "schedule"`; the schedule
  * is the project's pipeline schedule, set to `recheck`'s cron line) and runs
- * `<bin> components promote --to <stage> --pending`.
+ * `<bin> components promote --to <stage> --pending`. The note poll's
+ * schedule starts none of them, nor the control dispatch.
  *
  * With `agentFacts` (#5339) each promote and recheck job's variables also
  * hold `CHANT_AGENT_FACTS=verify-failed` and the relay key, so a failed
@@ -46,6 +47,7 @@ import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitP
 import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, CONTROL_TOKEN_VARS, controlDispatchJob } from "@intentius/chant/control/dispatch";
 import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
 import { emitGitlabFile } from "./ci-jobs";
+import { GITLAB_SCHEDULE_RULE, gitlabNotNotePoll } from "./pr-side-jobs";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
@@ -107,6 +109,8 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     ...(control?.stage === stage.name ? outcomes : {}),
   });
   const rule = (stage: string) => `$CI_PIPELINE_SOURCE == "web" && $CHANT_PROMOTE_STAGE == "${stage}"`;
+  // The note poll's schedule runs the poll alone: its variables, such as a team token, would reach these jobs.
+  const onRecheck = `${GITLAB_SCHEDULE_RULE}${gitlabNotNotePoll(input.noteSchedule)}`;
   const entries: Array<readonly [string, unknown]> = input.stages.flatMap((stage): Array<readonly [string, unknown]> => {
     const agent = stage.agentSteps;
     const dir = gitlabAgentStepsDir(stage.name);
@@ -133,7 +137,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
       ...agentEntry,
       [`promote-${stage.name}`, job(stage, rule(stage.name), `${bin} components promote --to ${stage.name} --release "$CHANT_PROMOTE_RELEASE" ${promoteCheckoutFlags(input.afterCheckout)}`, after)],
       // #5326: the promotion a soak holds, tried again on a scheduled pipeline, in the stage's resource group.
-      ...(input.recheck ? [[`recheck-${stage.name}`, job(stage, `$CI_PIPELINE_SOURCE == "schedule"`, `${bin} components promote --to ${stage.name} --pending ${promoteCheckoutFlags(input.afterCheckout)}`)] as const] : []),
+      ...(input.recheck ? [[`recheck-${stage.name}`, job(stage, onRecheck, `${bin} components promote --to ${stage.name} --pending ${promoteCheckoutFlags(input.afterCheckout)}`)] as const] : []),
     ];
   });
   if (control && target) {
@@ -153,7 +157,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
         ...(tags ? { tags } : {}),
         variables: { ...GITLAB_FULL_HISTORY },
         // A promote that failed or waits is an outcome the control repo is told about.
-        rules: [{ if: rule(control.stage), when: "always" }, ...(input.recheck ? [{ if: `$CI_PIPELINE_SOURCE == "schedule"`, when: "always" }] : [])],
+        rules: [{ if: rule(control.stage), when: "always" }, ...(input.recheck ? [{ if: onRecheck, when: "always" }] : [])],
         // The install lines and the outcome run in a subshell without the control token, and only the outcome reaches stdout.
         script: [
           `if [ ! -f ${commitFile} ]; then echo "the promote ran no wave, so the control repo is told nothing"; exit 0; fi`,

@@ -59,6 +59,9 @@ describe("the GitLab merge-request pipeline with a merge request environment", (
     expect(doc["env-sweep"]!.rules).toEqual([{ if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_PLAN_NOTES != "1"' }]);
     expect(doc.workflow.rules).toContainEqual({ if: '$CI_PIPELINE_SOURCE == "schedule"' });
     expect(doc["env-sweep"]!.script.at(-1)).toBe("chant components pr-env sweep --forge gitlab --output .chant/pr-env");
+    // With a note poll, whose schedule may hold a team token, the sweep stays out of that schedule too.
+    const polled = parseYAML(generateGitlabPipeline(ESTATE, { env: "staging", image: "node:22", prLoop: { prEnvironment: true, noteCommands: true } }).yaml) as Record<string, Job>;
+    expect(polled["env-sweep"]!.rules).toEqual([{ if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_PLAN_NOTES != "1" && $CHANT_NOTE_COMMANDS != "1"' }]);
   });
 });
 

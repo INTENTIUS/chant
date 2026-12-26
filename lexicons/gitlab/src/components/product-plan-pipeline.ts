@@ -155,7 +155,7 @@ function gitlabSideEntries(
   if (early) applySide(early, gitlabApplyPrRule(target));
   if (jobs.action) add(jobs.action.jobName, gitlabActionRule(target), jobs.action.jobName, gitlabActionJob(jobs.action, { env, image, beforeScript, loop, ...(member ? { member } : {}), rule: gitlabActionRule(target) }));
   if (options.prEnvironment) {
-    const made = prEnvGitlabJobs(image, beforeScript, extraScript, [], loop, member, named, onMergeRequest).jobs as Record<string, Record<string, unknown>>;
+    const made = prEnvGitlabJobs(image, beforeScript, extraScript, [], loop, member, named, onMergeRequest, jobs.noteCommands?.schedule).jobs as Record<string, Record<string, unknown>>;
     for (const [name, job] of Object.entries(made)) add(job.stage as string, name === named("env-sweep") ? GITLAB_SCHEDULE_RULE : onMergeRequest, name, job);
   }
   return { stages, rules, entries };

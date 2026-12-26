@@ -60,9 +60,17 @@ describe("gitlab pipeline promote", () => {
     const out = yaml({ ...input, recheck: { schedule: "0 * * * *" } });
     await expect(out).toMatchFileSnapshot("./__golden__/pipeline-promote-recheck.gitlab.yml");
     expect(out).toContain("recheck-staging:");
-    expect(out).toContain('$CI_PIPELINE_SOURCE == "schedule"');
+    expect(out.split(`- if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1"'`)).toHaveLength(input.stages.length + 1);
     expect(out).toContain("components promote --to prod --pending --checkout-release");
     expect(yaml(input)).not.toContain("recheck-");
+  });
+
+  test("the note poll's schedule, whose variables may hold a team token, starts no recheck job, and a product names its own", () => {
+    const out = yaml({ ...input, recheck: { schedule: "0 * * * *" }, noteSchedule: { variable: "TERRAGUCCI_SCHEDULE", value: "comments" } });
+    const scheduled = out.split("\n").filter((l) => l.includes('"schedule"') && l.includes("if:"));
+    expect(scheduled).toHaveLength(input.stages.length);
+    for (const line of scheduled) expect(line).toContain('&& $TERRAGUCCI_SCHEDULE != "comments"');
+    expect(() => yaml({ ...input, noteSchedule: { variable: "A B", value: "1" } })).toThrow(/note poll's schedule/);
   });
 
   test("afterCheckout: each promote and recheck job runs the line on the release's commit; without it the file is as before", () => {

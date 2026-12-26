@@ -4,7 +4,7 @@
  * The pull request loop (`./generate-pipeline.ts`) and the product plan
  * (`./product-plan-pipeline.ts`) both render them.
  */
-import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_PLAN_NOTES_VAR, prLoopSetup, prEnvJobs, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, type PrActionJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
+import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_NOTE_COMMANDS_VAR, GITLAB_PLAN_NOTES_VAR, prLoopSetup, prEnvJobs, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, type PrActionJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
 import { memberRepoPath } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
@@ -95,6 +95,21 @@ export const PR_ENV_STAGE = "env";
 export const GITLAB_SCHEDULE_RULE = '$CI_PIPELINE_SOURCE == "schedule"';
 
 /**
+ * The end of a scheduled job's rule that keeps it out of the note poll's
+ * schedule: ` && $CHANT_NOTE_COMMANDS != "1"`, or the variable and value of
+ * the product's own poll (`noteCommandsJob.schedule`). GitLab gives a
+ * schedule's variables to every job of its pipeline, so a token set on that
+ * schedule reaches the poll job alone. GitLab reads an unset variable as
+ * different from any value, so every other schedule still starts the job.
+ */
+export function gitlabNotNotePoll(schedule: { variable: string; value: string } = { variable: GITLAB_NOTE_COMMANDS_VAR, value: "1" }): string {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(schedule.variable) || !/^[A-Za-z0-9_.-]+$/.test(schedule.value)) {
+    throw new Error(`the note poll's schedule ${JSON.stringify(schedule)} is a variable name and a value of letters, digits, _, . and -, such as { variable: "TERRAGUCCI_SCHEDULE", value: "comments" }`);
+  }
+  return ` && $${schedule.variable} != "${schedule.value}"`;
+}
+
+/**
  * A pull request environment's jobs on GitLab (#4298). `env-up` runs in the
  * merge request pipeline and runs the change's code, so its script drops the
  * forge tokens first, as the plan job's does (#4295), and it keeps its report
@@ -115,6 +130,8 @@ export function prEnvGitlabJobs(
   member: GenerateGitlabOptions["member"],
   named: (job: string) => string,
   onMergeRequest: string,
+  /** The product's own note poll schedule (`noteCommandsJob.schedule`). Default chant's. */
+  noteSchedule?: { variable: string; value: string },
 ): { jobs: Record<string, unknown>; listed: GeneratedJob[] } {
   const [up, post, down, sweep] = prEnvJobs("gitlab", loop, member?.name);
   const reportPath = member ? memberRepoPath(member, PR_ENV_REPORT_DIR) : PR_ENV_REPORT_DIR;
@@ -166,7 +183,8 @@ export function prEnvGitlabJobs(
         stage: PR_ENV_STAGE,
         image,
         // #4328: not in the plan notes' schedule, which runs far more often than a sweep needs.
-        rules: [{ if: `${GITLAB_SCHEDULE_RULE} && $${GITLAB_PLAN_NOTES_VAR} != "1"` }],
+        // With a note poll, not in its schedule either: that schedule's variables may hold the poll's team token.
+        rules: [{ if: `${GITLAB_SCHEDULE_RULE} && $${GITLAB_PLAN_NOTES_VAR} != "1"${loop.noteCommands ? gitlabNotNotePoll(noteSchedule) : ""}` }],
         resource_group: `chant-pr-env-sweep${member ? `-${member.name}` : ""}`,
         ...trading,
         variables: { ...sweep.env, ...tradeVars },
