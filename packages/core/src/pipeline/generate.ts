@@ -29,6 +29,8 @@ import { environmentSetJobInputs, resolveEnvironmentSet, type EnvironmentSetForg
 import { environmentSetForgeVariables } from "../op/op-waves-environment-sets";
 import { activeProductWords } from "../ci-product-words";
 import { opWaveBinArgv, type OpWaveJob } from "../op/op-waves";
+import { opWavesNamer } from "../op/op-waves-names";
+import { PR_STALE_JOB } from "../components/pr-pipeline";
 import type { PipelineSpec } from "./spec";
 import { releaseCutOwnRunJobs, stageWavesSpec } from "./stages";
 import { stageAgentKeyEnvs, stageAgentSteps } from "./agent-steps";
@@ -104,6 +106,20 @@ export function pipelineSpecCommand(stage: string, bin?: string, ownRunJobs: rea
   return [...opWaveBinArgv(bin), "pipeline", "spec", "--stage", stage, ...(ownRunJobs.length > 0 ? ["--own-run-jobs", ownRunJobs.join(",")] : [])];
 }
 
+/**
+ * The jobs the merge's release cut counts (terragucci#1531): the product's
+ * `firstWaveNeeds` and the jobs the last wave depended on. A pipeline of one
+ * wave has none, and in its own workflow the `stale-notes` job is no longer
+ * the check of another one, so on GitHub and Forgejo the cut counts that job
+ * by name (#5677). On GitLab the job was in the cut's own pipeline before,
+ * so nothing changes there.
+ */
+function mergeCutJobs(shape: OpWavesSpec, lexicon: string, jobs: readonly OpWaveJob[], options: PipelineGenerateOptions): string[] {
+  const own = releaseCutOwnRunJobs(jobs, options.firstWaveNeeds ?? []);
+  if (own.length > 0 || !options.staleNotes || (lexicon !== "github" && lexicon !== "forgejo")) return own;
+  return [opWavesNamer(shape, lexicon, options.jobNames).name({ role: "stale-notes", name: PR_STALE_JOB })];
+}
+
 /** The file the first stage's wave jobs write their rendered spec over. */
 export function pipelineStageSpecFile(spec: Pick<PipelineSpec, "name">, stage: string): string {
   return `.chant/op-waves/${spec.name}-${stage}.spec.json`;
@@ -132,7 +148,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
     if (promotesFirst && options.staleNotes) throw new Error("staleNotes runs beside the first stage's waves on a merge, and with promote.first a merge starts none; leave the stale-notes job in the pull request workflow");
     let waves: ReturnType<typeof render> = promotesFirst ? { files: [], jobs: [] } : render([]);
     // terragucci#1531: the merge's release cut counts the jobs its wave depended on, named as this render named them.
-    const ownRunJobs = spec.release?.cut === false ? [] : releaseCutOwnRunJobs(waves.jobs, waveOptions.firstWaveNeeds ?? []);
+    const ownRunJobs = spec.release?.cut === false ? [] : mergeCutJobs(stageWavesSpec(spec, first), lexicon, waves.jobs, options);
     if (ownRunJobs.length > 0) waves = render(ownRunJobs);
     const later = promotesFirst ? spec.stages : spec.stages.slice(1);
     const promote = later.length === 0

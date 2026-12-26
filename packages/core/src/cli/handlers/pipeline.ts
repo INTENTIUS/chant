@@ -17,6 +17,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { GENERATED_MARKER } from "../../discovery/files";
+import { detectForge } from "../../pr-forge";
 import { followOnRunFromEnv } from "../../op/follow-on-run";
 import { OP_WAVES_SPEC_AT_ENV } from "../../op/op-waves-render-spec";
 import { readMemberPipeline, readPipelineAt, type PipelineRead } from "../../pipeline/read";
@@ -44,6 +45,16 @@ export function renderedInFollowOn(lastWave: number, env: Record<string, string 
   return commit !== undefined || (wave !== undefined && Number(wave) > lastWave);
 }
 
+/**
+ * Whether the run is one Forgejo reports no commit status for (#5677): a run
+ * started by hand. A release cut there cannot find a job of its own run, so
+ * it names none and is judged by the commit's other checks, the push run's
+ * among them, since Forgejo tells runs apart by number.
+ */
+export function renderedInUnreportedRun(env: Record<string, string | undefined> = process.env): boolean {
+  return detectForge(env) === "forgejo" && (env.FORGEJO_EVENT_NAME ?? env.GITHUB_EVENT_NAME) === "workflow_dispatch";
+}
+
 export async function runPipelineSpec(ctx: CommandContext): Promise<number> {
   const { args } = ctx;
   const at = args.at ?? process.env[OP_WAVES_SPEC_AT_ENV] ?? undefined;
@@ -58,7 +69,7 @@ export async function runPipelineSpec(ctx: CommandContext): Promise<number> {
     if (args.ownRunJobs && !args.lockStage) throw new Error("--own-run-jobs goes with --stage: it names the jobs that stage's release-cut hook counts");
     let out = args.lockStage ? stageWavesSpec(read.spec, args.lockStage, args.ownRunJobs ? { ownRunJobs: args.ownRunJobs } : {}) : read.spec;
     // A follow-on or resumed run has none of the first run's jobs: the cut then names no own-run jobs and needs a check from another workflow.
-    if (args.lockStage && args.ownRunJobs && renderedInFollowOn((out as { waves: unknown[] }).waves.length)) out = stageWavesSpec(read.spec, args.lockStage);
+    if (args.lockStage && args.ownRunJobs && (renderedInFollowOn((out as { waves: unknown[] }).waves.length) || renderedInUnreportedRun())) out = stageWavesSpec(read.spec, args.lockStage);
     console.log(JSON.stringify(out, null, 2));
     return 0;
   } catch (err) {
