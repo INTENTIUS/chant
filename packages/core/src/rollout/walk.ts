@@ -313,6 +313,8 @@ export async function runRollout(input: RolloutOptions): Promise<RolloutResult> 
       first: mine.filter((s) => s.yanked).map((s) => s.root),
     });
   }
+  // A project refused whole has no root to pin, though its row reads "."; a repository whose root is "." does.
+  const refusedWhole = new Set([...uses.keys()].filter((p) => p.refused !== undefined).map((p) => p.key));
   const branch = (wave: number): string => rolloutWaveBranch(o.name, o.to, wave, o.words, o.branchSuffix);
   const result: RolloutResult = {
     ...subject,
@@ -323,7 +325,7 @@ export async function runRollout(input: RolloutOptions): Promise<RolloutResult> 
     waves: planRolloutWaves(planned).map((w) => ({ wave: w.wave, canary: w.canary, parts: w.parts.map((p) => ({ ...p, branch: branch(w.wave), state: "not-reached" as const })) })),
     roots,
     tips: roots.flatMap((r) => {
-      const tip = r.state === "refused" && r.root !== "." && r.reason ? o.engine.tip?.(r.root, r.reason, o.to) : undefined;
+      const tip = r.state === "refused" && !refusedWhole.has(r.project) && r.reason ? o.engine.tip?.(r.root, r.reason, o.to) : undefined;
       return tip ? [{ project: r.project, root: r.root, ...tip }] : [];
     }),
   };

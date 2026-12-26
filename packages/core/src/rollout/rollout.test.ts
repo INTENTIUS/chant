@@ -177,6 +177,14 @@ describe("the walk", () => {
     await expect(run(e)).rejects.toThrow("net is at 1.0.0, 1.1.0, 1.2.0 across the roots; name the version that moves");
   });
 
+  test("a repository whose one root is . gets its tip, and a project refused whole gets none", async () => {
+    const e = estate({ pins: "net *\n" });
+    const gen = estate({ "z/pins": "net 1.2.0\n" }, { key: "gen", refused: "a range is written by its generator" });
+    const r = await run([{ ...e, project: { ...e.project, roots: ["."] } }, gen], { from: "1.2.0" });
+    expect(r.roots.map((s) => [s.project, s.root, s.state])).toEqual([["p", ".", "refused"], ["gen", ".", "refused"]]);
+    expect(r.tips).toEqual([{ project: "p", root: ".", rule: "one-version", message: ".: pin one version" }]);
+  });
+
   test("a root whose edit or lock file fails stops the wave with nothing pushed", async () => {
     const e = estate({ "a/pins": "net 1.2.0\nfrozen\n" });
     expect((await run(e)).stop).toBe("wave 1: a in p cannot move: the file is frozen");
