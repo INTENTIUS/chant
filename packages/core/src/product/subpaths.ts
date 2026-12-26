@@ -150,7 +150,10 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/workspace/declaration",
   "@intentius/chant/workspace/security",
   "@intentius/chant/workspace/tree",
+  "@intentius/chant/workspace/trust/dsse",
   "@intentius/chant/workspace/trust/keyless",
+  // Test support: a fake Fulcio, timestamp authority and job token, for a product's keyless tests.
+  "@intentius/chant/workspace/trust/keyless-fixture",
   "@intentius/chant/workspace/trust/policy",
   "@intentius/chant/workspace/trust/runner-identity",
   "@intentius/chant/workspace/which-chant",

@@ -932,6 +932,18 @@
       "import": "./dist/workspace/tree.js",
       "default": "./dist/workspace/tree.js"
     },
+    "./workspace/trust/dsse": {
+      "@intentius/chant-source": "./src/workspace/trust/dsse.ts",
+      "types": "./dist/workspace/trust/dsse.d.ts",
+      "import": "./dist/workspace/trust/dsse.js",
+      "default": "./dist/workspace/trust/dsse.js"
+    },
+    "./workspace/trust/keyless-fixture": {
+      "@intentius/chant-source": "./src/workspace/trust/keyless-fixture.ts",
+      "types": "./dist/workspace/trust/keyless-fixture.d.ts",
+      "import": "./dist/workspace/trust/keyless-fixture.js",
+      "default": "./dist/workspace/trust/keyless-fixture.js"
+    },
     "./workspace/trust/keyless": {
       "@intentius/chant-source": "./src/workspace/trust/keyless.ts",
       "types": "./dist/workspace/trust/keyless.d.ts",
