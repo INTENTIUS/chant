@@ -32,7 +32,7 @@ import { appendElement, setProperty } from "./workspace/json-edit";
 import { parseJsonText } from "./workspace/jsonc";
 import { REF_CHECK_NAME, TRUST_CONFIG_PATH, trustConfigSchema, type TrustConfig } from "./workspace/trust/policy";
 import { refPatternRegExp, REF_GATE_STATUS } from "./workspace/trust/ref-gate";
-import { REF_GATE_HOOK_MARK, refGateHook } from "./workspace/trust/ref-gate-cli";
+import { REF_GATE_HOOK_MARK, refGateHook } from "./workspace/trust/ref-gate-hook";
 
 export { REF_GATE_PIECES_FLOOR, TARGET_SIGNED_CHECKS_FLOOR } from "./release-floors";
 
@@ -67,6 +67,8 @@ export interface RefGateInitOptions {
   runner?: string;
   /** For the hint: the secret or CI/CD variable the pipeline reads the runner key from (`evidence.runnerKeySecret`, `--evidence-runner-key-secret`). */
   runnerKeySecret?: string;
+  /** The trust file's text to plan over, for a product that has changed it and not written it yet (#5710). Default: the file on disk. */
+  trustText?: string;
 }
 
 /** A planned file, in the shape a product's init plans its own. */
@@ -148,11 +150,11 @@ export function refGateInitPlan(repo: string, opts: RefGateInitOptions): RefGate
   const trustPath = join(top, TRUST_CONFIG_PATH);
   const rule = ruleFor(ref, opts);
   let config: TrustConfig | undefined;
-  if (!existsSync(trustPath)) {
+  const before = opts.trustText ?? (existsSync(trustPath) ? readFileSync(trustPath, "utf-8") : undefined);
+  if (before === undefined) {
     config = { schema: 1, refs: [rule as NonNullable<TrustConfig["refs"]>[number]] };
     files.push(planned(trustPath, `${JSON.stringify(config, null, 2)}\n`));
   } else {
-    const before = readFileSync(trustPath, "utf-8");
     const parsed = parseJsonText(before, { jsonc: false });
     const valid = parsed.ok ? trustConfigSchema.safeParse(parsed.value) : undefined;
     if (!parsed.ok || !valid?.success) {

@@ -36,21 +36,38 @@ export interface RemoteForge {
   repo: string;
 }
 
+/** How a remote is read. */
+export interface RemoteForgeOptions {
+  /** The forge's kind, for a self-hosted forge whose name says nothing. */
+  kind?: ForgeKind;
+  /** The kind a host is, asked when `kind` is not given (#5710). Default {@link forgeKindOfHost}. */
+  kindOf?: (host: string) => ForgeKind | null | undefined;
+  /** Read the ssh shorthand without a user, or with a leading slash, too (#5710): `host:o/r`, `git@host:/o/r`. A one-letter host is a Windows drive and is not read. */
+  anyScp?: boolean;
+}
+
+/** An ssh shorthand in the one form `remoteHost` reads, `user@host:path`; any other URL as it is. */
+function plainScp(url: string): string {
+  const m = /^(?:([^@/\s]+)@)?([^@:/\s]{2,}):(?!\/\/)\/?(.+)$/.exec(url.trim());
+  return m ? `${m[1] ?? "git"}@${m[2]}:${m[3]}` : url;
+}
+
 /**
  * The forge a remote URL names (`https://host/o/r.git`, `ssh://git@host/o/r`,
  * `git@host:o/r`), or undefined when it names no repository path or its host
- * is none {@link forgeKindOfHost} knows. `kind` stands in for the host's
- * guess, for a self-hosted forge whose name says nothing.
+ * is none {@link forgeKindOfHost} knows. `kind` or `kindOf` stands in for
+ * the host's guess.
  */
-export function forgeOfRemote(remoteUrl: string | undefined, opts: { kind?: ForgeKind } = {}): RemoteForge | undefined {
-  const host = remoteHost(remoteUrl);
-  const repo = remoteRepoPath(remoteUrl);
+export function forgeOfRemote(remoteUrl: string | undefined, opts: RemoteForgeOptions = {}): RemoteForge | undefined {
+  const given = opts.anyScp && remoteUrl !== undefined ? plainScp(remoteUrl) : remoteUrl;
+  const host = remoteHost(given);
+  const repo = remoteRepoPath(given);
   if (!host || !repo) return undefined;
-  const kind = opts.kind ?? forgeKindOfHost(host);
+  const kind = opts.kind ?? (opts.kindOf ?? forgeKindOfHost)(host);
   if (!kind) return undefined;
   let url = `https://${host.replace(/:\d+$/, "")}`;
   try {
-    const u = new URL(remoteUrl!.trim());
+    const u = new URL(given!.trim());
     if (u.protocol === "http:" || u.protocol === "https:") url = `${u.protocol}//${u.host.toLowerCase()}`;
   } catch {
     // An scp-style remote is ssh, whose port is not the web's.
@@ -72,9 +89,9 @@ function gitRemoteUrl(cwd: string, remote: string): string | undefined {
  * `remote`), as {@link forgeOfRemote} reads it. Undefined outside a
  * checkout, with no such remote, or for a host no forge kind is known for.
  */
-export function forgeOfCheckout(cwd: string, opts: { remote?: string; kind?: ForgeKind; remoteUrl?: (cwd: string, remote: string) => string | undefined } = {}): RemoteForge | undefined {
-  const url = (opts.remoteUrl ?? gitRemoteUrl)(cwd, opts.remote ?? "origin");
-  return forgeOfRemote(url, opts.kind ? { kind: opts.kind } : {});
+export function forgeOfCheckout(cwd: string, opts: RemoteForgeOptions & { remote?: string; remoteUrl?: (cwd: string, remote: string) => string | undefined } = {}): RemoteForge | undefined {
+  const { remote, remoteUrl, ...read } = opts;
+  return forgeOfRemote((remoteUrl ?? gitRemoteUrl)(cwd, remote ?? "origin"), read);
 }
 
 /**
