@@ -74,7 +74,7 @@ import { PR_CHECK_REPORT_DIR, prCheckJob, prRefGateJob } from "@intentius/chant/
 import { resolveProductWords as resolveLoopWords } from "@intentius/chant/ci-product-words";
 import { gitlabCheckJobs, gitlabOpenEvidenceJob, withCheckStages } from "./pr-check-jobs";
 import { memberGitlabChanges, memberRepoPath, memberShellDir } from "@intentius/chant/lexicon";
-import { FORGE_TOKEN_VARS, GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { CONTROL_TOKEN_VARS, controlDispatchJob, controlNoteCheckout } from "@intentius/chant/control/dispatch";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import type {
@@ -496,7 +496,7 @@ function prLoopGitlabPipeline(
       variables: { ...plan.run.env, ...tradeVars(identity?.plan) },
       // #4295: the merge request's code runs in this job, so the job's shell drops the forge tokens first.
       // #4296: with identity, the trade runs before that, and the same unset drops the token variables too.
-      script: [...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_FORGE_TOKENS]), ...dropControl, ...script(plan)],
+      script: [...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...dropControl, ...script(plan)],
       artifacts: { when: "always", paths: [reportPath] },
     },
     // #4295, #4328: a job of the target branch's pipeline posts each open merge request's note and status from its plan job's report.
@@ -540,7 +540,7 @@ function prLoopGitlabPipeline(
             variables: { ...preview.plan.run.env, ...tradeVars(identity?.plan) },
             // A pipeline of the target branch holds the protected tokens, so the job drops them before it checks out the merge request's head.
             script: [
-              ...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_FORGE_TOKENS]),
+              ...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]),
               ...dropControl,
               "unset CHANT_RUNNER_KEY",
               ...("line" in preview.head ? [preview.head.line] : []),

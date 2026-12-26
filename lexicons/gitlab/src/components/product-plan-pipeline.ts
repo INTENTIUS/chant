@@ -54,9 +54,9 @@
  */
 
 import { assertGitlabBranch, CI_IMAGE, GITLAB_FULL_HISTORY, GITLAB_MERGE_REQUEST_SOURCE, gitlabPushRule, gitlabWavesBranches, gitlabTags } from "@intentius/chant/ci-jobs";
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS, gitlabHeldIdTokens } from "@intentius/chant/ci-handover";
 import { LOCK_REACH_ENV } from "@intentius/chant/lifecycle/reach-locks";
-import { gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
+import { gitlabTradeLines, OIDC_REQUEST_VARS, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { GITLAB_NOTE_COMMANDS_VAR, GITLAB_PLAN_NOTES_VAR, PR_NOTE_COMMANDS_JOB, PR_PLAN_NOTE_JOB, PR_STALE_JOB, prLoopJobStage, prLoopRunner, prLoopSetup, pullRequestCheckout, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { productPipelineJobs, type ProductPipelineJobs, type ProductPipelineOptions } from "@intentius/chant/components/product-pipeline";
 import {
@@ -204,6 +204,9 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
   // #4963: the trade, the script's first lines after the control read; GitLab's id_tokens come with p.idTokens.
   const tradeVars = (p: ProductPlanJob): Record<string, string> => (p.trade ? { [TRADE_SPEC_ENV]: JSON.stringify(p.trade) } : {});
   const tradeLines = (p: ProductPlanJob): string[] => (p.trade ? gitlabTradeLines() : []);
+  // #5715: the tokens the login or the plan verb reads wait in shell variables no child of the setup lines gets, and are
+  // exported again after them. The login unsets its own; the verb keeps the product's own idTokens, which it asked for.
+  const held = (p: ProductPlanJob) => gitlabHeldIdTokens(Object.keys(p.idTokens ?? {}).filter((v) => !(p.trade && (OIDC_REQUEST_VARS as readonly string[]).includes(v))));
   // #4899: the control read, before any of the change's code runs; its token goes with it.
   const controlLines = (p: ProductPlanJob): string[] => (p.control ? [p.control.script, "unset CHANT_CONTROL_READ_TOKEN"] : []);
   // #5709: a CI/CD variable reaches every job, so the plan jobs drop the control repo's tokens with the forge tokens.
@@ -214,6 +217,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
     ...(p.setup ?? []).flatMap((st) => (st.run !== undefined ? [st.run] : [])),
     ...prLoopSetup(image, options.engineSetup),
     ...beforeScript,
+    ...held(p).give,
     ...(p.login ?? []).flatMap((st) => st.run),
     ...(p.writeProbe ? [p.writeProbe] : []),
   ];
@@ -266,7 +270,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
         ...idTokens(p),
         ...(cache !== undefined ? { cache } : {}),
         // #4295: the merge request's code runs in this job, so its shell drops the forge tokens first.
-        script: [...controlLines(p), ...tradeLines(p), GITLAB_DROP_FORGE_TOKENS, ...dropControl(p), ...middle(p), ...planVerbLines(p), ...extraScript],
+        script: [...controlLines(p), ...tradeLines(p), ...held(p).hold, GITLAB_DROP_JOB_TOKENS, ...dropControl(p), ...middle(p), ...planVerbLines(p), ...extraScript],
         // #5004: the product's own paths and reports beside the report directory, such as the merge request widget's terraform report.
         artifacts: {
           name: p.artifact,
@@ -329,7 +333,8 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
         script: [
           ...controlLines(p),
           ...tradeLines(p),
-          GITLAB_DROP_FORGE_TOKENS,
+          ...held(p).hold,
+          GITLAB_DROP_JOB_TOKENS,
           ...dropControl(p),
           "unset CHANT_RUNNER_KEY",
           pullRequestCheckout("gitlab"),

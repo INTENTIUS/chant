@@ -30,6 +30,7 @@
  */
 
 import type { ForgeKind } from "./pr-forge";
+import { OIDC_REQUEST_VARS } from "./ci-identity";
 import { FORGE_TOKEN_VARS } from "./forge-token-vars";
 
 // The list lives in ./forge-token-vars so the pull-request loop's bundle takes it alone (#5416).
@@ -65,6 +66,43 @@ export function dropForgeTokens(shell: "sh" | "bash" = "sh", extra: readonly str
 }
 
 /**
+ * {@link dropForgeTokens} without the variables an OIDC token is requested
+ * with too (#5715): the first line of every step that runs a change's code
+ * in a pull request's jobs, whether or not the job may request a token. A
+ * cloud that trusts the job's subject would take a token the change's code
+ * requested. A step whose own command requests the token takes
+ * {@link dropForgeTokens}.
+ */
+export function dropJobTokens(shell: "sh" | "bash" = "sh"): string {
+  return dropForgeTokens(shell, OIDC_REQUEST_VARS);
+}
+
+/** The marker a step {@link dropOidcRequest} restarted carries. */
+const NO_OIDC_REQUEST_MARKER = "CHANT_NO_OIDC_REQUEST";
+
+/**
+ * The first line of a step that runs a change's code with a forge token it
+ * needs, after the job's trade (#5715): the shell starts again without the
+ * variables an OIDC token is requested with, and keeps the rest.
+ */
+export function dropOidcRequest(shell: "sh" | "bash" = "sh"): string {
+  return restartWithout(shell, OIDC_REQUEST_VARS, NO_OIDC_REQUEST_MARKER);
+}
+
+/**
+ * The lines a GitLab script keeps `id_tokens` variables from its setup lines
+ * with (#5715): `hold` moves each into a shell variable that is not
+ * exported, so no child gets it, and `give` exports it again for the login
+ * or the command that reads it.
+ */
+export function gitlabHeldIdTokens(names: readonly string[]): { hold: string[]; give: string[] } {
+  return {
+    hold: names.map((v) => `${v}_HELD="$${v}"; unset ${v}`),
+    give: names.map((v) => `export ${v}="$${v}_HELD"; unset ${v}_HELD`),
+  };
+}
+
+/**
  * The line that restarts the step's shell once without `vars` in its
  * process environment, setting `marker` so the restarted shell does not
  * restart again, or, when it cannot restart, unsets them (#4912). The
@@ -83,6 +121,15 @@ export function restartWithout(shell: "sh" | "bash", vars: readonly string[], ma
 
 /** The line a GitLab plan job starts its script with: GitLab runs the script in one shell, so the unset holds for every line after it. */
 export const GITLAB_DROP_FORGE_TOKENS = `unset ${FORGE_TOKEN_VARS.join(" ")}`;
+
+/**
+ * {@link GITLAB_DROP_FORGE_TOKENS} with the `id_tokens` variables chant
+ * declares (#5715), once the job's trade or login has read them. The unset
+ * covers what the job starts, by name. GitLab's shell cannot start itself
+ * again, so on Linux its first environment stays readable in `/proc`: a job
+ * that needs no OIDC token declares none.
+ */
+export const GITLAB_DROP_JOB_TOKENS = `unset ${[...FORGE_TOKEN_VARS, ...OIDC_REQUEST_VARS].join(" ")}`;
 
 /** The forges whose plan job hands its report on through job outputs. GitLab passes the artifact to the next job itself, and Azure Pipelines hands it on as a pipeline artifact. */
 export type HandoverForge = Exclude<ForgeKind, "gitlab" | "azure-devops">;

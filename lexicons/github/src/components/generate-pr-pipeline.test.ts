@@ -12,7 +12,7 @@ import { describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
 import { githubBaseFallback, greenCheckout, prApplyGroup, prApplyRecordKey, prLoopJobs } from "@intentius/chant/components/pr-pipeline";
-import { dropForgeTokens } from "@intentius/chant/ci-handover";
+import { dropJobTokens } from "@intentius/chant/ci-handover";
 import { generateGithubPipeline } from "./generate-pipeline";
 import { ACTION_PINS, usesRef } from "@intentius/chant/action-pins";
 
@@ -43,7 +43,7 @@ interface Step {
 /** A plan job's run step without the line that drops the forge tokens (#4295). */
 const headLines = (run: string | undefined): string[] => {
   const lines = (run ?? "").trimEnd().split("\n");
-  return lines[0] === dropForgeTokens("sh") ? lines.slice(1) : lines;
+  return lines[0] === dropJobTokens("sh") ? lines.slice(1) : lines;
 };
 /** The plan step's command: its last line. */
 const lastLine = (run: string | undefined): string | undefined => (run ?? "").trimEnd().split("\n").at(-1);

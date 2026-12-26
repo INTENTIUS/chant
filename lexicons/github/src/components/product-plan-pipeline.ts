@@ -58,7 +58,7 @@
 
 import { CI_IMAGE, GITHUB_JOB_TOKEN, githubRunsOn } from "@intentius/chant/ci-jobs";
 import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_FORGE_ENV, COMMENT_ALLOW_TOKEN_ENV } from "@intentius/chant/ci-comment-allow";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { PR_LOCK_JOB, PR_UNLOCK_JOB, PR_ENV_SWEEP_CRON, PR_STALE_JOB, PREVIEW_COMMENT_ENV, prLockCommand, prLoopJobStage, prLoopRunner, prLoopSetup, prUnlockCommand } from "@intentius/chant/components/pr-pipeline";
 import { productPipelineJobs, type ProductPipelineJobs, type ProductPipelineOptions } from "@intentius/chant/components/product-pipeline";
 import {
@@ -77,7 +77,7 @@ import {
   type ProductPlanJob,
   type ProductPlanOptions,
 } from "@intentius/chant/components/product-plan";
-import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
+import { TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
 import { CHECKOUT, emitWorkflowYAML, runSteps, UPLOAD_ARTIFACT, type GithubWorkflowDoc } from "./ci-jobs";
 import { githubCheckJobs } from "./pr-check-jobs";
 import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs } from "./pr-side-jobs";
@@ -116,11 +116,10 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   const plan = options.productPlan;
   const branch = options.branch ?? "main";
   const fork = plan.forks === "skip" ? ` && ${SAME_REPOSITORY_IF}` : "";
-  // #4963: after a trade, every later step also starts without the variables a token is requested with.
-  // #5021: so does every step of a job that logs in or requests a token, bar the login's own steps, and the plan step
-  // bar a product's own idTokens, which its plan verb asks the forge for.
-  const requests = (p: ProductPlanJob): boolean => p.trade !== undefined || p.login !== undefined || p.idTokens !== undefined;
-  const dropOf = (p: ProductPlanJob, keep = false): string => (requests(p) && !keep ? dropForgeTokens("sh", OIDC_REQUEST_VARS) : dropForgeTokens("sh"));
+  // #5715: every step after the checkout starts without the forge tokens and the variables an OIDC token is requested with.
+  // #5021: the login's own steps keep the request variables, and so does the plan step with a product's own idTokens, which
+  // its plan verb asks the forge for.
+  const dropOf = (keep = false): string => (keep ? dropForgeTokens("sh") : dropJobTokens("sh"));
   // #4946: with `locks: "plan"` a closed pull request starts the unlock job alone.
   const locks = (jobs.locks?.length ?? 0) > 0;
   // #5709: so does an environment's teardown.
@@ -131,7 +130,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   const targets = plans.flatMap((p) => (p.target ? [p.target] : []));
   // The steps between the checkout and the plan step (#4899, #4931): the control read, the product's steps, the setup lines, the login and the probe.
   const middle = (p: ProductPlanJob, env: Record<string, string>, cond?: string): Record<string, unknown>[] => {
-    const drop = dropOf(p);
+    const drop = dropOf();
     return [
       ...(p.control ? [{ ...(cond ? { if: cond } : {}), name: p.control.stepName, env: p.control.env, run: p.control.script }] : []),
       ...(p.setup ?? []).map((s) =>
@@ -141,14 +140,14 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
       ),
       ...setup.map((line) => ({ ...(cond ? { if: cond } : {}), run: `${drop}\n${line}` })),
       // The login alone asks the forge for the token.
-      ...(p.login ?? []).map((st) => ({ ...(cond ? { if: cond } : {}), name: st.name, run: `${dropOf(p, true)}\n${st.run.join("\n")}` })),
+      ...(p.login ?? []).map((st) => ({ ...(cond ? { if: cond } : {}), name: st.name, run: `${dropOf(true)}\n${st.run.join("\n")}` })),
       ...(p.writeProbe ? [{ ...(cond ? { if: cond } : {}), name: "This job cannot write", env, run: `${drop}\n${p.writeProbe}` }] : []),
     ];
   };
   // #5003: each job's report directory and status context, the product's or chant's.
   const dirOf = productPlanReportDir;
   const contextOf = (p: ProductPlanJob): string => productPlanContext(p, jobs.words);
-  const planRun = (p: ProductPlanJob, before: string[] = []): string => [dropOf(p, p.ownIdTokens === true), ...handoverTrap(dirOf(p), forge), ...before, ...planVerbLines(p), ...extraScript].join("\n");
+  const planRun = (p: ProductPlanJob, before: string[] = []): string => [dropOf(p.ownIdTokens === true), ...handoverTrap(dirOf(p), forge), ...before, ...planVerbLines(p), ...extraScript].join("\n");
   // #4963: the trade, before the checkout, for the plan identities' own credentials; the later steps hold no OIDC token.
   const tradeStep = (p: ProductPlanJob, cond?: string): Record<string, unknown>[] =>
     p.trade ? [{ ...(cond ? { if: cond } : {}), name: "Trade the job's OIDC token for the plan identities", env: { [TRADE_SPEC_ENV]: JSON.stringify(p.trade) }, run: tradeLine("$GITHUB_ENV", "github-env") }] : [];

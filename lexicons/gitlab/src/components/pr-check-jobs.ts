@@ -21,7 +21,7 @@
  *   merge request into the branch.
  */
 
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { PR_CHECK_ARTIFACT, type PrCheckJob, type PrCheckService, type PrRefGateJob } from "@intentius/chant/components/pr-checks";
 import { gitlabTags } from "@intentius/chant/ci-jobs";
 import { GITLAB_EVIDENCE_ENVIRONMENT } from "@intentius/chant/ci-evidence-jobs";
@@ -90,7 +90,7 @@ export function gitlabCheckJobs(input: GitlabCheckJobsInput): Array<[string, Rec
         ...(check.services?.length ? { services: gitlabCheckServices(check.services) } : {}),
         variables: check.env,
         // #4295: the hooks run the merge request's code, so the job's shell drops the tokens and the runner key first.
-        script: [GITLAB_DROP_FORGE_TOKENS, ...(input.unset?.length ? [`unset ${input.unset.join(" ")}`] : []), ...input.setup, ...(check.before ?? []), check.command],
+        script: [GITLAB_DROP_JOB_TOKENS, ...(input.unset?.length ? [`unset ${input.unset.join(" ")}`] : []), ...input.setup, ...(check.before ?? []), check.command],
         // #4988: the product's own files beside the report, such as a hook's code quality report, kept from the job's directory.
         artifacts: {
           name: PR_CHECK_ARTIFACT,

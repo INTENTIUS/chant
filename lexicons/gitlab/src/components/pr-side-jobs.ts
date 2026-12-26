@@ -7,7 +7,7 @@
 import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_PLAN_NOTES_VAR, prLoopSetup, prEnvJobs, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, type PrActionJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
 import { memberRepoPath } from "@intentius/chant/lexicon";
-import { FORGE_TOKEN_VARS, GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
 import { PRODUCT_ACTION_ENV } from "@intentius/chant/ci-product-words";
@@ -136,7 +136,7 @@ export function prEnvGitlabJobs(
         variables: { ...up.env, ...tradeVars },
         // #4295: the merge request's code runs in this job, so the job's shell drops the forge tokens first.
         // #4330: with an identity, the trade runs before that, and the same unset drops the token variables too.
-        script: [...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_FORGE_TOKENS]), ...script(up)],
+        script: [...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...script(up)],
         artifacts,
       },
       [named(PR_ENV_POST_JOB)]: {

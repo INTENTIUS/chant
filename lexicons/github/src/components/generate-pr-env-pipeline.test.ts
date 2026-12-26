@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
-import { dropForgeTokens, FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
+import { dropJobTokens, FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
 import { PR_ENV_SWEEP_CRON } from "@intentius/chant/components/pr-pipeline";
 import { generateGithubPipeline } from "./generate-pipeline";
 
@@ -127,7 +127,7 @@ describe("env-up holds no forge token while the pull request's code runs (#4295)
   test("every step after the checkout starts by dropping the token variables, and none is an action", () => {
     for (const step of up.steps.slice(1)) {
       expect(step.uses).toBeUndefined();
-      expect(step.run!.split("\n")[0]).toBe(dropForgeTokens("sh"));
+      expect(step.run!.split("\n")[0]).toBe(dropJobTokens("sh"));
     }
   });
 

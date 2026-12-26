@@ -42,7 +42,7 @@
  * the repository root and take `dir`, that path, as their agent directory.
  */
 
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { gitlabTags, type CiRunner } from "@intentius/chant/ci-jobs";
 import {
   AGENT_DECISION_FILE,
@@ -187,7 +187,7 @@ export function gitlabAgentJobs(i: GitlabAgentJobsInput): { agent: Record<string
       PLAIN_REMOTE,
       ...i.script,
       // No forge token reaches the model: the decision needs none on GitLab, and the push job checks the merge request.
-      GITLAB_DROP_FORGE_TOKENS,
+      GITLAB_DROP_JOB_TOKENS,
       ...relayKey,
       lines.prepare,
       // The model's step holds no relay key.

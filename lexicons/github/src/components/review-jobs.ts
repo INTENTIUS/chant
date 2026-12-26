@@ -10,7 +10,10 @@
  * - the review job holds `contents: read` and no forge token in any step's
  *   environment, bar the checkout script's fetches (`checkoutScript`,
  *   ../../../../packages/core/src/ci-handover.ts). Every later step starts
- *   without the token variables (`dropForgeTokens`). The `chant run` step is
+ *   without the token variables and without the ones an OIDC token is
+ *   requested with (`dropJobTokens`, #5715), bar a `uses:` setup step, which
+ *   the runner starts. It holds `id-token: write` only for such a step, a
+ *   cloud's login action ({@link reviewPermissions}). The `chant run` step is
  *   its last, and it hands the review directory on as the job's outputs
  *   (`handoverTrap`), in place of an artifact upload that would start beside
  *   whatever the change's code left running.
@@ -25,7 +28,7 @@
 
 import { readFileSync } from "node:fs";
 import { GITHUB_JOB_TOKEN, GITHUB_RUNNER } from "@intentius/chant/ci-jobs";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import type { OpTrigger, PipelineMember } from "@intentius/chant/lexicon";
 
 /** The variable `reviewAgent` reads its handoff directory from (`REVIEW_DIR_ENV`, review-agent.ts). */
@@ -65,6 +68,17 @@ export function assertReviewSplit(name: string, trigger: OpTrigger, findingMode:
       );
     }
   }
+}
+
+/**
+ * The review workflow's scopes (#5715): `permissions` without `id-token`
+ * unless a `uses:` setup step is there to request the token. chant's own
+ * steps trade none in a review job, and its run steps start without the
+ * request variables, so nothing else could use it but the change's code.
+ */
+export function reviewPermissions(permissions: Record<string, unknown>, setup: ReadonlyArray<object>): Record<string, unknown> {
+  if (setup.some((s) => "uses" in s)) return permissions;
+  return Object.fromEntries(Object.entries(permissions).filter(([scope]) => scope !== "id-token"));
 }
 
 /** The chant release the note job installs: this lexicon's own, which releases in lockstep with `@intentius/chant`. */
@@ -123,7 +137,7 @@ export interface ReviewJobsInput {
 
 /** The review job and the note job of one split review. */
 export function reviewJobs(i: ReviewJobsInput): { review: Record<string, unknown>; note: Record<string, unknown> } {
-  const drop = dropForgeTokens("sh");
+  const drop = dropJobTokens("sh");
   const rooted = !i.member || i.member.dir === "." || i.member.dir === "";
   const headStep = (line: string): Record<string, unknown> => ({ run: `${drop}\n${line}` });
   const review = {
@@ -139,7 +153,7 @@ export function reviewJobs(i: ReviewJobsInput): { review: Record<string, unknown
         env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN },
         run: checkoutScript(true),
       },
-      ...i.setup,
+      ...i.setup.map((step) => (typeof step.run === "string" ? { ...step, run: `${drop}\n${step.run}` } : step)),
       ...i.beforeScript.map(headStep),
       // The job's last step: it hands the review directory on as the job's outputs when it ends, however it ends.
       {

@@ -157,8 +157,8 @@ describe("the product plan after a login: the change's code holds no token reque
     expect(minted).toBe(1);
   });
 
-  test.each(FORGES)("%s: a job with no login and no token request keeps its steps as before", (forge) => {
+  test.each(FORGES)("%s: a job with no login and no token request drops the request variables too (#5715)", (forge) => {
     const jobs = workflow(forge, {});
-    for (const step of afterCheckout(jobs["plan-prod"]!)) expect(step.run!.split("\n")[0]).not.toContain("ACTIONS_ID_TOKEN_REQUEST");
+    for (const step of afterCheckout(jobs["plan-prod"]!)) expect(step.run!.split("\n")[0]).toContain("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
   });
 });

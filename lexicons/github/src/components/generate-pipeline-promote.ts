@@ -53,7 +53,7 @@ import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitP
 import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, controlDispatchJob } from "@intentius/chant/control/dispatch";
 import type { PipelinePromoteControl, PipelinePromoteInput } from "@intentius/chant/lexicon";
 import { assertEnvironment, CI_IMAGE, environmentDoc, GITHUB_JOB_TOKEN, githubRunsOn, githubSecret, idTokenAudienceEnv, idTokensProblem } from "@intentius/chant/ci-jobs";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { checkoutStep, concurrency, DOWNLOAD_ARTIFACT, jobTokenEnv, keepRecordStep, runSteps } from "./ci-jobs";
 import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
 import { emitOpPipelineYAML, type GithubOpPipelineDoc } from "./generate-op-pipeline";
@@ -147,7 +147,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
             name: `Run the agent steps of ${stage.name}`,
             // The model keys alone: every forge token is dropped before the command starts.
             env: { ...Object.fromEntries(agent.keyEnvs.map((k) => [k, githubSecret(k)])), [PROMOTE_RELEASE_ENV]: "${{ inputs.release }}" },
-            run: [dropForgeTokens("sh"), ...handoverTrap(dir, forge, { label: "chant-agent-steps" }), `${bin} pipeline agent run --stage ${stage.name} --release "$${PROMOTE_RELEASE_ENV}" --output ${dir}`].join("\n"),
+            run: [dropJobTokens("sh"), ...handoverTrap(dir, forge, { label: "chant-agent-steps" }), `${bin} pipeline agent run --stage ${stage.name} --release "$${PROMOTE_RELEASE_ENV}" --output ${dir}`].join("\n"),
           },
         ],
       };

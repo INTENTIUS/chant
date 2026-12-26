@@ -13,8 +13,8 @@ import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as 
 import { forgejoRepoLockLines, REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
 import type { CiProductWords } from "@intentius/chant/ci-product-words";
 import { GITHUB_JOB_TOKEN, GITHUB_RUNNER } from "@intentius/chant/ci-jobs";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
-import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, dropOidcRequest, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
+import { TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { prApplyComment, PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, prApplyWaveJobName, prLoopSetup, prLoopPassedEnv, prEnvJobs, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, type PrActionJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { afterEarlierWave, CACHE_RESTORE, CACHE_SAVE, CHECKOUT, checkoutStep, concurrency, runSteps, UPLOAD_ARTIFACT } from "./ci-jobs";
 
@@ -120,6 +120,13 @@ export function githubApplySide(o: {
     `startsWith(github.event.comment.body, '${prApplyComment(loop)}')`,
     ...(forgejo ? [] : [COMMENTER_CAN_WRITE]),
   ].join(" && ");
+  // #5715: the apply before merge runs the pull request's head, so after its trade no step can request another token.
+  const withoutRequest = (step: Record<string, unknown>): Record<string, unknown> =>
+    typeof step.run === "string" && !(TRADE_SPEC_ENV in ((step.env ?? {}) as Record<string, unknown>)) ? { ...step, run: `${dropOidcRequest("sh")}\n${step.run}` } : step;
+  const headApply = (job: PrLoopJob, name: string): Record<string, unknown> => {
+    const doc = applyJob(job, [], name);
+    return identity ? { ...doc, steps: doc.steps.map(withoutRequest) } : doc;
+  };
   const applyJob = (job: PrLoopJob, needs: string[], name: string) => ({
     // #4291: a wave after the first runs after one that failed, and blocks only what depends on the failure.
     if: job.jobName === "record" ? onPush : needs.length > 0 && job.wave ? afterEarlierWave(needs[0]!, onGreen) : onGreen,
@@ -141,7 +148,7 @@ export function githubApplySide(o: {
     : loop.applyOnMerge
       ? [["apply", applyJob(apply, [], "Apply the newest green commit under the merged changes' approvals")]]
       : loop.applyBeforeMerge
-        ? [["apply", { ...applyJob(apply, [], "Apply the pull request's head under its gate, once it is approved, mergeable, undiverged and green"), if: onComment }]]
+        ? [["apply", { ...headApply(apply, "Apply the pull request's head under its gate, once it is approved, mergeable, undiverged and green"), if: onComment }]]
         : [];
   return { recordJob, greenJobs, onGreen };
 }
@@ -240,7 +247,7 @@ export function prEnvGithubJobs(
     : [];
   const withIdToken = (permissions: Record<string, string>): Record<string, string> => (identity ? { ...permissions, "id-token": "write" } : permissions);
   // #4295: env-up runs the change's code and holds no forge token while it does; #4330: nor the token request variables.
-  const drop = dropForgeTokens("sh", identity ? OIDC_REQUEST_VARS : []);
+  const drop = dropJobTokens("sh");
   const headStep = (line: string, name?: string, env?: Record<string, string>): Record<string, unknown> => ({ ...(name ? { name } : {}), ...(env ? { env } : {}), run: `${drop}\n${line}` });
   const upJob = {
     if: opened,

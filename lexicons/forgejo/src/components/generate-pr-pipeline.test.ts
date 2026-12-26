@@ -15,7 +15,7 @@ import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
 import { generateGithubPipeline } from "@intentius/chant-lexicon-github/components/generate-pipeline";
 import { githubBaseFallback, greenCheckout } from "@intentius/chant/components/pr-pipeline";
-import { dropForgeTokens } from "@intentius/chant/ci-handover";
+import { dropJobTokens } from "@intentius/chant/ci-handover";
 import { generateForgejoPipeline } from "./generate-pipeline";
 import { ACTION_PINS, usesRef } from "@intentius/chant/action-pins";
 
@@ -131,7 +131,7 @@ describe("the forgejo pull-request pipeline with build (#4088)", () => {
 
   test("builds, then lints, before pr-plan and pr-apply", () => {
     for (const job of ["plan", "apply"]) {
-      const drop = dropForgeTokens("sh") + "\n";
+      const drop = dropJobTokens("sh") + "\n";
       const runs = doc.jobs[job].steps.map((s: { run?: string }) => (s.run ?? "").replace(drop, "").trimEnd()).filter(Boolean);
       const i = runs.findIndex((r: string) => r.includes(`chant ci run ${job}`));
       expect(runs.slice(i - 2, i)).toEqual(["chant build --env prod", "chant lint"]);

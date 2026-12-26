@@ -10,8 +10,10 @@
  * stays out of that pipeline altogether, the way the plan note does (#4328):
  *
  * - the review job runs in the merge request pipeline. Its script starts by
- *   unsetting every forge token variable (`GITLAB_DROP_FORGE_TOKENS`), and it
- *   keeps the review directory as its artifact. `CHANT_FORGE_TOKEN` is a
+ *   unsetting every forge and OIDC token variable
+ *   (`GITLAB_DROP_JOB_TOKENS`). It declares no `id_tokens:`, since chant's
+ *   lines read none there and GitLab's shell could not keep one from the
+ *   change's code (#5715). It keeps the review directory as its artifact. `CHANT_FORGE_TOKEN` is a
  *   protected variable, which a merge request pipeline never gets.
  * - the note job runs in a pipeline of the default branch, built from that
  *   branch's files, that a pipeline schedule (or a person, the API or a
@@ -25,7 +27,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import type { OpTrigger } from "@intentius/chant/lexicon";
 
 /** The variable `reviewAgent` reads its handoff directory from (`REVIEW_DIR_ENV`, review-agent.ts). */
@@ -130,7 +132,6 @@ export interface GitlabReviewJobsInput {
   script: string[];
   /** The Op's own per-job environment (`ScheduledOpSpec.variables`). */
   variables?: Record<string, string>;
-  idTokens?: Record<string, unknown>;
   /** The review directory from the repository root: `.chant/review`, under a workspace member's directory for a member. */
   artifactDir: string;
   /** The branches the merge requests merge into, from the trigger; the default branch when absent. */
@@ -143,11 +144,10 @@ export function gitlabReviewJobs(i: GitlabReviewJobsInput): { review: Record<str
     stage: i.stage,
     image: i.image,
     resource_group: i.jobName,
-    ...(i.idTokens ? { id_tokens: i.idTokens } : {}),
     variables: { ...(i.variables ?? {}), [REVIEW_DIR_ENV]: REVIEW_DIR },
     rules: i.rules,
-    // The merge request's code runs in this job, so its shell drops every forge token first.
-    script: [GITLAB_DROP_FORGE_TOKENS, ...i.script],
+    // The merge request's code runs in this job, so its shell drops every token first.
+    script: [GITLAB_DROP_JOB_TOKENS, ...i.script],
     artifacts: { paths: [i.artifactDir], expire_in: REVIEW_ARTIFACT_EXPIRY },
   };
   const note = {

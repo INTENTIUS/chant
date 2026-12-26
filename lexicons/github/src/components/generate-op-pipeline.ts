@@ -97,12 +97,13 @@ import type {
   ScheduledOpSpec,
 } from "@intentius/chant/lexicon";
 import { checkoutStep, concurrency, emitWorkflowYAML, jobTokenEnv, onTrigger, opConcurrencyGroup, runSteps, UPLOAD_ARTIFACT } from "./ci-jobs";
-import { assertReviewSplit, reviewJobs, reviewNoteJobName } from "./review-jobs";
+import { assertReviewSplit, reviewJobs, reviewNoteJobName, reviewPermissions } from "./review-jobs";
 import { AGENT_ALERT_SCHEDULE, isFactTrigger, resolveAgentSpec, type OpAgentSpec } from "@intentius/chant/ci-agent";
 import { activeProductWords } from "@intentius/chant/ci-product-words";
 import { agentJobName, agentPushJobName, driftFoundJob, driftFoundJobName, driftRunOutputs, driftRunStep, githubAgentJobs } from "./agent-jobs";
 import { commitJobName, commitPushJobName, findingRunOutputs, findingRunStep, githubCommitJobs } from "./commit-jobs";
 import { resolveCommitSpec, type CommitSettings } from "@intentius/chant/ci-commit";
+import { dropOidcRequest } from "@intentius/chant/ci-handover";
 import { assertScheduledOpCloud, scheduledOpUpdateJobName, withoutTokenRequestLine } from "@intentius/chant/scheduled-op-cloud";
 import { TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
@@ -625,7 +626,7 @@ export function buildGithubOpPipelineDocs(
     later.push(...runSteps(extraScript));
     later.push(...artifacts.map((a) => uploadArtifactStep(a, options.member)));
     // #4631: the trade before the checkout, and every step after it without the token request variables.
-    const steps: Array<Record<string, unknown>> = cloud ? [tradeStep(cloud), checkoutStep(), ...later.map(withoutTokenRequest)] : [checkoutStep(), ...later];
+    const steps: Array<Record<string, unknown>> = cloud ? [tradeStep(cloud), checkoutStep(), ...later.map(trigger.kind === "pull_request" ? restartedWithoutTokenRequest : withoutTokenRequest)] : [checkoutStep(), ...later];
 
     const review = split
       ? reviewJobs({
@@ -654,7 +655,7 @@ export function buildGithubOpPipelineDocs(
       // One run at a time per Op — a slow audit must not overlap its own next
       // scheduled trigger. A push Op's `build` (#4169) widens the group.
       concurrency: concurrency(opConcurrencyGroup(jobName, trigger)),
-      permissions: workflowPermissions,
+      permissions: split ? reviewPermissions(workflowPermissions, setup) : workflowPermissions,
       jobsDoc: {
         [jobName]: {
           "runs-on": githubRunsOn(spec.runner),
@@ -836,6 +837,11 @@ function driftFlagStep(invocation: string, env: Record<string, string>): Record<
 /** The trade step (#4631), as an op wave job's (#4332): the job's OIDC token for `cloud`, written to GITHUB_ENV. */
 function tradeStep(cloud: CloudTradeSpec): Record<string, unknown> {
   return { name: "Trade the job's OIDC token for its cloud identities", env: { [TRADE_SPEC_ENV]: JSON.stringify(cloud) }, run: tradeLine("$GITHUB_ENV", "github-env") };
+}
+
+/** {@link withoutTokenRequest} for a pull request's Op, which runs the change's code (#5715): the shell starts again, so the variables are not in its first environment either. */
+function restartedWithoutTokenRequest(step: Record<string, unknown>): Record<string, unknown> {
+  return typeof step.run === "string" ? { ...step, run: `${dropOidcRequest("sh")}\n${step.run}` } : step;
 }
 
 /** A run step after the trade, with the token request variables unset first. A `uses:` step is left as it is. */

@@ -48,7 +48,7 @@ import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
 import { emitGitlabFile } from "./ci-jobs";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 
 const STAGE_NAME = /^[a-z0-9][a-z0-9_-]*$/;
 
@@ -121,7 +121,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
               timeout: `${timeout.minutes} minutes`,
               variables: { ...GITLAB_FULL_HISTORY },
               rules: [{ if: rule(stage.name) }],
-              script: [...dropControl, LEDGER_FETCH, PLAIN_REMOTE, GITLAB_DROP_FORGE_TOKENS, ...install, `${bin} pipeline agent run --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --output ${dir}`],
+              script: [...dropControl, LEDGER_FETCH, PLAIN_REMOTE, GITLAB_DROP_JOB_TOKENS, ...install, `${bin} pipeline agent run --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --output ${dir}`],
               artifacts: { when: "always", paths: [dir], expire_in: "7 days" },
             },
           ],

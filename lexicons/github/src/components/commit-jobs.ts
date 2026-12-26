@@ -22,7 +22,7 @@
  * run when its run exits with one of the spec's finding codes.
  */
 
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { githubRunsOn, GITHUB_JOB_TOKEN, githubSecret, type CiRunner } from "@intentius/chant/ci-jobs";
 import { agentGitAuthLines, agentHeadFetchLine } from "@intentius/chant/ci-agent";
 import { COMMIT_DECISION_FILE, COMMIT_DIR, COMMIT_HEAD_REF, COMMIT_OUTPUT_FILE, COMMIT_PATCH_FILE, COMMIT_RC_FILE, commitAfterLines, commitCommandLines, commitPushedHeadFetchLine, commitSettingsEnv, type CommitSettings } from "@intentius/chant/ci-commit";
@@ -88,7 +88,7 @@ export interface GithubCommitJobsInput {
 export function githubCommitJobs(i: GithubCommitJobsInput): { commit: Record<string, unknown>; push: Record<string, unknown> } {
   const s = i.settings;
   const lines = commitCommandLines(i.forge, i.bin);
-  const drop = dropForgeTokens("sh");
+  const drop = dropJobTokens("sh");
   const comment = s.on === "comment";
   if (i.tokenEnv === undefined && !s.jobToken) throw new Error(`commit job ${s.name}: name tokenEnv, or set jobToken to push with the job's own token`);
   if (i.onPush && comment) throw new Error(`commit job ${s.name}: onPush is for a check's commit job, not a comment's`);

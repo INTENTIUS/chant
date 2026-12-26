@@ -221,7 +221,7 @@ import { applyStatusCommand, applyStatusJobName, assertApplyStatusContext, type 
 import { PR_STALE_JOB } from "@intentius/chant/components/pr-pipeline";
 import { opWaveRunRecordFileName, opWaveSavedPlanDir, opWaveSavedPlanPath, opWaveSplitJobLabel, opWaveSplitJobs, type OpWaveSplitJob } from "@intentius/chant/op/op-waves-split";
 import { opWaveSplitResumeEnv } from "@intentius/chant/op/op-waves-split-resume";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, packJs, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, dropJobTokens, handoverOutputs, packJs, takeOverScript } from "@intentius/chant/ci-handover";
 import {
   FOLLOW_ON_TOKEN_ENV,
   FORGE_TOKEN_VAR,
@@ -623,7 +623,9 @@ export const FOLLOW_ON_DISPATCH_INPUTS: Record<string, { description: string; re
  * The plan and apply jobs run the change's code. Their token can only read
  * (`contents: read`), it reaches the checkout's fetches through the
  * environment of that one step and never the git config, and every later
- * run step starts again without the token variables (`dropForgeTokens`).
+ * run step starts again without the token variables and, bar a step that
+ * requests the wave's own `idTokens`, without the ones an OIDC token is
+ * requested with (`dropJobTokens`).
  * They hold no signing identity: with `evidence`, each wave's evidence job
  * signs the plan job's checks from its step results. The plan job keeps
  * the saved plan as an artifact; the apply job downloads it with the
@@ -747,7 +749,11 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
     const runner = group?.runner ?? wave.runner ?? spec.runner;
     const evidence = evidenceOf(job);
     const noToken = (step: Record<string, unknown>): Record<string, unknown> =>
-      typeof step.run === "string" ? { ...step, run: `${dropForgeTokens("sh", cloud ? OIDC_REQUEST_VARS : [])}\n${step.run}` } : step;
+      typeof step.run === "string" ? { ...step, run: `${dropJobTokens("sh")}\n${step.run}` } : step;
+    // #5715: with the wave's own idTokens and no trade, the product's steps before the command, the policy and the command
+    // request them (a login in `before` or `prelude`), so those steps alone keep the request variables.
+    const requests = (step: Record<string, unknown>): Record<string, unknown> =>
+      idTokens !== undefined && cloud === undefined && typeof step.run === "string" ? { ...step, run: `${dropForgeTokens("sh")}\n${step.run}` } : noToken(step);
     const checkout = {
       name: "Check out the default branch and the pull request's decided head, with the token in this step alone",
       env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN },
@@ -764,18 +770,18 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
       steps.push(downloadArtifactStep(`Download wave ${k}'s saved plan`, art.plan(k), restAt(job, opWaveSavedPlanDir(spec, k))));
     }
     if (job.phase === "apply" || job.needs.length > 0) steps.push(names.earlierStep(spec));
-    const later: Array<Record<string, unknown>> = [...[...(wave.setup ?? []), ...(group?.setup ?? [])].map(setupStepDoc), ...runSteps(options.beforeScript ?? []), ...(add?.before ?? []).map(runStepDoc)];
+    const later: Array<Record<string, unknown>> = [...[...[...(wave.setup ?? []), ...(group?.setup ?? [])].map(setupStepDoc), ...runSteps(options.beforeScript ?? [])].map(noToken), ...(add?.before ?? []).map(runStepDoc).map(requests)];
     const policyStep = evidence?.policyStep === true;
-    if (policyStep) later.push({ name: opWavePolicyStepName(k, wave.name), id: OP_WAVE_POLICY_STEP_ID, run: [...(add?.prelude ?? []), opWavePolicyCommand(job).join(" ")].join("\n") });
+    if (policyStep) later.push(requests({ name: opWavePolicyStepName(k, wave.name), id: OP_WAVE_POLICY_STEP_ID, run: [...(add?.prelude ?? []), opWavePolicyCommand(job).join(" ")].join("\n") }));
     const commandStep = splitStepName(job);
-    later.push({
+    later.push(requests({
       name: commandStep,
       ...(policyStep ? { if: `\${{ !cancelled() && (success() || steps.${OP_WAVE_POLICY_STEP_ID}.outcome == 'failure') }}` } : {}),
       ...(evidence?.commandMode ? { env: { [WAVE_EVIDENCE_ENV]: evidence.commandMode } } : {}),
       run: [...(add?.prelude ?? []), job.command.join(" ")].join("\n"),
-    });
-    later.push(...runSteps(options.extraScript ?? []));
-    steps.push(...later.map(noToken));
+    }));
+    later.push(...runSteps(options.extraScript ?? []).map(noToken));
+    steps.push(...later);
     if (handover) {
       // #4992: Forgejo's artifact upload takes the runner's token, which no setting limits, beside whatever the change's
       // code left running. The job's report runs as on GitHub; its files go on as the job's outputs, from a last step

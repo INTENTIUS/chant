@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { generateGitlabPipeline } from "./generate-pipeline";
 
 const ESTATE: DriverComponent[] = [{ name: "app", dependsOn: [], deploy: [{ phase: "Apply", steps: [{ kind: "kubectl-apply", manifest: "app.yaml" } as never] }] }];
@@ -68,7 +68,7 @@ describe("the GitLab env-up job holds no forge token while the merge request's c
 
   test("env-up's script drops the tokens first, and every later line runs without them", () => {
     const up = doc["env-up"]!;
-    expect(up.script[0]).toBe(GITLAB_DROP_FORGE_TOKENS);
+    expect(up.script[0]).toBe(GITLAB_DROP_JOB_TOKENS);
     const SECRET = "glpat-env-handover-4298";
     const tokens = { GITLAB_TOKEN: SECRET, CHANT_FORGE_TOKEN: SECRET, CHANT_GITLAB_TOKEN: SECRET, CI_JOB_TOKEN: SECRET };
     const lines = up.script.map((line, i) => (i === 0 ? line : `env | grep -c ${SECRET} || true`));
@@ -98,7 +98,9 @@ describe("the environment's cloud identity (#4330)", () => {
     const up = doc["env-up"]!;
     expect(up.id_tokens).toBeDefined();
     expect(up.variables.CHANT_CLOUD_TRADE).toBe(JSON.stringify(prEnvIdentity));
-    expect(up.script).not.toContain(GITLAB_DROP_FORGE_TOKENS);
+    // The trade's own unset is the drop: one line, right after the trade.
+    expect(up.script.indexOf(GITLAB_DROP_JOB_TOKENS)).toBe(1);
+    expect(up.script[0]).toMatch(/^CHANT_CLOUD_TRADE_VARS=/);
     const unset = up.script.findIndex((l) => l.startsWith("unset ") && l.includes("CHANT_FORGE_TOKEN"));
     expect(unset).toBeGreaterThan(-1);
     expect(unset).toBeLessThan(up.script.findIndex((l) => l.startsWith("chant components pr-env up")));

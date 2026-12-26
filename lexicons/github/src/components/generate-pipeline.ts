@@ -60,8 +60,8 @@ import { resolveComponentGraph, type DriverComponent } from "@intentius/chant/co
 import { hasPublishStep, promoteArchivePaths } from "@intentius/chant/components/promote";
 import { GATED_WAVE_RECORD, gatedWaveJobs } from "@intentius/chant/components/gated-wave-pipeline";
 import { CI_IMAGE, ciJobName, dirnameOf, fillCommand, GITHUB_JOB_TOKEN, GITHUB_RUNNER, githubRunsOn } from "@intentius/chant/ci-jobs";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
-import { OIDC_REQUEST_VARS, type CloudTradeSpec } from "@intentius/chant/ci-identity";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
+import { type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import {
   GREEN_TAG_PATTERN,
   GREEN_TICK_WORKFLOW,
@@ -313,7 +313,7 @@ function prLoopGithubDoc(
   // #4295: the plan job runs the pull request's code and holds no forge token while it does.
   const forgeName = loop.forge ?? "github";
   // #4296: once the plan job has traded its OIDC token, its later steps start without the variables a token is requested with.
-  const drop = dropForgeTokens("sh", identity ? OIDC_REQUEST_VARS : []);
+  const drop = dropJobTokens("sh");
   const headStep = (line: string, name?: string): Record<string, unknown> => ({ ...(name ? { name } : {}), run: `${drop}\n${line}` });
   const planSteps: Array<Record<string, unknown>> = [
     // #4296: the trade runs first, before the change is checked out, with the plan identity alone.

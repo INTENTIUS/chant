@@ -172,8 +172,8 @@ import { opWaveSavedPlanDir, opWaveSplitJobLabel, opWaveSplitJobs, type OpWaveSp
 import { opWaveSplitResumeEnv } from "@intentius/chant/op/op-waves-split-resume";
 import { assertFirstWaveNeedsOutside, opWavesCommandToken, opWavesControlGroup, opWavesFirstWaveNeeds, opWavesGitlabCache, opWavesNamer, opWavesResumeGroup, type OpWavesStageRef } from "@intentius/chant/op/op-waves-names";
 import type { OpWaveEvidencePlan } from "@intentius/chant/op/op-waves-evidence-jobs";
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
-import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
+import { GITLAB_DROP_JOB_TOKENS, gitlabHeldIdTokens } from "@intentius/chant/ci-handover";
+import { gitlabTradeIdTokens, gitlabTradeLines, OIDC_REQUEST_VARS, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { JOB_GUARD_ENV, jobGuardLine, jobGuardSpec, opWaveJobLabel } from "@intentius/chant/ci-job-guard";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
 import { resolveProductWords } from "@intentius/chant/ci-product-words";
@@ -740,7 +740,7 @@ interface GitlabSplitInput {
  * `@intentius/chant/op/op-waves-split`). A CI/CD variable reaches every job,
  * so the plan and apply jobs, and the plan's policy job, drop
  * `CHANT_FORGE_TOKEN`, the job token and the other token variables
- * (`GITLAB_DROP_FORGE_TOKENS`) and the job token in origin's URL right after
+ * (`GITLAB_DROP_JOB_TOKENS`) and the job token in origin's URL right after
  * the head is fetched, before any of the change's code; their
  * `after_script` drops them again, since it is a shell of its own. The gate
  * and record jobs check out nothing of the merge request but its commit,
@@ -834,7 +834,10 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
     const add = inputs[k - 1];
     const evidence = evidenceOf(job);
     const guard = jobGuardSpec({ forge: "gitlab", job: opWaveSplitJobLabel(spec.name, job), product, ...(environment ? { environment: environment.name } : {}), ...guardBranches, ...(runner !== undefined ? { runner } : {}), beforeMerge: { op: spec.name }, ...(rest ? { rest: k } : {}) });
-    const head = [jobGuardLine(guard),...(cloud ? gitlabTradeLines() : []), beforeMergeCheckoutScript("gitlab", product), ...followCommit, GITLAB_SCRUB_ORIGIN, GITLAB_DROP_FORGE_TOKENS];
+    // #5715: the wave's own id tokens wait past the setup lines, for the product's login or command after them.
+    const own = Object.keys(declared ?? {}).filter((v) => !(cloud && (OIDC_REQUEST_VARS as readonly string[]).includes(v)));
+    const held = gitlabHeldIdTokens(own);
+    const head = [jobGuardLine(guard),...(cloud ? gitlabTradeLines() : []), beforeMergeCheckoutScript("gitlab", product), ...followCommit, GITLAB_SCRUB_ORIGIN, ...held.hold, GITLAB_DROP_JOB_TOKENS];
     const variables = {
       ...GITLAB_FULL_HISTORY,
       ...timeout.env,
@@ -858,7 +861,7 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
         variables,
         rules: restRules,
         ...(job.needs.length > 0 ? { needs: needsOf(job.needs) } : firstNeeds.length > 0 ? { needs: firstNeeds } : {}),
-        script: [...head, ...dropControl, ...setup, ...(options.beforeScript ?? []), ...(add?.before ?? []).flatMap((st) => st.run), ...(add?.prelude ?? []), opWavePolicyCommand(job).join(" ")],
+        script: [...head, ...dropControl, ...setup, ...(options.beforeScript ?? []), ...held.give, ...(add?.before ?? []).flatMap((st) => st.run), ...(add?.prelude ?? []), opWavePolicyCommand(job).join(" ")],
         allow_failure: true,
         artifacts: { when: "always", paths: [checksDir], expire_in: "30 days" },
       });
@@ -878,8 +881,8 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
       variables: { ...variables, ...(evidence?.commandMode ? { [WAVE_EVIDENCE_ENV]: evidence.commandMode } : {}) },
       rules: restRules,
       ...(needs.length > 0 ? { needs } : {}),
-      script: [...head, ...dropControl, ...setup, ...(options.beforeScript ?? []), ...(add?.before ?? []).flatMap((st) => st.run), ...(add?.prelude ?? []), job.command.join(" "), ...(options.extraScript ?? [])],
-      ...(add?.report ? { after_script: [GITLAB_DROP_FORGE_TOKENS, ...add.report.run] } : {}),
+      script: [...head, ...dropControl, ...setup, ...(options.beforeScript ?? []), ...held.give, ...(add?.before ?? []).flatMap((st) => st.run), ...(add?.prelude ?? []), job.command.join(" "), ...(options.extraScript ?? [])],
+      ...(add?.report ? { after_script: [GITLAB_DROP_JOB_TOKENS, ...(own.length > 0 ? [`unset ${own.join(" ")}`] : []), ...add.report.run] } : {}),
       allow_failure: { exit_codes: plan ? [OP_WAVE_ALLOWED_EXIT] : OP_WAVE_SPLIT_APPLY_ALLOWED_EXITS },
       artifacts: {
         ...(add?.artifact ? { name: opWaveJobArtifactName(add.artifact.name, job.jobName) } : {}),

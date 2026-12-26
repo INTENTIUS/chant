@@ -422,6 +422,10 @@ export function generateGitlabOpPipeline(
     // A split review (#4544): the merge request pipeline runs the model with no forge token, and a pipeline of the default branch posts.
     const split = spec.reviewAgent === true;
     if (split) assertReviewSplit(spec.name, trigger, findingMode, spec.permissions);
+    // #5715: the review job declares no id_tokens; a token the spec names itself is refused rather than left out unsaid.
+    if (split && ownIdTokens && Object.keys(ownIdTokens).length > 0) {
+      throw new Error(`${subject} sets reviewAgent and gitlab.idTokens (${Object.keys(ownIdTokens).join(", ")}). The review job runs the change's code, so it holds no OIDC token.`);
+    }
     if (trigger.kind === "cron") anyCron = true;
     const driftAgent = spec.agent?.on === "drift" ? resolveAgentSpec(spec.name, spec.agent, words.product) : undefined;
     if (driftAgent && (split || trigger.kind === "push")) {
@@ -484,7 +488,6 @@ export function generateGitlabOpPipeline(
         rules: rulesFor,
         script: [...cdLine, ...setupScript, ...beforeScript, invocation.join(" "), ...extraScript],
         ...(spec.variables ? { variables: spec.variables } : {}),
-        ...(idTokens ? { idTokens } : {}),
         artifactDir: member ? memberRepoPath(member, REVIEW_DIR) : REVIEW_DIR,
         ...(trigger.kind === "pull_request" && trigger.branches?.length ? { branches: trigger.branches } : {}),
       });
