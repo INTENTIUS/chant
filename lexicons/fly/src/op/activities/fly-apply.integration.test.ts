@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { flapsUp, flapsDown } from "./flaps";
+import { MUDFLAPS_IMAGE } from "./emulator-images";
 import {
   flyApply,
   defaultFlyHttp,
@@ -24,16 +25,21 @@ import {
 // version, owned-only prune) are proven here against real wire behavior.
 
 const APP = "chant-it";
+/** Test-only: `CHANT_MUDFLAPS_IMAGE` runs this file against another mudflaps image, such as a local build. */
+const IMAGE = process.env.CHANT_MUDFLAPS_IMAGE || MUDFLAPS_IMAGE;
 const CONTAINER = "chant-mudflaps-it";
 const PORT = 4281;
 const http = defaultFlyHttp();
 
-// mudflaps (0.4.1, and 0.5.0) creates certificates at POST .../certificates and
-// answers 405 at .../certificates/acme, the path real flaps uses (#3114,
-// INTENTIUS/mudflaps#69). Until the pin moves past that, route the applier's
-// ACME create to the path mudflaps serves. Remove this once it does.
-const mudflapsHttp: typeof http = (method, url, body, headers, signal) =>
-  http(method, method === "POST" ? url.replace(/\/certificates\/acme$/, "/certificates") : url, body, headers, signal);
+// The pinned mudflaps creates certificates at POST .../certificates and answers
+// 405 at .../certificates/acme, the path real flaps uses (#3114,
+// INTENTIUS/mudflaps#69). A mudflaps that serves the ACME path answers the
+// first request; only a 405 is sent again to the path the pin serves.
+const mudflapsHttp: typeof http = async (method, url, body, headers, signal) => {
+  const res = await http(method, url, body, headers, signal);
+  if (res.status !== 405 || method !== "POST" || !url.endsWith("/certificates/acme")) return res;
+  return http(method, url.replace(/\/acme$/, ""), body, headers, signal);
+};
 const WAIT = { intervalMs: 50, timeoutSecs: 5, deadlineMs: 30_000 };
 
 let endpoint = "";
@@ -81,7 +87,7 @@ beforeAll(async () => {
   }
   tmp = mkdtempSync(join(tmpdir(), "fly-it-"));
   try {
-    const up = await flapsUp({ name: CONTAINER, port: PORT, timeoutMs: 30_000 });
+    const up = await flapsUp({ name: CONTAINER, port: PORT, timeoutMs: 30_000, image: IMAGE });
     endpoint = up.endpoint;
     available = true;
   } catch {
