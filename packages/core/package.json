@@ -47,6 +47,12 @@
       "import": "./dist/yaml.js",
       "default": "./dist/yaml.js"
     },
+    "./toml": {
+      "@intentius/chant-source": "./src/toml.ts",
+      "types": "./dist/toml.d.ts",
+      "import": "./dist/toml.js",
+      "default": "./dist/toml.js"
+    },
     "./cli": {
       "@intentius/chant-source": "./src/cli/index.ts",
       "types": "./dist/cli/index.d.ts",

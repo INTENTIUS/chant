@@ -198,6 +198,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant-lexicon-pulumi",
   "@intentius/chant-lexicon-pulumi/ci-setup",
   "@intentius/chant-lexicon-pulumi/cost-hold",
+  "@intentius/chant-lexicon-pulumi/pin",
   "@intentius/chant-lexicon-pulumi/product",
   "@intentius/chant-lexicon-pulumi/release-targets",
   "@intentius/chant-lexicon-pulumi/run",
