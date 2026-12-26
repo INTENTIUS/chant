@@ -84,6 +84,14 @@ export interface FakeCheck {
   updated_at?: string;
 }
 
+/** The refusal of a new machine or volume in a deprecated region (`ams`), or undefined. */
+function deprecatedRegion(region: unknown) {
+  if (region !== "ams") return undefined;
+  return json(400, {
+    error: "Region ams is deprecated and cannot have new resources provisioned. Please consider using an alternate region such as fra",
+  });
+}
+
 const json = (status: number, body: unknown) => ({ status, text: body === undefined ? "" : JSON.stringify(body) });
 
 /** Fly's certificate-list page size: 25 when no `limit` is given, 500 at most. */
@@ -169,6 +177,8 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
       if (!id) {
         if (method === "GET") return json(200, list(app).map((m) => withChecks(app, m)));
         if (method === "POST") {
+          const refused = deprecatedRegion(b.region);
+          if (refused) return refused;
           const m: FakeMachine = {
             id: nextId("m"),
             name: String(b.name ?? ""),
@@ -251,6 +261,8 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
     if (!id) {
       if (method === "GET") return json(200, vols(app));
       if (method === "POST") {
+        const refused = deprecatedRegion(b.region);
+        if (refused) return refused;
         const v: FakeVolume = {
           id: nextId("vol_"),
           name: String(b.name ?? ""),

@@ -1414,6 +1414,16 @@ describeApplyConformance({
   ],
 });
 
+describe("a deprecated region in the in-memory flaps", () => {
+  test.each(["machines", "volumes"])("refuses new %s in ams", async (kind) => {
+    const fake = createMachinesFake();
+    await fake.http("POST", `${CTX.base}/v1/apps`, { app_name: "demo" });
+    const res = await fake.http("POST", `${CTX.base}/v1/apps/demo/${kind}`, { name: "x", region: "ams", config: {} });
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Region ams is deprecated");
+  });
+});
+
 // ── Updating a Machine that is not running ──────────────────────────────────
 
 describe("updating a Machine that is not running", () => {
