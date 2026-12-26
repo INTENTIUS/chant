@@ -98,6 +98,20 @@ A page of a deprecated or yanked version says so, with its reason, and links the
 
 `readReleaseCatalog(registry, { token, fetch, scheme })` in `@intentius/chant/lifecycle/release-catalog-read` fetches `catalog/index.json` from a host or a base URL and checks it. `token` is the value to send, or a function given the host. A registry with no catalog gives `null`. Any other failure throws `CatalogReadError`, whose `code` is `unreachable`, `token-wanted`, `token-refused`, `bad-status` or `not-a-catalog`.
 
+## Requiring signed releases
+
+`@intentius/chant/lifecycle/release-require` is the consumer's check, which a product runs before it plans anything:
+
+| Function | Does |
+|---|---|
+| `governingRequire(options)` | Reads the setting from the base commit when the base has it on, and from the checkout otherwise, so a pull request may turn the check on |
+| `catalogPublisher(options)` | Makes a publisher from a release catalog and the keys or identities trusted to sign it |
+| `requireReleases(uses, publishers)` | Checks each pinned package and gives `ok`, `refused`, `verified` and `unlisted` |
+
+A pin passes when it names one exact version that the publisher released, did not yank and signed. The signed statement is in the version's `fields.<engine>.attestation`, and it names the package, the version, the digest and the commit. A catalog or a key that cannot be read refuses the pin. Packages that no publisher lists are under `unlisted`.
+
+A publisher that keeps its signatures elsewhere, such as in a release ledger or an OCI registry, is a `RequirePublisher` with a `releases(use)` of its own.
+
 ## Templates and requests
 
 A version is a template when its engine fields hold a `template`, the parsed `template.yml` of its release. `@intentius/chant/template-request` reads them:

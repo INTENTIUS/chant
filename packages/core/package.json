@@ -566,6 +566,12 @@
       "import": "./dist/lifecycle/release-catalog.js",
       "default": "./dist/lifecycle/release-catalog.js"
     },
+    "./lifecycle/release-require": {
+      "@intentius/chant-source": "./src/lifecycle/release-require.ts",
+      "types": "./dist/lifecycle/release-require.d.ts",
+      "import": "./dist/lifecycle/release-require.js",
+      "default": "./dist/lifecycle/release-require.js"
+    },
     "./lifecycle/release-catalog-read": {
       "@intentius/chant-source": "./src/lifecycle/release-catalog-read.ts",
       "types": "./dist/lifecycle/release-catalog-read.d.ts",

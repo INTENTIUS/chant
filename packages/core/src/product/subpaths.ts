@@ -73,6 +73,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/lifecycle/release-catalog-read",
   "@intentius/chant/lifecycle/release-catalog-site",
   "@intentius/chant/lifecycle/release-catalog-write",
+  "@intentius/chant/lifecycle/release-require",
   "@intentius/chant/lifecycle/release-changelog",
   "@intentius/chant/lifecycle/release-ledger",
   "@intentius/chant/lifecycle/release-publish",
