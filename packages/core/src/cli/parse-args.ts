@@ -107,6 +107,7 @@ const BOOLEAN_FLAGS = new Set([
   "--allow-skip",
   "--urgent",
   "--pending",
+  "--checkout-release",
   "--requested",
   "--allow-unsigned",
   "--override-green",
@@ -1436,6 +1437,9 @@ export function parseArgs(args: string[]): ParsedArgs {
       // #4030 — `chant components promote` skips a step of the member's
       // declared promotion order only when asked to.
       result.allowSkip = true;
+    } else if (arg === "--checkout-release") {
+      // `chant components promote --release|--pending --checkout-release`: run the stage's waves on the release's commit.
+      result.checkoutRelease = true;
     } else if (arg === "--pending") {
       // #5326 — `chant components promote --to <stage> --pending` runs again the promotion a soak holds.
       result.pendingPromotion = true;

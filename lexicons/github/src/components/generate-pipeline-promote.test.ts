@@ -52,7 +52,7 @@ describe("github pipeline promote", () => {
     await expect(out).toMatchFileSnapshot("./__golden__/pipeline-promote-recheck.github.yml");
     expect(out).toContain("cron: '0 * * * *'");
     expect(out).toContain("recheck-staging:");
-    expect(out).toContain("npx --no-install plywood components promote --to prod --pending");
+    expect(out).toContain("npx --no-install plywood components promote --to prod --pending --checkout-release");
     expect(yaml(input)).not.toContain("schedule");
     expect(yaml(input)).not.toContain("recheck-");
   });

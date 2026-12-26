@@ -51,7 +51,7 @@ describe("forgejo pipeline promote", () => {
     const out = yaml({ ...input, recheck: { schedule: "0 * * * *" } });
     await expect(out).toMatchFileSnapshot("./__golden__/pipeline-promote-recheck.forgejo.yml");
     expect(out).toContain("cron: '0 * * * *'");
-    expect(out).toContain("components promote --to prod --pending");
+    expect(out).toContain("components promote --to prod --pending --checkout-release");
     expect(yaml(input)).not.toContain("recheck-");
   });
 

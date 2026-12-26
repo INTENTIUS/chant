@@ -34,7 +34,7 @@ jobs:
       - name: Promote the release into staging
         env:
           CHANT_PROMOTE_RELEASE: '${{ inputs.release }}'
-        run: npx --no-install plywood components promote --to staging --release "$CHANT_PROMOTE_RELEASE"
+        run: npx --no-install plywood components promote --to staging --release "$CHANT_PROMOTE_RELEASE" --checkout-release
   promote-prod:
     if: '${{ inputs.stage == ''prod'' }}'
     runs-on: ubuntu-latest
@@ -50,4 +50,4 @@ jobs:
       - name: Promote the release into prod
         env:
           CHANT_PROMOTE_RELEASE: '${{ inputs.release }}'
-        run: npx --no-install plywood components promote --to prod --release "$CHANT_PROMOTE_RELEASE"
+        run: npx --no-install plywood components promote --to prod --release "$CHANT_PROMOTE_RELEASE" --checkout-release

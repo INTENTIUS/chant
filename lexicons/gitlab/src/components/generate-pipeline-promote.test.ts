@@ -52,7 +52,7 @@ describe("gitlab pipeline promote", () => {
     await expect(out).toMatchFileSnapshot("./__golden__/pipeline-promote-recheck.gitlab.yml");
     expect(out).toContain("recheck-staging:");
     expect(out).toContain('$CI_PIPELINE_SOURCE == "schedule"');
-    expect(out).toContain("components promote --to prod --pending");
+    expect(out).toContain("components promote --to prod --pending --checkout-release");
     expect(yaml(input)).not.toContain("recheck-");
   });
 

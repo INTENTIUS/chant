@@ -185,6 +185,8 @@ export interface ParsedArgs {
   urgent?: boolean;
   /** `chant components promote --to <stage> --pending` (#5326): run again the promotion into the stage that a soak holds, as its pending fact names it. */
   pendingPromotion?: boolean;
+  /** `chant components promote --checkout-release`: put this checkout on the commit the release was cut from while the stage's waves plan and apply, then back. */
+  checkoutRelease?: boolean;
   /** `chant components rollback <stage> --requested` (#5328): carry out the rollback the stage requested when its verify or soak failed, once its gate passes. */
   rollbackRequested?: boolean;
   /** `chant release publish --allow-unsigned` (#4049): publish a release with no signature that verifies, with a warning. Never overrides identity.gates.release. */

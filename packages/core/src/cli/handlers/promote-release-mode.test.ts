@@ -116,7 +116,8 @@ describe("release mode through a stage's waves", { timeout: 60_000 }, () => {
 
   const promote = (to: string, release: string, more: Partial<ParsedArgs> = {}) =>
     runComponentsPromote({
-      args: { command: "components", path: "promote", format: "", fix: false, watch: false, verbose: false, help: false, live: false, migrateTo: to, release, actor: "bob", runId: `run-${++run}`, ...more } as ParsedArgs,
+      // As a rendered promote job runs it: the pipeline's own commits land after the cut.
+      args: { command: "components", path: "promote", format: "", fix: false, watch: false, verbose: false, help: false, live: false, checkoutRelease: true, migrateTo: to, release,actor: "bob", runId: `run-${++run}`, ...more } as ParsedArgs,
       plugins: [],
     } as never);
   const declare = (promote: unknown, stages: unknown[]) => {

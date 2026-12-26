@@ -130,9 +130,9 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     const after = agent ? { job: agentJob, record: `${bin} pipeline agent record --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --from ${dir}` } : undefined;
     return [
       ...agentEntry,
-      [`promote-${stage.name}`, job(stage, rule(stage.name), `${bin} components promote --to ${stage.name} --release "$CHANT_PROMOTE_RELEASE"`, after)],
+      [`promote-${stage.name}`, job(stage, rule(stage.name), `${bin} components promote --to ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --checkout-release`, after)],
       // #5326: the promotion a soak holds, tried again on a scheduled pipeline, in the stage's resource group.
-      ...(input.recheck ? [[`recheck-${stage.name}`, job(stage, `$CI_PIPELINE_SOURCE == "schedule"`, `${bin} components promote --to ${stage.name} --pending`)] as const] : []),
+      ...(input.recheck ? [[`recheck-${stage.name}`, job(stage, `$CI_PIPELINE_SOURCE == "schedule"`, `${bin} components promote --to ${stage.name} --pending --checkout-release`)] as const] : []),
     ];
   });
   if (control && target) {
