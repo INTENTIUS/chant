@@ -28,6 +28,64 @@ Pulumi stacks plan and apply as components through the pulumi lexicon ([#4541](h
 
 Approvals and gate decisions go in the workspace [ledger](/chant/cli/ledger/), and so do overrides and the records of applies and runs ([#4551](https://github.com/INTENTIUS/chant/issues/4551)). A product keeps no record store of its own. Before a product adds storage for a record, check whether the ledger already holds it.
 
+## The product contract
+
+The contract lists the capabilities of a CI product: stages, commands with their flags, config keys with defaults, comment commands, forges, written files, exit codes, JSON fields, job and status names, and the cloud identity each job holds. It is `PRODUCT_CONTRACT` in `@intentius/chant/product/contract`. Each key of the [config vocabulary](/chant/reference/ci-product-config/) is a capability too.
+
+A capability has an id that starts with its area, such as `command.config check`, `config.gate` or `status.plan`. A product declares every one of them:
+
+| Declared as | Meaning | The suite fails when |
+|---|---|---|
+| `{ supported: true }` | the product has it | its check finds a problem |
+| `{ supported: true, except: { gitlab: "<reason>" } }` | the product has it on the other forges | the check passes on the forge named |
+| `{ refused: "<reason>" }` | the product does without it | the help still lists the command, or the config schema still takes the key |
+| `{ gap: "<owner>/<repo>#<n>" }` | an issue tracks it | the check passes, so the entry is stale |
+
+A capability with no entry fails the suite. An entry that one engine forces carries `engineConcept`, the engine concept behind it.
+
+### Run the suite
+
+`@intentius/chant/product/conformance/vitest` exports `describeProductConformance`. It takes the product's declaration and reports one test per group of checks. `checkProductConformance`, in `@intentius/chant/product/conformance`, returns the same result as `{ problems, waiting, gaps, checks }` for any other test runner.
+
+```ts
+// test/conformance.test.ts
+import { describeProductConformance } from "@intentius/chant/product/conformance/vitest";
+import { declaration } from "../src/product-declaration";
+
+describeProductConformance(declaration);
+```
+
+The declaration is a `ProductDeclaration`:
+
+| Field | Holds |
+|---|---|
+| `product`, `words` | the product's name in the vocabulary, and the words it passes to the pipeline |
+| `support` | an entry per capability id; `configSupport(product)` fills in the keys the vocabulary lists the product under |
+| `configSchema`, `defaults()` | the JSON Schema of the config file, and the value of each setting a config leaves out |
+| `cli(argv, { cwd })` | runs one command line and returns `{ code, stdout, stderr }` |
+| `render(forge, scenario)` | renders the pipeline for a scenario and returns its jobs, statuses, files and each job's identity |
+| `choices` | the other values the product can run, for a setting where the products differ |
+| `manifests`, `sourceDir` | the `package.json` files that pin chant, and the product's source |
+
+The suite runs four command lines in an empty directory: `--help`, no arguments, an unknown command, and `config check --json`. It then renders the pipeline on each forge the product supports. The checks cover:
+
+- the words, and a comment command for each command chant answers
+- each config key and its default against the schema and `defaults()`
+- each command and flag against the help
+- the exit codes, and the meaning the help gives each one, against the [exit-code table](/chant/reference/exit-codes/)
+- the fields of the JSON output
+- the job names, status contexts, written files and job identities of the rendered pipeline
+- each chant entry point the source imports, against `SUPPORTED_PRODUCT_SUBPATHS`
+- each chant pin, which is one exact version and the one installed
+
+Pass `{ peerManifests: ["<path>/package.json"] }` as the second argument to compare the pins with another product's.
+
+### Settings where the products differ
+
+Some entries hold a value for each product, such as `locks.when`: `apply` in terragucci and `preview` in plywood. The suite holds each product to its recorded value, prints the entry in its `waiting` list with the values allowed, and renders the pipeline again for each other value in `choices`.
+
+A name can carry the spelling a product used before. `productAliases` lists those spellings for a product, and `rewriteProductArgv` reads a command line that uses one: it returns the line under the contract's name, with a notice to print for each change. Older spellings of config keys are in the [vocabulary](/chant/reference/ci-product-config/).
+
 ## The product pipeline
 
 A product passes chant one object of words from `@intentius/chant/ci-product` and gets its pull request jobs from `productPipelineJobs`. terragucci's jobs and plywood's come from the same generator. The words fill fixed slots in chant's sentences.
@@ -37,7 +95,7 @@ A product passes chant one object of words from `@intentius/chant/ci-product` an
 | `product` | `chant` | `terragucci` | `plywood` | `yodel` |
 | `stages.plan` and `stages.apply` | `plan` and `apply` | `plan` and `apply` | `preview` and `up` | `plan` and `apply` |
 | `noun` | member | root | stack | environment |
-| `commands` | `apply` | `plan` `apply` `lock` `unlock` `agent` | `preview` `up` `lock` `unlock` | none |
+| `commands` | `apply` | `plan` `apply` `lock` `unlock` `agent` `reject` | `preview` `up` `lock` `unlock` | none |
 | `approve` | `chant approve {op} {gate} --plan {digest} ...` | `terragucci approve {gate} --plan {digest} {sign}` | `plywood approve {gate} --plan {digest} {sign}` | `yodel approve {target} --plan {digest} {sign}` |
 | `op` | the spec's | `tf-apply` | `pulumi-up` | `yodel-apply` |
 | `gateName` | `{gate}-wave-{k}` | `wave-{k}` | `wave-{k}` | `yodel-apply-wave-{k}` |
