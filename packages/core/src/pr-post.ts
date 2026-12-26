@@ -47,7 +47,7 @@ import { CHECK_EVIDENCE_FILE, checkEvidenceNoteLine, openEvidenceFor } from "./w
 import { PLAN_RUN_RECORD_FILE, readPlanRunRecord } from "./pr-plan-record";
 import type { OpRunRecordInput } from "./op/runtime";
 import type { RunOrigin } from "./lifecycle/release-ledger";
-import { isPlanNote, PLAN_BODY_LIMIT, PLAN_SUBJECT_LIMIT, planNoteMarker, planSubjectProblem, PR_PLAN_NOTE_CONTRACT, PR_PLAN_NOTE_FILE, PRODUCT_MARKER_BODY, PRODUCT_MARKER_LIMIT, PRODUCT_MARKER_NAME, productMarkerLine, renderPlanNote, sinceLastLine, type PrPlanBodyHandoff, type PrPlanNoteHandoff, type PrPlanNoteWords, type PrPlanSubject } from "./pr-plan-note";
+import { isPlanNote, PLAN_BODY_LIMIT, PLAN_SUBJECT_LIMIT, planNoteMarker, planSubjectProblem, PR_PLAN_NOTE_CONTRACT, PR_PLAN_NOTE_FILE, PRODUCT_MARKER_BODY, PRODUCT_MARKER_LIMIT, PRODUCT_MARKER_NAME, productMarkerLine, renderPlanNote, sinceLastLine, type PrPlanBodyHandoff, type PrPlanNoteHandoff, type PrPlanNoteWords, type PrPlanSubject, type PrPlanUnitState } from "./pr-plan-note";
 
 /**
  * The section for a change to the pipeline between `base` and `head` in
@@ -217,6 +217,58 @@ export interface PlanPostInput {
    * the pipeline at `base` and runs nothing.
    */
   stageRiskSection?: (base: string, risk: ChangeRisk) => string | undefined;
+  /**
+   * Post a status per unit beside the plan's one (#5709), each as
+   * {@link unitStatusContext}: a report's members, or a hand-off's
+   * `unitStates`. The names are the change's, so one that is not plain is
+   * left out with a warning, and past {@link UNIT_STATUS_LIMIT} the rest
+   * are.
+   */
+  unitStatuses?: boolean;
+}
+
+/** The most unit statuses one plan posts (#5709): a forge keeps a bounded number a commit, and each is a call. */
+export const UNIT_STATUS_LIMIT = 100;
+
+/**
+ * The status context of one unit of a plan (#5709): the plan's context, `:`
+ * and the unit, such as `plywood/plan:shop-dev`. No plan's own context
+ * holds a `:` after its stage, so a report cannot name a unit that reads as
+ * another member's plan status.
+ */
+export function unitStatusContext(context: string, unit: string): string {
+  return `${context}:${unit}`;
+}
+
+const UNIT_NAME = /^[A-Za-z0-9][A-Za-z0-9_.\/@+=-]{0,199}$/;
+
+/** The unit states a report gives (#5709): each member's plan, or its failure. */
+function reportUnitStates(report: PrReport): PrPlanUnitState[] {
+  return report.members.map((m) => {
+    if (m.status === "plan-failed" || m.status === "failed" || m.status === "blocked") return { unit: m.member, state: "failure", description: m.error ? `failed to plan: ${m.error}` : "failed to plan" };
+    const parts = (["create", "update", "replace", "delete"] as const).filter((k) => (m.counts?.[k] ?? 0) > 0).map((k) => `${m.counts[k]} to ${k}`);
+    return { unit: m.member, state: "success", description: parts.length > 0 ? parts.join(", ") : "no changes" };
+  });
+}
+
+/** Post the unit statuses (#5709), one call at a time. Each refusal is a warning: the plan's own status and note stand. */
+async function postUnitStatuses(input: PlanPostInput, context: string, units: readonly PrPlanUnitState[], failedJob: boolean, warnings: string[]): Promise<void> {
+  const named = new Map<string, PrPlanUnitState>();
+  for (const u of units) {
+    if (typeof u?.unit !== "string" || !UNIT_NAME.test(u.unit)) warnings.push("a unit of the plan has a name no status can carry, so it has no status of its own");
+    else named.set(u.unit, u);
+  }
+  if (named.size > UNIT_STATUS_LIMIT) warnings.push(`the plan reaches ${named.size} units, and ${UNIT_STATUS_LIMIT} have a status of their own`);
+  for (const u of [...named.values()].slice(0, UNIT_STATUS_LIMIT)) {
+    // A plan job that failed says nothing good of any unit.
+    const state = failedJob || u.state !== "success" ? (u.state === "pending" && !failedJob ? "pending" : "failure") : "success";
+    const description = failedJob && u.state !== "failure" ? "the plan job failed" : String(u.description ?? "");
+    try {
+      await input.forge.setStatus(input.head, { context: unitStatusContext(context, u.unit), state, description: cut(description), ...(input.forge.runUrl ? { url: input.forge.runUrl } : {}) });
+    } catch (err) {
+      warnings.push(`could not set the ${unitStatusContext(context, u.unit)} status: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
 }
 
 /** How the note job keeps the plan job's run record (#4899). */
@@ -453,6 +505,7 @@ export async function postPlanReport(input: PlanPostInput): Promise<PlanPostResu
     }
   }
   note = await postOutcome(input, context, state, description, note, refused, warnings);
+  if (input.unitStatuses && "report" in read && !refused) await postUnitStatuses(input, context, reportUnitStates(read.report), failedJob, warnings);
   if (input.description && "report" in read && !failedJob) {
     try {
       await input.description(read.report);
@@ -573,6 +626,10 @@ export function readPlanNoteHandoff(input: Pick<PlanPostInput, "dir" | "pr" | "h
   // #4972: the subject is kept in the note and said back in a later one, so it holds only plain words too.
   const subjectProblem = r.subject !== undefined ? planSubjectProblem(r.subject) : undefined;
   if (subjectProblem) return { refused: `the plan note's subject ${subjectProblem}` };
+  // #5709: the unit states are the change's too; each name is checked as it is posted.
+  if (r.unitStates !== undefined && (!Array.isArray(r.unitStates) || r.unitStates.some((u) => !u || typeof u !== "object" || !["success", "failure", "pending"].includes((u as { state?: string }).state ?? "")))) {
+    return { refused: "the plan note's unitStates are not units with a state of success, failure or pending" };
+  }
   return { handoff: doc as PrPlanNoteHandoff | PrPlanBodyHandoff };
 }
 
@@ -689,6 +746,9 @@ async function postPlanNoteHandoff(input: PlanPostInput): Promise<PlanPostResult
     }
   }
   note = await postOutcome(input, context, state, description, note, refused, warnings);
+  if (input.unitStatuses && "handoff" in read && !refused) await postUnitStatuses(input, context, read.handoff.unitStates ?? [], failedJob, warnings);
+  // #5709: the check asks about a report's change set, which a hand-off does not carry.
+  if (input.description) warnings.push("the description check reads a plan report, and the plan verb handed on a plan note, so it did not run");
   const recorded = await keepRunRecord(input, warnings);
   return { state, description: cut(description), noted: note !== undefined, ...(refused ? { refused } : {}), ...(recorded ? { recorded } : {}), warnings };
 }
@@ -741,6 +801,8 @@ export interface OpenPlanPostInput {
    * merge request whose file names its head ends with the checks line.
    */
   evidenceDir?: string;
+  /** A status per unit beside the plan's one (#5709), as {@link PlanPostInput.unitStatuses}. */
+  unitStatuses?: boolean;
 }
 
 /** What {@link postOpenPlanReports} did for one merge request. */
@@ -805,6 +867,7 @@ export async function postOpenPlanReports(input: OpenPlanPostInput): Promise<{ p
           env: input.env,
           ...(input.member ? { member: input.member } : {}),
           ...(input.context ? { context: input.context } : {}),
+          ...(input.unitStatuses ? { unitStatuses: true } : {}),
           result: settled,
           ...(overdueOnce ? { overdue: overdueOnce } : {}),
           ...(input.description ? { description: input.description } : {}),

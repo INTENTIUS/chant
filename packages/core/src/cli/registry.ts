@@ -662,6 +662,8 @@ export interface ParsedArgs {
   evidenceIdentity?: string;
   /** `chant build --pr-loop --evidence-audience <aud>` (#4935, #4869): the keyless signing token's audience. */
   evidenceAudience?: string;
+  /** `chant components pr-post --unit-statuses` (#5709): a status per member of the report beside the plan's one. */
+  unitStatuses?: boolean;
   /** `chant components pr-post --record-run <plan job>` (#4899): keep the product plan job's run record on chant/lifecycle. */
   recordRun?: string;
   /** `chant components pr-post --not-affected <argument>` (#4963): the argument a re-plan was narrowed to, which gets a "not affected" reply when the change reaches nothing. */

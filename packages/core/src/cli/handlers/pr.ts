@@ -2979,6 +2979,8 @@ export async function runComponentsPrPost(ctx: CommandContext): Promise<number> 
     ...(args.recordRun ? { recordRun: await planRunRecorder(args.forge as ForgeKind, args.recordRun) } : {}),
     // #4963: a re-plan narrowed to an argument the change does not reach gets a reply in place of the note.
     ...(args.notAffected ? { notAffected: args.notAffected } : {}),
+    // #5709: a status per member beside the plan's one.
+    ...(args.unitStatuses ? { unitStatuses: true } : {}),
   });
   for (const message of posted.warnings) console.error(formatWarning({ message }));
   if (posted.refused) console.error(formatWarning({ message: `the plan report was not used: ${posted.refused}` }));
@@ -3146,6 +3148,7 @@ async function runComponentsPrPostOpen(ctx: CommandContext): Promise<number> {
       ...(args.recordRun ? { recordRun: { ...(process.env.CI_PROJECT_PATH ? { repo: process.env.CI_PROJECT_PATH } : {}), keep: keepPlanRunRecord } } : {}),
       // #4914: each merge request's evidence.json from this pipeline's signing job, for the note's checks line.
       ...(args.evidenceDir ? { evidenceDir: resolve(args.evidenceDir) } : {}),
+      ...(args.unitStatuses ? { unitStatuses: true } : {}),
     });
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));

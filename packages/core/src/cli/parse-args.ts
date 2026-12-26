@@ -1084,6 +1084,9 @@ export function parseArgs(args: string[]): ParsedArgs {
       // `chant build --pr-loop --evidence-identity oidc --evidence-audience <aud>` (#4935, #4869).
       result.evidenceAudience = args[++i];
       if (!result.evidenceAudience || result.evidenceAudience.startsWith("-")) throw new Error("--evidence-audience needs the OIDC token's audience: --evidence-audience <aud>");
+    } else if (arg === "--unit-statuses") {
+      // `chant components pr-post --unit-statuses` (#5709): a status per member of the report beside the plan's one.
+      result.unitStatuses = true;
     } else if (arg === "--record-run") {
       // `chant components pr-post --record-run <plan job>` (#4899): keep the product plan job's run record on chant/lifecycle.
       result.recordRun = args[++i];

@@ -77,6 +77,16 @@ export interface PrPlanNoteHandoff {
    * changed when its id differs, and keeps this one in the new note.
    */
   subject?: PrPlanSubject;
+  /** How each unit's plan went (#5709), for a pipeline that posts a status per unit (`pr-post --unit-statuses`). A unit's name is letters, digits and `_./@+=-`. */
+  unitStates?: PrPlanUnitState[];
+}
+
+/** One unit's plan (#5709), as a plan verb hands it to the note job for a status of its own. */
+export interface PrPlanUnitState {
+  /** The unit: a root, a stack. */
+  unit: string;
+  state: "success" | "failure" | "pending";
+  description: string;
 }
 
 /**
@@ -166,8 +176,8 @@ export function productMarkerLine(name: string, body: string): string {
 }
 
 /** The hand-off for `note` (#4799), as a product's plan verb writes it to {@link PR_PLAN_NOTE_FILE}. */
-export function planNoteHandoff(note: PrPlanNote, at: { pr: number; env: string; member?: string; state: PrPlanNoteHandoff["state"]; description: string; marker?: string; subject?: PrPlanSubject }): PrPlanNoteHandoff {
-  return { kind: "plan-note-handoff", contract: PR_PLAN_NOTE_CONTRACT, pr: at.pr, head: note.head, env: at.env, ...(at.member !== undefined ? { member: at.member } : {}), state: at.state, description: at.description, note, ...(at.marker !== undefined ? { marker: at.marker } : {}), ...(at.subject !== undefined ? { subject: at.subject } : {}) };
+export function planNoteHandoff(note: PrPlanNote, at: { pr: number; env: string; member?: string; state: PrPlanNoteHandoff["state"]; description: string; marker?: string; subject?: PrPlanSubject; unitStates?: PrPlanUnitState[] }): PrPlanNoteHandoff {
+  return { kind: "plan-note-handoff", contract: PR_PLAN_NOTE_CONTRACT, pr: at.pr, head: note.head, env: at.env, ...(at.member !== undefined ? { member: at.member } : {}), state: at.state, description: at.description, note, ...(at.marker !== undefined ? { marker: at.marker } : {}), ...(at.subject !== undefined ? { subject: at.subject } : {}), ...(at.unitStates !== undefined ? { unitStates: at.unitStates } : {}) };
 }
 
 /** One change line of a group, as chant's plan summary groups them. */
