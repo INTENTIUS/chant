@@ -43,6 +43,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/components/pr-env-run",
   "@intentius/chant/components/pr-environment",
   "@intentius/chant/components/pr-hooks",
+  "@intentius/chant/components/product-hooks",
   "@intentius/chant/components/product-plan",
   "@intentius/chant/components/verbs/sign",
   "@intentius/chant/declarable",

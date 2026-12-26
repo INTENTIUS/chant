@@ -386,6 +386,12 @@
       "import": "./dist/components/pr-hooks.js",
       "default": "./dist/components/pr-hooks.js"
     },
+    "./components/product-hooks": {
+      "@intentius/chant-source": "./src/components/product-hooks.ts",
+      "types": "./dist/components/product-hooks.d.ts",
+      "import": "./dist/components/product-hooks.js",
+      "default": "./dist/components/product-hooks.js"
+    },
     "./components/product-plan": {
       "@intentius/chant-source": "./src/components/product-plan.ts",
       "types": "./dist/components/product-plan.d.ts",
