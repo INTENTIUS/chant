@@ -59,7 +59,7 @@
 import { CI_IMAGE, GITHUB_JOB_TOKEN, githubRunsOn } from "@intentius/chant/ci-jobs";
 import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_FORGE_ENV, COMMENT_ALLOW_TOKEN_ENV } from "@intentius/chant/ci-comment-allow";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
-import { PR_LOCK_JOB, PR_UNLOCK_JOB, PREVIEW_COMMENT_ENV, prLockCommand, prLoopSetup, prUnlockCommand } from "@intentius/chant/components/pr-pipeline";
+import { PR_LOCK_JOB, PR_UNLOCK_JOB, PR_ENV_SWEEP_CRON, PR_STALE_JOB, PREVIEW_COMMENT_ENV, prLockCommand, prLoopJobStage, prLoopRunner, prLoopSetup, prUnlockCommand } from "@intentius/chant/components/pr-pipeline";
 import { productPipelineJobs, type ProductPipelineJobs, type ProductPipelineOptions } from "@intentius/chant/components/product-pipeline";
 import {
   PENDING_JS,
@@ -79,6 +79,7 @@ import {
 import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
 import { CHECKOUT, emitWorkflowYAML, runSteps, UPLOAD_ARTIFACT, type GithubWorkflowDoc } from "./ci-jobs";
 import { githubCheckJobs } from "./pr-check-jobs";
+import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs } from "./pr-side-jobs";
 
 /** What {@link generateProductPlanPipeline} takes: the product pipeline's options with `productPlan`, and how the jobs are set up. */
 export interface ProductPlanPipelineOptions extends ProductPipelineOptions {
@@ -121,7 +122,10 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   const dropOf = (p: ProductPlanJob, keep = false): string => (requests(p) && !keep ? dropForgeTokens("sh", OIDC_REQUEST_VARS) : dropForgeTokens("sh"));
   // #4946: with `locks: "plan"` a closed pull request starts the unlock job alone.
   const locks = (jobs.locks?.length ?? 0) > 0;
-  const notClosed = locks ? " && github.event.action != 'closed'" : "";
+  // #5709: so does an environment's teardown.
+  const prEnv = options.prEnvironment === true;
+  const closes = locks || prEnv;
+  const notClosed = closes ? " && github.event.action != 'closed'" : "";
   const setup = [...prLoopSetup(image, options.engineSetup), ...beforeScript];
   const targets = plans.flatMap((p) => (p.target ? [p.target] : []));
   // The steps between the checkout and the plan step (#4899, #4931): the control read, the product's steps, the setup lines, the login and the probe.
@@ -337,18 +341,30 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   });
   if (jobs.comment && checkDoc[jobs.comment.jobName] !== undefined) throw new Error(`commentJob.jobName ${JSON.stringify(jobs.comment.jobName)} is the name of another job of the workflow`);
   Object.assign(jobsDoc, checkDoc);
+  // #5709: the jobs the pull request loop has beside its plan, rendered as it renders them.
+  const side = sideJobsDoc(forge, env, options, jobs, image, beforeScript, extraScript, fork);
+  for (const [key, job] of Object.entries(side)) {
+    if (jobsDoc[key] !== undefined) throw new Error(`the ${key} job's name is another job's of the workflow`);
+    jobsDoc[key] = job;
+  }
+  const pushes = side.record !== undefined || side[PR_STALE_JOB] !== undefined;
+  const action = jobs.action;
   const name = plan.workflow ?? `chant-pr-${env}`;
   // #4963: a dispatch re-plans the pull request its pr input names, the argument from the input the re-plan names.
   const dispatch = replans.find((p) => p.replan!.dispatch)?.replan!.dispatch;
   // #4946: the comment job and the comment lock jobs start on a comment too.
-  const comments = replans.length > 0 || jobs.comment !== undefined || locks;
+  const comments = replans.length > 0 || jobs.comment !== undefined || locks || action !== undefined || jobs.applyBeforeMerge !== undefined;
   // #4899: one run per pull request; a comment's run is in a group of its own comment, so it never cancels a plan.
   // #4963: a dispatch's run is in a group of its own run.
-  const groupKey = !comments
-    ? "github.event.pull_request.number"
-    : dispatch
-      ? "github.event.pull_request.number || github.event.comment.id && format('comment-{0}', github.event.comment.id) || format('dispatch-{0}', github.run_id)"
-      : "github.event.pull_request.number || format('comment-{0}', github.event.comment.id)";
+  // #5709: a run that is no pull request's, a push's or a schedule's too, is in a group of its own.
+  const other = pushes || prEnv || action !== undefined;
+  const groupKey = other
+    ? "github.event.pull_request.number || github.event.comment.id && format('comment-{0}', github.event.comment.id) || format('run-{0}', github.run_id)"
+    : !comments
+      ? "github.event.pull_request.number"
+      : dispatch
+        ? "github.event.pull_request.number || github.event.comment.id && format('comment-{0}', github.event.comment.id) || format('dispatch-{0}', github.run_id)"
+        : "github.event.pull_request.number || format('comment-{0}', github.event.comment.id)";
   const concurrency = plan.concurrency
     ? {
         group: `${plan.concurrency.group ?? name}-\${{ ${groupKey} }}`,
@@ -360,14 +376,17 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
     name,
     on: {
       // #4946: with locks the pull_request trigger fires on close too, for the unlock job, and the plan skips that event.
-      pull_request: { branches: [branch], ...(locks ? { types: ["opened", "synchronize", "reopened", "closed"] } : {}) },
+      pull_request: { branches: [branch], ...(closes ? { types: ["opened", "synchronize", "reopened", "closed"] } : {}) },
+      ...(pushes ? { push: { branches: [branch] } } : {}),
+      ...(prEnv ? { schedule: [{ cron: PR_ENV_SWEEP_CRON }] } : {}),
       ...(comments ? { issue_comment: { types: ["created"] } } : {}),
-      ...(dispatch
+      ...(dispatch || action
         ? {
             workflow_dispatch: {
               inputs: {
-                pr: { description: "The number of a pull request to plan again", required: false, type: "string" },
-                [dispatch.argument]: { description: targets.length > 0 ? `One target of it to plan again: ${targets.join(", ")}` : "The one word the plan command takes after it, to plan part of it again", required: false, type: "string" },
+                ...(action ? actionDispatchInputs(action, jobs.words) : {}),
+                ...(dispatch ? { pr: { description: "The number of a pull request to plan again", required: false, type: "string" },
+                [dispatch.argument]: { description: targets.length > 0 ? `One target of it to plan again: ${targets.join(", ")}` : "The one word the plan command takes after it, to plan part of it again", required: false, type: "string" } } : {}),
               },
             },
           }
@@ -378,6 +397,28 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
     jobsDoc,
   };
   return { doc, jobs, path: productPlanWorkflowFile(forge, env, plan) };
+}
+
+/**
+ * The jobs beside the plan that the pull request loop has too (#5709),
+ * GitHub-shaped for both forges, from the renderers it uses
+ * (`./pr-side-jobs.ts`): the apply before merge and the record, the stale
+ * notes when no waves workflow marks them, the action job and the pull
+ * request environment's jobs. Each runs on its stage's runner.
+ */
+function sideJobsDoc(forge: "github" | "forgejo", env: string, options: ProductPlanPipelineOptions, jobs: ProductPipelineJobs, image: string, beforeScript: string[], extraScript: string[], fork: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const loop = { ...options, words: jobs.words, forge };
+  const early = jobs.applyBeforeMerge;
+  if ((early || options.productPlan.recordOnMerge) && jobs.record) {
+    const { recordJob, greenJobs } = githubApplySide({ forge, env, image, beforeScript, extraScript: [], loop, apply: early ?? jobs.record, record: jobs.record, waveJobs: [], ...(jobs.action ? { action: jobs.action } : {}) });
+    for (const [name, job] of [recordJob, ...greenJobs]) out[name] = job;
+  }
+  if (jobs.stale) out[PR_STALE_JOB] = githubStaleJob(jobs.stale, { image, beforeScript, rooted: true });
+  if (jobs.action) out[jobs.action.jobName] = githubActionJob(jobs.action, { forge, env, image, beforeScript, loop });
+  if (options.prEnvironment) Object.assign(out, prEnvGithubJobs(forge, image, beforeScript, extraScript, loop, undefined, fork).jobs);
+  for (const [name, job] of Object.entries(out)) out[name] = { ...(job as Record<string, unknown>), "runs-on": githubRunsOn(prLoopRunner(options, prLoopJobStage(name))) };
+  return out;
 }
 
 /**

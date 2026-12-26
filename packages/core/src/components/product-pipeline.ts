@@ -615,6 +615,7 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   if (locks.length > 0) out.locks = locks.map((job) => ({ ...job, ...defaultRunner }));
   // #4979: the product plan's reach says what the lock job locks.
   // #5061: with the waves before merge the reach line is the comment job's (the note poll's), so it needs no locks: "plan".
+  if (productPlan?.recordOnMerge && wavesOnMerge) throw new Error("the product plan's recordOnMerge records a merge that applies nothing, and the waves apply on merge; drop recordOnMerge");
   const reachLock = productPlan ? productPlanReachLock(forge, { ...prLoop, plan: productPlan, ...(wavesBeforeMerge ? { beforeMerge: true } : {}) }, words) : undefined;
   if (reachLock) out.reachLock = reachLock;
   const action = prActionJob(forge, prLoop);

@@ -221,6 +221,8 @@ export function prEnvGithubJobs(
   extraScript: string[],
   loop: NonNullable<GenerateGithubOptions["prLoop"]>,
   member: GenerateGithubOptions["member"],
+  /** A condition env-up and its post job hold a pull request to, ` && ` first: `forks: "skip"` of the product plan (#5709). */
+  only = "",
 ): { jobs: Record<string, unknown>; listed: GeneratedJob[] } {
   const [up, post, down, sweep] = prEnvJobs(forge, loop, member?.name);
   const rooted = !member || member.dir === "." || member.dir === "";
@@ -229,7 +231,7 @@ export function prEnvGithubJobs(
   const group = `chant-pr-env-${member ? `${member.name}-` : ""}${prNumber}`;
   const writes = { contents: "write", "pull-requests": "write", statuses: "write" };
   const keep = (name: string) => ({ name: `Keep the ${name} report`, if: "always()", uses: UPLOAD_ARTIFACT, with: { name: `chant-pr-${name}`, path: reportPath, "if-no-files-found": "ignore", "include-hidden-files": true } });
-  const opened = "github.event_name == 'pull_request' && github.event.action != 'closed'";
+  const opened = "github.event_name == 'pull_request' && github.event.action != 'closed'" + only;
 
   // #4330: env-up, env-down and env-sweep trade the job's OIDC token for the pull request environments' identity, before the checkout.
   const identity = loop.prEnvIdentity;

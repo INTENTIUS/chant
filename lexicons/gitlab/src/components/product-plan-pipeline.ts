@@ -53,11 +53,11 @@
  * `comment-lock` or `comment-unlock` job keeps or releases them.
  */
 
-import { assertGitlabBranch, CI_IMAGE, GITLAB_FULL_HISTORY, GITLAB_MERGE_REQUEST_SOURCE, gitlabTags } from "@intentius/chant/ci-jobs";
+import { assertGitlabBranch, CI_IMAGE, GITLAB_FULL_HISTORY, GITLAB_MERGE_REQUEST_SOURCE, gitlabPushRule, gitlabTags } from "@intentius/chant/ci-jobs";
 import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
 import { LOCK_REACH_ENV } from "@intentius/chant/lifecycle/reach-locks";
 import { gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
-import { GITLAB_NOTE_COMMANDS_VAR, GITLAB_PLAN_NOTES_VAR, PR_NOTE_COMMANDS_JOB, PR_PLAN_NOTE_JOB, prLoopSetup, pullRequestCheckout } from "@intentius/chant/components/pr-pipeline";
+import { GITLAB_NOTE_COMMANDS_VAR, GITLAB_PLAN_NOTES_VAR, PR_NOTE_COMMANDS_JOB, PR_PLAN_NOTE_JOB, PR_STALE_JOB, prLoopJobStage, prLoopRunner, prLoopSetup, pullRequestCheckout, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { productPipelineJobs, type ProductPipelineJobs, type ProductPipelineOptions } from "@intentius/chant/components/product-pipeline";
 import {
   GITLAB_REPLAN_COMMENT_VAR,
@@ -74,6 +74,7 @@ import {
   type ProductPlanOptions,
 } from "@intentius/chant/components/product-plan";
 import { emitGitlabFile } from "./ci-jobs";
+import { GITLAB_SCHEDULE_RULE, gitlabActionJob, gitlabActionRule, gitlabApplyJob, gitlabApplyPrRule, prEnvGitlabJobs } from "./pr-side-jobs";
 import { gitlabCheckJobs, gitlabOpenEvidenceJob, withCheckStages } from "./pr-check-jobs";
 
 /** What {@link generateGitlabProductPlanPipeline} takes: the product pipeline's options with `productPlan`, and how the jobs are set up. */
@@ -113,6 +114,46 @@ const GITLAB_SCRUB_ORIGIN = `git remote set-url origin "$(git remote get-url ori
 export function gitlabUnexpandedReach(env: Record<string, string>): Record<string, string | { value: string; expand: false }> {
   const line = env[LOCK_REACH_ENV];
   return line === undefined ? env : { ...env, [LOCK_REACH_ENV]: { value: line, expand: false } };
+}
+
+/**
+ * The jobs beside the plan that the merge request loop has too (#5709),
+ * from the renderers it uses (`./pr-side-jobs.ts`): the apply before merge
+ * and the record, the stale notes when no waves pipeline marks them, the
+ * action job and the merge request environment's jobs. Each runs on its
+ * stage's runner. `rules` are the pipelines they need besides the plan's.
+ */
+function gitlabSideEntries(
+  env: string,
+  options: GitlabProductPlanPipelineOptions,
+  jobs: ProductPipelineJobs,
+  o: { image: string; beforeScript: string[]; extraScript: string[]; target: string; onMergeRequest: string },
+): { stages: string[]; rules: string[]; entries: Array<[string, Record<string, unknown>]> } {
+  const { image, beforeScript, extraScript, target, onMergeRequest } = o;
+  const loop = { ...options, words: jobs.words };
+  const onPush = gitlabPushRule(target);
+  const stages: string[] = [];
+  const rules: string[] = [];
+  const entries: Array<[string, Record<string, unknown>]> = [];
+  const add = (stage: string, rule: string, name: string, job: Record<string, unknown>): void => {
+    if (!stages.includes(stage)) stages.push(stage);
+    if (rule !== onMergeRequest && !rules.includes(rule)) rules.push(rule);
+    const t = gitlabTags(prLoopRunner(options, prLoopJobStage(name)));
+    entries.push([name, { ...job, ...(t ? { tags: t } : {}) }]);
+  };
+  const early = jobs.applyBeforeMerge;
+  // The pushed commit of the target branch: none of a merge request's code is here.
+  if (jobs.stale) add(PR_STALE_JOB, onPush, PR_STALE_JOB, { stage: PR_STALE_JOB, image, rules: [{ if: onPush }], variables: jobs.stale.env, script: [...beforeScript, jobs.stale.command] });
+  const applySide = (job: PrLoopJob, rule: string): void =>
+    add(job.jobName, rule, job.jobName, gitlabApplyJob(job, { env, stage: job.jobName, image, rules: [{ if: rule }], loop, script: [...prLoopSetup(image, options.engineSetup), ...beforeScript, ...(job.checkout ?? []), ...(job.setup ?? []), ...(job.build ?? []), job.run.command] }));
+  if ((early || options.productPlan.recordOnMerge) && jobs.record) applySide(jobs.record, onPush);
+  if (early) applySide(early, gitlabApplyPrRule(target));
+  if (jobs.action) add(jobs.action.jobName, gitlabActionRule(target), jobs.action.jobName, gitlabActionJob(jobs.action, { env, image, beforeScript, loop, rule: gitlabActionRule(target) }));
+  if (options.prEnvironment) {
+    const made = prEnvGitlabJobs(image, beforeScript, extraScript, [], loop, undefined, (job) => job, onMergeRequest).jobs as Record<string, Record<string, unknown>>;
+    for (const [name, job] of Object.entries(made)) add(job.stage as string, name === "env-sweep" ? GITLAB_SCHEDULE_RULE : onMergeRequest, name, job);
+  }
+  return { stages, rules, entries };
 }
 
 /** The product plan pipeline on GitLab CI (#4799): a plan job and a plan-note job per target. */
@@ -174,15 +215,18 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
   // #4979: with reach, the lock job in the plan notes pipeline, and the comment lock and unlock jobs in a pipeline of the target branch each starts.
   const reach = jobs.reachLock;
   const commentLocks = reach ? (jobs.locks ?? []).map((job) => ({ job, rule: `$CI_PIPELINE_SOURCE =~ /^(web|api|trigger)$/ && $${job.gitlabVar} =~ /^[0-9]+$/ && $CI_COMMIT_BRANCH == ${target}` })) : [];
+  // #5709: the jobs beside the plan that the pull request loop has too, each with the rule its pipeline starts under.
+  const side = gitlabSideEntries(env, options, jobs, { image, beforeScript, extraScript, target, onMergeRequest });
   const stagesBefore = [
     ...(plans.some((p) => p.evidence) ? ["plan", "evidence", PR_PLAN_NOTE_JOB] : ["plan", PR_PLAN_NOTE_JOB]),
     ...(reach ? [reach.jobName] : []),
     ...(notes ? [notesStage] : []),
     ...commentLocks.map((c) => c.job.jobName),
     ...(replans.length > 0 ? [REPLAN_JOB, REPLAN_NOTE_JOB] : []),
+    ...side.stages,
   ];
   const entries: Array<[string, unknown]> = [
-    ["workflow", { name: plan.workflow ?? `chant-pr-${env}`, rules: [{ if: onMergeRequest }, { if: onPlanNotes }, ...(onReplan ? [{ if: onReplan }] : []), ...(onNotes ? [{ if: onNotes }] : []), ...commentLocks.map((c) => ({ if: c.rule }))] }],
+    ["workflow", { name: plan.workflow ?? `chant-pr-${env}`, rules: [{ if: onMergeRequest }, { if: onPlanNotes }, ...(onReplan ? [{ if: onReplan }] : []), ...(onNotes ? [{ if: onNotes }] : []), ...commentLocks.map((c) => ({ if: c.rule })), ...side.rules.map((rule) => ({ if: rule }))] }],
     // #4870: the evidence jobs sign each plan job's checks, in a stage of their own after the plans.
     ["stages", withCheckStages(stagesBefore, checkEntries, PR_PLAN_NOTE_JOB)],
     ["variables", { CHANT_ENV: env, ...GITLAB_FULL_HISTORY }],
@@ -296,6 +340,10 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
         script: [...beforeScript, ...(p.noteControl ? [p.noteControl.script] : []), ...(r.post.setup ?? []), ...(r.notAffected ? gitlabReplanArgumentLines(r) : []), r.post.command],
       },
     ]);
+  }
+  for (const [name, job] of side.entries) {
+    if (entries.some(([k]) => k === name)) throw new Error(`the ${name} job's name is another job's of the pipeline`);
+    entries.push([name, job]);
   }
   // #5038: the note poll's name, the product's, is no other job's.
   if (notes && entries.filter(([k]) => k === notesJob).length > 1) throw new Error(`noteCommandsJob.jobName ${JSON.stringify(notesJob)} is another job's name in the pipeline`);

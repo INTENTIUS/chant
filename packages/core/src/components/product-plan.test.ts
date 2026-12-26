@@ -94,10 +94,9 @@ describe("the product plan (#4799)", () => {
   test.each([
     ["previewComment", { previewComment: true }],
     // #4987: staleNotes is carried now, one note per target, marked from the waves' push run (product-pipeline.apply-status.test.ts).
-    ["applyBeforeMerge", { applyBeforeMerge: true }],
     ["build", { build: true }],
   ])("refuses %s, which the product plan does not carry", (key, extra) => {
-    const words = key === "previewComment" ? { ...yodel, commands: { plan: "plan" as const } } : key === "applyBeforeMerge" ? { ...yodel, commands: { apply: "apply" as const } } : yodel;
+    const words = key === "previewComment" ? { ...yodel, commands: { plan: "plan" as const } } : yodel;
     expect(() => productPipelineJobs("github", "default", { words, ...extra, productPlan: { command: "yodel plan {target}" } })).toThrow(new RegExp(`takes no ${key}`));
   });
 });

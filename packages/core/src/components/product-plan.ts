@@ -244,6 +244,13 @@ export interface ProductPlanOptions {
    * per unit is a target per unit (`targets`). Default off.
    */
   unitStatuses?: boolean;
+  /**
+   * The `record` job on a merge (#5709): `pr-record` writes the merged plan
+   * on `chant/lifecycle` for the release that deploys it, and applies
+   * nothing. The apply before merge brings it along. With waves on merge
+   * the waves record. Default off.
+   */
+  recordOnMerge?: boolean;
   /** One plan job per target. Absent: one plan job, named as the pull request loop's. */
   targets?: ProductPlanTarget[];
   /**
@@ -646,7 +653,6 @@ const TARGET_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /** The pull request loop's options the product plan's jobs do not carry, and what each needs. Each is refused with `plan` (#4799). */
 const NOT_WITH_PLAN: ReadonlyArray<[keyof PrLoopPipelineOptions, string]> = [
-  ["applyBeforeMerge", "the apply before merge runs pr-apply on pr-plan's report; give wavesBeforeMerge to run the waves on an open pull request's head (#4984)"],
   ["applyOnMerge", "the apply on merge runs on op waves, from the waves spec"],
   ["waveGate", "the apply on merge runs on op waves, from the waves spec"],
   ["previewComment", "the comment preview re-runs pr-plan; give the product plan's replan"],
@@ -655,8 +661,6 @@ const NOT_WITH_PLAN: ReadonlyArray<[keyof PrLoopPipelineOptions, string]> = [
   ["commentTargets", "a comment's flags are the re-plan's; give replan: { flags: true }"],
   ["events", "--events-json is a pr-plan flag"],
   ["reportUrl", "--report-url is a pr-plan flag"],
-  ["prEnvironment", "the pull request environment jobs run pr-env"],
-  ["actionJob", "the action job is in chant build --pr-loop's workflow"],
 ];
 
 /**
@@ -686,6 +690,10 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     seen.add(t.name);
   }
   const github = forge !== "gitlab";
+  // #5709: one apply job plans and applies the environment, so a plan split into targets has no one plan for it to hold.
+  if (loop.applyBeforeMerge && targets) throw new Error("the product plan (plan) takes no applyBeforeMerge with targets: pr-apply applies the environment's one plan; give wavesBeforeMerge to run the waves on an open pull request's head");
+  // #5709: a run cancelled for a newer push would stop an environment's apply half way.
+  if (loop.prEnvironment && github && plan.concurrency?.cancelInProgress) throw new Error("the product plan's concurrency.cancelInProgress would stop a pull request environment's apply half way; drop it, or give the environment's jobs a workflow of their own");
   // #5003: the product's own names, checked before any job is written.
   if (plan.workflowFile !== undefined) productPlanWorkflowFile(forge, env, plan);
   const reportDir = plan.reportDir;

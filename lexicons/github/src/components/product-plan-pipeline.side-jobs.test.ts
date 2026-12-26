@@ -1,0 +1,143 @@
+/**
+ * The pull request loop's other jobs on the product plan (#5709): the apply
+ * before merge with its record, the record alone, the stale notes, the
+ * action job and the pull request environment, on each forge.
+ */
+import { describe, expect, test } from "vitest";
+import type { CiProductCommand } from "@intentius/chant/ci-product-words";
+import { productPipelineJobs } from "@intentius/chant/components/product-pipeline";
+import { generateGithubPipeline } from "./generate-pipeline";
+import { generateProductPlanPipeline } from "./product-plan-pipeline";
+import { generateForgejoProductPlanPipeline } from "../../../forgejo/src/components/product-plan-pipeline";
+import { generateGitlabProductPlanPipeline } from "../../../gitlab/src/components/product-plan-pipeline";
+import { generateGitlabPipeline } from "../../../gitlab/src/components/generate-pipeline";
+import { parseYAML } from "@intentius/chant/yaml";
+
+const words = { product: "plywood", noun: ["stack", "stacks"] as [string, string], commands: { preview: "plan", up: "apply", action: "action" } as Record<string, CiProductCommand>, bin: "npx --no-install plywood" };
+const only = (...names: string[]) => ({ ...words, commands: Object.fromEntries(names.map((n) => [n, words.commands[n]!])) });
+const productPlan = { command: "plywood preview --output {output} {flags}", replan: true };
+type Job = { if: string; permissions: Record<string, string>; steps: Array<{ name?: string; run?: string; env?: Record<string, string> }>; script: string[]; rules: Array<{ if: string }>; "runs-on": unknown; tags?: string[]; stage: string };
+const github = (o: object) => {
+  const { doc } = generateProductPlanPipeline("default", { words, productPlan, ...o } as never);
+  return { on: doc.on as Record<string, unknown>, jobs: doc.jobsDoc as Record<string, Job>, concurrency: doc.concurrency as { group: string } | undefined };
+};
+const loopGithub = (o: object) => (parseYAML(generateGithubPipeline([], { env: "default", prLoop: { ...o } } as never).yaml) as { jobs: Record<string, Job> }).jobs;
+const gitlab = (o: object) => {
+  const { entries } = generateGitlabProductPlanPipeline("default", { words, productPlan, noteCommands: true, ...o } as never);
+  return Object.fromEntries(entries) as Record<string, Job> & { workflow: { rules: Array<{ if: string }> }; stages: string[] };
+};
+
+describe("the apply before merge (#5709)", () => {
+  const early = { words: only("preview", "up"), applyBeforeMerge: true, applyRequires: ["approved", "checks"] };
+
+  test("is the pull request loop's job, with the record on a push", () => {
+    const { on, jobs } = github(early);
+    const loop = loopGithub({ ...early, branch: undefined });
+    expect(jobs.apply).toEqual(loop.apply);
+    expect(jobs.record).toEqual(loop.record);
+    expect(on.push).toEqual({ branches: ["main"] });
+    expect(on.issue_comment).toBeDefined();
+    expect(jobs.apply!.if).toContain("startsWith(github.event.comment.body, '/plywood up')");
+  });
+
+  test("on GitLab it runs in a pipeline the note poll starts", () => {
+    const jobs = gitlab(early);
+    expect(jobs.apply!.rules[0]!.if).toContain("$CHANT_APPLY_PR");
+    expect(jobs.workflow.rules.map((r) => r.if)).toEqual(expect.arrayContaining([jobs.apply!.rules[0]!.if, jobs.record!.rules[0]!.if]));
+    expect(jobs.stages).toEqual(expect.arrayContaining(["record", "apply"]));
+    expect(jobs["note-commands"]!.script.at(-1)).toContain("--apply-before-merge");
+  });
+
+  test("a plan split into targets has no one plan to apply", () => {
+    expect(() => github({ ...early, productPlan: { ...productPlan, targets: [{ name: "a" }] } })).toThrow("takes no applyBeforeMerge with targets");
+  });
+});
+
+describe("a merge that applies nothing (#5709)", () => {
+  test("records when asked, and by default writes no such job", () => {
+    expect(github({ words: only("preview") }).jobs.record).toBeUndefined();
+    const { jobs, on } = github({ words: only("preview"), productPlan: { ...productPlan, recordOnMerge: true } });
+    expect(jobs.record!.if).toBe("github.event_name == 'push'");
+    expect(jobs.apply).toBeUndefined();
+    expect(on.push).toEqual({ branches: ["main"] });
+    expect(gitlab({ words: only("preview"), productPlan: { ...productPlan, recordOnMerge: true } }).record).toBeDefined();
+  });
+
+  test("marks the open notes stale from the plan's own workflow", () => {
+    const o = { words: only("preview"), staleNotes: true };
+    const { jobs, on } = github(o);
+    expect(jobs["stale-notes"]!.steps.at(-1)!.run).toContain("--stale");
+    expect(on.push).toEqual({ branches: ["main"] });
+    expect(gitlab(o)["stale-notes"]!.script.at(-1)).toContain("--stale");
+  });
+});
+
+describe("the action job (#5709)", () => {
+  test("answers a comment and a dispatch beside the re-plan's own dispatch", () => {
+    const { on, jobs } = github({ words: only("preview", "action"), actionJob: true, productPlan: { ...productPlan, replan: { dispatch: true } } });
+    expect(Object.keys((on.workflow_dispatch as { inputs: object }).inputs)).toEqual(["stack", "action", "pr", "argument"]);
+    expect(jobs.action).toEqual(loopGithub({ words: only("preview", "action"), actionJob: true }).action);
+  });
+
+  test("on GitLab a pipeline of the target branch starts it with a member and an action", () => {
+    const jobs = gitlab({ words: only("preview", "action"), actionJob: true, runners: { apply: ["deploy"] } });
+    expect(jobs.action!.rules).toEqual([{ if: "$CI_PIPELINE_SOURCE =~ /^(web|api|trigger)$/ && $CHANT_ACTION_MEMBER && $CHANT_ACTION && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH" }]);
+    expect(jobs.action!.script.at(-1)).toContain("npx --no-install plywood action --from-event");
+    expect(jobs.action!.tags).toEqual(["deploy"]);
+    expect(jobs["note-commands"]!.script.at(-1)).toContain("--action-job");
+    // The merge request loop writes the same job.
+    const loop = parseYAML(generateGitlabPipeline([], { env: "default", prLoop: { words: only("preview", "action"), actionJob: true } } as never).yaml) as Record<string, Job>;
+    expect(loop.action!.rules).toEqual(jobs.action!.rules);
+    expect(loop.action!.script).toEqual(jobs.action!.script);
+  });
+});
+
+describe("the pull request environment (#5709)", () => {
+  const base = { words: only("preview"), prEnvironment: true };
+
+  test("has the loop's four jobs, and the plan skips the close that tears it down", () => {
+    const { on, jobs } = github(base);
+    const loop = loopGithub(base);
+    for (const name of ["env-up", "env-post", "env-down", "env-sweep"]) expect(jobs[name], name).toEqual(loop[name]);
+    expect(on.schedule).toBeDefined();
+    expect((on.pull_request as { types: string[] }).types).toContain("closed");
+    expect(jobs.plan!.if).toContain("github.event.action != 'closed'");
+    // env-up runs the change's code, so its permissions write nothing.
+    expect(jobs["env-up"]!.permissions).toEqual({ contents: "read" });
+    const gl = gitlab(base);
+    expect(gl["env-sweep"]!.rules[0]!.if).toContain('$CI_PIPELINE_SOURCE == "schedule"');
+    expect(gl.stages).toEqual(expect.arrayContaining(["env", "env-post"]));
+  });
+
+  test("a product's own verbs take the jobs' lines", () => {
+    const o = { ...base, prEnvironmentCommands: { up: "plywood env up --output {output}", down: "plywood env down" } };
+    const { jobs } = github(o);
+    expect(jobs["env-up"]!.steps.at(-1)!.run).toMatch(/plywood env up --output \.chant\/pr-env$/);
+    expect(JSON.stringify(jobs["env-down"])).toContain("plywood env down");
+    expect(JSON.stringify(jobs["env-post"])).toContain("chant components pr-env post");
+    expect(gitlab(o)["env-up"]!.script).toContain("plywood env up --output .chant/pr-env");
+    expect(() => github({ ...base, prEnvironmentCommands: { up: "a\nb" } })).toThrow("prEnvironmentCommands.up is one shell line");
+  });
+
+  test("forks: skip holds env-up too, and a cancelled run cannot stop its apply", () => {
+    const forks = github({ ...base, productPlan: { ...productPlan, forks: "skip" } }).jobs;
+    expect(forks["env-up"]!.if).toContain("github.event.pull_request.head.repo.full_name == github.repository");
+    expect(() => github({ ...base, productPlan: { ...productPlan, concurrency: { cancelInProgress: true } } })).toThrow("half way");
+  });
+});
+
+test("every run that is no pull request's is in a concurrency group of its own", () => {
+  const o = { words: only("preview"), staleNotes: true, productPlan: { ...productPlan, concurrency: {} } };
+  expect(github(o).concurrency!.group).toBe("chant-pr-default-${{ github.event.pull_request.number || github.event.comment.id && format('comment-{0}', github.event.comment.id) || format('run-{0}', github.run_id) }}");
+});
+
+test("on Forgejo the same jobs come through its dialect", () => {
+  const { doc } = generateForgejoProductPlanPipeline("default", { words, productPlan, applyBeforeMerge: true, actionJob: true, prEnvironment: true } as never);
+  expect(Object.keys(doc.jobsDoc)).toEqual(expect.arrayContaining(["apply", "record", "action", "env-up", "env-post", "env-down", "env-sweep"]));
+  expect(JSON.stringify(doc.jobsDoc.apply)).toContain("github.event.is_pull");
+});
+
+test("recordOnMerge beside waves on merge is refused", () => {
+  const waves = { name: "pulumi-up", op: "pulumi-up", planWave: ["a"], applyWave: ["b"], waves: [{ name: "w", runs: [{ target: "shop/dev" }] }] };
+  expect(() => productPipelineJobs("github", "default", { words: only("preview", "up"), waves, productPlan: { ...productPlan, recordOnMerge: true } })).toThrow("recordOnMerge records a merge that applies nothing");
+});
