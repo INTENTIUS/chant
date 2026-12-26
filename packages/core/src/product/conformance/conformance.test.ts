@@ -137,8 +137,26 @@ describe("one broken part per check", () => {
     const broken = (change: (r: RenderedProduct) => RenderedProduct): Promise<string[]> => brokenIn("pipeline", fixtureProduct("plywood", { rendered: (r, forge) => (forge === "github" ? change(r) : r) }));
     expect(await broken((r) => ({ ...r, jobs: r.jobs.map((j) => (j === "plan-note" ? "note" : j)) }))).toEqual([expect.stringMatching(/^job.plan note on github: no job is named plan-note/)]);
     expect(await broken((r) => ({ ...r, statuses: r.statuses.filter((s) => s !== "plywood/up") }))).toEqual([expect.stringMatching(/^stage.apply on github/), expect.stringMatching(/^status.apply on github: no job posts plywood\/up/)]);
-    expect(await broken((r) => ({ ...r, files: { ".github/workflows/ci.yml": "", ...(".chant/pipeline.ts" in r.files ? { ".chant/pipeline.ts": "" } : {}) } }))).toEqual([expect.stringMatching(/^artifact.github workflow on github: the product does not write .github\/workflows\/plywood.yml/)]);
+    expect(await broken((r) => ({ ...r, files: { ".github/workflows/ci.yml": "", ...(".chant/pipeline.ts" in r.files ? { ".chant/pipeline.ts": r.files[".chant/pipeline.ts"]! } : {}) } }))).toEqual([expect.stringMatching(/^artifact.github workflow on github: the product does not write .github\/workflows\/plywood.yml/)]);
     expect(await broken((r) => ({ ...r, credentials: { ...r.credentials, plan: "apply" } }))).toEqual(["credential.plan: the identity of the plan job on github is apply; the contract says plan"]);
+  });
+
+  test("release mode: the binding, the waves, the promote job and each stage's own targets", async () => {
+    const graph = (change: (text: string) => string) => (r: RenderedProduct): RenderedProduct => (r.files[".chant/pipeline.ts"] ? { ...r, files: { ...r.files, ".chant/pipeline.ts": change(r.files[".chant/pipeline.ts"]) } } : r);
+    const broken = (change: (r: RenderedProduct) => RenderedProduct): Promise<string[]> => brokenIn("pipeline", fixtureProduct("terragucci", { rendered: (r, forge) => (forge === "github" ? change(r) : r) }));
+    expect(await broken(graph((t) => t.replace(',"approval":"per-wave"', "")))).toEqual([expect.stringMatching(/^stage.release plans on github: .* with per-wave chosen, so a moved plan does not stop the promotion$/)]);
+    expect((await broken(graph((t) => t.replace('"through":"waves",', "").replace('"through":"waves"', "")))).join()).toMatch(/stage.release plans on github: .*promote/);
+    expect(await broken((r) => ({ ...r, jobs: r.jobs.filter((j) => j !== "promote-prod") }))).toEqual([expect.stringMatching(/^stage.release plans on github: no job is named promote-prod/)]);
+    expect(await broken(graph((t) => t.replace("prod/net", "dev/net")))).toEqual(["stage.release targets on github: dev/net is the target of stage dev and stage prod"]);
+    expect(await broken(graph((t) => t.replace(',"release":{"component":"net"}', "")))).toEqual([expect.stringMatching(/^stage.release targets on github: dev\/net in stage dev names no release component/)]);
+  });
+
+  test("release mode: every approval binding the product can run is rendered", async () => {
+    const seen = new Set<unknown>();
+    const d = fixtureProduct("terragucci");
+    const render: ProductDeclaration["render"] = (forge, s) => (s.applyMode === "release" && seen.add(s.rulings["stage.approval coverage"]), d.render(forge, s));
+    expect((await checkProductConformance(pinned({ ...d, render, choices: { "stage.approval coverage": ["per-wave", "pull-request", "promotion"] } }))).problems).toEqual([]);
+    expect(seen).toEqual(new Set([undefined, "per-wave", "pull-request", "promotion"]));
   });
 
   test("pipeline: a render that throws is a problem, with its message", async () => {

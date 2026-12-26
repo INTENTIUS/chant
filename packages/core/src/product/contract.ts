@@ -39,7 +39,7 @@ export type OpenRuling = "1a" | "1b" | "1c" | "1d" | "1e" | "1f" | "2" | "3";
 
 /** The open rulings, each as the question it answers. */
 export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
-  "1a": "whether an approval covers one wave or the pull request",
+  "1a": "whether an approval covers one wave, the pull request or the promotion of a release",
   "1b": "where an approval comes from when approval rules are set, and whether the author's counts",
   "1c": "whether a lock is taken at plan time or at apply time",
   "1d": "whether drift opens an issue or a pull request",
@@ -129,6 +129,8 @@ export interface Capability {
   comment?: CiProductCommand;
   /** An apply mode. */
   applyMode?: CiProductApplyMode;
+  /** A part of release mode the stage graph file declares: the plans a promotion makes and holds to its approval, or the target each stage has. */
+  release?: "plans" | "targets";
   forge?: ForgeKind;
   /** A job whose credential this is. */
   credential?: CredentialJob;
@@ -227,6 +229,8 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "stage.apply on-merge", area: "stage", title: "the merge applies", applyMode: "on-merge" },
   { id: "stage.apply before-merge", area: "stage", title: "an open pull request applies before it merges", applyMode: "before-merge", scenario: { applyMode: "before-merge", config: { apply: { when: "pull-request" } } } },
   { id: "stage.apply release", area: "stage", title: "a release applies, stage by stage", applyMode: "release", scenario: { applyMode: "release", config: STAGED } },
+  { id: "stage.release plans", area: "stage", title: "a promotion plans the stage's waves again, and stops when an approved plan moved", release: "plans", scenario: { applyMode: "release", config: STAGED } },
+  { id: "stage.release targets", area: "stage", title: "each component of a release has its own target in each stage", release: "targets", scenario: { applyMode: "release", config: STAGED } },
   { id: "stage.approval coverage", area: "stage", title: "the changes one approval covers", default: ruling("1a", ["per-wave", "pull-request", "promotion"], { terragucci: "per-wave", plywood: "pull-request", "sql-yodeler": "per-wave" }) },
   { id: "stage.approval source with rules", area: "stage", title: "where an approval comes from when approval_rules is set and approval is not", default: ruling("1b", ["pr-review", "ledger", "required"], { terragucci: "ledger", plywood: "pr-review" }) },
   { id: "stage.drift issue per", area: "stage", title: "the unit one drift issue covers", default: ruling("1f", ["repository", "target"], { terragucci: "repository", plywood: "target" }) },

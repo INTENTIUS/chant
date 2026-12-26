@@ -28,6 +28,8 @@ import { isDeepStrictEqual } from "node:util";
 import { commandWord, PRODUCT_CONFIG_WORDS, productStatusContext, productWordsProblems, resolveProductWords, type ProductConfigWord } from "../../ci-product-words";
 import { CHANT_EXIT, chantExitName } from "../../exit-codes";
 import type { ForgeKind } from "../../pr-forge";
+import { foldPipelineSource } from "../../pipeline/fold";
+import type { PipelineSpec } from "../../pipeline/spec";
 import {
   fillProductName,
   heldValue,
@@ -286,8 +288,59 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     return [];
   };
 
+  const STAGE_GRAPH = ".chant/pipeline.ts";
+  const COVERAGE = "stage.approval coverage";
+
+  /** The stage graph a product wrote, folded as chant reads it at promote time. */
+  const stageGraph = (r: RenderedProduct): PipelineSpec => {
+    const text = r.files[STAGE_GRAPH];
+    if (text === undefined) throw new Error(`the product does not write ${STAGE_GRAPH}`);
+    const fold = foldPipelineSource(text);
+    if (!("spec" in fold)) throw new Error(`${STAGE_GRAPH} does not fold: ${fold.finding.message}`);
+    return fold.spec;
+  };
+
+  /**
+   * Release mode as the stage graph declares it. `plans` renders once for
+   * each approval binding the product can run and reads that binding back:
+   * chant's promote then plans the stage again and exits 4 on a plan that
+   * moved since its approval.
+   */
+  const releaseProblems = async (c: Capability, forge: ForgeKind): Promise<string[]> => {
+    const at = `${c.id} on ${forge}`;
+    if (c.release === "targets") {
+      const spec = stageGraph(await render(forge, c.scenario, c.id));
+      const out: string[] = [];
+      const seen = new Map<string, string>();
+      for (const stage of spec.stages) {
+        const runs = (stage.waves ?? []).flatMap((w) => w.runs ?? []);
+        if (runs.length === 0) out.push(`${at}: stage ${stage.name} has no waves, so a release applies nothing there`);
+        for (const run of runs) {
+          if (!run.release?.component) out.push(`${at}: ${run.target} in stage ${stage.name} names no release component, so its record and its rollback have none`);
+          const other = seen.get(run.target);
+          if (other !== undefined && other !== stage.name) out.push(`${at}: ${run.target} is the target of stage ${other} and stage ${stage.name}`);
+          seen.set(run.target, stage.name);
+        }
+      }
+      return out;
+    }
+    const coverage = capabilities.find((x) => x.id === COVERAGE);
+    const held = coverage?.default && heldValue(coverage.default, d.product);
+    const bindings = d.choices?.[COVERAGE] ?? (held === undefined ? [] : [held]);
+    const out: string[] = [];
+    for (const binding of bindings) {
+      const r = await render(forge, c.scenario, `${c.id}=${show(binding)}`, { [COVERAGE]: binding });
+      const spec = stageGraph(r);
+      if (spec.promote?.through !== "waves") out.push(`${at}: ${STAGE_GRAPH} does not set promote.through to waves, so a promotion runs the components in place of the stage's waves`);
+      if (spec.promote?.approval !== binding) out.push(`${at}: ${STAGE_GRAPH} has promote.approval ${show(spec.promote?.approval)} with ${show(binding)} chosen, so a moved plan does not stop the promotion`);
+      for (const stage of spec.stages.slice(1)) if (!r.jobs.some((j) => j.includes(`promote-${stage.name}`))) out.push(`${at}: no job is named promote-${stage.name}; the jobs are ${r.jobs.join(", ") || "none"}`);
+    }
+    return out;
+  };
+
   /** A rendered capability on one forge. */
   const renderedProblems = async (c: Capability, forge: ForgeKind): Promise<string[]> => {
+    if (c.release) return releaseProblems(c, forge);
     const r = await render(forge, c.scenario, c.id);
     const at = `${c.id} on ${forge}`;
     if (c.forge || c.applyMode) return r.jobs.length > 0 && Object.keys(r.files).length > 0 ? [] : [`${at}: the product rendered no pipeline`];
@@ -306,7 +359,7 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     if (c.area === "job") return r.jobs.includes(fill(held)) ? [] : [`${at}: no job is named ${fill(held)}; the jobs are ${r.jobs.join(", ") || "none"}`];
     return fill(held) in r.files ? [] : [`${at}: the product does not write ${fill(held)}; it writes ${Object.keys(r.files).join(", ") || "nothing"}`];
   };
-  const isRendered = (c: Capability): boolean => CHECK_OF[c.area] === "pipeline" && (c.stage !== undefined || c.applyMode !== undefined || c.forge !== undefined || c.credential !== undefined || c.names !== undefined);
+  const isRendered = (c: Capability): boolean => CHECK_OF[c.area] === "pipeline" && (c.stage !== undefined || c.applyMode !== undefined || c.release !== undefined || c.forge !== undefined || c.credential !== undefined || c.names !== undefined);
 
   const attempt = async (c: Capability, run: () => string[] | Promise<string[]>): Promise<string[]> => {
     try {

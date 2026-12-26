@@ -62,6 +62,13 @@ export interface FixtureOptions {
   without?: readonly string[];
 }
 
+/** The stage graph a product writes in release mode: a wave per component in each stage, with the approval binding a scenario chooses. */
+function stageGraph(approval: unknown): string {
+  const stages = ["dev", "prod"].map((name) => ({ name, waves: ["net", "app"].map((component) => ({ name: component, runs: [{ target: `${name}/${component}`, release: { component } }] })) }));
+  const defaults = { op: "apply", step: { kind: "fixture-apply", target: "{target}" }, ...(approval === "pull-request" ? { approvals: { pullRequest: true } } : {}) };
+  return `import { pipeline } from "@intentius/chant/pipeline";\nexport default pipeline(${JSON.stringify({ name: "estate", defaults, promote: { through: "waves", ...(approval ? { approval } : {}) }, stages })});\n`;
+}
+
 /** A product that conforms, apart from what `options` breaks. */
 export function fixtureProduct(product: "plywood" | "terragucci" = "plywood", options: FixtureOptions = {}): ProductDeclaration {
   const input = WORDS[product];
@@ -126,9 +133,9 @@ export function fixtureProduct(product: "plywood" | "terragucci" = "plywood", op
       const credentials: Record<CredentialJob, JobIdentity> = { plan: "plan", "plan-note": "none", apply: "apply", drift: "plan", ephemeral: ephemeral ?? "apply" };
       const files = { github: ".github/workflows/{product}.yml", forgejo: ".forgejo/workflows/{product}.yml", gitlab: nameOf(capabilities.find((c) => c.id === "artifact.gitlab pipeline"))!, "azure-devops": "azure-pipelines.yml" };
       const r: RenderedProduct = {
-        jobs: ["check", "plan", "plan-note", "replan", "replan-note", "wave-1", ...(scenario.config.drift ? ["drift"] : [])],
+        jobs: ["check", "plan", "plan-note", "replan", "replan-note", "wave-1", ...(scenario.config.drift ? ["drift"] : []), ...(scenario.applyMode === "release" ? ["promote-prod"] : [])],
         statuses: [status("check"), status("plan"), status("apply"), ...(scenario.config.approval === "pr-review" ? [status("approval")] : []), ...(locks?.when === "plan" ? [status("lock")] : [])],
-        files: { [fillProductName(files[forge], words)]: "jobs:\n", ...(scenario.applyMode === "release" ? { ".chant/pipeline.ts": "export {};\n" } : {}) },
+        files: { [fillProductName(files[forge], words)]: "jobs:\n", ...(scenario.applyMode === "release" ? { ".chant/pipeline.ts": stageGraph(scenario.rulings["stage.approval coverage"]) } : {}) },
         credentials,
       };
       return options.rendered ? options.rendered(r, forge) : r;
