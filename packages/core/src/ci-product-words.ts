@@ -980,7 +980,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a list of hooks, each a map with `command` (a list of arguments), `name`, `on_failure` (`fail` or `approve`), `per_run` and `targets`; `<when>` is `before-observe`, `before-plan`, `after-plan`, `after-gate`, `before-apply` or `after-apply`",
     chant: "a stage's `hooks` in `.chant/pipeline.ts`: `before.observe`, `before.plan`, `after.plan`, `after.gate`, `before.apply` and `after.apply`, run after the pipeline's own hooks",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   // #5328: what a stage does when its verify or soak fails.
   {
@@ -1047,7 +1047,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a version such as `0.1.0`; `0.1.0` when unset",
     chant: "`release.first` in `.chant/pipeline.ts`, `chant release cut auto --first <version>`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   // #5677: the approval of a promotion that runs the stage's waves. No default until its ruling.
   {
@@ -1056,7 +1056,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     values: ["per-wave", "pull-request", "promotion"],
     chant: "`promote.approval` in `.chant/pipeline.ts`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.targets.<member>",
@@ -1064,7 +1064,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a target name or path, or a map of the step's inputs",
     chant: "the member's step's `environments.<name>` entry, which core merges over the step's input for the run's environment",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.config.<variable>",
@@ -1560,7 +1560,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "true or false",
     chant: "`notAuthor` of a quorum rule",
     also: ["approval_rules[].not_author"],
-    products: ["terragucci", "sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "policy.engine",
@@ -1873,7 +1873,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "notify",
     value: "a name",
     chant: "`NotifyConfig.relayName`",
-    products: ["terragucci", "sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [{ product: "terragucci", key: "notify.relay" }],
   },
   // Agents

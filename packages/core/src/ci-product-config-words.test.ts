@@ -242,7 +242,17 @@ describe("productConfigProblems", () => {
       ["warning", "labels.hotfix", "is not supported by terragucci"],
       ["warning", "locks.grain", "is not supported by terragucci"],
     ]);
-    expect(check({ approval_rules: [{ roles: ["sre"], count: 1, not_author: true }] }, "plywood")).toEqual([["warning", "approval_rules[0].not_author", "is not supported by plywood"]]);
+    expect(check({ environments: { dev: { canary: true } } }, "plywood")).toEqual([["warning", "environments.dev.canary", "is not supported by plywood"]]);
+    // Keys both products read give no warning in either.
+    const both = {
+      approval_rules: [{ roles: ["sre"], count: 1, not_author: true }],
+      environments: { dev: { hooks: { "before-apply": [{ command: ["make", "check"] }] }, targets: { net: "envs/dev/net" } }, prod: {} },
+      promotion: ["dev", "prod"],
+      promote: { approval: "per-wave" },
+      release: { first: "0.1.0" },
+      notify: { relay_name: "deploys" },
+    };
+    for (const product of ["terragucci", "plywood"]) expect(check(both, product), product).toEqual([]);
     expect(productConfigProblems({ ci: { locks: { when: "apply" } } }, { product: "sql-yodeler", case: "camel", scopes: ["ci"] }).map((p) => p.path)).toEqual(["ci.locks.when"]);
     // The outermost key alone: agent.schedule, and not its cron and task too.
     expect(productConfigProblems({ ci: { agent: { schedule: { cron: "0 6 * * *", task: "tidy" } } } }, { product: "sql-yodeler", case: "camel", scopes: ["ci"] }).map((p) => p.path)).toEqual(["ci.agent.schedule"]);
