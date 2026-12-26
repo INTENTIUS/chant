@@ -238,7 +238,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
 
 /**
  * `chant run wave --op <op> --wave <last> --merge auto|manual --forge <kind>
- * [--gate <name>] [--merge-token-env <VAR>]` (#4984): the job after a
+ * [--gate <name>] [--merge-token-env <VAR>] [--merge-method <m>]` (#4984): the job after a
  * before-merge run's last wave (`../../op/before-merge-done.ts`). A push run
  * names no decided head, and the job does nothing.
  */
@@ -249,6 +249,11 @@ async function runBeforeMergeDone(ctx: CommandContext): Promise<number> {
     return 1;
   };
   if (args.merge !== "auto" && args.merge !== "manual") return fail("--merge is auto or manual: auto merges the pull request once every wave applied its decided head, manual says it is ready");
+  const { PR_MERGE_METHODS } = await import("../../pr-merge");
+  if (args.mergeMethod !== undefined) {
+    if (args.merge !== "auto") return fail("--merge manual leaves the merge to a person, so it takes no --merge-method");
+    if (!(PR_MERGE_METHODS as readonly string[]).includes(args.mergeMethod)) return fail(`--merge-method takes ${PR_MERGE_METHODS.join(", ")}, not ${args.mergeMethod}`);
+  }
   const op = args.op;
   if (!op || args.wave === undefined) return fail("--merge closes a before-merge run: --op <name> --wave <last wave> --merge auto|manual --forge <kind>");
   const { FORGE_KINDS } = await import("../../pr-forge");
@@ -292,6 +297,7 @@ async function runBeforeMergeDone(ctx: CommandContext): Promise<number> {
       outcome,
       ...(note?.next !== undefined ? { followOn: { wave: note.wave, next: note.next, found: note.found } } : {}),
       merge: args.merge,
+      ...(args.mergeMethod !== undefined ? { method: args.mergeMethod as (typeof PR_MERGE_METHODS)[number] } : {}),
       forge: forgeFromJobEnv(kind),
       ...(merger ? { merger } : {}),
       release: async (pr) => (await releaseTargetLocks(gate, pr)).released,
