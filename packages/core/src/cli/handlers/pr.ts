@@ -1005,7 +1005,7 @@ async function openPlanTrace(op: string): Promise<RunEventTrace | undefined> {
 /** Close the plan run's trace and send it. Its id, or undefined when there is no trace or the collector did not take it. */
 async function sendPlanTrace(trace: RunEventTrace | undefined, status: RunEventSettleStatus, error?: string): Promise<string | undefined> {
   if (!trace) return undefined;
-  trace.sink({ type: "run-settle", status, ...(error ? { error } : {}) });
+  trace.sink({ type: "run-settle", status, durationMs: null, ...(error ? { error } : {}) });
   const problem = await trace.flush();
   if (problem) {
     console.error(formatWarning({ message: `the trace was not sent: ${problem}` }));
