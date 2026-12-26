@@ -123,11 +123,13 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
         specFile: pipelineStageSpecFile(spec, first),
         renderSpec: { command: pipelineSpecCommand(first, bin, ownRunJobs) },
       });
-    let waves = render([]);
+    // #5677: with promote.first a merge applies nothing, so the first stage has a promote job like the others and there is no waves workflow.
+    const promotesFirst = spec.promote?.first === true;
+    let waves: ReturnType<typeof render> = promotesFirst ? { files: [], jobs: [] } : render([]);
     // terragucci#1531: the merge's release cut counts the jobs its wave depended on, named as this render named them.
     const ownRunJobs = spec.release?.cut === false ? [] : releaseCutOwnRunJobs(waves.jobs, waveOptions.firstWaveNeeds ?? []);
     if (ownRunJobs.length > 0) waves = render(ownRunJobs);
-    const later = spec.stages.slice(1);
+    const later = promotesFirst ? spec.stages : spec.stages.slice(1);
     const promote = later.length === 0
       ? []
       : found.generatePipelinePromote({

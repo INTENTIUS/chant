@@ -147,7 +147,8 @@ function stageReleaseNames(spec: PipelineSpec, stage: PipelineStage): OpWavesSpe
 /**
  * The op-waves spec stage `name` runs: its waves under its gate. The first
  * stage also carries the release cut and the control dispatch, since it is
- * the stage a merge applies. A canary wave with no soak of its own takes
+ * the stage a merge applies; with `promote.first` a promote applies it, and
+ * it carries no release cut. A canary wave with no soak of its own takes
  * the stage's (#5327). A stage whose step's targets name environments
  * records its releases under the pipeline's component (#5427).
  * `ownRunJobs` are the jobs the first stage's release cut counts
@@ -173,7 +174,8 @@ export function stageWavesSpec(spec: PipelineSpec, name: string, options: { ownR
       // #5327: a canary wave that declares no soak takes the stage's, so a product's waves.canary needs no key of its own.
       ...(w.canary && w.soak === undefined && stage.soak !== undefined ? { soak: structuredClone(stage.soak) } : {}),
     };
-    const cut = first && k === stage.waves.length - 1 ? releaseCutHook(spec, options.ownRunJobs) : undefined;
+    // #5677: with promote.first a promote applies the first stage too, of a release that is cut already.
+    const cut = first && spec.promote?.first !== true && k === stage.waves.length - 1 ? releaseCutHook(spec, options.ownRunJobs) : undefined;
     const publish = cut ? artifactsPublishHook(spec, stage.name) : undefined;
     if (cut) wave.hooks = joinHooks(wave.hooks, { after: { apply: publish ? [cut, publish] : [cut] } });
     return wave;

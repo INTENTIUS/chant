@@ -24,7 +24,7 @@ import { NEXT_RELEASE } from "../release-floors";
 import type { OpEnvironment } from "../lexicon";
 import { foldPipelineSource, pipelineFindingLine, PIPELINE_MODULE } from "./fold";
 import { lineDiff } from "./diff";
-import { asPipelineSpec, PIPELINE_FILE, type PipelineDeclaration, type PipelineDefaults, type PipelineFailureTolerance, type PipelineFreezeWindow, type PipelineGate, type PipelineHold, type PipelineRecheck, type PipelineRelease, type PipelineStage, type PipelineWave } from "./spec";
+import { asPipelineSpec, PIPELINE_FILE, type PipelineDeclaration, type PipelineDefaults, type PipelineFailureTolerance, type PipelineFreezeWindow, type PipelineGate, type PipelineHold, type PipelinePromote, type PipelineRecheck, type PipelineRelease, type PipelineStage, type PipelineWave } from "./spec";
 import type { Soak, SoakCheck } from "./soak";
 
 /**
@@ -216,6 +216,8 @@ export interface PipelineConfigInput {
   defaults?: PipelineDefaults;
   /** `release`: `{ cut, label }`, and the product's bin the cut runs as. */
   release?: PipelineRelease;
+  /** `promote`: how a promote takes a release into a stage (#5677), kept as given. */
+  promote?: PipelinePromote;
   /** `control`: the control repo told after the first stage. */
   control?: PipelineDeclaration["control"];
   /** `recheck`: `{ schedule }`, the cron line pending promotions are tried again on (#5326). */
@@ -377,6 +379,7 @@ export function pipelineFromConfig(input: PipelineConfigInput): PipelineDeclarat
     stages,
     ...(defaults ? { defaults } : {}),
     ...(input.release ? { release: { ...input.release } } : {}),
+    ...(input.promote ? { promote: { ...input.promote } } : {}),
     ...(input.control ? { control: structuredClone(input.control) } : {}),
     ...(input.recheck ? { recheck: { schedule: input.recheck.schedule } } : {}),
   };

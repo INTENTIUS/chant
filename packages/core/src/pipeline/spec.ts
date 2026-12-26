@@ -238,6 +238,47 @@ export interface PipelineRelease {
   first?: string;
 }
 
+/**
+ * What an approval of a promotion covers, each compared with the plan the
+ * promote makes in the target environment (#5677):
+ *
+ * - `per-wave`: each wave's gate, approved for that wave's plan;
+ * - `pull-request`: the pull request's approval, whose change set has to
+ *   cover each wave's plan;
+ * - `promotion`: one approval of the release, the environment and the plans
+ *   of all the stage's waves.
+ */
+export const PROMOTE_APPROVALS = ["per-wave", "pull-request", "promotion"] as const;
+export type PromoteApproval = (typeof PROMOTE_APPROVALS)[number];
+
+/**
+ * The binding of a promote by a stage's waves whose pipeline sets no
+ * `promote.approval`. Undefined: each wave's own gate decides its plan, and
+ * a wave whose plan has another digest than the approved one waits (exit 3).
+ */
+export const PROMOTE_APPROVAL_DEFAULT: PromoteApproval | undefined = undefined;
+
+/** How a promote takes a release into a stage (#5677). Read at the default branch's tip. */
+export interface PipelinePromote {
+  /**
+   * `waves`: a promote runs the stage's op waves, whether or not the member
+   * declares components. Absent: only for a member that declares none.
+   */
+  through?: "waves";
+  /**
+   * The first stage takes a release by a promote as well, so a merge applies
+   * nothing and cuts no release. Default false: the merge applies it.
+   */
+  first?: boolean;
+  /** What an approval covers. Absent: {@link PROMOTE_APPROVAL_DEFAULT}. */
+  approval?: PromoteApproval;
+}
+
+/** The approval binding a promote by the pipeline's waves runs under, or undefined for each wave's own gate. */
+export function promoteApprovalOf(spec: Pick<PipelineDeclaration, "promote">): PromoteApproval | undefined {
+  return spec.promote?.approval ?? PROMOTE_APPROVAL_DEFAULT;
+}
+
 /** The declaration a member's `.chant/pipeline.ts` writes. */
 export interface PipelineDeclaration {
   /** The pipeline's name, and the op its stage gates and skips are recorded under. */
@@ -248,6 +289,8 @@ export interface PipelineDeclaration {
   defaults?: PipelineDefaults;
   /** What the merge does after the first stage applies. */
   release?: PipelineRelease;
+  /** How a promote takes a release into a stage. */
+  promote?: PipelinePromote;
   /** The control repo told once the first stage applied: the `<product>-applied` dispatch. */
   control?: OpWavesControl;
   /** The scheduled re-run of promotions a soak holds (#5326). */
@@ -264,7 +307,7 @@ const TOLERANCE = /^(100|[1-9]?[0-9])%$/;
 const CRON = /^\S+(\s+\S+){4}$/;
 
 /** The keys a pipeline takes. A later pass adds its key here with its check. */
-export const PIPELINE_KEYS: readonly string[] = ["kind", "name", "stages", "defaults", "release", "control", "recheck"];
+export const PIPELINE_KEYS: readonly string[] = ["kind", "name", "stages", "defaults", "release", "promote", "control", "recheck"];
 /** The keys a stage takes. */
 export const STAGE_KEYS: readonly string[] = ["name", "canary", "waves", "gate", "hooks", "hold", "freeze", "failureTolerance", "forgeEnvironment", "replanDependents", "publish", "reads", "after", "queue", "pauseAfterRollback", "soak", "agentSteps", "onVerifyFail"];
 /** The keys a stage's gate takes. */
@@ -534,6 +577,23 @@ function laterRiskProblems(stages: unknown[], defaults: unknown): string[] {
 }
 
 /**
+ * What one approval of a promotion cannot stand in for (#5677): a wave whose
+ * later waves are found only as it applies, a gate that asks a decision
+ * point, and an approval that leaves out everyone involved in the change.
+ */
+function promotionApprovalProblems(value: Record<string, unknown>): string[] {
+  const defaults = isMap(value.defaults) ? value.defaults : {};
+  const stages = (Array.isArray(value.stages) ? value.stages : []).filter(isMap);
+  const waves = stages.flatMap((s) => (Array.isArray(s.waves) ? s.waves : [])).filter(isMap);
+  const gates = stages.map((s) => s.gate).filter(isMap);
+  const out: string[] = [];
+  if (waves.some((w) => w.rest === true)) out.push("promote.approval promotion covers every wave's plan before the first applies, and a wave with rest finds its later waves as it goes; use per-wave");
+  if (defaults.point !== undefined || waves.some((w) => w.point !== undefined) || gates.some((g) => g.point !== undefined)) out.push("promote.approval promotion takes an approval at the stage's gate, and a gate with a point takes a decision point's answer; use per-wave");
+  if (isMap(defaults.approvals) && isMap(defaults.approvals.involved)) out.push("promote.approval promotion takes an approval at the stage's gate, which reads no approvals.involved; use per-wave");
+  return out;
+}
+
+/**
  * Everything wrong with a folded pipeline, one line each; empty when it
  * reads. The stage-level checks are here; each stage's op-waves spec is
  * checked again by `assertOpWavesSpec` when it is derived (`./stages.ts`).
@@ -563,6 +623,22 @@ export function pipelineSpecProblems(value: unknown): string[] {
       if (value.release.label !== undefined && (typeof value.release.label !== "string" || value.release.label.trim() === "")) out.push("release.label must name the release, or be auto");
       if (value.release.first !== undefined && (typeof value.release.first !== "string" || !FIRST_VERSION.test(value.release.first))) out.push("release.first must be a release version, such as 0.1.0 or v1.0.0");
       if (value.release.bin !== undefined && (!Array.isArray(value.release.bin) || value.release.bin.length === 0 || value.release.bin.some((w) => typeof w !== "string" || w === ""))) out.push("release.bin must be a list of words, such as [\"npx\", \"--no-install\", \"plywood\"]");
+    }
+  }
+  if (value.promote !== undefined) {
+    if (!isMap(value.promote)) out.push("the pipeline's promote must be { \"through\"?, \"first\"?, \"approval\"? }");
+    else {
+      const { through, first, approval } = value.promote;
+      out.push(...unknownKeys(value.promote, ["through", "first", "approval"], "promote"));
+      if (through !== undefined && through !== "waves") out.push("promote.through is waves");
+      if (first !== undefined && typeof first !== "boolean") out.push("promote.first must be true or false");
+      if (approval !== undefined && !(PROMOTE_APPROVALS as readonly unknown[]).includes(approval)) out.push(`promote.approval is ${PROMOTE_APPROVALS.join(", ")}`);
+      // Each key is about the stages' waves, which a promote runs through the shared step.
+      const step = isMap(value.defaults) && value.defaults.step !== undefined;
+      if (!step && (through !== undefined || first === true || approval !== undefined)) out.push("promote runs the stages' op waves, so the pipeline needs defaults.step, the step each wave plans and applies through");
+      const pullRequest = isMap(value.defaults) && isMap(value.defaults.approvals) ? value.defaults.approvals.pullRequest : undefined;
+      if (approval === "pull-request" && pullRequest === undefined) out.push("promote.approval pull-request reads the pull request's approval, so the pipeline needs defaults.approvals.pullRequest: { \"gate\" }");
+      if (approval === "promotion") out.push(...promotionApprovalProblems(value));
     }
   }
   if (value.control !== undefined) out.push(...opWavesControlProblems(value.control).map((p) => `the pipeline's ${p}`));
@@ -609,6 +685,7 @@ export const PIPELINE_SPEC_SCHEMA = {
       additionalProperties: false,
       properties: { cut: { type: "boolean" }, label: { type: "string", minLength: 1 }, first: { type: "string", pattern: FIRST_VERSION.source }, bin: { type: "array", minItems: 1, items: { type: "string", minLength: 1 } } },
     },
+    promote: { type: "object", additionalProperties: false, properties: { through: { const: "waves" }, first: { type: "boolean" }, approval: { enum: [...PROMOTE_APPROVALS] } } },
     control: { type: "object" },
     recheck: { type: "object", required: ["schedule"], additionalProperties: false, properties: { schedule: { type: "string", pattern: CRON.source } } },
     stages: {

@@ -337,13 +337,18 @@ export interface OpWaveDecision {
   /**
    * How the approval arrived: a resolution on the ledger, the merged pull
    * request's review (#3684), a decision point's answer (#3836), or the pull
-   * request's approval covering the wave's plans (#4550).
+   * request's approval covering the wave's plans (#4550), or the one approval
+   * of a promotion that named this wave's digest (#5677).
    */
-  via?: "ledger" | "pr-review" | "point" | "pull-request";
+  via?: "ledger" | "pr-review" | "point" | "pull-request" | "promotion";
   /** Under `pull-request` (#4550): the gate the pull request's approval is recorded at, read at base. */
   pullRequestGate?: string;
-  /** Under `pull-request`: the approved change set that covered the wave, or why none did. */
-  coveredBy?: { digest?: string; reason?: string };
+  /**
+   * Under `pull-request`: the approved change set that covered the wave, or
+   * why none did. `approved` is then the newest approved change set that
+   * planned a run of this wave and no longer covers it (#5677).
+   */
+  coveredBy?: { digest?: string; reason?: string; approved?: string };
   /**
    * The decision point the gate asks, as read at base (#3836), and what it
    * said: the open `question` while the wave waits, the `answer` once it is
@@ -1007,6 +1012,19 @@ export interface RunOpWaveOptions {
   lockPollMs?: number;
   /** Overrides the spec's `standDown` (#4581). */
   standDown?: boolean;
+  /**
+   * The approval of a promotion this wave applies under (#5677): it named the
+   * wave's set digest beside those of the stage's other waves. A plan with
+   * that digest is approved with no approval at the wave's own gate; one with
+   * another digest is refused as moved (exit 4), unless it changes nothing.
+   */
+  promotion?: { digest: string; approvedBy: string; approvedAt: string };
+  /**
+   * The ops whose ledgers hold a pull request's approval beside the spec's
+   * own (#5677). A stage's waves run under a spec named for the stage, and
+   * the pull request was approved under the pipeline's op.
+   */
+  pullRequestOps?: readonly string[];
   /** How the job finds a newer commit on its branch (#4581). Default: fetch the branch from `origin` ({@link gitOpWaveNewerCommit}). */
   newerCommit?: OpWaveNewerCommitPort;
   /** The repository's default branch, for a spec with `defaultBranch` (#5032). Default {@link opWaveDefaultBranch} of the job's environment. */
@@ -2918,6 +2936,48 @@ async function runOpWavePolicyOnly(options: RunOpWaveOptions): Promise<RunOpWave
   return end(CHANT_EXIT.done, rows, `wave ${options.wave} (${wave.name}): ci.policy ran over its ${rows.length} plans and denied none`);
 }
 
+/** What {@link planOpWaveOnly} planned: the wave's decision as far as a plan settles it, and what an approval of it takes. */
+export interface OpWavePlanOnly {
+  wave: number;
+  name: string;
+  /** The set digest the wave's own gate would bind. */
+  digest: string;
+  members: OpWaveMember[];
+  /** Whether the wave's gate policy at base, or a hold, asks for an approval of these plans. */
+  needsApproval: boolean;
+  /** The approval rules at base its targets take, a risk hold's included. */
+  quorum: GateQuorumNode[];
+  /** Which approvals the wave's own gate counts, read at base. */
+  approval: GateApprovalSource;
+}
+
+/**
+ * Plan one wave as its job would and stop before its gate (#5677): the hooks
+ * before the plan, the plans, the holds and the in-process after-plan hooks,
+ * to the set digest the wave decides. Reads no earlier wave's outcome, asks
+ * and records nothing at the gate, and writes no run record. A wave that
+ * could not be planned resolves to its exit code.
+ */
+export async function planOpWaveOnly(options: Omit<RunOpWaveOptions, "decide" | "share" | "group" | "phase" | "policyOnly">): Promise<{ planned: OpWavePlanOnly } | { exitCode: number }> {
+  assertOpWavesSpec(options.spec);
+  const step = await planOpWave(options, { k: options.wave, pass: 0 });
+  if ("end" in step) return { exitCode: step.end.exitCode === 0 ? CHANT_EXIT.failed : step.end.exitCode };
+  if (step.go.kind !== "decide") throw new Error(`wave ${options.wave} of "${options.spec.name}" is a share job's, which has no plan of its own`);
+  const { ctx, rules, members, extras, holds, before } = step.go;
+  const targets = members.map((m) => m.member);
+  return {
+    planned: {
+      wave: ctx.k,
+      name: ctx.wave.name,
+      digest: opWaveSetDigest(ctx.spec, members, extras),
+      members,
+      needsApproval: opWaveNeedsApproval(rules.policy, members) || holds.length > 0 || before.length > 0 || members.some((m) => m.held !== undefined),
+      quorum: [...(rules.quorum ? quorumRulesFor(rules.quorum, targets) : []), ...(ctx.riskQuorum?.length ? quorumRulesFor(ctx.riskQuorum, targets) : [])],
+      approval: rules.approval,
+    },
+  };
+}
+
 /**
  * What a split wave's plan job saves for its gate and applying jobs
  * (#4987), at {@link opWaveSavedPlanPath} beside the run plan files: the
@@ -3907,6 +3967,8 @@ async function decideOpWave(
     for (const key of ["via", "approvedBy", "approvedAt", "review", "spentAt", "changes", "resumes"] as const) if (was[key] !== undefined) (decision as unknown as Record<string, unknown>)[key] = was[key];
     decision.status = "approved";
     log(`wave ${k} (${wave.name}): planned again to the same digest, so the approval by ${was.approvedBy} still holds`);
+  } else if (options.promotion && decision.status !== "refused") {
+    settlePromotion(ctx, decision, options.promotion);
   } else if (decision.resumes && decision.status !== "refused" && (opWaveNeedsApproval(policy, members) || holds.length > 0)) {
     // #5047: the rest of a stopped apply goes out under the approval it applied under, which its applied line already spent.
     decision.status = "approved";
@@ -4068,6 +4130,32 @@ function refuseUnseen(ctx: WaveContext, decision: OpWaveDecision): void {
   const how = decision.approve ? ` Approve these plans to apply them: ${decision.approve}` : "";
   decision.status = "refused";
   decision.refused = { reason: "moved", runs: decision.members.map((m) => m.member).sort(), message: `${preview.reason}.${how}` };
+}
+
+/**
+ * Settle a wave under the one approval of its promotion (#5677): the digest
+ * planned now is the one the approval named, or the wave is refused as moved.
+ * A wave whose plans change nothing goes on, since it applies nothing.
+ */
+function settlePromotion(ctx: WaveContext, decision: OpWaveDecision, promotion: NonNullable<RunOpWaveOptions["promotion"]>): void {
+  if (samePlanDigest(decision.digest, promotion.digest)) {
+    decision.status = "approved";
+    decision.via = "promotion";
+    decision.approvedBy = promotion.approvedBy;
+    decision.approvedAt = promotion.approvedAt;
+    return;
+  }
+  if (decision.members.every((m) => m.empty === true)) {
+    decision.status = "not-required";
+    ctx.log(`wave ${ctx.k} (${ctx.wave.name}): the plans change nothing now, so there is nothing of the approved plan left to apply`);
+    return;
+  }
+  decision.status = "refused";
+  decision.refused = {
+    reason: "moved",
+    runs: decision.members.map((m) => m.member).sort(),
+    message: `the plans moved since the promotion was approved: ${promotion.approvedBy} approved ${promotion.digest}, and the wave now plans ${decision.digest}. Run the promote again to plan every wave and approve those plans`,
+  };
 }
 
 /** Apply a decided wave, or a share's unmoved runs (exit 4 when any moved). */
@@ -4357,7 +4445,7 @@ async function settleGate(options: RunOpWaveOptions, ctx: WaveContext, decision:
   }
   if (approval === "pull-request") {
     const covered = await approveByPullRequest(options, ctx, decision, ledger);
-    decision.coveredBy = covered.digest ? { digest: covered.digest } : { reason: covered.reason };
+    decision.coveredBy = covered.digest ? { digest: covered.digest } : { reason: covered.reason, ...(covered.approved ? { approved: covered.approved } : {}) };
     if (covered.digest) {
       for (const key of ["pendingFact", "recorded", "waitingSince", "mismatch"] as const) delete decision[key];
       decision.status = "approved";
@@ -4409,7 +4497,7 @@ async function approveByPullRequest(
   ctx: WaveContext,
   decision: OpWaveDecision,
   ledger: GateLedgerPort,
-): Promise<{ digest?: string; approvedBy?: string; approvedAt?: string; reason: string }> {
+): Promise<{ digest?: string; approvedBy?: string; approvedAt?: string; reason: string; approved?: string }> {
   const prGate = decision.pullRequestGate;
   if (!prGate) return { reason: "the spec at base names no approvals.pullRequest.gate" };
   const fresh = ctx.changeSetDoc;
@@ -4420,8 +4508,10 @@ async function approveByPullRequest(
     const got = await readStoredChangeSet(d, { cwd: ctx.cwd });
     return got.status === "found" ? got.document : undefined;
   });
-  const { resolutions } = await ledger.read(ctx.spec.name);
+  const ops = [...new Set([ctx.spec.name, ...(options.pullRequestOps ?? [])])];
+  const resolutions = (await Promise.all(ops.map((op) => ledger.read(op)))).flatMap((l) => l.resolutions);
   const spent = decision.spend === "base" ? ((await ledger.readApplied?.(ctx.spec.name)) ?? []).filter((a) => a.gate === prGate) : [];
+  let stale: string | undefined;
   const approvals = resolutions.filter((r) => r.gate === prGate && (r.changeSet ?? r.planDigest)).sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
   if (approvals.length === 0) return { reason: `no approval stands at ${prGate}` };
   let reason = `no approval at ${prGate} covers it`;
@@ -4439,8 +4529,9 @@ async function approveByPullRequest(
     const why = fresh.members.map((m) => planCoveredBy(approved, fresh, m.member)).find((w) => w !== undefined);
     if (why === undefined) return { digest, approvedBy: r.resolvedBy, approvedAt: r.timestamp, reason: "" };
     reason = why;
+    if (fresh.members.some((m) => approved.members.some((a) => a.member === m.member))) stale ??= digest;
   }
-  return { reason };
+  return { reason, ...(stale ? { approved: stale } : {}) };
 }
 
 /** The commits after `base` up to `head`, merge commits left out, for the `Requested-by:` trailers on them (#4333). */

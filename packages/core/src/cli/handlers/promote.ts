@@ -76,11 +76,12 @@ import { withComponentEndpoint } from "../component-endpoint";
 import { redeployLine, releaseRollbackLine, rollbackTarget, unsettledComponents } from "../../lifecycle/mixed-environment";
 import { actorFromEnv } from "../../actor";
 import { promoteBase, readPipelineAt } from "../../pipeline/read";
-import { pipelinePromoteRejected, pipelinePromoteSoaks, pipelinePromoteSource, pipelineStageEntry, pipelineStageFinished, pipelineUrgentUpstream, promotedDigest, urgentUpstreamStop, type PipelinePromoteStop } from "../../pipeline/promote";
+import { pipelinePromoteRejected, pipelinePromoteSoaks, pipelinePromoteSource, pipelineStageEntry, pipelineStageFinished, pipelineUrgentUpstream, promotedDigest, urgentUpstreamStop, type PipelinePromoteStop, type PromotionGatePlan } from "../../pipeline/promote";
 import { gitStageLedgerPort, pauseLine, releaseMissingIn, stagePaused, stagePausedLine, supersededBy, waitingLine, type StageLedgerPort } from "../../pipeline/stage-ledger";
 import { stageSoakGate } from "../../pipeline/soak-gate";
 import { stageWavesName } from "../../pipeline/stages";
-import { stageReleaseItems, stageRunsWaves } from "../../pipeline/stage-waves";
+import { stageReleaseItems, stageRunsWaves, type StagePromotionApproval } from "../../pipeline/stage-waves";
+import { promoteApprovalOf } from "../../pipeline/spec";
 import { canaryStagesBefore } from "../../pipeline/spec";
 import { soakCheckReader } from "../../pipeline/soak-checks";
 import { jobSoakSources } from "../../pipeline/soak-sources";
@@ -1126,6 +1127,8 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
   let skipped: import("../../pipeline/spec").PipelineStage[] = [];
   let upstreams: string[] | undefined;
   let from: string | undefined;
+  // #5677: the pipeline's first stage, taking a release straight from its cut (promote.first).
+  let first = false;
   if (pipeline) {
     const source = pipelinePromoteSource({ spec: pipeline, to, ...(args.migrateFrom ? { from: args.migrateFrom } : {}), ...(args.allowSkip ? { allowSkip: true } : {}), ...(args.urgent ? { urgent: true } : {}), now: new Date() });
     if (source && "exitCode" in source) {
@@ -1135,6 +1138,7 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
     from = source!.from;
     skipped = source!.skipped;
     upstreams = source!.upstreams;
+    first = source!.first === true;
   } else {
     // The member's `environments` array is its promotion order (#4030). It
     // defaults --from and refuses a skipped step; a member that declares none
@@ -1156,9 +1160,17 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
     return 1;
   }
   // #5427: a member with no components promotes into a stage that applies through a step by running the stage's op waves.
-  const waves = pipeline !== undefined && project.targets.length === 0 && !args.component && stageRunsWaves(pipeline, to);
+  // #5677: promote.through "waves" runs them for a member that declares components too, all of them in the stage's waves.
+  const throughWaves = pipeline?.promote?.through === "waves" || first;
+  const waves = pipeline !== undefined && stageRunsWaves(pipeline, to) && (throughWaves || (project.targets.length === 0 && !args.component));
+  if (pipeline?.promote?.approval !== undefined && !waves) {
+    console.error(formatError({ message: `the pipeline's promote.approval is ${pipeline.promote.approval}, which is about the plans of a stage's op waves, and this promote deploys the member's components`, hint: 'Set promote.through to "waves" in the pipeline.' }));
+    return 1;
+  }
   if (waves) {
-    const refusal = !args.release
+    const refusal = args.component
+      ? "takes no --component: the stage's waves apply every component of the release"
+      : !args.release
       ? "needs --release <label|digest>: the stage's op waves apply one release, and the stage's gate binds that release"
       : args.digest || args.digests?.length
         ? "takes no --digest: the stage's op waves plan what the release applies, and their gates bind those plans"
@@ -1166,7 +1178,7 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
           ? `takes no ${args.planOnly ? "--plan-only" : args.waveGate !== undefined ? "--wave-gate" : "--resume"}: each of the stage's op waves plans and decides its own gate, and the same promote carries on from the wave that waits`
           : undefined;
     if (refusal) {
-      console.error(formatError({ message: `stage "${to}" applies through its op waves and this member declares no components, so the promote ${refusal}`, hint: PROMOTE_USAGE }));
+      console.error(formatError({ message: `stage "${to}" applies through its op waves${throughWaves ? "" : " and this member declares no components"}, so the promote ${refusal}`, hint: PROMOTE_USAGE }));
       return 1;
     }
   }
@@ -1221,7 +1233,7 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
   // #5427: under op waves, what the stage promoted from applied of the release, which its soak's clock reads.
   const wavesRelease = waves && under ? { releaseDigest: under.release.releaseDigest, commit: under.release.commit } : undefined;
   const plan: PromotionPlan | { error: string } = wavesRelease
-    ? stageWavesPlan(from, to, under!, stageReleaseItems(await readLedger(from), from, wavesRelease))
+    ? first ? { from, to, items: [], notPromoted: [] } : stageWavesPlan(from, to, under!, stageReleaseItems(await readLedger(from), from, wavesRelease))
     : planPromotion({
         from,
         to,
@@ -1264,6 +1276,11 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
   // #5324: the skipped stages' gates, then the stage's own, bound to the release (or the digests promoted).
   // #5353: a stage that follows several opens once the release applied in each, and a queued stage takes one release at a time.
   let entered: import("../../lifecycle/stage-log").StageLine | undefined;
+  // #5677: the approval of the whole promotion, and the plans it named, which the stage's waves apply under.
+  let promotionWaves: { wave: number; digest: string }[] | undefined;
+  let approved: StagePromotionApproval | undefined;
+  const { withStageReadVariables } = await import("../../pipeline/artifacts");
+  const withReads = <T>(run: () => Promise<T>): Promise<T> => withStageReadVariables(readVariables, run);
   const { gitStageLogPort } = await import("../../lifecycle/stage-log");
   const log = gitStageLogPort();
   if (pipeline && !args.dryRun) {
@@ -1282,7 +1299,8 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
     // #5326: the soak of each stage promoted from holds the promotion next; it adds a wait and never stands in for a gate.
     // An urgent promote waits on it too, unless a person ends the soak through its gate.
     // #5327: then the soak of each canary stage upstream, through its own gate, so a later stage or a skip waits for the canary.
-    const soak = await pipelinePromoteSoaks({
+    // #5677: a first stage taken from the cut has no stage before it to soak.
+    const soak = first ? undefined : await pipelinePromoteSoaks({
       spec: pipeline,
       from,
       to,
@@ -1297,8 +1315,8 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
       ...head,
       ...(pipeline.defaults?.notify ? { notify: { config: pipeline.defaults.notify, source: activeProductWords().notify.source, project: pipeline.name } } : {}),
     });
-    for (const line of soak.notes) console.error(formatInfo(line));
-    if (!soak.passed) {
+    for (const line of soak?.notes ?? []) console.error(formatInfo(line));
+    if (soak && !soak.passed) {
       console.error(formatError({ message: `${soak.message} [${soak.code}]`, hint: soak.hint }));
       // #5328: a failed check of a soak requests the rollback of the stage whose soak it is (a canary upstream, or the stage promoted from),
       // when that stage's onVerifyFail is rollback. A check that could not be read holds the soak, and is no failure to roll back for.
@@ -1318,7 +1336,7 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
       }
       return soak.exitCode;
     }
-    for (const line of soak.lines) console.error(formatInfo(line));
+    for (const line of soak?.lines ?? []) console.error(formatInfo(line));
     // #5358: each agent step's answer for the release, and the gate's policy over them, before the gate.
     const { pipelinePromoteAgentSteps } = await import("../../pipeline/promote");
     const { gitStageAgentAnswerPort } = await import("../../pipeline/agent-steps");
@@ -1336,8 +1354,17 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
     }
     for (const line of agent.lines) console.error(formatInfo(line));
     const release = under ? await entryRelease(under) : undefined;
-    const first = pipeline.stages[0]!.name;
-    const firstStageCommits = upstreams?.includes(first) ? new Set((await readLedger(first)).filter((r) => r.env === first).map((r) => r.gitSha)) : undefined;
+    const firstStage = pipeline.stages[0]!.name;
+    // #5677: a promote into the first stage records the release it applied, at whichever commit its job checked out.
+    const firstStageCommits = upstreams?.includes(firstStage) ? new Set((await readLedger(firstStage)).filter((r) => r.env === firstStage).map((r) => (release && r.releaseDigest === release.releaseDigest ? release.commit : r.gitSha))) : undefined;
+    // #5677: under promote.approval "promotion" every wave is planned here, and the stage's gate binds those plans.
+    let gatePlan: PromotionGatePlan | undefined;
+    if (waves && under && promoteApprovalOf(pipeline) === "promotion") {
+      const got = await withReads(() => planPromotionWaves(project.projectPath, pipeline, to, under!, who.actor));
+      if (typeof got === "number") return got;
+      gatePlan = got.gate;
+      promotionWaves = got.waves;
+    }
     const gates = await pipelineStageEntry({
       spec: pipeline,
       to,
@@ -1357,23 +1384,24 @@ export async function runComponentsPromote(ctx: CommandContext): Promise<number>
       ...(proof ? { proof } : {}),
       // #5358: the agent steps' levels are reasons of the risk the stage's gate reads.
       ...(agent.risk.length > 0 ? { agentRisk: agent.risk } : {}),
+      ...(gatePlan ? { plan: gatePlan } : {}),
     });
     if (!gates.passed) {
       for (const line of gates.lines ?? []) console.error(formatInfo(line));
-      const hint = gates.hint ? (gates.code === "pipeline-gate-waiting" ? `Approve it with: ${gates.hint}` : gates.hint) : undefined;
+      const hint = gates.hint ? (gates.code === "pipeline-gate-waiting" || gates.code === "pipeline-plan-moved" ? `Approve it with: ${gates.hint}` : gates.hint) : undefined;
       console.error(formatError({ message: `${gates.message}${gates.code ? ` [${gates.code}]` : ""}`, ...(hint ? { hint } : {}) }));
       return gates.exitCode;
     }
     for (const line of gates.lines) console.error(formatInfo(line));
     entered = gates.entered;
+    if (gates.approval && promotionWaves) approved = { approvedBy: gates.approval.resolvedBy, approvedAt: gates.approval.timestamp, waves: promotionWaves };
     // #5355: an urgent entry is marked on the stage's ledger and told to the pipeline's notify.
     if (gates.urgent && under) await recordUrgent({ spec: pipeline, to, port: stagePort, by: who.actor ?? "unknown", reason: args.reason!, release: { digest: under.release.releaseDigest, label: under.label }, approval: gates.urgent.approval, role: gates.urgent.role });
   }
-  const { withStageReadVariables } = await import("../../pipeline/artifacts");
   let ran: DriverRunResult | undefined;
   // #5427: after the stage's gate passed, its op waves run in place of the component driver.
-  const code = await withStageReadVariables(readVariables, () =>
-    waves && pipeline && under ? promoteByStageWaves(ctx, project.projectPath, pipeline, to, under) : deployPlan(ctx, "promote", plan, project, who.actor, promotionRecord, under, (run) => (ran = run)),
+  const code = await withReads(() =>
+    waves && pipeline && under ? promoteByStageWaves(ctx, project.projectPath, pipeline, to, under, approved) : deployPlan(ctx, "promote", plan, project, who.actor, promotionRecord, under, (run) => (ran = run)),
   );
   // #5353: a deploy still waiting at a component's gate stays in the stage; any other end is written.
   if (entered && code !== GATED_EXIT_CODE) {
@@ -1449,30 +1477,25 @@ function stageWavesPlan(from: string, to: string, under: UnderRelease, items: Pr
   return { error: `release ${name} has not applied in "${from}": its ledger has no record of the release or of the commit it was cut from (${under.release.commit.slice(0, 12)}), so nothing of it is promoted into "${to}". Promote it into ${from} first` };
 }
 
+/** The product's in-process hooks and capabilities a stage's waves plan and apply with, as `chant run wave` takes them. */
+async function productWaveOptions(): Promise<Pick<import("../../op/op-waves-run").RunOpWaveOptions, "afterPlan" | "capabilities" | "hookExec" | "runHooks" | "inProcessHooks">> {
+  const { activeProductWaveHook } = await import("../../op/op-waves-after-plan");
+  const product = activeProductWaveHook();
+  return {
+    ...(product?.afterPlan ? { afterPlan: product.afterPlan } : {}),
+    ...(product?.capabilities ? { capabilities: product.capabilities } : {}),
+    ...(product?.hookExec ? { hookExec: product.hookExec } : {}),
+    ...(product?.runHooks ? { runHooks: product.runHooks } : {}),
+    ...(product?.hooks ? { inProcessHooks: product.hooks } : {}),
+  };
+}
+
 /**
- * Run stage `to`'s op waves for release `under` (#5427), once the stage's
- * gate passed: `runStageWaves` with the product's in-process hooks and
- * capabilities, as `chant run wave` runs a wave job, the spec's notify told
- * after each wave. The waves plan and apply this checkout, which must hold
- * the commit the release was cut from. Returns the exit code of the first
- * wave that did not end with 0 (3 while one waits for an approval), else 0.
- * A dry run prints the waves and runs none.
+ * The commit a stage's waves read their gates at, once this checkout holds
+ * the commit the release was cut from; else the exit code of the refusal.
  */
-async function promoteByStageWaves(ctx: CommandContext, projectPath: string, pipeline: import("../../pipeline/spec").PipelineSpec, to: string, under: UnderRelease): Promise<number> {
-  const { args } = ctx;
+async function stageWavesCheckout(projectPath: string, to: string, under: UnderRelease): Promise<{ base: string } | number> {
   const name = under.label ?? under.release.releaseDigest;
-  const { runStageWaves, stageRunSpec } = await import("../../pipeline/stage-waves");
-  const { pipelineStageSpecFile } = await import("../../pipeline/generate");
-  const shape = stageRunSpec(pipeline, to);
-  if (args.dryRun) {
-    const out = { to, releaseDigest: under.release.releaseDigest, label: under.label, specFile: pipelineStageSpecFile(pipeline, to), waves: shape.waves.map((w, i) => ({ wave: i + 1, name: w.name, runs: (w.runs ?? []).map((r) => r.target), gate: w.gate ?? "always" })) };
-    if (args.json) console.log(JSON.stringify(out, null, 2));
-    else {
-      console.error(formatBold(`promote release ${name} into ${to} through its op waves`));
-      for (const w of out.waves) console.error(`  wave ${w.wave} (${w.name}): ${w.runs.join(", ") || "runs found at plan"}, gate ${w.gate}`);
-    }
-    return 0;
-  }
   const base = promoteBase(projectPath);
   if (!base) {
     console.error(formatError({ message: `the default branch's commit cannot be read, so the gates of stage "${to}"'s waves cannot be read and nothing was applied` }));
@@ -1498,22 +1521,77 @@ async function promoteByStageWaves(ctx: CommandContext, projectPath: string, pip
   if (head && head !== under.release.commit) {
     console.error(formatWarning({ message: `release ${name} was cut from ${under.release.commit.slice(0, 12)}, and stage "${to}"'s waves plan this checkout at ${head.slice(0, 12)}; each wave's gate binds the plan made here` }));
   }
-  const { activeProductWaveHook } = await import("../../op/op-waves-after-plan");
+  return { base };
+}
+
+/**
+ * Plan stage `to`'s waves for release `under` before its gate (#5677), and
+ * record the plans with the release and the stage: what one approval of the
+ * promotion binds. Returns the exit code when a wave could not be planned.
+ */
+async function planPromotionWaves(projectPath: string, pipeline: import("../../pipeline/spec").PipelineSpec, to: string, under: UnderRelease, actor: string | undefined): Promise<{ gate: PromotionGatePlan; waves: { wave: number; digest: string }[] } | number> {
+  const at = await stageWavesCheckout(projectPath, to, under);
+  if (typeof at === "number") return at;
+  const name = under.label ?? under.release.releaseDigest;
+  const { planStagePromotion } = await import("../../pipeline/stage-waves");
+  const { opWaveNeedsApproval } = await import("../../op/op-waves-run");
+  const got = await planStagePromotion({
+    spec: pipeline,
+    stage: to,
+    base: at.base,
+    cwd: projectPath,
+    release: { releaseDigest: under.release.releaseDigest, ...(under.label ? { label: under.label } : {}) },
+    options: await productWaveOptions(),
+    ...(actor ? { actor } : {}),
+  });
+  if ("exitCode" in got) {
+    console.error(formatError({ message: `wave ${got.wave} of stage "${to}" could not be planned for release ${name}, so there are no plans to approve and nothing was applied` }));
+    return got.exitCode;
+  }
+  const { plan, earlier } = got;
+  console.error(formatInfo(`release ${name} plans ${plan.digest} in ${to}: ${plan.waves.map((w) => `wave ${w.wave} (${w.name}) ${w.digest}`).join(", ")}`));
+  const policy = pipeline.stages.find((s) => s.name === to)?.gate?.policy ?? "always";
+  return {
+    gate: { digest: plan.digest, needsApproval: plan.needsApproval || opWaveNeedsApproval(policy, plan.waves.flatMap((w) => w.members)), quorum: plan.quorum, approval: plan.approval, earlier },
+    waves: plan.waves.map((w) => ({ wave: w.wave, digest: w.digest })),
+  };
+}
+
+/**
+ * Run stage `to`'s op waves for release `under` (#5427), once the stage's
+ * gate passed: `runStageWaves` with the product's in-process hooks and
+ * capabilities, as `chant run wave` runs a wave job, the spec's notify told
+ * after each wave. The waves plan and apply this checkout, which must hold
+ * the commit the release was cut from. Returns the exit code of the first
+ * wave that did not end with 0 (3 while one waits for an approval), else 0.
+ * A dry run prints the waves and runs none.
+ */
+async function promoteByStageWaves(ctx: CommandContext, projectPath: string, pipeline: import("../../pipeline/spec").PipelineSpec, to: string, under: UnderRelease, approved?: StagePromotionApproval): Promise<number> {
+  const { args } = ctx;
+  const name = under.label ?? under.release.releaseDigest;
+  const { runStageWaves, stageRunSpec } = await import("../../pipeline/stage-waves");
+  const { pipelineStageSpecFile } = await import("../../pipeline/generate");
+  const shape = stageRunSpec(pipeline, to);
+  if (args.dryRun) {
+    const out = { to, releaseDigest: under.release.releaseDigest, label: under.label, specFile: pipelineStageSpecFile(pipeline, to), waves: shape.waves.map((w, i) => ({ wave: i + 1, name: w.name, runs: (w.runs ?? []).map((r) => r.target), gate: w.gate ?? "always" })) };
+    if (args.json) console.log(JSON.stringify(out, null, 2));
+    else {
+      console.error(formatBold(`promote release ${name} into ${to} through its op waves`));
+      for (const w of out.waves) console.error(`  wave ${w.wave} (${w.name}): ${w.runs.join(", ") || "runs found at plan"}, gate ${w.gate}`);
+    }
+    return 0;
+  }
+  const at = await stageWavesCheckout(projectPath, to, under);
+  if (typeof at === "number") return at;
   const { notifyOpWave } = await import("../../op/op-waves-notify");
-  const product = activeProductWaveHook();
   const ran = await runStageWaves({
     spec: pipeline,
     stage: to,
-    base,
+    base: at.base,
     cwd: projectPath,
-    release: { releaseDigest: under.release.releaseDigest },
-    options: {
-      ...(product?.afterPlan ? { afterPlan: product.afterPlan } : {}),
-      ...(product?.capabilities ? { capabilities: product.capabilities } : {}),
-      ...(product?.hookExec ? { hookExec: product.hookExec } : {}),
-      ...(product?.runHooks ? { runHooks: product.runHooks } : {}),
-      ...(product?.hooks ? { inProcessHooks: product.hooks } : {}),
-    },
+    release: { releaseDigest: under.release.releaseDigest, ...(under.label ? { label: under.label } : {}) },
+    options: await productWaveOptions(),
+    ...(approved ? { approved } : {}),
     // Delivery never changes the exit code.
     afterWave: async (wave, spec) => {
       try {
@@ -1537,6 +1615,9 @@ async function promoteByStageWaves(ctx: CommandContext, projectPath: string, pip
     return ran.exitCode;
   }
   if (ran.exitCode !== 0) {
+    if (last?.decision?.refused?.reason === "moved") {
+      console.error(formatError({ message: last.decision.refused.message ?? "the plans moved since they were approved", ...(last.decision.approve ? { hint: `Approve the plans made now with: ${last.decision.approve}` } : {}) }));
+    }
     console.error(formatError({ message: `promote of release ${name} into "${to}" stopped at wave ${ran.waves.at(-1)?.wave} of ${ran.spec.name} (exit ${ran.exitCode})` }));
     return ran.exitCode;
   }

@@ -227,7 +227,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "stage.apply on-merge", area: "stage", title: "the merge applies", applyMode: "on-merge" },
   { id: "stage.apply before-merge", area: "stage", title: "an open pull request applies before it merges", applyMode: "before-merge", scenario: { applyMode: "before-merge", config: { apply: { when: "pull-request" } } } },
   { id: "stage.apply release", area: "stage", title: "a release applies, stage by stage", applyMode: "release", scenario: { applyMode: "release", config: STAGED } },
-  { id: "stage.approval coverage", area: "stage", title: "the changes one approval covers", default: ruling("1a", ["per-wave", "pull-request"], { terragucci: "per-wave", plywood: "pull-request", "sql-yodeler": "per-wave" }) },
+  { id: "stage.approval coverage", area: "stage", title: "the changes one approval covers", default: ruling("1a", ["per-wave", "pull-request", "promotion"], { terragucci: "per-wave", plywood: "pull-request", "sql-yodeler": "per-wave" }) },
   { id: "stage.approval source with rules", area: "stage", title: "where an approval comes from when approval_rules is set and approval is not", default: ruling("1b", ["pr-review", "ledger", "required"], { terragucci: "ledger", plywood: "pr-review" }) },
   { id: "stage.drift issue per", area: "stage", title: "the unit one drift issue covers", default: ruling("1f", ["repository", "target"], { terragucci: "repository", plywood: "target" }) },
   { id: "stage.wave order", area: "stage", title: "the order init gives the waves", default: ruling("1f", ["dependency", "environment"], { terragucci: "dependency", plywood: "environment" }) },
