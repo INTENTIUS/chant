@@ -201,6 +201,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant-lexicon-pulumi/product",
   "@intentius/chant-lexicon-pulumi/release-targets",
   "@intentius/chant-lexicon-pulumi/run",
+  "@intentius/chant-lexicon-pulumi/template",
   "@intentius/chant-lexicon-terraform",
   "@intentius/chant-lexicon-terraform/action-ops",
   "@intentius/chant-lexicon-terraform/change-set",

@@ -98,6 +98,26 @@ A page of a deprecated or yanked version says so, with its reason, and links the
 
 `readReleaseCatalog(registry, { token, fetch, scheme })` in `@intentius/chant/lifecycle/release-catalog-read` fetches `catalog/index.json` from a host or a base URL and checks it. `token` is the value to send, or a function given the host. A registry with no catalog gives `null`. Any other failure throws `CatalogReadError`, whose `code` is `unreachable`, `token-wanted`, `token-refused`, `bad-status` or `not-a-catalog`.
 
+## Templates and requests
+
+A version is a template when its engine fields hold a `template`, the parsed `template.yml` of its release. `@intentius/chant/template-request` reads them:
+
+| Function | Gives |
+|---|---|
+| `listTemplates(catalog, engine, require)` | Each template with the active versions a request may name, and the newest one's form fields |
+| `findTemplateApps(tree, apps, engine)` | The apps under a path pattern such as `apps/{name}` that were made from a template |
+| `templateAppRows(apps, engine, catalog)` | Each app and add-on with its version, its upgrade and whether its version is yanked |
+| `requestFromTemplate(options)` | One pull request that adds an app, or an add-on to an app |
+
+`requestFromTemplate` checks the request against the catalog and the template's inputs. The engine then renders the files, and one commit on the default branch is pushed to `request/<template>/<app>` without force. A refusal has a `code` and pushes nothing. With `dryRun` it lists the branch and the files. A second call for the same names returns the open pull request with `existing: true`. Each request leaves a line in `_gates/template-requests.jsonl` on `chant/lifecycle`.
+
+An engine is a `TemplateEngine`: it reads an app's root and renders the files.
+
+- `terraformTemplates()` in `@intentius/chant-lexicon-terraform/template` writes a root whose `module "app"` calls the template. An add-on is one more module call, in `addon-<name>.tf`.
+- `pulumiTemplates({ stacks })` in `@intentius/chant-lexicon-pulumi/template` writes a YAML project whose resource `app` is the template's component, with the package pinned under `packages:`. An add-on is one more resource in the same `Pulumi.yaml`. The catalog's `fields.pulumi.type` is the component's type, such as `bucket:index:Bucket`.
+
+A sensitive input is never in a request. Terraform's root declares a sensitive variable for it, and the Pulumi project a secret config key.
+
 ## Terraform modules
 
 The terraform lexicon fills the `terraform` key ([#4598](https://github.com/INTENTIUS/chant/issues/4598)). `moduleDocs(dir, { parser, terraformDocs })` in `lexicons/terraform/src/registry/docs.ts` reads a module directory with chant's HCL parse, `.tf` and `.tf.json` alike. The result holds the module's README and its `examples/` directories. Each input keeps what its `variable` block declares. A sensitive input never carries its default. The outputs and the `required_providers` entries come from the same parse.
