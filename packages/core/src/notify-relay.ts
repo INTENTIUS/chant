@@ -364,7 +364,7 @@ export async function decideRelayClick(click: RelayClick, settings: RelaySetting
       return { ok: false, outcome: "refused", gate: ref.gate, principal, text: `Not approved: ${ref.gate} waits for ${ref.digest} under ${standing.map((p) => p.op).join(", ")}, so the click names no one gate. Approve at a shell with the op named.` };
     }
     const pending = standing[0]!;
-    if (pending.request && norm(pending.request.by) === norm(principal)) {
+    if (pending.request && (await import("./op/gate-quorum")).samePerson(pending.request.by, principal)) {
       return { ok: false, outcome: "ineligible", op: pending.op, gate: pending.gate, principal, text: `Refused: ${principal} made the request, and a requester's own approval does not count. Someone else approves it.` };
     }
     if (pending.question) {

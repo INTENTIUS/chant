@@ -402,10 +402,12 @@ export function principalNames(who: string): string[] {
   return m ? [who, m[1]!] : [who];
 }
 
+/** Whether two principals name one person under any of their {@link principalNames}: `alice` and `gitlab:alice` do. */
+export const samePerson = (a: string, b: string): boolean => principalNames(a).some((x) => principalNames(b).some((y) => samePrincipal(x, y)));
+
 /** Why `who` was involved in the change, or undefined when `involved` does not name them. */
 export function involvedWhy(involved: readonly QuorumInvolvement[], who: string): string | undefined {
-  const names = principalNames(who);
-  return involved.find((p) => principalNames(p.who).some((a) => names.some((b) => samePrincipal(a, b))))?.why;
+  return involved.find((p) => samePerson(p.who, who))?.why;
 }
 
 /**
