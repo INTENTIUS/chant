@@ -147,6 +147,8 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
   const tradeLines = (p: ProductPlanJob): string[] => (p.trade ? gitlabTradeLines() : []);
   // #4899: the control read, before any of the change's code runs; its token goes with it.
   const controlLines = (p: ProductPlanJob): string[] => (p.control ? [p.control.script, "unset CHANT_CONTROL_READ_TOKEN"] : []);
+  // #5709: a CI/CD variable reaches every job, so the plan jobs drop the control repo's tokens with the forge tokens.
+  const dropControl = (p: ProductPlanJob): string[] => (p.noteControl ? [`unset ${p.noteControl.drop.join(" ")}`] : []);
   // The lines after the checkout and before the plan verb (#4899, #4931): the product's run steps, the setup lines, the login and the probe.
   // GitLab has no actions, so a uses step is left out; the generator's cache is GitLab's.
   const middle = (p: ProductPlanJob): string[] => [
@@ -199,7 +201,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
         ...idTokens(p),
         ...(cache !== undefined ? { cache } : {}),
         // #4295: the merge request's code runs in this job, so its shell drops the forge tokens first.
-        script: [...controlLines(p), ...tradeLines(p), GITLAB_DROP_FORGE_TOKENS, ...middle(p), ...planVerbLines(p), ...extraScript],
+        script: [...controlLines(p), ...tradeLines(p), GITLAB_DROP_FORGE_TOKENS, ...dropControl(p), ...middle(p), ...planVerbLines(p), ...extraScript],
         // #5004: the product's own paths and reports beside the report directory, such as the merge request widget's terraform report.
         artifacts: {
           name: p.artifact,
@@ -225,7 +227,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
         // #4914: a signing job that failed leaves the notes to post, without the checks line.
         rules: [p.evidence ? { if: onPlanNotes, when: "always" } : { if: onPlanNotes }],
         ...(Object.keys(p.post.env).length > 0 ? { variables: p.post.env } : {}),
-        script: [...beforeScript, p.post.command],
+        script: [...beforeScript, ...(p.noteControl ? [p.noteControl.script] : []), p.post.command],
       },
     ]);
   }
@@ -263,6 +265,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
           ...controlLines(p),
           ...tradeLines(p),
           GITLAB_DROP_FORGE_TOKENS,
+          ...dropControl(p),
           "unset CHANT_RUNNER_KEY",
           pullRequestCheckout("gitlab"),
           // The ledger while the clone can still fetch it: a plan reads the gate ledger from the local branch.
@@ -270,7 +273,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
           GITLAB_SCRUB_ORIGIN,
           ...argument,
           ...middle(p),
-          ...planVerbLines(p),
+          ...planVerbLines(r.command !== undefined ? { ...p, command: r.command } : p),
           ...extraScript,
         ],
         artifacts: { name: r.artifact, when: "always", paths: [productPlanReportDir(p)] },
@@ -290,7 +293,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
         variables: r.post.env,
         // The target branch's commit: the job's own clone, where none of the merge request's code runs.
         // #4963: with notAffected, the argument the re-plan was narrowed to, read again from the comment.
-        script: [...beforeScript, ...(r.post.setup ?? []), ...(r.notAffected ? gitlabReplanArgumentLines(r) : []), r.post.command],
+        script: [...beforeScript, ...(p.noteControl ? [p.noteControl.script] : []), ...(r.post.setup ?? []), ...(r.notAffected ? gitlabReplanArgumentLines(r) : []), r.post.command],
       },
     ]);
   }

@@ -59,7 +59,7 @@
 import { CI_IMAGE, GITHUB_JOB_TOKEN, githubRunsOn } from "@intentius/chant/ci-jobs";
 import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_FORGE_ENV, COMMENT_ALLOW_TOKEN_ENV } from "@intentius/chant/ci-comment-allow";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
-import { PR_LOCK_JOB, PR_UNLOCK_JOB, prLockCommand, prLoopSetup, prUnlockCommand } from "@intentius/chant/components/pr-pipeline";
+import { PR_LOCK_JOB, PR_UNLOCK_JOB, PREVIEW_COMMENT_ENV, prLockCommand, prLoopSetup, prUnlockCommand } from "@intentius/chant/components/pr-pipeline";
 import { productPipelineJobs, type ProductPipelineJobs, type ProductPipelineOptions } from "@intentius/chant/components/product-pipeline";
 import {
   PENDING_JS,
@@ -176,6 +176,8 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   const noteBefore = (p: ProductPlanJob, post: Record<string, string>): Record<string, unknown>[] => (p.noteSteps?.before.length ? [{ name: "The product's lines before the note", if: "always()", env: noteEnv(p, post), run: [notices, ...p.noteSteps.before].join("\n") }] : []);
   const noteAfter = (p: ProductPlanJob, post: Record<string, string>): Record<string, unknown>[] => (p.noteSteps?.after.length ? [{ name: "The product's lines after the note", if: "always()", env: noteEnv(p, post), run: p.noteSteps.after.join("\n") }] : []);
   const postRun = (p: ProductPlanJob, command: string): string => (p.noteSteps?.before.length ? `${notices}\n${command}` : command);
+  // #5709: the control repo's ledger for the note's cross-stack edges, in the note job, which runs none of the change's code.
+  const noteControl = (p: ProductPlanJob): Record<string, unknown>[] => (p.noteControl ? [{ name: p.noteControl.stepName, if: "always()", env: p.noteControl.env, run: p.noteControl.script }] : []);
   const jobsDoc: Record<string, unknown> = {};
   for (const p of plans) {
     jobsDoc[p.jobName] = {
@@ -224,6 +226,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
         ...(p.evidence ? [{ name: "Sign the plan and policy evidence", if: "always()", env: p.evidence.env, run: p.evidence.lines.join("\n") }] : []),
         { name: "Keep the plan report", if: "always()", uses: UPLOAD_ARTIFACT, with: { name: p.artifact, path: dirOf(p), "if-no-files-found": "ignore", "include-hidden-files": true } },
         ...noteBefore(p, p.post.env),
+        ...noteControl(p),
         { name: `Post the plan note and ${contextOf(p)}`, if: "always()", env: p.post.env, run: postRun(p, p.post.command) },
         ...noteAfter(p, p.post.env),
       ],
@@ -246,7 +249,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
       ...(github ? ["contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'), github.event.comment.author_association)"] : []),
     ].join(" && ");
     // The plan step reads the pull request, its base and the comment's argument from the decision, never the event.
-    const replanEnv = { ...p.env, ...(p.record?.env ?? {}), BASE_SHA: "${{ steps.decide.outputs.base }}", PR_NUMBER: "${{ steps.decide.outputs.pr }}", [PLAN_ARGUMENT_ENV]: "${{ steps.decide.outputs.argument }}" };
+    const replanEnv = { ...p.env, ...(p.record?.env ?? {}), BASE_SHA: "${{ steps.decide.outputs.base }}", PR_NUMBER: "${{ steps.decide.outputs.pr }}", [PLAN_ARGUMENT_ENV]: "${{ steps.decide.outputs.argument }}", ...(r.flags ? { [PREVIEW_COMMENT_ENV]: "${{ github.event.comment.body }}" } : {}) };
     jobsDoc[r.jobName] = {
       // #4963: a dispatch that names a pull request re-plans it as the comment does.
       if: r.dispatch ? `(${commentIf}) || ${REPLAN_DISPATCH_IF}` : commentIf,
@@ -278,7 +281,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
             // INTENTIUS/terragucci#1461: the pipeline's list for the plan comment, read from this workflow on the default branch.
             ...(r.allow ? { [COMMENT_ALLOW_ENV]: JSON.stringify(r.allow.list), [COMMENT_ALLOW_FORGE_ENV]: forge, ...(r.allow.tokenSecret ? { [COMMENT_ALLOW_TOKEN_ENV]: `\${{ secrets.${r.allow.tokenSecret} }}` } : {}) } : {}),
           },
-          run: `(cd / && node -e '${r.dispatch || r.reply || r.allow ? replanDecideJs({ dispatch: Boolean(r.dispatch), reply: Boolean(r.reply), allow: Boolean(r.allow) }) : REPLAN_DECIDE_JS}')`,
+          run: `(cd / && node -e '${r.dispatch || r.reply || r.allow || r.flags ? replanDecideJs({ dispatch: Boolean(r.dispatch), reply: Boolean(r.reply), allow: Boolean(r.allow), flags: Boolean(r.flags) }) : REPLAN_DECIDE_JS}')`,
         },
         ...pendingStep(p, "${{ steps.decide.outputs.head }}", go),
         // #4963: the previous note's marker and the trade, before the head is checked out.
@@ -292,7 +295,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
           run: [checkoutScript(true, true, { refEnv: REPLAN_REF_ENV }), `echo "${REPLAN_HEAD_OUTPUT}=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"`].join("\n"),
         },
         ...middle(p, replanEnv, go),
-        { if: go, name: p.target ? `Plan ${p.target} again` : "Plan the pull request again", id: PLAN_STEP_ID, env: replanEnv, run: planRun(p) },
+        { if: go, name: p.target ? `Plan ${p.target} again` : "Plan the pull request again", id: PLAN_STEP_ID, env: replanEnv, run: planRun(r.command !== undefined ? { ...p, command: r.command } : p) },
       ],
     };
     jobsDoc[r.noteJobName] = {
@@ -308,6 +311,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
         { name: "Take the plan report from the re-plan job", run: takeOverScript(r.jobName, dirOf(p), forge) },
         { name: "Keep the plan report", if: "always()", uses: UPLOAD_ARTIFACT, with: { name: r.artifact, path: dirOf(p), "if-no-files-found": "ignore", "include-hidden-files": true } },
         ...noteBefore(p, r.post.env),
+        ...noteControl(p),
         { name: `Post the plan note and ${contextOf(p)}`, if: "always()", env: r.post.env, run: postRun(p, r.post.command) },
         ...noteAfter(p, r.post.env),
       ],

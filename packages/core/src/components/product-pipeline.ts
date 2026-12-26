@@ -727,7 +727,8 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
       ...(spec && wavesOnMerge ? { waves: { op: words.op ?? spec.name, count: spec.waves.length } } : {}),
       ...(bmJobs ? { wavesBeforeMerge: bmJobs } : {}),
       // #4979: the product plan's re-plan takes no flags, so the comment job answers a plan comment that carries them.
-      ...(productPlan?.replan ? { noPlanFlags: true } : {}),
+      // #5709: unless it does (replan.flags), when the comment reaches it as it is.
+      ...(productPlan?.replan && !(typeof productPlan.replan === "object" && productPlan.replan.flags) ? { noPlanFlags: true } : {}),
       ...(locks.length > 0 ? { locks: true } : {}),
       ...(out.agent ? { agent: true } : {}),
       ...(out.commits ? { commits: true } : {}),
