@@ -36,7 +36,17 @@ export function tradeStep(spec: CloudTradeSpec, which: "plan" | "apply", rooted:
 }
 
 const withIdToken = (identity: unknown, permissions: Record<string, string>): Record<string, string> => (identity ? { ...permissions, "id-token": "write" } : permissions);
-const COMMENTER_CAN_WRITE = "contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'), github.event.comment.author_association)";
+/**
+ * A job's steps, each run step after its trade started again without the
+ * variables an OIDC token is requested with (#5715). A job with no
+ * `identity` trades nothing and comes back as it was.
+ */
+function afterTrade(identity: unknown, steps: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  if (!identity) return steps;
+  return steps.map((step) => (typeof step.run === "string" && !(TRADE_SPEC_ENV in ((step.env ?? {}) as Record<string, unknown>)) ? { ...step, run: `${dropOidcRequest("sh")}\n${step.run}` } : step));
+}
+
+const COMMENTER_CAN_WRITE ="contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'), github.event.comment.author_association)";
 
 /**
  * The record job and the applies: on a push the record, on a green commit
@@ -120,13 +130,6 @@ export function githubApplySide(o: {
     `startsWith(github.event.comment.body, '${prApplyComment(loop)}')`,
     ...(forgejo ? [] : [COMMENTER_CAN_WRITE]),
   ].join(" && ");
-  // #5715: the apply before merge runs the pull request's head, so after its trade no step can request another token.
-  const withoutRequest = (step: Record<string, unknown>): Record<string, unknown> =>
-    typeof step.run === "string" && !(TRADE_SPEC_ENV in ((step.env ?? {}) as Record<string, unknown>)) ? { ...step, run: `${dropOidcRequest("sh")}\n${step.run}` } : step;
-  const headApply = (job: PrLoopJob, name: string): Record<string, unknown> => {
-    const doc = applyJob(job, [], name);
-    return identity ? { ...doc, steps: doc.steps.map(withoutRequest) } : doc;
-  };
   const applyJob = (job: PrLoopJob, needs: string[], name: string) => ({
     // #4291: a wave after the first runs after one that failed, and blocks only what depends on the failure.
     if: job.jobName === "record" ? onPush : needs.length > 0 && job.wave ? afterEarlierWave(needs[0]!, onGreen) : onGreen,
@@ -137,7 +140,7 @@ export function githubApplySide(o: {
     concurrency: concurrency(loop.lockGrain === "repo" ? REPO_APPLY_GROUP : prApplyGroup(env, member?.name)),
     permissions: withIdToken(identity, { contents: "write", "pull-requests": "write", statuses: "write" }),
     ...(job.wave ? { outputs: { [WAVE_GREEN_OUTPUT]: `\${{ steps.${WAVE_STEP_ID}.outputs.${WAVE_GREEN_OUTPUT} }}` } } : {}),
-    steps: steps(job, name),
+    steps: afterTrade(identity, steps(job, name)),
   });
   const recordJob: [string, Record<string, unknown>] = ["record", { ...applyJob(record, [], "Record the plan on the merged commit; nothing applies"), concurrency: concurrency(prRecordGroup(env, member?.name)) }];
   const greenJobs: Array<[string, Record<string, unknown>]> = loop.waveGate
@@ -148,7 +151,7 @@ export function githubApplySide(o: {
     : loop.applyOnMerge
       ? [["apply", applyJob(apply, [], "Apply the newest green commit under the merged changes' approvals")]]
       : loop.applyBeforeMerge
-        ? [["apply", { ...headApply(apply, "Apply the pull request's head under its gate, once it is approved, mergeable, undiverged and green"), if: onComment }]]
+        ? [["apply", { ...applyJob(apply, [], "Apply the pull request's head under its gate, once it is approved, mergeable, undiverged and green"), if: onComment }]]
         : [];
   return { recordJob, greenJobs, onGreen };
 }
@@ -187,14 +190,14 @@ export function githubActionJob(action: PrActionJob, o: { forge: "github" | "for
     // One action of a pipeline at a time, and never two runs of one request.
     concurrency: concurrency(`chant-action-${env}${member ? `-${member.name}` : ""}`),
     permissions: withIdToken(loop.identity, { contents: "write", issues: "write", "pull-requests": "write" }),
-    steps: [
+    steps: afterTrade(loop.identity, [
       ...(loop.identity ? [tradeStep(loop.identity.apply, "apply", rooted)] : []),
       // An issue_comment run checks out the target branch's commit, a dispatch the ref it names: never a pull request's head.
       { name: "Check out the target branch's commit", uses: CHECKOUT, with: { "fetch-depth": 0 } },
       ...runSteps(prLoopSetup(image, loop.engineSetup)),
       ...runSteps(beforeScript),
       { name: "Run the requested action under its gated request", env: { ...prLoopPassedEnv(o.forge, loop), ...action.env }, run: action.script },
-    ],
+    ]),
   };
 }
 
@@ -297,7 +300,7 @@ export function prEnvGithubJobs(
     container: image,
     concurrency: concurrency(groupName),
     permissions: withIdToken(writes),
-    steps: [
+    steps: afterTrade(identity, [
       ...tradeStep,
       { uses: CHECKOUT, with: { "fetch-depth": 0, ...(ref ? { ref } : {}) } },
       ...runSteps(prLoopSetup(image, loop.engineSetup)),
@@ -305,7 +308,7 @@ export function prEnvGithubJobs(
       { name, env: j.env, run: j.command },
       ...runSteps(extraScript),
       keep(j.jobName),
-    ],
+    ]),
   });
   return {
     jobs: {

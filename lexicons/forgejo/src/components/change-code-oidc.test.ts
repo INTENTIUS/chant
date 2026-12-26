@@ -190,16 +190,40 @@ describe("the plans job of a pull request", () => {
   });
 });
 
-describe("the pull request loop's apply before merge (#5715)", () => {
+describe("the pull request loop's jobs that trade (#5715)", () => {
   const ESTATE: DriverComponent[] = [{ name: "net", dependsOn: [], deploy: [{ phase: "Apply", steps: [{ kind: "terraform-apply", root: "net" }] }] }];
 
-  test.each(FORGES)("%s: after its trade no step can request a token, and the trade still can", (forge) => {
+  test.each(FORGES)("%s apply before merge: after its trade no step can request a token, and the trade still can", (forge) => {
     const yaml = (forge === "github" ? generateGithubPipeline : generateForgejoPipeline)(ESTATE, { env: "prod", prLoop: { applyBeforeMerge: true, identity: { plan: CLOUD, apply: CLOUD } } }).yaml;
     const [trade, ...rest] = (parseYAML(yaml) as unknown as Doc).jobs.apply!.steps;
     expect(trade!.name).toMatch(/^Trade the job's OIDC token/);
     expect(trade!.run).not.toContain("CHANT_NO_OIDC_REQUEST");
-    const runs = rest.filter((s) => s.run !== undefined);
-    expect(runs.length).toBeGreaterThan(0);
-    for (const step of runs) expect(step.run!.split("\n")[0], step.name).toContain("exec env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL");
+    startsWithoutRequest(rest);
+  });
+
+  const words = { product: "product", noun: ["stack", "stacks"] as [string, string], commands: { plan: "plan" as const, apply: "apply" as const, action: "action" as const }, approve: "product approve {gate} --plan {digest} {sign}", op: "w", gateName: "wave-{k}", approval: "per-wave" as const, bin: "product" };
+  const sideJobs = (forge: Forge): Record<string, Job> => {
+    const prLoop = { identity: { plan: CLOUD, apply: CLOUD }, prEnvironment: true, prEnvIdentity: CLOUD, actionJob: true, applyOnMerge: true, words };
+    return (parseYAML((forge === "github" ? generateGithubPipeline : generateForgejoPipeline)(ESTATE, { env: "prod", beforeScript: ["warm-line"], extraScript: ["extra"], prLoop }).yaml) as unknown as Doc).jobs;
+  };
+
+  test.each(FORGES.flatMap((forge) => ["record", "apply", "env-down", "env-sweep", "action"].map((name) => [forge, name] as const)))("%s %s: after its trade no step can request a token, and its command keeps the job's token", async (forge, name) => {
+    const [trade, ...rest] = sideJobs(forge)[name]!.steps;
+    expect(trade!.env).toHaveProperty("CHANT_CLOUD_TRADE");
+    expect(trade!.run).not.toContain("CHANT_NO_OIDC_REQUEST");
+    startsWithoutRequest(rest);
+    cannotRequest((await runStep(calls({ steps: rest }, "warm-line")))["warm-line"], true);
+    // The record's and the apply's own lines need a repository; the other commands run as they are.
+    if (name === "record" || name === "apply") return;
+    const command = name === "action" ? "product" : "chant";
+    const seen = (await runStep(calls({ steps: rest }, command)))[command];
+    cannotRequest(seen, true);
+    expect(seen).toContain(FORGE_SECRET);
   });
 });
+
+function startsWithoutRequest(steps: Step[]): void {
+  const runs = steps.filter((s) => s.run !== undefined);
+  expect(runs.length).toBeGreaterThan(0);
+  for (const step of runs) expect(step.run!.split("\n")[0], step.name).toContain("exec env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL");
+}
