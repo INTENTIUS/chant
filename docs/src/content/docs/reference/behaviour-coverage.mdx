@@ -167,6 +167,106 @@ The last table in each section is for whatever has no row: the rules a lexicon s
 |---|---|---|
 | any other `K8s::` type | unknown-type, the one verdict that is a defect | the entity has no row in any contributed coverage table. It is a type from a substrate that is modelled, and is neither mapped to an engine kind nor declared unmapped, so nothing has an opinion about it rather than a stated one. Add a row in the lexicon that owns K8s::. |
 
+### pulumi
+
+| Owns | Rows keyed by | Provider | Contributed from |
+|---|---|---|---|
+| `aws:`, `gcp:`, `google-native:`, `azure:`, `azure-native:`, `azuread:`, `aws-native:`, `kubernetes:`, `awsx:`, `eks:`, `random:`, `tls:`, `command:`, `pulumi:` | the entity type, which is the Pulumi type token (`aws:ec2/instance:Instance`) | `aws` | `lexicons/pulumi/src/behaviour-kinds.ts` |
+
+#### Mapped (18)
+
+| Type | Engine kind | Size read from | Region |
+|---|---|---|---|
+| `aws:alb/loadBalancer:LoadBalancer` | load-balancer | `loadBalancerType` (string) | the request's |
+| `aws:cloudfront/distribution:Distribution` | cdn | none | the request's |
+| `aws:dynamodb/table:Table` | database | `billingMode` (string) | the request's |
+| `aws:ebs/volume:Volume` | block-store | `size` (number) | `availabilityZone`, else the request's |
+| `aws:ec2/instance:Instance` | compute | `instanceType` (string) | the request's |
+| `aws:ecs/service:Service` | compute | none | the request's |
+| `aws:eks/cluster:Cluster` | control-plane | none | the request's |
+| `aws:eks/nodeGroup:NodeGroup` | compute | none | the request's |
+| `aws:elasticache/cluster:Cluster` | cache | `nodeType` (string) | the request's |
+| `aws:lambda/function:Function` | serverless | `memorySize` (number) | the request's |
+| `aws:lb/loadBalancer:LoadBalancer` | load-balancer | `loadBalancerType` (string) | the request's |
+| `aws:rds/cluster:Cluster` | database | none | the request's |
+| `aws:rds/clusterInstance:ClusterInstance` | database | `instanceClass` (string) | the request's |
+| `aws:rds/instance:Instance` | database | `instanceClass` (string) | the request's |
+| `aws:s3/bucket:Bucket` | object-store | none | the request's |
+| `aws:s3/bucketV2:BucketV2` | object-store | none | the request's |
+| `aws:sns/topic:Topic` | queue | none | the request's |
+| `aws:sqs/queue:Queue` | queue | none | the request's |
+
+#### Declared unmapped (49)
+
+| Type | Why it carries no rate |
+|---|---|
+| `aws:cloudwatch/eventRule:EventRule` | priced by the events matched, which is a fact about traffic the declaration does not state |
+| `aws:cloudwatch/logGroup:LogGroup` | priced by the volume ingested into it, which the declaration does not state and no engine can infer from a graph |
+| `aws:ec2/eip:Eip` | priced only while it is attached to nothing, which is a fact about the running account rather than about the declaration |
+| `aws:ec2/internetGateway:InternetGateway` | a boundary crossing rather than a resource: no rate of its own and no capacity to saturate |
+| `aws:ec2/launchTemplate:LaunchTemplate` | a template instances are launched from; the instances carry the figures |
+| `aws:ec2/natGateway:NatGateway` | priced as an hourly rate plus a per-gigabyte meter on everything that crosses it. The declaration states the first and nothing at all about the second, and no engine kind here models a half-known price |
+| `aws:ec2/networkInterface:NetworkInterface` | where an instance's networking lives; the instance carries the figures |
+| `aws:ec2/route:Route` | routing, which decides where an edge goes and is not itself at either end of one |
+| `aws:ec2/routeTable:RouteTable` | routing, which decides where an edge goes and is not itself at either end of one |
+| `aws:ec2/routeTableAssociation:RouteTableAssociation` | an association between two boundaries; nothing flows through it that does not already flow through them |
+| `aws:ec2/securityGroup:SecurityGroup` | a filter on edges that already exist, not a thing at either end of one |
+| `aws:ec2/securityGroupRule:SecurityGroupRule` | one rule of a filter on edges that already exist; the rule is not a thing at either end of one |
+| `aws:ec2/subnet:Subnet` | a network boundary rather than a node: its contribution to a prediction is the zone membership that reaches the engine as containment coverage |
+| `aws:ec2/vpc:Vpc` | a network boundary rather than a node: its contribution to a prediction is the zone membership that reaches the engine as containment coverage |
+| `aws:ecr/repository:Repository` | priced by the gigabytes stored in it, which the declaration does not state |
+| `aws:ecs/cluster:Cluster` | a namespace for services rather than capacity of its own; the services and their nodes carry the figures |
+| `aws:ecs/taskDefinition:TaskDefinition` | a template a service runs copies of; the service carries the figures, and pricing both would count the estate twice |
+| `aws:elasticache/subnetGroup:SubnetGroup` | the set of subnets a cache may sit in; the cache carries the figures |
+| `aws:iam/instanceProfile:InstanceProfile` | a wrapper that hands a role to an instance; the instance carries the figures |
+| `aws:iam/policy:Policy` | a policy document is a statement about permission; nothing about it saturates or accrues |
+| `aws:iam/role:Role` | a role is a grant, not a resource traffic flows through: no rate, no capacity, no verdict under a lost zone |
+| `aws:iam/rolePolicy:RolePolicy` | a policy document attached inline to a role; a statement about permission |
+| `aws:iam/rolePolicyAttachment:RolePolicyAttachment` | the attachment of a grant to a role; neither end is priced by it |
+| `aws:kms/key:Key` | priced per key per month plus a per-request meter the declaration does not state, and neither half is an hourly rate |
+| `aws:lambda/eventSourceMapping:EventSourceMapping` | the wiring between a queue and a function, both of which are priced where they are declared |
+| `aws:lambda/permission:Permission` | a grant letting one service invoke a function; the function carries the figures |
+| `aws:lb/listener:Listener` | a port on a load balancer; the load balancer carries the rate |
+| `aws:lb/listenerRule:ListenerRule` | a routing rule on a listener, and a rule is not a thing at either end of an edge |
+| `aws:lb/targetGroup:TargetGroup` | a set of targets behind a load balancer; the load balancer carries the rate |
+| `aws:lb/targetGroupAttachment:TargetGroupAttachment` | one target's membership of a target group; the target and the load balancer carry the figures |
+| `aws:rds/subnetGroup:SubnetGroup` | the set of subnets a database may sit in; the database carries the figures |
+| `aws:route53/record:Record` | a record in a zone priced per query; the zone is where the meter is, and the declaration does not state it |
+| `aws:route53/zone:Zone` | priced per zone per month plus a per-query meter the declaration does not state |
+| `aws:s3/bucketAcl:BucketAcl` | a grant on the bucket beside it; the bucket carries the figures |
+| `aws:s3/bucketAclV2:BucketAclV2` | a grant on the bucket beside it; the bucket carries the figures |
+| `aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration` | a setting on the bucket beside it; the bucket carries the figures |
+| `aws:s3/bucketLifecycleConfigurationV2:BucketLifecycleConfigurationV2` | a setting on the bucket beside it; the bucket carries the figures |
+| `aws:s3/bucketOwnershipControls:BucketOwnershipControls` | a setting on the bucket beside it; the bucket carries the figures |
+| `aws:s3/bucketPolicy:BucketPolicy` | a bucket policy is a grant on the bucket beside it, and the bucket carries the figures |
+| `aws:s3/bucketPublicAccessBlock:BucketPublicAccessBlock` | a setting on the bucket beside it; the bucket carries the figures |
+| `aws:s3/bucketServerSideEncryptionConfiguration:BucketServerSideEncryptionConfiguration` | a setting on the bucket beside it; the bucket carries the figures |
+| `aws:s3/bucketServerSideEncryptionConfigurationV2:BucketServerSideEncryptionConfigurationV2` | a setting on the bucket beside it; the bucket carries the figures |
+| `aws:s3/bucketVersioning:BucketVersioning` | a setting on the bucket beside it; the bucket carries the figures |
+| `aws:s3/bucketVersioningV2:BucketVersioningV2` | a setting on the bucket beside it; the bucket carries the figures |
+| `aws:sns/topicSubscription:TopicSubscription` | priced by the notifications delivered through it; the topic is what the graph has an edge to |
+| `aws:sqs/queuePolicy:QueuePolicy` | a queue policy is a grant on the queue beside it, and the queue carries the figures |
+| `aws:vpc/securityGroupEgressRule:SecurityGroupEgressRule` | one rule of a filter on edges that already exist; the rule is not a thing at either end of one |
+| `aws:vpc/securityGroupIngressRule:SecurityGroupIngressRule` | one rule of a filter on edges that already exist; the rule is not a thing at either end of one |
+| `aws:wafv2/webAcl:WebAcl` | priced by the requests inspected through it, which the declaration does not state |
+
+| A type with no row above | Verdict | What the `unpredicted` entry says |
+|---|---|---|
+| `gcp:` | provider-not-modelled | Google Cloud (the gcp Pulumi package) |
+| `google-native:` | provider-not-modelled | Google Cloud (the google-native Pulumi package) |
+| `azure:` | provider-not-modelled | Azure (the azure Pulumi package) |
+| `azure-native:` | provider-not-modelled | Azure (the azure-native Pulumi package) |
+| `azuread:` | provider-not-modelled | Azure (the azuread Pulumi package) |
+| `aws-native:` | provider-not-modelled | the aws-native Pulumi package, whose types are CloudFormation's and have no row here |
+| `kubernetes:` | provider-not-modelled | the kubernetes Pulumi package. The Kubernetes rows are the k8s lexicon's own types |
+| `awsx:` | provider-not-modelled | the awsx components, whose child resources are aws: types and carry the figures |
+| `eks:` | provider-not-modelled | the eks components, whose child resources are aws: types and carry the figures |
+| `random:` | provider-not-modelled | the random package, a utility with nothing in any account |
+| `tls:` | provider-not-modelled | the tls package, a utility with nothing in any account |
+| `command:` | provider-not-modelled | the command package, a program run by the deployment |
+| `pulumi:` | provider-not-modelled | Pulumi's own records (a stack, a provider, a stack reference), which hold nothing in any account |
+| any other `aws:` or `gcp:` or `google-native:` or `azure:` or `azure-native:` or `azuread:` or `aws-native:` or `kubernetes:` or `awsx:` or `eks:` or `random:` or `tls:` or `command:` or `pulumi:` type | unknown-type, the one verdict that is a defect | the entity has no row in any contributed coverage table. It is a type from a substrate that is modelled, and is neither mapped to an engine kind nor declared unmapped, so nothing has an opinion about it rather than a stated one. Add a row in the lexicon that owns aws:, gcp:, google-native:, azure:, azure-native:, azuread:, aws-native:, kubernetes:, awsx:, eks:, random:, tls:, command:, pulumi:. |
+
 ### terraform
 
 | Owns | Rows keyed by | Provider | Contributed from |
@@ -276,7 +376,7 @@ The last table in each section is for whatever has no row: the rules a lexicon s
 | any other prefix, for example `example_thing` | provider-not-modelled | the example terraform provider, which nothing here models |
 | any other `Terraform::` type | unknown-type, the one verdict that is a defect | the entity has no row in any contributed coverage table. It is a type from a substrate that is modelled, and is neither mapped to an engine kind nor declared unmapped, so nothing has an opinion about it rather than a stated one. Add a row in the lexicon that owns Terraform::. |
 
-**41 mapped and 125 declared unmapped** across 3 lexicons. Any lexicon not listed here contributes no rows, so its types are `unknown-type` until it does.
+**59 mapped and 174 declared unmapped** across 4 lexicons. Any lexicon not listed here contributes no rows, so its types are `unknown-type` until it does.
 
 {/* GENERATED:behaviour-coverage:end */}
 

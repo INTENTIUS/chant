@@ -17,6 +17,7 @@ import { auditTerraformEntities } from "./hcl/portable/audit";
 import { RESOURCE_TYPE } from "./hcl/parse";
 import { TERRAFORM_STATE_OWNERSHIP_KEYS } from "./state-ownership";
 import { terraformCommands } from "./commands";
+import { terraformProductHooks } from "./product-hooks";
 import { terraformCapabilityPack } from "./capabilities/adapter";
 import { TERRAFORM_REFERENCE_CATALOG } from "./behaviour/reference-catalog";
 
@@ -44,6 +45,8 @@ export const terraformPlugin: LexiconPlugin = {
   behaviourKinds: terraformBehaviourKinds,
   name: "terraform",
   capabilityPack: terraformCapabilityPack,
+  // Each hook a CI product relies on, here or refused with the Terraform concept that rules it out (#5712).
+  productHooks: terraformProductHooks,
   // Keyed by provider type (#2360); see its module doc for which nodes it reads (#4535).
   referenceCatalog: TERRAFORM_REFERENCE_CATALOG,
   serializer: terraformSerializer,

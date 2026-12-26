@@ -1,0 +1,266 @@
+{
+  "lexicon": "pulumi",
+  "types": "kind",
+  "labels": {
+    "aws:ec2/instance:Instance": "Instance",
+    "aws:ec2/launchTemplate:LaunchTemplate": "LaunchTemplate",
+    "aws:ec2/securityGroup:SecurityGroup": "SecurityGroup",
+    "aws:ec2/securityGroupRule:SecurityGroupRule": {
+      "label": "IngressRule",
+      "when": {
+        "type": "ingress"
+      },
+      "style": "pulumi-sg-rule"
+    },
+    "aws:vpc/securityGroupIngressRule:SecurityGroupIngressRule": {
+      "label": "IngressRule",
+      "style": "pulumi-vpc-rule"
+    },
+    "aws:ec2/subnet:Subnet": "Subnet",
+    "aws:ec2/routeTableAssociation:RouteTableAssociation": "RouteTableAssociation",
+    "aws:ec2/routeTable:RouteTable": "RouteTable",
+    "aws:ec2/route:Route": "Route",
+    "aws:ec2/internetGateway:InternetGateway": "InternetGateway",
+    "aws:ec2/vpc:Vpc": "Vpc",
+    "aws:ec2/defaultVpc:DefaultVpc": {
+      "label": "Vpc",
+      "set": {
+        "isDefault": true
+      }
+    },
+    "aws:ec2/defaultSecurityGroup:DefaultSecurityGroup": "SecurityGroup",
+    "aws:ec2/networkInterface:NetworkInterface": "NetworkInterface",
+    "aws:ebs/volume:Volume": "Volume",
+    "aws:lambda/function:Function": "Function",
+    "aws:lambda/functionUrl:FunctionUrl": "FunctionUrl",
+    "aws:iam/instanceProfile:InstanceProfile": "InstanceProfile",
+    "aws:iam/role:Role": "Role",
+    "aws:iam/policy:Policy": "Policy",
+    "aws:iam/rolePolicy:RolePolicy": "Policy",
+    "aws:iam/rolePolicyAttachment:RolePolicyAttachment": "PolicyAttachment",
+    "aws:s3/bucketPolicy:BucketPolicy": "ResourcePolicy",
+    "aws:sqs/queuePolicy:QueuePolicy": "ResourcePolicy",
+    "aws:s3/bucket:Bucket": "Bucket",
+    "aws:s3/bucketV2:BucketV2": "Bucket",
+    "aws:s3/bucketPublicAccessBlock:BucketPublicAccessBlock": "PublicAccessBlock",
+    "aws:dynamodb/table:Table": "Table",
+    "aws:rds/instance:Instance": "Database",
+    "aws:rds/cluster:Cluster": "Database",
+    "aws:secretsmanager/secret:Secret": "Secret",
+    "aws:sqs/queue:Queue": "Queue",
+    "aws:efs/fileSystem:FileSystem": "FileSystem",
+    "aws:ssm/parameter:Parameter": "Parameter",
+    "aws:ecs/service:Service": "Service",
+    "aws:ecs/taskDefinition:TaskDefinition": "TaskDefinition",
+    "aws:rds/subnetGroup:SubnetGroup": "SubnetGroup",
+    "aws:ec2/natGateway:NatGateway": "NatGateway",
+    "aws:lb/loadBalancer:LoadBalancer": "LoadBalancer",
+    "aws:alb/loadBalancer:LoadBalancer": "LoadBalancer"
+  },
+  "edges": {
+    "Instance": {
+      "vpcSecurityGroupIds": "sg",
+      "launchTemplate": "template",
+      "subnetId": "subnet",
+      "iamInstanceProfile": "profile"
+    },
+    "LaunchTemplate": {
+      "vpcSecurityGroupIds": "sg",
+      "networkInterfaces": {
+        "SecurityGroup": "sg"
+      },
+      "iamInstanceProfile": "profile"
+    },
+    "IngressRule": {
+      "securityGroupId": "-ingress",
+      "sourceSecurityGroupId": "source",
+      "referencedSecurityGroupId": "source"
+    },
+    "RouteTableAssociation": {
+      "subnetId": "subnet",
+      "routeTableId": "table"
+    },
+    "Route": {
+      "routeTableId": "table",
+      "gatewayId": "gateway"
+    },
+    "Subnet": {
+      "vpcId": "vpc"
+    },
+    "SecurityGroup": {
+      "vpcId": "vpc"
+    },
+    "NetworkInterface": {
+      "subnetId": "subnet",
+      "securityGroups": "sg"
+    },
+    "Database": {
+      "vpcSecurityGroupIds": "sg",
+      "dbSubnetGroupName": "subnetGroup"
+    },
+    "Function": {
+      "role": "role",
+      "vpcConfig": {
+        "SecurityGroup": "sg",
+        "Subnet": "subnet"
+      }
+    },
+    "FunctionUrl": {
+      "functionName": "function"
+    },
+    "InstanceProfile": {
+      "role": "role"
+    },
+    "Policy": {
+      "role": "attachedTo"
+    },
+    "PolicyAttachment": {
+      "role": "role",
+      "policyArn": "policy"
+    },
+    "ResourcePolicy": {
+      "bucket": "policyOf",
+      "queueUrl": "policyOf"
+    },
+    "PublicAccessBlock": {
+      "bucket": "blocks"
+    },
+    "Service": {
+      "taskDefinition": "task",
+      "networkConfiguration": {
+        "SecurityGroup": "sg",
+        "Subnet": "subnet"
+      }
+    },
+    "TaskDefinition": {
+      "taskRoleArn": "role"
+    },
+    "SubnetGroup": {
+      "subnetIds": "subnet"
+    },
+    "NatGateway": {
+      "subnetId": "subnet"
+    },
+    "LoadBalancer": {
+      "subnets": "subnet",
+      "securityGroups": "sg"
+    }
+  },
+  "links": {
+    "PolicyAttachment": {
+      "from": "policy",
+      "to": "role",
+      "edge": "attachedTo"
+    }
+  },
+  "attrs": {
+    "Route": {
+      "dest": [
+        "destinationCidrBlock",
+        "destinationIpv6CidrBlock"
+      ]
+    },
+    "IngressRule": {
+      "proto": [
+        "ipProtocol",
+        "protocol"
+      ],
+      "from": "fromPort",
+      "to": "toPort",
+      "cidrs": {
+        "all": [
+          "cidrBlocks",
+          "ipv6CidrBlocks",
+          "cidrIpv4",
+          "cidrIpv6"
+        ]
+      }
+    },
+    "FunctionUrl": {
+      "authType": "authorizationType"
+    },
+    "Role": {
+      "name": "name"
+    },
+    "Bucket": {
+      "name": "bucket",
+      "acl": "acl"
+    },
+    "PublicAccessBlock": {
+      "blockPublicPolicy": "blockPublicPolicy"
+    },
+    "Table": {
+      "name": "name"
+    },
+    "Database": {
+      "encrypted": "storageEncrypted"
+    },
+    "FileSystem": {
+      "encrypted": "encrypted"
+    },
+    "Volume": {
+      "encrypted": "encrypted"
+    },
+    "Parameter": {
+      "paramType": "type"
+    }
+  },
+  "blocks": {
+    "SecurityGroup": [
+      {
+        "attr": "ingress",
+        "label": "IngressRule",
+        "edge": "ingress",
+        "style": "pulumi-inline",
+        "attrs": {
+          "proto": "protocol",
+          "from": "fromPort",
+          "to": "toPort",
+          "cidrs": {
+            "all": [
+              "cidrBlocks",
+              "ipv6CidrBlocks"
+            ]
+          }
+        },
+        "refs": {
+          "securityGroups": "source"
+        }
+      }
+    ],
+    "RouteTable": [
+      {
+        "attr": "routes",
+        "label": "Route",
+        "edge": "-table",
+        "attrs": {
+          "dest": [
+            "cidrBlock",
+            "ipv6CidrBlock"
+          ]
+        },
+        "refs": {
+          "gatewayId": "gateway"
+        }
+      }
+    ]
+  },
+  "documents": {
+    "Role": {
+      "assumeRolePolicy": "trust",
+      "inlinePolicies[].policy": "permission"
+    },
+    "Policy": {
+      "policy": "permission"
+    },
+    "ResourcePolicy": {
+      "policy": "resource"
+    }
+  },
+  "tags": [
+    "tags"
+  ],
+  "classificationTags": [
+    "data-classification"
+  ]
+}

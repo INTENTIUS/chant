@@ -41,7 +41,12 @@
  *   environment's `pr-<n>` stacks (`./review-stack.ts`);
  * - `classifyDisruption` from a preview's steps (`./disruption.ts`) and
  *   `healthTargets`, health through the provider lexicons with ids from the
- *   stack's export (`./health-targets.ts`), #5338.
+ *   stack's export (`./health-targets.ts`), #5338;
+ * - `behaviourKinds` and `predictBehaviour` (`./behaviour-kinds.ts`) and a
+ *   `capabilityPack` (`./capabilities/`) over the AWS provider's resources;
+ * - `productHooks` (`./product-hooks.ts`), which says for each hook a CI
+ *   product relies on that it is here, or the Pulumi concept that rules it
+ *   out (#5712).
  */
 import { pulumiCheckSteps } from "./check-step";
 import { pulumiCiSetup } from "./ci-setup";
@@ -63,6 +68,9 @@ import { hover } from "./lsp/hover";
 import { pulumiInitTemplates } from "./init-templates";
 import { pulumiTemplateStack, reviewStackTeardown } from "./review-stack";
 import { PULUMI_REFERENCE_CATALOG } from "./reference-catalog";
+import { pulumiBehaviourKinds } from "./behaviour-kinds";
+import { pulumiCapabilityPack } from "./capabilities/pack";
+import { pulumiProductHooks } from "./product-hooks";
 
 const loadSkills = createSkillsLoader(import.meta.url, [
   {
@@ -89,6 +97,10 @@ export const pulumiPlugin: LexiconPlugin = {
   name: "pulumi",
   // How a stack's resources name each other, for chant's catalog pass over a declared graph (#5330); see its module doc.
   referenceCatalog: PULUMI_REFERENCE_CATALOG,
+  // The AWS provider's resources for a behaviour engine and for capability rules (#5712).
+  behaviourKinds: pulumiBehaviourKinds,
+  capabilityPack: pulumiCapabilityPack,
+  productHooks: pulumiProductHooks,
   serializer: pulumiSerializer,
   configSchema: pulumiConfigSchema,
 
@@ -185,11 +197,6 @@ export const pulumiPlugin: LexiconPlugin = {
   },
 
   /**
-   * The member's drift, as drift-record stream lines (#4455): `pulumi
-   * refresh --preview-only --target` per resource, or `plunge drift
-   * --resource --stream` for a member on plunge. See `./drift-read.ts`.
-   */
-  /**
    * What applying a planned update costs, from a preview's steps (#5338). A
    * query carries the steps as `previewSteps` or a preview node's `planActions`; `pulumiDisruptionQueries`
    * builds them from `pulumi preview --json`. See `./disruption.ts`.
@@ -209,6 +216,17 @@ export const pulumiPlugin: LexiconPlugin = {
     return pulumiHealthTargets(options);
   },
 
+  /** A prediction over the stack export's resources, through core's engine client and this lexicon's rows (#5712). */
+  async predictBehaviour(options) {
+    const { createBehaviourPredict } = await import("@intentius/chant/behaviour-predict");
+    return createBehaviourPredict({ kinds: [pulumiBehaviourKinds] })(options);
+  },
+
+  /**
+   * The member's drift, as drift-record stream lines (#4455): `pulumi
+   * refresh --preview-only --target` per resource, or `plunge drift
+   * --resource --stream` for a member on plunge. See `./drift-read.ts`.
+   */
   async readDrift(options) {
     const { readPulumiDrift } = await import("./drift-read");
     return readPulumiDrift(options);

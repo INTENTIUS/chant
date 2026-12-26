@@ -3,9 +3,9 @@
  * unsaid (chant#5712). Every optional member of `LexiconPlugin` may be
  * missing, so nothing else reports one a product needs.
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import { AUDIT_LEXICONS } from "./audit/discover-core";
 import { loadLexiconFromDir } from "./cli/commands/check-lexicon-plugin";
 import { PRODUCT_LEXICON_HOOKS, productHookProblems, type LexiconPlugin, type ProductHooks } from "./lexicon";
@@ -51,19 +51,25 @@ describe("productHookProblems", () => {
 describe("the lexicons in this repository", () => {
   const root = join(__dirname, "../../../lexicons");
 
-  test("terraform and pulumi are behind a product, each says every hook, and chant audit covers each", async () => {
-    const declaring: string[] = [];
-    const problems: string[] = [];
+  const declaring: string[] = [];
+  const problems: string[] = [];
+
+  // Loading a lexicon takes seconds, so only the ones that could declare the hooks are loaded.
+  beforeAll(async () => {
     for (const entry of readdirSync(root, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
+      const source = join(root, entry.name, "src", "plugin.ts");
+      if (!entry.isDirectory() || !existsSync(source) || !/^\s*productHooks\b/m.test(readFileSync(source, "utf-8"))) continue;
       const dir = join(root, entry.name);
       const { plugin: loaded } = await loadLexiconFromDir(dir);
       if (!loaded?.productHooks) continue;
       declaring.push(entry.name);
       problems.push(...productHookProblems(loaded, (subpath) => existsSync(join(dir, "src", `${subpath}.ts`))));
     }
+  }, 60_000);
+
+  test("terraform and pulumi are behind a product, each says every hook, and chant audit covers each", () => {
     expect(problems).toEqual([]);
     expect(declaring.sort()).toEqual(["pulumi", "terraform"]);
     expect(AUDIT_LEXICONS).toEqual(expect.arrayContaining(declaring));
-  }, 60_000);
+  });
 });

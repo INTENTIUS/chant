@@ -20,6 +20,7 @@
  */
 import type { GraphIR, IRNode, IREdge } from "../graph-ir";
 import { terraformType } from "../graph-effective";
+import { readPath as readRefPath, reconstructIndexedEdges, type ReferenceCatalog } from "../graph-refs";
 
 /** A path into a node's attributes: `A.B` follows objects, `A[]` spreads a list. */
 export type AttrPath = string;
@@ -107,6 +108,14 @@ export interface CapabilityAdapter {
 export interface CapabilityPack {
   mapping: CapabilityMapping;
   adapter?: CapabilityAdapter;
+  /**
+   * For a lexicon whose nodes hold resolved ids, ARNs and names in place of
+   * references (a Pulumi stack export): the catalog that says which attribute
+   * names which kind (#5712). The view draws those edges before it reads any,
+   * each with the attribute as its `viaAttr`, and an ARN or id inside a block
+   * or a policy document is matched the same way.
+   */
+  references?: ReferenceCatalog;
 }
 
 /**
@@ -254,6 +263,20 @@ function normalize(label: string, attrs: Record<string, unknown>): void {
   }
 }
 
+/** The edges the packs' catalogs draw over the nodes of their own lexicon, minus the ones the IR already has. */
+function catalogEdges(ir: GraphIR, packs: readonly CapabilityPack[]): IREdge[] {
+  const out: IREdge[] = [];
+  const has = new Set((ir.edges ?? []).map((e) => `${e.from}|${e.to}|${e.viaAttr ?? ""}`));
+  for (const { mapping, references } of packs) {
+    if (!references) continue;
+    const own = ir.nodes.filter((n) => n.lexicon === mapping.lexicon);
+    if (own.length === 0) continue;
+    const read = reconstructIndexedEdges(own, [{ lexicon: mapping.lexicon, catalog: references }], () => ({ account: "" }));
+    out.push(...read.edges.filter((e) => !has.has(`${e.from}|${e.to}|${e.viaAttr ?? ""}`)));
+  }
+  return out;
+}
+
 /**
  * Build the view of an IR through the packs given. Nodes of a kind no
  * mapping labels are left out, as are edges no mapping names.
@@ -264,7 +287,9 @@ export function buildView(ir: GraphIR, packs: CapabilityPack[]): View {
     const prev = byLexicon.get(p.mapping.lexicon);
     byLexicon.set(
       p.mapping.lexicon,
-      prev ? { mapping: mergeMappings(prev.mapping, p.mapping), adapter: { ...prev.adapter, ...p.adapter } } : p,
+      prev
+        ? { ...prev, ...p, mapping: mergeMappings(prev.mapping, p.mapping), adapter: { ...prev.adapter, ...p.adapter } }
+        : p,
     );
   }
   const terraformPack = [...byLexicon.values()].find((p) => p.mapping.types === "terraform");
@@ -352,8 +377,24 @@ export function buildView(ir: GraphIR, packs: CapabilityPack[]): View {
     if (!byName.has(v.label)) byName.set(v.label, new Map());
     byName.get(v.label)!.set(name, v.id);
   }
+  // A resolved id or ARN that names exactly one node of a lexicon with a catalog (#5712).
+  const byIdentity = new Map<string, Set<string>>();
+  for (const v of nodes.values()) {
+    const catalog = packOf.get(v.id)?.references;
+    for (const rule of catalog?.identities ?? []) {
+      if (rule.kind !== v.attrs.type) continue;
+      for (const path of rule.ids) {
+        if (!/(^|\.)(id|arn)$/.test(path)) continue;
+        for (const value of readRefPath(irById.get(v.id)!.attrs, path)) (byIdentity.get(value) ?? byIdentity.set(value, new Set()).get(value)!).add(v.id);
+      }
+    }
+  }
   const refTarget = (from: string, value: unknown): { id: string; attr?: string } | undefined => {
     const pack = packOf.get(from);
+    if (pack?.references && typeof value === "string") {
+      const named = byIdentity.get(value);
+      if (named?.size === 1) return { id: [...named][0] };
+    }
     if (value && typeof value === "object") {
       const ref = (value as { $ref?: unknown }).$ref;
       if (typeof ref === "string") {
@@ -432,7 +473,7 @@ export function buildView(ir: GraphIR, packs: CapabilityPack[]): View {
   edges.push(...blockEdges);
 
   // ---- IR edges, named per label
-  for (const e of ir.edges ?? []) {
+  for (const e of [...(ir.edges ?? []), ...catalogEdges(ir, [...byLexicon.values()])]) {
     const from = nodes.get(e.from);
     const to = nodes.get(e.to);
     if (!from || !to) continue;
