@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChantConfig } from "../config";
+import { opWaveMachines } from "../cli/handlers/wave-host";
 import { parseArgs } from "../cli/parse-args";
 import { memoryGateLedgerPort } from "./gate";
 import { fakeRunMachineHost, memoryRunLedger, type FakeRunMachine } from "./host/fake";
@@ -92,7 +93,10 @@ describe("an applying job on a runtime", () => {
     expect(await h.run({ share: 1, host: { ...h.on, profile: "prod" } })).toMatchObject({ exitCode: 0, applied: ["a", "b"], failed: [], moved: [], decision: { status: "not-required" } });
     expect(h.calls.forge).toEqual([]);
     expect(h.calls.machine.map((c) => c.split(" ").slice(0, 3).join(" "))).toEqual(["tool plan a", "tool plan b", "tool apply a", "tool apply b"]);
-    const { run, env } = h.host.started[0]!.spec;
+    const { run, env, name } = h.host.started[0]!.spec;
+    // The name a product prints for the cloud's trust policy is the one the machine gets.
+    const declared = { ...spec, waves: [{ ...spec.waves[0]!, runtime: { name: "test" } }] };
+    expect(opWaveMachines(declared, "git@github.com:acme/infra.git")).toMatchObject([{ job: "wave-1-apply-share-1", share: 1, machine: name }, { share: 2 }]);
     expect(run).toMatchObject({ op: "tf-apply", unit: "wave-1-share-1" });
     // One record of the job, the machine's, under the run's id.
     expect(h.records.machine.map((r) => r.id)).toEqual([env[HOSTED_RUN_ID_ENV]]);

@@ -168,7 +168,7 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
 
   const scenarios = new Map<string, Promise<RenderedProduct>>();
   const render = (forge: ForgeKind, input: ScenarioInput = {}, id = "base", rulings: Record<string, unknown> = {}): Promise<RenderedProduct> => {
-    const scenario: ProductScenario = { id, forge, config: input.config ?? {}, applyMode: input.applyMode ?? "on-merge", rulings };
+    const scenario: ProductScenario = { id, forge, config: input.config ?? {}, applyMode: input.applyMode ?? "on-merge", rulings, ...(input.host !== undefined ? { host: input.host } : {}) };
     const key = JSON.stringify({ ...scenario, id: undefined });
     if (!scenarios.has(key)) scenarios.set(key, Promise.resolve().then(() => d.render(forge, scenario)));
     return scenarios.get(key)!;
@@ -354,6 +354,15 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     if (c.release) return releaseProblems(c, forge);
     const r = await render(forge, c.scenario, c.id);
     const at = `${c.id} on ${forge}`;
+    const host = c.scenario?.host;
+    if (host !== undefined) {
+      const starts = Object.values(r.files).some((text) => new RegExp(`--on ${host}(?![\\w-])`).test(text));
+      const identity = r.credentials?.apply;
+      return [
+        ...(starts ? [] : [`${at}: no job starts its apply with --on ${host}`]),
+        ...(identity === "none" ? [] : [`${at}: the apply job's identity is ${identity ?? "not given"}; with the apply on ${host} it is none`]),
+      ];
+    }
     if (c.forge || c.applyMode) return r.jobs.length > 0 && Object.keys(r.files).length > 0 ? [] : [`${at}: the product rendered no pipeline`];
     if (c.area === "stage" && c.stage) {
       const word = words.stages[c.stage];
@@ -370,7 +379,7 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     if (c.area === "job") return r.jobs.includes(fill(held)) ? [] : [`${at}: no job is named ${fill(held)}; the jobs are ${r.jobs.join(", ") || "none"}`];
     return fill(held) in r.files ? [] : [`${at}: the product does not write ${fill(held)}; it writes ${Object.keys(r.files).join(", ") || "nothing"}`];
   };
-  const isRendered = (c: Capability): boolean => CHECK_OF[c.area] === "pipeline" && (c.stage !== undefined || c.applyMode !== undefined || c.release !== undefined || c.forge !== undefined || c.credential !== undefined || c.names !== undefined);
+  const isRendered = (c: Capability): boolean => CHECK_OF[c.area] === "pipeline" && (c.stage !== undefined || c.applyMode !== undefined || c.release !== undefined || c.forge !== undefined || c.credential !== undefined || c.names !== undefined || c.scenario?.host !== undefined);
 
   const attempt = async (c: Capability, run: () => string[] | Promise<string[]>): Promise<string[]> => {
     try {

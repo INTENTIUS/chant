@@ -146,7 +146,7 @@ describe("one broken part per check", () => {
     const broken = (change: (r: RenderedProduct) => RenderedProduct): Promise<string[]> => brokenIn("pipeline", fixtureProduct("plywood", { rendered: (r, forge) => (forge === "github" ? change(r) : r) }));
     expect(await broken((r) => ({ ...r, jobs: r.jobs.map((j) => (j === "plan-note" ? "note" : j)) }))).toEqual([expect.stringMatching(/^job.plan note on github: no job is named plan-note/)]);
     expect(await broken((r) => ({ ...r, statuses: r.statuses.filter((s) => s !== "plywood/up") }))).toEqual([expect.stringMatching(/^stage.apply on github/), expect.stringMatching(/^status.apply on github: no job posts plywood\/up/)]);
-    expect(await broken((r) => ({ ...r, files: { ".github/workflows/ci.yml": "", ...(".chant/pipeline.ts" in r.files ? { ".chant/pipeline.ts": r.files[".chant/pipeline.ts"]! } : {}) } }))).toEqual([expect.stringMatching(/^artifact.github workflow on github: the product does not write .github\/workflows\/plywood.yml/)]);
+    expect(await broken((r) => ({ ...r, files: { ".github/workflows/ci.yml": Object.values(r.files)[0]!, ...(".chant/pipeline.ts" in r.files ? { ".chant/pipeline.ts": r.files[".chant/pipeline.ts"]! } : {}) } }))).toEqual([expect.stringMatching(/^artifact.github workflow on github: the product does not write .github\/workflows\/plywood.yml/)]);
     expect(await broken((r) => ({ ...r, credentials: { ...r.credentials, plan: "apply" } }))).toEqual(["credential.plan: the identity of the plan job on github is apply; the contract says plan"]);
   });
 
@@ -190,6 +190,21 @@ describe("one broken part per check", () => {
     const d = fixtureProduct();
     const problems = await brokenIn("pipeline", { ...d, render: (forge, s) => (s.applyMode === "release" ? Promise.reject(new Error("no release mode")) : d.render(forge, s)) });
     expect(problems).toContain("stage.apply release: no release mode");
+  });
+
+  test("pipeline: an apply on a runtime is started by the job, which holds no apply identity; a product without it declares a gap", async () => {
+    const d = fixtureProduct();
+    // A product that ignores the scenario's host renders its ordinary pipeline.
+    const without: ProductDeclaration = { ...d, render: (forge, { host: _host, ...s }) => d.render(forge, s) };
+    const problems = await brokenIn("pipeline", without);
+    expect(problems.filter((p) => p.startsWith("stage.apply on a runtime on github"))).toEqual([
+      "stage.apply on a runtime on github: no job starts its apply with --on fly",
+      "stage.apply on a runtime on github: the apply job's identity is apply; with the apply on fly it is none",
+    ]);
+    const gap = { gap: "INTENTIUS/chant#1" };
+    expect((await checkProductConformance(pinned({ ...without, support: { ...d.support, "stage.apply on a runtime": gap } }))).problems).toEqual([]);
+    // Once the product offers it, the entry is stale.
+    expect((await checkProductConformance(pinned({ ...d, support: { ...d.support, "stage.apply on a runtime": gap } }))).problems).toHaveLength(1);
   });
 
   test("imports: an entry that is not supported, type imports included, and never a specifier inside a string", () => {

@@ -14,7 +14,10 @@ import { loadChantConfig } from "../../config";
 import type { LexiconPlugin } from "../../lexicon";
 import { lexiconNames } from "../../lexicon-module";
 import { OP_WAVES_SPEC_COMMAND_ENV, OP_WAVES_SPEC_RUNS_ENV } from "../../op/op-waves-render-spec";
-import type { OpWaveHost } from "../../op/op-waves-host";
+import { runMachineName } from "../../op/host/machine-runtime";
+import { httpsRemote } from "../../op/host/scripts";
+import { opWaveJobRuntime, opWaveJobs, type OpWavesSpec } from "../../op/op-waves";
+import { opWaveHostUnit, type OpWaveHost } from "../../op/op-waves-host";
 import { loadPlugins } from "../plugins";
 
 export interface OpWaveHostOnOptions {
@@ -31,6 +34,43 @@ export interface OpWaveHostOnOptions {
   /** Lexicons loaded already. */
   plugins?: readonly LexiconPlugin[];
   env?: NodeJS.ProcessEnv;
+}
+
+/** One applying job of a wave with a `runtime`, and the machine its runs get. */
+export interface OpWaveMachine {
+  /** The forge job that starts it. */
+  job: string;
+  wave: number;
+  waveName: string;
+  group?: string;
+  share?: number;
+  /** The lexicon and profile it runs under. */
+  runtime: string;
+  profile?: string;
+  /** The machine's name, the same for every run: on Fly, the end of its token's subject. */
+  machine: string;
+}
+
+/**
+ * The machines a spec's waves apply on, for a product that prints the
+ * identity of each stage. `repo` is the repository as the runtime clones it:
+ * the profile's `repo`, else `origin`. An ssh remote is read as https.
+ */
+export function opWaveMachines(spec: OpWavesSpec, repo: string): OpWaveMachine[] {
+  return opWaveJobs(spec, "spec").flatMap((job) => {
+    const runtime = opWaveJobRuntime(spec, job);
+    if (!runtime) return [];
+    return [{
+      job: job.jobName,
+      wave: job.wave,
+      waveName: job.waveName,
+      ...(job.group !== undefined ? { group: job.group } : {}),
+      ...(job.share !== undefined ? { share: job.share } : {}),
+      runtime: runtime.name,
+      ...(runtime.profile !== undefined ? { profile: runtime.profile } : {}),
+      machine: runMachineName(httpsRemote(repo), spec.name, opWaveHostUnit(job)),
+    }];
+  });
 }
 
 /** The variables a rendered wave job carries that change how the job runs, which the machine's job takes too. */

@@ -65,6 +65,7 @@ The spec is a JSON file committed to the repository. Its jobs read it at run tim
 | `parallelism`, `waves[].parallelism` | How many runs of a wave plan and apply at once, a wave's winning over the spec's ([#4625](https://github.com/INTENTIUS/chant/issues/4625), [#4864](https://github.com/INTENTIUS/chant/issues/4864)). Default 1. Over 1 it needs `step`. The plans start in the wave's order and the digest, plan files and after-plan hooks see them in that order. A run waits for each run listed before it in the wave that it depends on to apply, and is blocked when that run failed. `terraform-apply` and `terragrunt-apply` take their inits one at a time when the runs share a provider cache (`TF_PLUGIN_CACHE_DIR`), through the wave's serial section (`DeployContext.serial`) |
 | `waves[].idTokens` | `{ "<VARIABLE>": "<audience>" }`: the OIDC tokens the wave's jobs get ([Runners and job groups](#runners-and-job-groups)) |
 | `waves[].jobs` | Job groups: the wave's apply split into one job per group, each with the runs it applies and its own `runner`, `environment`, `variables`, `setup`, `idTokens` and `shares` ([Runners and job groups](#runners-and-job-groups)) |
+| `waves[].runtime` | Apply the wave on an op runtime, with the machine's own identity ([Apply on an op runtime](#apply-on-an-op-runtime)) |
 | `resume` | `{ "schedule": "<cron>" }` renders a scheduled job that resumes waiting waves whose approval arrived ([Resume the waiting job](#resume-the-waiting-job)) |
 | `notify` | The environment variables holding Slack, Teams or signed webhook URLs that hear when a wave waits, is refused or fails ([Notify](/chant/guide/notify/)) |
 
@@ -1246,6 +1247,64 @@ How each forge renders a job's settings:
 On GitHub and Forgejo the job asks for its token at run time, with the audience it names in the request (`$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$CLOUD_TOKEN_AUDIENCE`), so the variable is how the job's own code finds it. GitLab mints the token into `$<VARIABLE>` before the job starts, with only the audiences the job declares.
 
 A job that applies with an identity is only as separate as the forge and the cloud make it. The forge's environment rules and protected runners decide which refs may run a group's job, and the cloud role's trust decides which token may assume it.
+
+## Apply on an op runtime
+
+A wave with `runtime` applies on a machine of your own in place of the forge's runner. The forge still plans, decides the gate and posts. The machine holds the apply identity.
+
+```json
+{
+  "name": "prod",
+  "runs": [{ "target": "live/prod/vpc" }],
+  "environment": { "name": "production" },
+  "runtime": {
+    "name": "fly",
+    "profile": "prod",
+    "variables": { "FLY_API_TOKEN": "${{ secrets.FLY_API_TOKEN }}", "CHANT_GIT_TOKEN": "${{ github.token }}" }
+  }
+}
+```
+
+| Runtime field | Meaning |
+|---|---|
+| `name` | A lexicon in `chant.config.ts` with a runtime that runs a command line: [`fly`](/chant/lexicons/fly/runtime/), [`k8s`](/chant/lexicons/k8s/op-runtime/) or [`aws`](/chant/lexicons/aws/runtime/) |
+| `profile` | The runtime's profile: the machine's identity, image and region |
+| `variables` | Variables of the applying jobs alone, such as the runtime's API token |
+| `cloud` | The identity the applying jobs trade for to start the machine, where a cloud hosts it |
+
+This renders `wave-<k>-prod-decide` and `wave-<k>-prod-share-1`, or a job per share or group.
+
+1. The deciding job plans the wave and settles its gate. It takes the wave's `cloud`, so give the wave a plan identity.
+2. The applying job runs `chant run wave --share 1 --on fly --profile prod`. It starts a machine, sends it the decision and waits.
+3. The machine checks out the same commit and plans again with its own identity. It applies each run whose plan digest is in the decision. A plan that moved is refused, and the job exits 4.
+4. The machine writes the run record to `chant/lifecycle` and prints it. The applying job reads its result from that record. A record for another run, commit or decision is refused.
+
+The machine's output shows in the applying job's log, and the job exits with the wave's own code. Cancelling the job stops the machine. If the machine is lost, the job fails with `machine-lost`, and the runs that depend on it are blocked. Look at the target before you run it again, since part of the apply may have happened.
+
+The machine takes the same locks as any wave, under its own run. The git token must be able to push `chant/lifecycle`.
+
+The machine gets its environment from the runtime's profile. The wave's `variables` and `setup` stay on the forge's jobs. Put the tool in the profile's image, and set in the profile each variable that changes a plan.
+
+### Who can apply
+
+A person or job that can start a machine can use its identity. Protect the wave's `environment`, and give the start token to that environment alone. Keep an app, a namespace or a CodeBuild project for these runs.
+
+Each runtime presents its own identity to the cloud:
+
+| Runtime | Identity the cloud trusts |
+|---|---|
+| `fly` | The subject `<org>:<app>:<machine name>`. Each share and group has a name of its own, the same for every run |
+| `k8s` | `system:serviceaccount:<namespace>:<account>`, or the account's Pod Identity association |
+| `aws` | The CodeBuild project's service role |
+
+`opWaveMachines(spec, repo)` in `@intentius/chant/cli/handlers/wave-host` lists the machine names of a spec.
+
+### Limits
+
+- The apply runs after a merge. A pipeline with `beforeMerge` and a promoted stage refuse `runtime`.
+- A `rest` wave cannot have a `runtime`. A job group takes no `cloud` or `idTokens` of its own beside it.
+- GitHub, GitLab and Forgejo render it. Azure Pipelines refuses it.
+- The decision and the script fit in 96 KB, compressed. Split a larger wave.
 
 ## Stand down for a newer commit
 

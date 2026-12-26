@@ -130,12 +130,12 @@ export function fixtureProduct(product: "plywood" | "terragucci" = "plywood", op
       const status = (stage: "plan" | "apply" | "check" | "lock" | "approval"): string => productStatusContext(words, stage);
       const locks = scenario.config.locks as { when?: string } | undefined;
       const ephemeral = scenario.rulings["credential.ephemeral"] as JobIdentity | undefined;
-      const credentials: Record<CredentialJob, JobIdentity> = { plan: "plan", "plan-note": "none", apply: "apply", drift: "plan", ephemeral: ephemeral ?? "apply" };
+      const credentials: Record<CredentialJob, JobIdentity> = { plan: "plan", "plan-note": "none", apply: scenario.host ? "none" : "apply", drift: "plan", ephemeral: ephemeral ?? "apply" };
       const files = { github: ".github/workflows/{product}.yml", forgejo: ".forgejo/workflows/{product}.yml", gitlab: nameOf(capabilities.find((c) => c.id === "artifact.gitlab pipeline"))!, "azure-devops": "azure-pipelines.yml" };
       const r: RenderedProduct = {
         jobs: ["check", "plan", "plan-note", "replan", "replan-note", "wave-1", ...(scenario.config.drift ? ["drift"] : []), ...(scenario.applyMode === "release" ? ["promote-prod"] : [])],
         statuses: [status("check"), status("plan"), status("apply"), ...(scenario.config.approval === "pr-review" ? [status("approval")] : []), ...(locks?.when === "plan" ? [status("lock")] : [])],
-        files: { [fillProductName(files[forge], words)]: "jobs:\n", ...(scenario.applyMode === "release" ? { ".chant/pipeline.ts": stageGraph(scenario.rulings["stage.approval coverage"]) } : {}) },
+        files: { [fillProductName(files[forge], words)]: scenario.host ? `jobs:\n  # run wave --wave 1 --on ${scenario.host} --share 1\n` : "jobs:\n", ...(scenario.applyMode === "release" ? { ".chant/pipeline.ts": stageGraph(scenario.rulings["stage.approval coverage"]) } : {}) },
         credentials,
       };
       return options.rendered ? options.rendered(r, forge) : r;
