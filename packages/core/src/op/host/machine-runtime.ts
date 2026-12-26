@@ -151,8 +151,13 @@ export interface MachinePerRunTarget {
   gitToken?: { env: string };
   /** Bash run before the clone; what it exports, the op sees. */
   preamble?: string;
-  /** Where the clone goes on the machine: an absolute path, or one under the user's home. */
-  dir?: string;
+  /**
+   * Where the clone goes on the machine: an absolute path, or one under the
+   * user's home. A host that keeps its machine between runs gives a function,
+   * called with the repository's URL, so that two repositories never share a
+   * clone and its ledger branch.
+   */
+  dir?: string | ((repo: string) => string);
   /** A file on the machine that also gets everything the entrypoint prints. */
   outputFile?: string;
   env?: Record<string, string>;
@@ -398,7 +403,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         op: op.name,
         repo: r.repo,
         commit,
-        names: machineScriptNames(name, r.dir),
+        names: machineScriptNames(name, typeof r.dir === "function" ? r.dir(r.repo) : r.dir),
         env: startOpts.env,
         params: startOpts.params,
         work: startOpts.work,

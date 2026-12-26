@@ -13,6 +13,7 @@ import { summaryLedgerPrefix, writeGatedRunSummary, type GatedRunSummary } from 
 import { HOSTED_RUN_ID_ENV } from "../../op/host/scripts";
 import { createLocalOpRuntime } from "../../op/runtimes/local";
 import type { OpRuntimeProvider, OpRunRecord, OpRunStatus } from "../../op/runtime";
+import { findOpRuntime } from "../../op/runtime-lookup";
 import { pointAnswerCommand, renderHuman, renderJson } from "../../op/local-output";
 import { loadPlugins } from "../plugins";
 import { recordGateApproval } from "./operator";
@@ -155,7 +156,8 @@ function refuseDurableComponentSubcommand(what: string, hint: string): number {
 /**
  * Resolve the one runtime this invocation talks to.
  *
- * `--on <name>` picks the named lexicon's `opRuntime` (`../../lexicon.ts`).
+ * `--on <name>` picks the named lexicon's `opRuntime` (`../../lexicon.ts`), or
+ * the runtime of that name in a configured lexicon's `opRuntimes`.
  * Without it, `run.on` in `chant.config.ts` does (#2523), and without either,
  * core's built-in `local` provider runs the Op in this process. `local`, from
  * either place, names the built-in provider. Every `chant run` subcommand goes
@@ -185,10 +187,7 @@ async function resolveOpRuntime(ctx: CommandContext): Promise<OpRuntimeProvider 
     ? "Omit --on to run on the built-in local runtime."
     : `Fix \`run.on\` in ${choice.configFile}, or pass --on local to run on the built-in local runtime.`;
 
-  let plugin = ctx.plugins.find((p) => p.name === on);
-  if (!plugin && configured.includes(on)) {
-    plugin = (await loadPlugins([on]).catch(() => []))[0];
-  }
+  const { plugin, runtime } = await findOpRuntime(on, ctx.plugins, configured, async (name) => (await loadPlugins([name]).catch(() => []))[0]);
 
   if (!plugin) {
     const known = [...new Set([...ctx.plugins.map((p) => p.name), ...configured])];
@@ -201,7 +200,7 @@ async function resolveOpRuntime(ctx: CommandContext): Promise<OpRuntimeProvider 
     return undefined;
   }
 
-  if (!plugin.opRuntime) {
+  if (!runtime) {
     console.error(formatError({
       message: `${label}: lexicon "${on}" does not host Op runs`,
       hint: `It declares no opRuntime. ${fallback}`,
@@ -209,7 +208,7 @@ async function resolveOpRuntime(ctx: CommandContext): Promise<OpRuntimeProvider 
     return undefined;
   }
 
-  return plugin.opRuntime;
+  return runtime;
 }
 
 /** Which runtime name an invocation asked for, and where the name came from. */
