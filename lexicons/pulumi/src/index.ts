@@ -5,7 +5,8 @@ export { pulumiCostHold, type PulumiCostHold } from "./cost-hold";
 export { observePreview, PLANNED_STATUS, PREVIEW_ATTRIBUTE_NAMES, PREVIEW_READ_REASONS, PREVIEW_SOURCE, previewReadReason, PULUMI_OBSERVE_ENV, type PulumiObserveDepth, type PreviewReadReason } from "./preview-observation";
 export { pulumiSerializer } from "./serializer";
 export { pulumiConfigSchema, pulumiMemberConfigSchema, type PulumiConfig } from "./config";
-export { readPulumiMember, PULUMI_EXPORT_FILE, type PulumiMemberConfig, type PulumiMemberReport } from "./workspace-member";
+export { readPulumiMember, type PulumiMemberConfig, type PulumiMemberReport } from "./member-reader";
+export { PULUMI_EXPORT_FILE } from "./member-report";
 export {
   pulumiPreviewPart,
   pulumiPreviewDigest,

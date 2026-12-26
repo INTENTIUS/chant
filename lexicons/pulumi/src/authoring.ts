@@ -9,7 +9,7 @@
 //   ./chant-floors: PULUMI_REFERENCE_CATALOG_FLOOR, PULUMI_COST_HOLD_FLOOR, PULUMI_PREVIEW_OBSERVATION_FLOOR, PULUMI_STACK_REFERENCE_GRAPH_FLOOR
 //   ./serializer: pulumiSerializer
 //   ./config: pulumiConfigSchema, pulumiMemberConfigSchema
-//   ./workspace-member (does not run in a browser): readPulumiMember, PULUMI_EXPORT_FILE
+//   ./member-reader (does not run in a browser): readPulumiMember
 //   ./run: previewPulumiMember, previewPulumiMemberRead, refreshPulumiMember, pulumiMemberEngine, pulumiMemberStackOutputs, pulumiPreviewArgs,
 //   pulumiStackOutputArgs, runAllowedPlunge, runAllowedPulumi, readMemberExport, defaultPulumiRunner, PULUMI_ALLOWED_COMMANDS, PULUMI_APPLY_COMMANDS,
 //   runApplyPulumi, runApplyPlunge, pulumiUpArgs, plungeUpArgs, pulumiUpPreviewArgs, PULUMI_REVIEW_STACK_COMMANDS, REVIEW_STACK_NAME, isReviewStackName,
@@ -37,6 +37,7 @@
 
 export { pulumiCostHold, type PulumiCostHold } from "./cost-hold";
 export { observePreview, PLANNED_STATUS, PREVIEW_ATTRIBUTE_NAMES, PREVIEW_READ_REASONS, PREVIEW_SOURCE, previewReadReason, PULUMI_OBSERVE_ENV, type PulumiObserveDepth, type PreviewReadReason } from "./preview-observation";
+export { PULUMI_EXPORT_FILE } from "./member-report";
 export {
   pulumiPreviewPart,
   pulumiPreviewDigest,
