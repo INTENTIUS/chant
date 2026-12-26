@@ -896,6 +896,48 @@
       "import": "./dist/workspace/which-chant.js",
       "default": "./dist/workspace/which-chant.js"
     },
+    "./parallelism": {
+      "@intentius/chant-source": "./src/parallelism.ts",
+      "types": "./dist/parallelism.d.ts",
+      "import": "./dist/parallelism.js",
+      "default": "./dist/parallelism.js"
+    },
+    "./product/config-normalise": {
+      "@intentius/chant-source": "./src/product/config-normalise.ts",
+      "types": "./dist/product/config-normalise.d.ts",
+      "import": "./dist/product/config-normalise.js",
+      "default": "./dist/product/config-normalise.js"
+    },
+    "./product/drift-policy": {
+      "@intentius/chant-source": "./src/product/drift-policy.ts",
+      "types": "./dist/product/drift-policy.d.ts",
+      "import": "./dist/product/drift-policy.js",
+      "default": "./dist/product/drift-policy.js"
+    },
+    "./product/envelope": {
+      "@intentius/chant-source": "./src/product/envelope.ts",
+      "types": "./dist/product/envelope.d.ts",
+      "import": "./dist/product/envelope.js",
+      "default": "./dist/product/envelope.js"
+    },
+    "./product/image-ref": {
+      "@intentius/chant-source": "./src/product/image-ref.ts",
+      "types": "./dist/product/image-ref.d.ts",
+      "import": "./dist/product/image-ref.js",
+      "default": "./dist/product/image-ref.js"
+    },
+    "./product/trust-plan": {
+      "@intentius/chant-source": "./src/product/trust-plan.ts",
+      "types": "./dist/product/trust-plan.d.ts",
+      "import": "./dist/product/trust-plan.js",
+      "default": "./dist/product/trust-plan.js"
+    },
+    "./product/viewer": {
+      "@intentius/chant-source": "./src/product/viewer.ts",
+      "types": "./dist/product/viewer.d.ts",
+      "import": "./dist/product/viewer.js",
+      "default": "./dist/product/viewer.js"
+    },
     "./*": {
       "@intentius/chant-source": "./src/*.ts",
       "types": "./dist/*.d.ts",
