@@ -446,6 +446,12 @@
       "import": "./dist/forge-flags.js",
       "default": "./dist/forge-flags.js"
     },
+    "./forge-remote": {
+      "@intentius/chant-source": "./src/forge-remote.ts",
+      "types": "./dist/forge-remote.d.ts",
+      "import": "./dist/forge-remote.js",
+      "default": "./dist/forge-remote.js"
+    },
     "./gate-decision": {
       "@intentius/chant-source": "./src/gate-decision.ts",
       "types": "./dist/gate-decision.d.ts",

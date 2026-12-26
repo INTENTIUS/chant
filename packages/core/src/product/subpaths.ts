@@ -53,6 +53,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/exit-codes",
   "@intentius/chant/forge-check",
   "@intentius/chant/forge-flags",
+  "@intentius/chant/forge-remote",
   "@intentius/chant/gate-decision",
   "@intentius/chant/gate-policy",
   "@intentius/chant/gate-resume-run",
