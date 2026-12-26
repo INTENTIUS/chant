@@ -35,11 +35,12 @@
  */
 
 import type { ForgeKind } from "../pr-forge";
+import { PLAN_JOB_NAMES } from "./plan-job-names";
 import type { CiRunner } from "../ci-jobs";
 import type { CiProductWords } from "../ci-product-words";
 import type { PrPlanNoteWords } from "../pr-plan-note";
 import { assertPipelineEvidence, evidenceIdTokens, evidenceKeyEnv, evidenceKeyless, gitlabOpenEvidenceDir, openEvidenceLines, planEvidenceLines, type PipelineEvidence } from "../ci-evidence-jobs";
-import { gitlabPlanJobName, PR_LOCK_JOB, PR_LOOP_REPORT_DIR, PR_PLAN_NOTE_JOB, prLoopPassedEnv, prLoopPostJob, prLoopRunner, withProductBin, type PrLoopPipelineOptions } from "./pr-pipeline";
+import { gitlabPlanJobName, PR_LOCK_JOB, PR_LOOP_REPORT_DIR, prLoopPassedEnv, prLoopPostJob, prLoopRunner, withProductBin, type PrLoopPipelineOptions } from "./pr-pipeline";
 import { LOCK_REACH_ENV } from "../lifecycle/reach-locks";
 import { GITHUB_JOB_TOKEN } from "../ci-jobs";
 import { cloudLogin, type CloudLoginSpec } from "../ci-login";
@@ -836,7 +837,7 @@ const GITLAB_KEYWORDS = new Set(["default", "include", "stages", "variables", "w
 function productPlanJobNames(forge: ForgeKind, plan: Pick<ProductPlanOptions, "jobNames" | "replan">, targets: string[] | undefined): (target?: string) => { plan: string; note: string; replan: string; replanNote: string } {
   const github = forge !== "gitlab";
   const given = plan.jobNames ?? {};
-  const chant = { plan: "plan", note: PR_PLAN_NOTE_JOB, replan: REPLAN_JOB, replanNote: REPLAN_NOTE_JOB };
+  const chant = PLAN_JOB_NAMES;
   const keys = ["plan", "note", "replan", "replanNote"] as const;
   for (const key of keys) {
     const t = given[key];
@@ -918,8 +919,8 @@ function replanJobOf(
 }
 
 /** The comment re-plan's job and its note job (#4899). */
-export const REPLAN_JOB = "replan";
-export const REPLAN_NOTE_JOB = "replan-note";
+export const REPLAN_JOB = PLAN_JOB_NAMES.replan;
+export const REPLAN_NOTE_JOB = PLAN_JOB_NAMES.replanNote;
 
 /**
  * The GitLab variables the note-commands job starts a re-plan's pipeline

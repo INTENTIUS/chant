@@ -85,6 +85,7 @@
  * that one of its units reaches selects that unit.
  */
 
+import { PLAN_JOB_NAMES, PREVIEW_JOB_NAMES } from "./plan-job-names";
 import type { ForgeKind } from "../pr-forge";
 import { PR_APPLY_GATE } from "../pr-loop";
 import { parseRequiresList } from "../pr-requires";
@@ -357,6 +358,15 @@ export interface PrLoopPipelineOptions {
    */
   previewComment?: boolean;
   /**
+   * The names of the comment preview's two jobs (#5709), with
+   * `previewComment`: `comment-preview` (the default) keeps
+   * `comment-preview` and `comment-preview-note`, which a repository's
+   * branch protection may already ask for; `replan` names them `replan` and
+   * `replan-note`, the names the product plan gives the same jobs
+   * (./plan-job-names.ts).
+   */
+  previewJobNames?: "comment-preview" | "replan";
+  /**
    * The action job (#4654): `/<product> <action word> <member> <action>` on
    * an issue or pull request, or a dispatch of the workflow with the two
    * inputs ({@link prActionJob}), runs the product's action verb at the
@@ -547,7 +557,7 @@ export function prLoopRunner(options: Pick<PrLoopPipelineOptions, "runners">, st
 export function prLoopJobStage(name: string, member?: string): PrLoopRunnerStage {
   const bare = member && name.startsWith(`${member}-`) ? name.slice(member.length + 1) : name;
   // #4935: the check job runs the change's code, as the plan does.
-  if (bare === "plan" || bare === PR_COMMENT_PREVIEW_JOB || bare === "check") return "plan";
+  if (bare === PLAN_JOB_NAMES.plan || bare === PR_COMMENT_PREVIEW_JOB || bare === PLAN_JOB_NAMES.replan || bare === "check") return "plan";
   if (bare === "apply" || bare === "record" || bare === PR_ACTION_JOB || /^apply-wave-\d+$/.test(bare) || bare === "env-up" || bare === "env-down" || bare === "env-sweep") return "apply";
   return "default";
 }
@@ -734,9 +744,9 @@ export function prActionJob(forge: ForgeKind, options: Pick<PrLoopPipelineOption
 }
 
 /** The job answering `/<product> <plan word>` (#4620). */
-export const PR_COMMENT_PREVIEW_JOB = "comment-preview";
+export const PR_COMMENT_PREVIEW_JOB = PREVIEW_JOB_NAMES.replan;
 /** The job that posts the comment preview's note and status (#4620). */
-export const PR_COMMENT_PREVIEW_NOTE_JOB = "comment-preview-note";
+export const PR_COMMENT_PREVIEW_NOTE_JOB = PREVIEW_JOB_NAMES.replanNote;
 /** The job that polls GitLab's merge request notes for comment commands (#4785). */
 export const PR_NOTE_COMMANDS_JOB = "note-commands";
 /** The variable a schedule (or a person) starts a pipeline of the target branch with to run the note-commands job (#4785). */
@@ -774,8 +784,10 @@ export const PREVIEW_HEAD_OUTPUT = "head";
 
 /** The comment preview's two jobs (#4620): the plan at the pull request's head, and the post after it. */
 export interface PrCommentPreviewJob {
-  jobName: typeof PR_COMMENT_PREVIEW_JOB;
-  noteJobName: typeof PR_COMMENT_PREVIEW_NOTE_JOB;
+  /** {@link PR_COMMENT_PREVIEW_JOB}, or `replan` with `previewJobNames: "replan"`. */
+  jobName: string;
+  /** {@link PR_COMMENT_PREVIEW_NOTE_JOB}, or `replan-note`. */
+  noteJobName: string;
   /** The comment it answers, `/<product> <plan word>`. */
   comment: string;
   /**
@@ -849,10 +861,11 @@ export function prCommentPreviewJob(forge: ForgeKind, env: string, options: PrLo
     ].join(" "),
     words.bin,
   );
+  const names = options.previewJobNames === "replan" ? PLAN_JOB_NAMES : PREVIEW_JOB_NAMES;
   const tipEnv: Record<string, string> = options.staleNotes ? { TIP_SHA: github ? "${{ github.sha }}" : "$CI_COMMIT_SHA" } : {};
   return {
-    jobName: PR_COMMENT_PREVIEW_JOB,
-    noteJobName: PR_COMMENT_PREVIEW_NOTE_JOB,
+    jobName: names.replan,
+    noteJobName: names.replanNote,
     comment,
     plan: { ...plan!, env: fromComment(plan!.env), run: { ...plan!.run, env: fromComment(plan!.run.env) } },
     base,
@@ -862,8 +875,8 @@ export function prCommentPreviewJob(forge: ForgeKind, env: string, options: PrLo
           command: postCommand,
           env: {
             PR_NUMBER: prNumber,
-            HEAD_SHA: `\${{ needs.${PR_COMMENT_PREVIEW_JOB}.outputs.${PREVIEW_HEAD_OUTPUT} }}`,
-            PLAN_RESULT: `\${{ needs.${PR_COMMENT_PREVIEW_JOB}.result }}`,
+            HEAD_SHA: `\${{ needs.${names.replan}.outputs.${PREVIEW_HEAD_OUTPUT} }}`,
+            PLAN_RESULT: `\${{ needs.${names.replan}.result }}`,
             ...tipEnv,
             GITHUB_TOKEN: GITHUB_JOB_TOKEN,
           },
@@ -1089,7 +1102,7 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
 }
 
 /** The name of the job that posts the plan's note and status (#4295). */
-export const PR_PLAN_NOTE_JOB = "plan-note";
+export const PR_PLAN_NOTE_JOB = PLAN_JOB_NAMES.note;
 
 /**
  * The plan-note job's command and the values it reads (#4295). On GitHub
