@@ -193,7 +193,8 @@ function prLoopDoc(components: DriverComponent[], env: string, ctx: ProwRenderCo
   const problem = prowLoopProblem(loop);
   if (problem) throw new Error(problem);
   const member = options.member?.name;
-  const [plan, apply, record] = prLoopJobs("github", env, loop, member);
+  // A Prow job reads its runner key from the optional Secret `prow.runnerKeySecret` names, so the record and the apply ask for it here.
+  const [plan, apply, record] = prLoopJobs("github", env, { ...loop, evidence: { runnerKeySecret: "CHANT_RUNNER_KEY" } }, member);
   const s = ctx.settings;
   const name = (kind: string) => prowJobName("chant", member, kind, env);
   const presubmits: ProwJobSpec[] = [

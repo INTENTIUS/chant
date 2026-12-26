@@ -588,7 +588,8 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   const { respond } = options;
   // #4629: the pull request loop puts the responses on the apply and note jobs, as `chant build --pr-loop --respond` does.
   const prLoop: PrLoopPipelineOptions = { ...loop, words, gate: options.gate ?? words.prGate };
-  const [plan, apply, record] = prLoopJobs(forge, env, prLoop, member);
+  // The record and the apply sign their run records with the runner key `evidence` names, as the pull request loop's do.
+  const [plan, apply, record] = prLoopJobs(forge, env, { ...prLoop, ...(evidence && forge !== "azure-devops" ? { evidence } : {}) }, member);
   // #4625: the jobs with no stage of their own run on the default runner.
   const runnerOfDefault = prLoopRunner(options, "default");
   const defaultRunner: { runner?: CiRunner } = runnerOfDefault !== undefined ? { runner: runnerOfDefault } : {};

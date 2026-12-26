@@ -196,4 +196,4 @@ On every forge a pull request from the repository can change the workflow file. 
 
 ## What it does not cover
 
-The plan job still holds `CHANT_RUNNER_KEY` when the pipeline signs its runs. `chant ci run` and `chant ci serve` use the host's own credentials and trade nothing. GitHub gives a pull request from a fork no OIDC token, so its plan job fails at the trade.
+`chant ci run` and `chant ci serve` use the host's own credentials and trade nothing. GitHub gives a pull request from a fork no OIDC token, so its plan job fails at the trade.

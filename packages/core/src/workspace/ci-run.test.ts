@@ -810,7 +810,8 @@ describe("a generated forge job runs ci run --in-place (#4156)", () => {
     expect(parseArgs(["ci", "run", "plan", "--no-push"]).noPush).toBe(true);
     // ci run rebuilds pr-apply from those options: the very command the job ran before #4156.
     expect(prLoopJobs("forgejo", "prod", ciLoopOptions(args))[1]!.command).toBe(apply!.command);
-    expect(apply!.run.env.CHANT_RUNNER_KEY).toBe("${{ secrets.CHANT_RUNNER_KEY }}");
+    expect(apply!.run.env.CHANT_RUNNER_KEY).toBeUndefined();
+    expect(prLoopJobs("forgejo", "prod", { evidence: { runnerKeySecret: "RUNNER_PEM" } }).map((j) => j.run.env.CHANT_RUNNER_KEY)).toEqual([undefined, "${{ secrets.RUNNER_PEM }}", "${{ secrets.RUNNER_PEM }}"]);
   });
 
   test("in the job's own checkout, with its environment less the key, a signed record names the forge's run and verifies, and ci list sees it", async () => {

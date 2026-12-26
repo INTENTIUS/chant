@@ -69,8 +69,8 @@
  * Each generated job runs its command through `chant ci run plan|apply
  * --in-place` (#4156, `PrLoopJob.run`), so a forge job writes the same run
  * record the chant runner does: Op `pr-plan` or `pr-apply`, signed with
- * the runner key a forge secret puts in `CHANT_RUNNER_KEY`, and naming the
- * forge's run as its `runOrigin`. `ci run` runs `command` in the job's own
+ * the runner key when `evidence.runnerKeySecret` names the secret that puts
+ * it in `CHANT_RUNNER_KEY`, and naming the forge's run as its `runOrigin`. `ci run` runs `command` in the job's own
  * checkout with the job's environment, less the key. The plan passes
  * `--no-push`, so it still writes nothing to the remote `chant/lifecycle`.
  * The plan job gets no `CHANT_RUNNER_KEY` (#4328): it runs the pull request's
@@ -969,11 +969,11 @@ export interface PrLoopJob {
    * What the generated job runs in place of `command` (#4156): `chant ci run
    * <job> --in-place` with the same environment, gate, forge, events and
    * report URL, which runs `command` and records the run. `env` is the
-   * job's `env` and, on GitHub and Forgejo, `CHANT_RUNNER_KEY` from the
-   * repository secret of that name, except for the plan, which runs the
-   * pull request's code (#4328). GitLab hands its CI/CD variables to a job
-   * itself, so there the key is a protected variable, which a merge request
-   * pipeline never gets.
+   * job's `env` and, on GitHub and Forgejo with `evidence.runnerKeySecret`,
+   * `CHANT_RUNNER_KEY` from the secret it names, except for the plan, which
+   * runs the pull request's code (#4328). GitLab hands its CI/CD variables
+   * to a job itself, so there the key is a protected variable, which a merge
+   * request pipeline never gets, and the record job unsets it.
    */
   run: { command: string; env: Record<string, string> };
   /** Where the job runs (#4625), from the loop's `runners`: the plan's or the apply's, else `default`. Absent: the forge's default. */
@@ -1060,7 +1060,9 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
     ...(options.reportUrl ? ["--report-url", JSON.stringify(options.reportUrl)] : []),
   ];
   // #5350: an Azure Pipelines secret variable reaches a step only mapped in by name.
-  const runEnv = (env: Record<string, string>): Record<string, string> => (github ? { ...env, [RUNNER_KEY_ENV]: `\${{ secrets.${RUNNER_KEY_ENV} }}` } : ado ? { ...env, [RUNNER_KEY_ENV]: azureMacro(RUNNER_KEY_ENV), SYSTEM_ACCESSTOKEN: "$(System.AccessToken)" } : env);
+  // The key reaches the record and the applies only when the pipeline signs with one, from the secret it names.
+  const keySecret = options.evidence?.runnerKeySecret;
+  const runEnv = (env: Record<string, string>): Record<string, string> => (github ? (keySecret ? { ...env, [RUNNER_KEY_ENV]: `\${{ secrets.${keySecret} }}` } : env) : ado ? { ...env, [RUNNER_KEY_ENV]: azureMacro(RUNNER_KEY_ENV), SYSTEM_ACCESSTOKEN: "$(System.AccessToken)" } : env);
   // #4295: the plan runs the pull request's code, so it gets no forge token. It writes the note and the
   // status into its report (--no-status), and the plan-note job posts them (prLoopPostJob).
   // #5348: the plan's variables carry the set's config and record, never its secrets.

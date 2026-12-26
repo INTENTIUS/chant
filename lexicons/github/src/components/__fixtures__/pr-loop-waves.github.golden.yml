@@ -128,7 +128,6 @@ jobs:
         env:
           BASE_SHA: '${{ github.event.before }}'
           GITHUB_TOKEN: '${{ github.token }}'
-          CHANT_RUNNER_KEY: '${{ secrets.CHANT_RUNNER_KEY }}'
         run: |-
           if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then git fetch origin "main" && BASE_SHA="$(git merge-base FETCH_HEAD "$GITHUB_SHA")"; if [ "$BASE_SHA" = "$GITHUB_SHA" ]; then BASE_SHA="$(git rev-parse --verify --quiet "$GITHUB_SHA^" || echo 4b825dc642cb6eb9a060e54bf8d69288fbee4904)"; fi; fi; export BASE_SHA
           chant ci run record --in-place --base "$BASE_SHA" --env prod --gate pr-apply --forge github
@@ -168,7 +167,6 @@ jobs:
         id: apply
         env:
           GITHUB_TOKEN: '${{ github.token }}'
-          CHANT_RUNNER_KEY: '${{ secrets.CHANT_RUNNER_KEY }}'
         run: |-
           git fetch --quiet --tags origin "+refs/heads/main:refs/remotes/origin/main" && GREEN_SHA="$(chant ci last-green)" && git checkout --quiet --detach "$GREEN_SHA"
           echo "green-sha=$GREEN_SHA" >> "$GITHUB_OUTPUT"
@@ -217,7 +215,6 @@ jobs:
         id: apply
         env:
           GITHUB_TOKEN: '${{ github.token }}'
-          CHANT_RUNNER_KEY: '${{ secrets.CHANT_RUNNER_KEY }}'
           GREEN_SHA: '${{ needs.apply-wave-1.outputs.green-sha }}'
         run: |-
           test -n "$GREEN_SHA" && git fetch --quiet --tags origin "+refs/heads/main:refs/remotes/origin/main" && git checkout --quiet --detach "$GREEN_SHA"
@@ -267,7 +264,6 @@ jobs:
         id: apply
         env:
           GITHUB_TOKEN: '${{ github.token }}'
-          CHANT_RUNNER_KEY: '${{ secrets.CHANT_RUNNER_KEY }}'
           GREEN_SHA: '${{ needs.apply-wave-2.outputs.green-sha }}'
         run: |-
           test -n "$GREEN_SHA" && git fetch --quiet --tags origin "+refs/heads/main:refs/remotes/origin/main" && git checkout --quiet --detach "$GREEN_SHA"

@@ -70,7 +70,11 @@ describe("the GitLab merge-request pipeline", () => {
     expect(doc.apply.needs).toBeUndefined();
     // #4156: ci run builds pr-apply (with no --require-review since #4168), and GitLab hands CHANT_RUNNER_KEY to the job as a CI/CD variable when it has one.
     expect(doc.apply.script.at(-1)).toBe("chant ci run apply --in-place --env prod --gate pr-apply --forge gitlab");
-    expect(result.yaml).not.toContain("CHANT_RUNNER_KEY");
+    // The record plans the merged commit and starts without the key; no other job names it.
+    expect(doc.record.script[0]).toBe("unset CHANT_RUNNER_KEY");
+    expect(result.yaml.match(/CHANT_RUNNER_KEY/g)).toHaveLength(1);
+    const signed = parseYAML(generateGitlabPipeline(ESTATE, { env: "prod", prLoop: { evidence: { runnerKeySecret: "RUNNER_PEM" } } }).yaml) as { record: Job };
+    expect(signed.record.script[0]).toBe("unset CHANT_RUNNER_KEY RUNNER_PEM");
     expect(doc.apply.resource_group).toBe("chant-apply-prod");
     expect(doc.variables.GIT_DEPTH).toBe("0");
     expect(doc.apply.artifacts).toEqual({ when: "always", paths: [".chant/pr"] });

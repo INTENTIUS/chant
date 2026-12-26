@@ -8,6 +8,7 @@ import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApp
 import { REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
 import { memberRepoPath } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
+import { EVIDENCE_KEY_ENV } from "@intentius/chant/ci-evidence-jobs";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
 import { PRODUCT_ACTION_ENV } from "@intentius/chant/ci-product-words";
@@ -37,7 +38,8 @@ export function gitlabApplyJob(
     rules: o.rules,
     ...idTokens(spec),
     variables: { ...job.run.env, ...tradeVars(spec) },
-    script: [...(spec ? gitlabTradeLines() : []), ...o.script],
+    // GitLab gives every job the CI/CD variables, and the record plans the merged commit: it runs without the runner key.
+    script: [...(spec ? gitlabTradeLines() : []), ...(job.jobName === "record" ? [`unset ${[...new Set([EVIDENCE_KEY_ENV, ...(loop.evidence?.runnerKeySecret ? [loop.evidence.runnerKeySecret] : [])])].join(" ")}`] : []), ...o.script],
     // The attempt record (#3543), kept under the pushed commit even when
     // the job fails, so a retry finishes the apply under the same approval.
     // The record job (#4168) applies nothing and keeps none.
