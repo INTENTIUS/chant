@@ -1512,7 +1512,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "apply",
     value: "a list of secret or variable names",
     chant: "`waves[].runtime.variables`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "apply.runtime.issuer",
@@ -1521,7 +1521,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: "^https://\\S+$",
     value: "an https URL",
     chant: "the issuer a product's `config identities` and `forge check` read for the machine",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "apply.runtime.role",

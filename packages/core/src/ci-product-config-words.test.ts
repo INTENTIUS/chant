@@ -197,6 +197,9 @@ describe("productConfigProblems", () => {
     expect(check({ on: "fly", name: "fly" })).toContainEqual(["error", "apply.runtime.name", "apply.runtime.on"]);
     expect(check({ on: "nomad" })).toEqual([["error", "apply.runtime.on", "apply.runtime.on"]]);
     for (const field of ["on", "profile", "secrets", "issuer", "role"]) expect(productConfigWord(`apply.runtime.${field}`), field).toBeDefined();
+    // plywood reads every field too.
+    expect(check({ on: "fly", role: "start" }, "plywood")).toEqual([]);
+    for (const field of ["secrets", "issuer"]) expect(productConfigWord(`apply.runtime.${field}`)?.products, field).toContain("plywood");
   });
 
   test("rollouts.repositories and rollouts.canary are shared words, which plywood's config takes", () => {
