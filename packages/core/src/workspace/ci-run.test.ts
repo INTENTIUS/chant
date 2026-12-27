@@ -814,6 +814,25 @@ describe("a generated forge job runs ci run --in-place (#4156)", () => {
     expect(prLoopJobs("forgejo", "prod", { evidence: { runnerKeySecret: "RUNNER_PEM" } }).map((j) => j.run.env.CHANT_RUNNER_KEY)).toEqual([undefined, "${{ secrets.RUNNER_PEM }}", "${{ secrets.RUNNER_PEM }}"]);
   });
 
+  test("the record job of an apply before merge runs at the target branch's commit and signs a run of the pull request's head", async () => {
+    const { app, base, sha } = workspace();
+    const chant = fakeChant();
+    git(app, "checkout", "-q", "--detach", base);
+    const loop = { applyBeforeMerge: true };
+    const at = { cwd: app, job: "apply" as const, env: "prod", forge: "github" as const, base, chant, hostEnv: { ...HOST, ...FORGE }, loop, pr: 7, runnerKey: BOT.pem, runnerKeyFromEnv: true, inPlace: true, push: false };
+    const r = await ciRun({ ...at, phase: "record", head: sha, runId: "forge-record-1" });
+    expect(r.status).toBe("ok");
+    expect(r.record).toMatchObject({ op: "pr-apply", gitSha: sha, id: "forge-record-1" });
+    expect(git(app, "rev-parse", "HEAD")).toBe(base);
+    const argv = readFileSync(join(app, ".chant/pr/pr-apply.args"), "utf-8").trimEnd().split("\n");
+    expect(argv.slice(argv.indexOf("--phase"), argv.indexOf("--phase") + 2)).toEqual(["--phase", "record"]);
+    expect(envFile(join(app, ".chant/pr"), "pr-apply")).not.toHaveProperty("CHANT_RUNNER_KEY");
+    // It is the record job alone, and it is told the head.
+    await expect(ciRun({ ...at, phase: "record" })).rejects.toThrow(/--phase record is the record job/);
+    await expect(ciRun({ ...at, phase: "apply", head: sha })).rejects.toThrow(/--phase record is the record job/);
+    await expect(ciRun({ ...at, phase: "record", head: sha, loop: {} })).rejects.toThrow(/--phase record is the record job/);
+  });
+
   test("in the job's own checkout, with its environment less the key, a signed record names the forge's run and verifies, and ci list sees it", async () => {
     const { root, app, base, sha } = workspace();
     const chant = fakeChant();

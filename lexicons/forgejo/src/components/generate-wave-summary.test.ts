@@ -45,7 +45,8 @@ describe("the refused wave's summary on Forgejo (#5335)", () => {
     const onMerge = apply({ applyBeforeMerge: false, applyOnMerge: true, ...summary });
     expect(onMerge).toContain(entry("MODEL_KEY", "${{ secrets.MODEL_KEY }}"));
     expect(onMerge).toContain(entry("CHANT_WAVE_SUMMARY_KEY_ENV", "MODEL_KEY"));
-    const early = apply(summary);
+    const early = JSON.stringify((({ "apply-gate": gate, "apply-record": record }) => [gate, record])((parseYAML(loop(summary)) as { jobs: Record<string, unknown> }).jobs));
+    expect(apply(summary)).not.toContain("MODEL_KEY");
     expect(early).toContain(entry("CHANT_RESPOND", "wave-refused=summary"));
     expect(early).toContain(entry("CHANT_REFUSED_WAVE_DIR", ".chant/refused-wave"));
     expect(early).not.toContain("MODEL_KEY");

@@ -947,6 +947,8 @@ export async function recordAutoReleasesForRun(
   templatesDigestOf?: (component: string) => string | null,
   /** #4274: what a component that publishes no artifact applied (`appliedDigestOf`), so it is recorded too. */
   appliedDigestOf?: (component: string) => AppliedDigest | null,
+  /** The commit that was applied, for a job whose checkout is at another one. Default: `HEAD`. */
+  gitSha?: string,
 ): Promise<ReleaseRecord[]> {
   const recorded: ReleaseRecord[] = [];
   for (const componentResult of results) {
@@ -972,7 +974,7 @@ export async function recordAutoReleasesForRun(
         ...(releaseDigest !== undefined && templatesDigestOf?.(componentResult.component) ? { templatesDigest: templatesDigestOf(componentResult.component)! } : {}),
         ...(applied ? { appliedDigest: applied } : {}),
       },
-      { disabled },
+      { disabled, ...(gitSha !== undefined ? { gitSha } : {}) },
     );
     if (!outcome.recorded && outcome.reason === "error") {
       console.error(formatWarning({

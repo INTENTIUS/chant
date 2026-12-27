@@ -90,7 +90,8 @@ import type { ForgeKind } from "../pr-forge";
 import { PR_APPLY_GATE } from "../pr-loop";
 import { parseRequiresList } from "../pr-requires";
 import { CI_IMAGE, GITHUB_JOB_TOKEN, githubSecret, PR_ENV_IDENTITY_DEFAULT, PR_ENV_IDENTITY_MODES, PR_ENV_REPORT_DIR, type CiRunner, type PrEnvIdentityMode } from "../ci-jobs";
-import { FORGE_TOKEN_VARS, withoutForgeTokens } from "../ci-handover";
+import { FORGE_TOKEN_VARS, GIT_READ_TOKEN_ENV, withoutForgeTokens } from "../ci-handover";
+import { assertApplyRuntime, type OpWaveRuntime } from "../op/op-waves";
 import { OIDC_REQUEST_VARS } from "../ci-identity";
 import { parallelismProblem } from "../parallelism";
 import { EMPTY_TREE_SHA } from "./changed-files";
@@ -121,6 +122,50 @@ export const PR_LOOP_REPORT_DIR = ".chant/pr";
  * report artifact never carries it: it holds the outputs the members read.
  */
 export const PR_APPLY_RECORD = ".chant/pr-resume/pr-apply.json";
+
+/**
+ * The parts of an apply before merge, in order, each a job of its own
+ * (`pr-apply --before-merge --phase <phase>`, ../cli/handlers/pr-apply-phases.ts).
+ * `plan` and `apply` run the pull request's code and hold no forge token that
+ * writes; the others run the target branch's.
+ */
+export const PR_APPLY_PHASES = ["check", "plan", "gate", "apply", "record"] as const;
+export type PrApplyPhase = (typeof PR_APPLY_PHASES)[number];
+
+/** Each phase's job. */
+export const PR_APPLY_PHASE_JOBS: Readonly<Record<PrApplyPhase, string>> = { check: "apply-check", plan: "apply-plan", gate: "apply-gate", apply: "apply", record: "apply-record" };
+
+/** What a listing calls the job of a phase: `apply before merge` for the one that applies, `apply before merge, plan` and so on for the rest. */
+export function prApplyPhaseTitle(job: string): string {
+  const phase = PR_APPLY_PHASES.find((p) => PR_APPLY_PHASE_JOBS[p] === job);
+  return phase && phase !== "apply" ? `apply before merge, ${phase}` : "apply before merge";
+}
+
+/** Where a phase leaves what the next ones read, relative to the directory it runs in. */
+export function prApplyPhaseDir(phase: PrApplyPhase): string {
+  return `.chant/pr-apply/${phase}`;
+}
+
+/** The variable the check job names the pull request's head in, and the one the gate job lets the apply job start with. Each is a line of its job's `vars.env`. */
+export const PR_APPLY_HEAD_VAR = "CHANT_APPLY_HEAD";
+export const PR_APPLY_APPROVED_VAR = "CHANT_APPLY_APPROVED";
+
+/** Refuse {@link PrLoopPipelineOptions.applyRuntime} for a member below the repository's root: a machine runs the project at the root of its clone. */
+export function assertApplyRuntimeAtRoot(options: Pick<PrLoopPipelineOptions, "applyRuntime">, member: { name: string; dir: string } | undefined): void {
+  if (options.applyRuntime && member && member.dir !== "." && member.dir !== "") {
+    throw new Error(`applyRuntime starts a machine that runs the project at the root of its clone, and member ${member.name} is in ${member.dir}; leave applyRuntime out, and its apply runs in the forge's job`);
+  }
+}
+
+/** The run a machine makes for an environment's apply before merge: one name for every pull request, so its identity can be bound to it. */
+export function prApplyMachineOp(env: string): string {
+  return `pr-apply-${env}`;
+}
+
+/** The ref a forge keeps pull request `pr`'s head under. */
+export function pullRequestHeadRef(forge: ForgeKind, pr: number | string): string {
+  return forge === "gitlab" ? `refs/merge-requests/${pr}/head` : `refs/pull/${pr}/head`;
+}
 
 /**
  * The image the pull-request pipeline runs in when the caller sets none. The
@@ -249,6 +294,15 @@ export interface PrLoopPipelineOptions {
    * with `applyBeforeMerge`.
    */
   applyMerge?: { tokenEnv: string; method?: "merge" | "squash" | "rebase" };
+  /**
+   * Apply before merge on an op runtime in place of the forge's runner: the
+   * `apply` job runs the target branch's code and starts a machine, which
+   * checks out the approved commit and applies the approved plan with the
+   * identity its profile gives it. The job trades for `cloud` alone, the
+   * identity that starts the machine. Only with `applyBeforeMerge`, for a
+   * project at the root of its repository.
+   */
+  applyRuntime?: OpWaveRuntime;
   /**
    * Stream each job's run events (#4007): `--events-json` on both commands,
    * and `CHANT_RUN_EVENTS_DIR` set to {@link PR_LOOP_EVENTS_DIR}. Default false.
@@ -598,7 +652,7 @@ export function prLoopRunner(options: Pick<PrLoopPipelineOptions, "runners">, st
 export function prLoopJobStage(name: string, member?: string): PrLoopRunnerStage {
   const bare = member && name.startsWith(`${member}-`) ? name.slice(member.length + 1) : name;
   // #4935: the check job runs the change's code, as the plan does.
-  if (bare === PLAN_JOB_NAMES.plan || bare === PR_COMMENT_PREVIEW_JOB || bare === PLAN_JOB_NAMES.replan || bare === "check" || bare === PR_ENV_PLAN_JOB) return "plan";
+  if (bare === PLAN_JOB_NAMES.plan || bare === PR_COMMENT_PREVIEW_JOB || bare === PLAN_JOB_NAMES.replan || bare === "check" || bare === PR_ENV_PLAN_JOB || bare === PR_APPLY_PHASE_JOBS.plan) return "plan";
   if (bare === "apply" || bare === "record" || bare === PR_ACTION_JOB || /^apply-wave-\d+$/.test(bare) || bare === "env-up" || bare === "env-down" || bare === "env-sweep") return "apply";
   return "default";
 }
@@ -609,7 +663,7 @@ export function prLoopJobStage(name: string, member?: string): PrLoopRunnerStage
  * forge token, which the plan must be able to drop.
  */
 export function prLoopPassedEnv(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "variables" | "secrets">): Record<string, string> {
-  const reserved = new Set<string>([...FORGE_TOKEN_VARS, ...OIDC_REQUEST_VARS, "BASE_SHA", "PR_NUMBER", "HEAD_SHA", "GREEN_SHA", "CHANT_RUN_EVENTS_DIR", "CHANT_RUNNER_KEY"]);
+  const reserved = new Set<string>([...FORGE_TOKEN_VARS, ...OIDC_REQUEST_VARS, "BASE_SHA", "PR_NUMBER", "HEAD_SHA", "GREEN_SHA", "CHANT_RUN_EVENTS_DIR", "CHANT_RUNNER_KEY", PR_APPLY_HEAD_VAR, PR_APPLY_APPROVED_VAR]);
   const out: Record<string, string> = {};
   const name = /^[A-Za-z_][A-Za-z0-9_]*$/;
   for (const [key, value] of Object.entries(options.variables ?? {})) {
@@ -1012,6 +1066,29 @@ export interface PrLoopJob {
   run: { command: string; env: Record<string, string> };
   /** Where the job runs (#4625), from the loop's `runners`: the plan's or the apply's, else `default`. Absent: the forge's default. */
   runner?: CiRunner;
+  /**
+   * An apply before merge as a pipeline runs it, a job for each phase in
+   * order. `command` and `run` are the whole of it in one process, for a
+   * person or `chant ci serve`; no generator writes them.
+   */
+  phases?: PrApplyPhaseJob[];
+}
+
+/** One job of an apply before merge ({@link PR_APPLY_PHASES}). */
+export interface PrApplyPhaseJob {
+  phase: PrApplyPhase;
+  jobName: string;
+  command: string;
+  /** The record: the command `chant ci run apply --phase record` runs and records the run of. */
+  inner?: string;
+  /** Values the command reads, as the forge spells them. `HEAD_SHA` is the commit the check job named. */
+  env: Record<string, string>;
+  /** The job checks out the pull request's head, so it holds no forge token that writes, no kept checkout token and no model key. */
+  runsChange: boolean;
+  /** The job's cloud identity: the plan's, the apply's, or the one that starts a machine. */
+  identity?: { spec: CloudTradeSpec; which: "plan" | "apply" };
+  /** Shell lines before the command, such as the environment's secret fetch. */
+  setup?: string[];
 }
 
 /** The lines `build` (#4088) runs before a job's command: the build, then the lint. Empty without the option. */
@@ -1040,6 +1117,11 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
   const requires = early && asked ? ["--requires", asked.checks.join(",")] : [];
   if (options.applyMerge && !early) throw new Error("--merge auto merges a pull request after its update before merge, so it needs --apply-before-merge");
   if (options.applyMerge && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(options.applyMerge.tokenEnv)) throw new Error(`the merge token variable ${JSON.stringify(options.applyMerge.tokenEnv)} is not a variable name`);
+  const runtime = options.applyRuntime;
+  if (runtime !== undefined) {
+    if (!early) throw new Error("applyRuntime is where an apply before merge runs, so it needs applyBeforeMerge; a wave names its own runtime");
+    assertApplyRuntime("the apply before merge", "applyRuntime", runtime);
+  }
   // #4636: the merge after the update, with its own token.
   const merge = early && options.applyMerge ? ["--merge", "auto", "--merge-token-env", options.applyMerge.tokenEnv, ...(options.applyMerge.method ? ["--merge-method", options.applyMerge.method] : [])] : [];
   const common = [
@@ -1157,6 +1239,64 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
     : early
       ? { ...prLoopRespondEnv(options), ...(options.respond?.["wave-refused"] === "summary" ? { [REFUSED_WAVE_DIR_ENV]: REFUSED_WAVE_DIR } : {}), ...(opWavesAgentFactsEnv(setForge, options.agentFacts) ?? {}) }
       : { ...prLoopRespondEnv(options), ...waveSummaryJobEnv(setForge, options.respond?.["wave-refused"], options.waveSummary), ...(opWavesAgentFactsEnv(setForge, options.agentFacts) ?? {}) };
+  // The jobs of an apply before merge. The two that run the change's code get its variables without a forge token; the check, the
+  // gate and the record run the target branch's code with the token, and hold the merge token and the runner key where each is used.
+  const phaseJobs = (): PrApplyPhaseJob[] => {
+    const at = { BASE_SHA: earlyEnv.BASE_SHA!, PR_NUMBER: earlyEnv.PR_NUMBER! };
+    // GitLab sets a needed job's dotenv values when the script starts, so there the script exports it.
+    const head: Record<string, string> = github ? { HEAD_SHA: `\${{ needs.${PR_APPLY_PHASE_JOBS.check}.outputs.${PR_APPLY_HEAD_VAR} }}` } : {};
+    // An environment set's secrets go to the apply alone.
+    const targetEnv = planJobEnv;
+    const phaseArgs = (phase: PrApplyPhase): string[] => ["chant", "components", "pr-apply", "--before-merge", "--phase", phase, "--base", '"$BASE_SHA"', "--pr", '"$PR_NUMBER"', "--env", env, "--gate", gate, ...(member ? ["--member", member] : [])];
+    const forgeArgs = ["--forge", forge, "--output", PR_LOOP_REPORT_DIR, ...(options.branch ? ["--branch", JSON.stringify(options.branch)] : [])];
+    const reportUrl = options.reportUrl ? ["--report-url", JSON.stringify(options.reportUrl)] : [];
+    const runnerStart = options.requireRunnerStart === true ? ["--require-runner-start"] : [];
+    // The report's copy to a bucket is written with the plan identity, as the plan job's is.
+    const forReport = options.reportUrl && options.identity ? { identity: { spec: options.identity.plan, which: "plan" as const } } : {};
+    const job = (phase: PrApplyPhase, more: Omit<PrApplyPhaseJob, "phase" | "jobName">): PrApplyPhaseJob => ({ phase, jobName: PR_APPLY_PHASE_JOBS[phase], ...more });
+    return [
+      job("check", {
+        runsChange: false,
+        command: [...phaseArgs("check"), ...forgeArgs, ...requires, "--head", `"refs/remotes/origin/chant-apply/$PR_NUMBER"`].join(" "),
+        env: { ...at, ...targetEnv },
+      }),
+      job("plan", {
+        runsChange: true,
+        command: [...phaseArgs("plan"), "--resume", PR_APPLY_RECORD].join(" "),
+        env: { ...at, ...head, ...withoutForgeTokens(targetEnv) },
+        ...(options.identity ? { identity: { spec: options.identity.plan, which: "plan" } } : {}),
+      }),
+      job("gate", {
+        runsChange: false,
+        command: [...phaseArgs("gate"), ...forgeArgs, ...requires, "--head", '"$HEAD_SHA"', ...(options.requireReview === true ? ["--require-review"] : []), ...reportUrl].join(" "),
+        env: { ...at, ...head, ...targetEnv, ...respondEnv },
+        ...forReport,
+      }),
+      runtime
+        ? job("apply", {
+            runsChange: false,
+            command: [...phaseArgs("apply"), "--forge", forge, "--on", runtime.name, ...(runtime.profile !== undefined ? ["--profile", runtime.profile] : []), ...runnerStart].join(" "),
+            // GitHub's job token reads alone under `contents: read`. Forgejo's and GitLab's private repositories name a read token among the variables.
+            env: { ...at, ...(forge === "github" ? { [GIT_READ_TOKEN_ENV]: GITHUB_JOB_TOKEN } : {}), ...runtime.variables },
+            ...(runtime.cloud ? { identity: { spec: runtime.cloud, which: "apply" } } : {}),
+          })
+        : job("apply", {
+            runsChange: true,
+            command: [...phaseArgs("apply"), ...(options.events ? ["--events-json"] : []), ...runnerStart, "--resume", PR_APPLY_RECORD].join(" "),
+            env: { ...at, ...head, ...withoutForgeTokens(jobEnv) },
+            ...(options.identity ? { identity: { spec: options.identity.apply, which: "apply" } } : {}),
+            ...withFetch(undefined),
+          }),
+      job("record", {
+        runsChange: false,
+        command: ["chant", "ci", "run", "apply", "--in-place", "--base", '"$BASE_SHA"', "--pr", '"$PR_NUMBER"', "--head", '"$HEAD_SHA"', "--apply-before-merge", "--phase", "record", ...merge, "--env", env, "--gate", gate, "--forge", forge, ...(options.branch ? ["--branch", JSON.stringify(options.branch)] : []), ...reportUrl].join(" "),
+        inner: [...phaseArgs("record"), ...forgeArgs, "--head", '"$HEAD_SHA"', ...merge, ...reportUrl].join(" "),
+        env: runEnv({ ...at, ...head, ...targetEnv, ...mergeSecret, ...respondEnv }),
+        ...forReport,
+      }),
+    ];
+  };
+  if (early) earlyApply.phases = phaseJobs();
   const withRespond = (job: PrLoopJob): PrLoopJob => (Object.keys(respondEnv).length > 0 ? { ...job, env: { ...job.env, ...respondEnv }, run: { ...job.run, env: { ...job.run.env, ...respondEnv } } } : job);
   return [
     {
@@ -1462,6 +1602,7 @@ function jobWithBin<T extends Pick<PrLoopJob, "command" | "run"> & Partial<Pick<
     ...job,
     command: withProductBin(job.command, bin),
     run: { ...job.run, command: withProductBin(job.run.command, bin) },
+    ...((job as Partial<PrLoopJob>).phases ? { phases: (job as Partial<PrLoopJob>).phases!.map((p) => ({ ...p, command: withProductBin(p.command, bin), ...(p.inner !== undefined ? { inner: withProductBin(p.inner, bin) } : {}) })) } : {}),
     ...(job.build ? { build: job.build.map((l) => withProductBin(l, bin)) } : {}),
     ...(job.checkout ? { checkout: job.checkout.map((l) => withProductBin(l, bin)) } : {}),
   };
@@ -1473,9 +1614,16 @@ function jobWithBin<T extends Pick<PrLoopJob, "command" | "run"> & Partial<Pick<
  * `refs/merge-requests/<n>/head`. A number that is not one fails the job.
  */
 export function pullRequestCheckout(forge: ForgeKind): string {
-  const ref = forge === "gitlab" ? 'refs/merge-requests/$PR_NUMBER/head' : 'refs/pull/$PR_NUMBER/head';
-  return `echo "$PR_NUMBER" | grep -Eq '^[0-9]+$' && git fetch --quiet origin "+${ref}:refs/remotes/origin/chant-apply/$PR_NUMBER" && git checkout --quiet --detach "refs/remotes/origin/chant-apply/$PR_NUMBER"`;
+  return `${pullRequestFetch(forge)} && git checkout --quiet --detach "refs/remotes/origin/chant-apply/$PR_NUMBER"`;
 }
+
+/** {@link pullRequestCheckout} without the checkout: the head's objects, for a job that runs the target branch's code. */
+export function pullRequestFetch(forge: ForgeKind): string {
+  return `echo "$PR_NUMBER" | grep -Eq '^[0-9]+$' && git fetch --quiet origin "+${pullRequestHeadRef(forge, "$PR_NUMBER")}:refs/remotes/origin/chant-apply/$PR_NUMBER"`;
+}
+
+/** Fetches `$HEAD_SHA`, the commit an apply before merge checked, unless the clone has it. */
+export const APPLY_HEAD_FETCH = 'git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || git fetch --quiet origin "$HEAD_SHA"';
 
 /**
  * The line that checks out the newest green commit of `branch` (#4168 step

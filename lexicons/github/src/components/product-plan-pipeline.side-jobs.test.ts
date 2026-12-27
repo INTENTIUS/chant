@@ -30,14 +30,17 @@ const gitlab = (o: object) => {
 describe("the apply before merge (#5709)", () => {
   const early = { words: only("preview", "up"), applyBeforeMerge: true, applyRequires: ["approved", "checks"] };
 
-  test("is the pull request loop's job, with the record on a push", () => {
+  test("is the pull request loop's jobs, with the record on a push", () => {
     const { on, jobs } = github(early);
     const loop = loopGithub({ ...early, branch: undefined });
-    expect(jobs.apply).toEqual(loop.apply);
+    for (const name of ["apply-check", "apply-plan", "apply-gate", "apply", "apply-record"]) {
+      expect(jobs[name], name).toBeDefined();
+      expect(jobs[name], name).toEqual(loop[name]);
+    }
     expect(jobs.record).toEqual(loop.record);
     expect(on.push).toEqual({ branches: ["main"] });
     expect(on.issue_comment).toBeDefined();
-    expect(jobs.apply!.if).toContain("startsWith(github.event.comment.body, '/plywood up')");
+    expect(jobs["apply-check"]!.if).toContain("startsWith(github.event.comment.body, '/plywood up')");
   });
 
   test("on GitLab it runs in a pipeline the note poll starts", () => {
@@ -140,7 +143,7 @@ test("every run that is no pull request's is in a concurrency group of its own",
 test("on Forgejo the same jobs come through its dialect", () => {
   const { doc } = generateForgejoProductPlanPipeline("default", { words, productPlan, applyBeforeMerge: true, actionJob: true, prEnvironment: true } as never);
   expect(Object.keys(doc.jobsDoc)).toEqual(expect.arrayContaining(["apply", "record", "action", "env-up", "env-post", "env-down", "env-sweep"]));
-  expect(JSON.stringify(doc.jobsDoc.apply)).toContain("github.event.is_pull");
+  expect(JSON.stringify(doc.jobsDoc["apply-check"])).toContain("github.event.is_pull");
 });
 
 test("recordOnMerge beside waves on merge is refused", () => {

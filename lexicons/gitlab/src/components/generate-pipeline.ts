@@ -67,6 +67,7 @@ import {
   PR_NOTE_COMMANDS_JOB,
   prLoopJobStage,
   prLoopRunner,
+  prApplyPhaseTitle,
 } from "@intentius/chant/components/pr-pipeline";
 import { checkJobOptions } from "@intentius/chant/components/pr-pipeline";
 import { planEvidenceOf } from "@intentius/chant/components/product-plan";
@@ -88,7 +89,7 @@ import type {
 import { emitGitlabFile } from "./ci-jobs";
 import { REFUSED_MODEL_JOB } from "@intentius/chant/components/refused-wave-jobs";
 import { refusedWaveGitlabJobs } from "./refused-wave-jobs";
-import { GITLAB_SCHEDULE_RULE, gitlabActionJob, gitlabActionRule, gitlabApplyJob, gitlabApplyPrRule, PR_ENV_POST_STAGE, PR_ENV_STAGE, prEnvGitlabJobs, WAVE_GREEN_DOTENV } from "./pr-side-jobs";
+import { beforeMergeGitlabJobs, GITLAB_SCHEDULE_RULE, GITLAB_SCRUB_ORIGIN, gitlabActionJob, gitlabActionRule, gitlabApplyJob, gitlabApplyPrRule, PR_ENV_POST_STAGE, PR_ENV_STAGE, prEnvGitlabJobs, WAVE_GREEN_DOTENV } from "./pr-side-jobs";
 
 export type { GeneratedJob, GenerateGitlabOptions, GenerateGitlabResult };
 
@@ -357,9 +358,6 @@ function gitlabPlanNotesRule(branch: string): string {
   return `$CI_PIPELINE_SOURCE =~ /^(schedule|web|api|trigger)$/ && $${GITLAB_PLAN_NOTES_VAR} == "1" && $CI_COMMIT_BRANCH == ${branch}`;
 }
 
-/** Drops the credentials GitLab's runner writes into origin's URL (#4620), before a merge request's code runs in a pipeline of the target branch. */
-const GITLAB_SCRUB_ORIGIN = `git remote set-url origin "$(git remote get-url origin | sed -E 's#//[^@/]*@#//#')"`;
-
 /** The rule of a pipeline for a pushed `ci/green/` tag (#4168 step 9), which runs the apply under apply on merge. */
 const GITLAB_GREEN_TAG_RULE = '$CI_COMMIT_TAG =~ /^ci\\/green\\//';
 
@@ -383,7 +381,7 @@ function prLoopGitlabPipeline(
   // #4168 step 9: a push to the branch records, and under apply on merge a ci/green/ tag pipeline applies.
   const greens = loop.waveGate
     ? waveJobs.map((job) => ({ job, name: named(prApplyWaveJobName(job.wave!)), stage: prApplyWaveJobName(job.wave!) }))
-    : loop.applyOnMerge || loop.applyBeforeMerge
+    : loop.applyOnMerge
       ? [{ job: apply, name: named("apply"), stage: "apply" }]
       : [];
   const applies = [{ job: record, name: named("record"), stage: "record" }, ...greens];
@@ -396,6 +394,7 @@ function prLoopGitlabPipeline(
   const onGreen = loop.applyBeforeMerge ? gitlabApplyPrRule(loop.branch ? JSON.stringify(loop.branch) : "$CI_DEFAULT_BRANCH") : GITLAB_GREEN_TAG_RULE;
   // A member's jobs start in its directory, after the image's install lines.
   const enter = rooted ? [] : [`cd ${memberShellDir(member!)}`];
+  const earlyJobs = loop.applyBeforeMerge ? beforeMergeGitlabJobs(apply.phases ?? [], { env, stage: "apply", image, rule: onGreen, loop, ...(member ? { member } : {}), named, enter, beforeScript, extraScript }) : [];
   // An apply before merge holds no model key: a refused plan's summary is these two jobs' work.
   const refusedJobs = refusedWaveGitlabJobs({ env, image, stage: "apply", rule: onGreen, loop, ...(member ? { member } : {}), named, enter, beforeScript });
   // The command runs through chant ci run (#4156), which writes the job's run record, signed when the CHANT_RUNNER_KEY variable is set.
@@ -484,7 +483,7 @@ function prLoopGitlabPipeline(
     ...(planEvidence ? [gitlabOpenEvidenceJob(planEvidence, { image, beforeScript: [...enter, ...beforeScript], onPlanNotes, ...memberChecks })] : []),
     ...checkEntries,
   ];
-  const stagesBefore = ["plan", ...(planEvidence ? ["evidence"] : []), PR_PLAN_NOTE_JOB, ...(stale ? [PR_STALE_JOB] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.job.jobName), ...(preview ? [preview.jobName, preview.noteJobName] : []), ...applies.map((a) => a.stage), ...(control ? [control.name] : []), ...(action ? [action.jobName] : []), ...(prEnv ? [PR_ENV_STAGE, PR_ENV_POST_STAGE] : [])];
+  const stagesBefore = ["plan", ...(planEvidence ? ["evidence"] : []), PR_PLAN_NOTE_JOB, ...(stale ? [PR_STALE_JOB] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.job.jobName), ...(preview ? [preview.jobName, preview.noteJobName] : []), ...applies.map((a) => a.stage), ...(earlyJobs.length > 0 ? ["apply"] : []), ...(control ? [control.name] : []), ...(action ? [action.jobName] : []), ...(prEnv ? [PR_ENV_STAGE, PR_ENV_POST_STAGE] : [])];
   const stages = withCheckStages(stagesBefore, evidenceEntries, PR_PLAN_NOTE_JOB);
   const noteJob = named(PR_PLAN_NOTE_JOB);
   const post = prLoopPostJob("gitlab", env, member?.name, loop.words ? { ...(loop.words.bin ? { bin: loop.words.bin } : {}) } : undefined, { ...(loop.staleNotes ? { staleNotes: true } : {}), ...(loop.respond ? { respond: loop.respond } : {}), ...(loop.decide ? { decide: loop.decide } : {}) });
@@ -493,7 +492,7 @@ function prLoopGitlabPipeline(
   const doc: Record<string, unknown> = {
     // Included files merge their top-level keys, so a member's file carries
     // the rules every member shares and no name: two names would collide.
-    workflow: { ...(member ? {} : { name: `chant-pr-${env}` }), rules: [{ if: onMergeRequest }, { if: onMerge }, { if: onPlanNotes }, ...(greens.length > 0 ? [{ if: onGreen }] : []), ...commentLocks.map((c) => ({ if: c.rule })), ...(previewRule ? [{ if: previewRule }] : []), ...(notesRule ? [{ if: notesRule }] : []), ...(actionRule ? [{ if: actionRule }] : []), ...(prEnv ? [{ if: GITLAB_SCHEDULE_RULE }] : [])] },
+    workflow: { ...(member ? {} : { name: `chant-pr-${env}` }), rules: [{ if: onMergeRequest }, { if: onMerge }, { if: onPlanNotes }, ...(greens.length > 0 || earlyJobs.length > 0 ? [{ if: onGreen }] : []), ...commentLocks.map((c) => ({ if: c.rule })), ...(previewRule ? [{ if: previewRule }] : []), ...(notesRule ? [{ if: notesRule }] : []), ...(actionRule ? [{ if: actionRule }] : []), ...(prEnv ? [{ if: GITLAB_SCHEDULE_RULE }] : [])] },
     stages,
     variables: { ...options.variables, CHANT_ENV: env, ...GITLAB_FULL_HISTORY },
     [planJob]: {
@@ -594,7 +593,7 @@ function prLoopGitlabPipeline(
         }),
       ]),
     ),
-    ...Object.fromEntries(refusedJobs.map(({ name, job }) => [name, job])),
+    ...Object.fromEntries([...earlyJobs, ...refusedJobs].map(({ name, job }) => [name, job])),
     ...(control && controlJob
       ? {
           [controlJob]: {
@@ -627,10 +626,11 @@ function prLoopGitlabPipeline(
       : []),
     ...applies.map(({ job, name, stage }, i) => ({
       jobName: name,
-      component: job.wave ? `green apply, wave ${job.wave}` : job.jobName === "record" ? "merge record" : loop.applyBeforeMerge ? "apply before merge" : "green apply",
+      component: job.wave ? `green apply, wave ${job.wave}` : job.jobName === "record" ? "merge record" : "green apply",
       stage,
       needs: i > 1 ? [applies[i - 1]!.name] : [],
     })),
+    ...earlyJobs.map(({ name, bare, needs }) => ({ jobName: name, component: prApplyPhaseTitle(bare), stage: "apply", needs })),
     ...refusedJobs.map(({ name, bare, needs }) => ({ jobName: name, component: bare === REFUSED_MODEL_JOB ? "refused plan summary" : "refused plan note", stage: "apply", needs })),
     ...(controlJob ? [{ jobName: controlJob, component: "control repo dispatch", stage: control!.name, needs: [lastGreen!] }] : []),
     ...(action ? [{ jobName: action.jobName, component: "merge request action", stage: action.jobName, needs: [] }] : []),
@@ -645,7 +645,7 @@ function prLoopGitlabPipeline(
       if (tags && entry) doc[job.jobName] = { ...entry, tags };
     }
   }
-  const yaml = emitGitlabFile(["workflow", "stages", "variables", planJob, noteJob, ...evidenceEntries.map(([name]) => name), ...(staleName ? [staleName] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.name), ...(previewName && previewNoteName ? [previewName, previewNoteName] : []), ...applies.map((a) => a.name), ...refusedJobs.map((j) => j.name), ...(controlJob ? [controlJob] : []), ...(action ? [action.jobName] : []), ...Object.keys(prEnv?.jobs ?? {})].map((key) => [key, doc[key]] as const));
+  const yaml = emitGitlabFile(["workflow", "stages", "variables", planJob, noteJob, ...evidenceEntries.map(([name]) => name), ...(staleName ? [staleName] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.name), ...(previewName && previewNoteName ? [previewName, previewNoteName] : []), ...applies.map((a) => a.name), ...earlyJobs.map((j) => j.name), ...refusedJobs.map((j) => j.name), ...(controlJob ? [controlJob] : []), ...(action ? [action.jobName] : []), ...Object.keys(prEnv?.jobs ?? {})].map((key) => [key, doc[key]] as const));
   return { yaml, stages, jobs, env };
 }
 

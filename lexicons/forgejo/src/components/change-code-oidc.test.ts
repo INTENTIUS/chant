@@ -216,10 +216,27 @@ describe("the pull request loop's jobs that trade (#5715)", () => {
 
   test.each(FORGES)("%s apply before merge: after its trade no step can request a token, and the trade still can", (forge) => {
     const yaml = (forge === "github" ? generateGithubPipeline : generateForgejoPipeline)(ESTATE, { env: "prod", prLoop: { applyBeforeMerge: true, identity: { plan: CLOUD, apply: CLOUD } } }).yaml;
-    const [trade, ...rest] = (parseYAML(yaml) as unknown as Doc).jobs.apply!.steps;
-    expect(trade!.name).toMatch(/^Trade the job's OIDC token/);
-    expect(trade!.run).not.toContain("CHANT_NO_OIDC_REQUEST");
-    startsWithoutRequest(rest);
+    const { jobs } = parseYAML(yaml) as unknown as Doc;
+    for (const name of ["apply-plan", "apply"]) {
+      const [trade, checkout, ...rest] = jobs[name]!.steps;
+      expect(trade!.name, name).toMatch(/^Trade the job's OIDC token/);
+      expect(trade!.run, name).not.toContain("CHANT_NO_OIDC_REQUEST");
+      // The checkout runs git alone, before any of the change's code.
+      expect(checkout!.name, name).toBe("Check out the pull request's head");
+      startsWithoutRequest(rest);
+    }
+    for (const name of ["apply-check", "apply-gate", "apply-record"]) expect(JSON.stringify(jobs[name]), name).not.toMatch(/CHANT_CLOUD_TRADE|id-token|openid/);
+  });
+
+  test.each(FORGES)("%s apply before merge: the steps of the plan and the apply that run the change's code see no token", async (forge) => {
+    const yaml = (forge === "github" ? generateGithubPipeline : generateForgejoPipeline)(ESTATE, { env: "prod", beforeScript: ["warm-line"], extraScript: ["extra"], prLoop: { applyBeforeMerge: true, identity: { plan: CLOUD, apply: CLOUD } } }).yaml;
+    const { jobs } = parseYAML(yaml) as unknown as Doc;
+    for (const name of ["apply-plan", "apply"]) {
+      cannotRequest((await runStep(calls(jobs[name]!, "warm-line")))["warm-line"]);
+      const seen = await runStep(calls(jobs[name]!, "chant components"));
+      cannotRequest(seen.chant);
+      if (name === "apply") cannotRequest(seen.extra);
+    }
   });
 
   const words = { product: "product", noun: ["stack", "stacks"] as [string, string], commands: { plan: "plan" as const, apply: "apply" as const, action: "action" as const }, approve: "product approve {gate} --plan {digest} {sign}", op: "w", gateName: "wave-{k}", approval: "per-wave" as const, bin: "product" };
@@ -256,5 +273,5 @@ describe("the pull request loop's jobs that trade (#5715)", () => {
 function startsWithoutRequest(steps: Step[]): void {
   const runs = steps.filter((s) => s.run !== undefined);
   expect(runs.length).toBeGreaterThan(0);
-  for (const step of runs) expect(step.run!.split("\n")[0], step.name).toContain("exec env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL");
+  for (const step of runs) expect(step.run!.split("\n")[0], step.name).toMatch(/exec env (-u \w+ )*-u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL/);
 }

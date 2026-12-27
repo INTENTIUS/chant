@@ -20,11 +20,9 @@
  *   the secrets themselves are protected variables (docs). No job that posts
  *   the plan note runs in a merge request pipeline.
  *
- * The apply before merge (#4301) is the one job outside the rule: it applies
- * the pull request's head with the apply identity, the runner key and the
- * job token, after `pr-apply --before-merge` has checked the approval, so it
- * runs reviewed code. It starts on a comment (GitHub, Forgejo) or a pipeline
- * of the target branch (GitLab), never on the pull request's own event.
+ * The apply before merge (#4301) starts on a comment (GitHub, Forgejo) or a
+ * pipeline of the target branch (GitLab), never on the pull request's own
+ * event. Its two jobs that check the head out follow the same rule.
  */
 
 import { describe, expect, test } from "vitest";
@@ -127,10 +125,16 @@ for (const [forge, generate] of Object.entries(generators)) {
       });
     }
 
-    test("the apply before merge, the one job outside the rule, starts on a comment, not on the pull request's event", () => {
-      const doc = parseYAML(generate({ prLoop: { applyBeforeMerge: true } })) as { jobs: Record<string, GithubJob> };
-      expect(doc.jobs.apply!.if).toMatch(/^github\.event_name == 'issue_comment'/);
+    test("the apply before merge starts on a comment, and its jobs that run the head's code hold the checkout's token alone", () => {
+      const doc = parseYAML(generate({ prLoop: { applyBeforeMerge: true, evidence: { runnerKeySecret: "RUNNER_PEM" }, applyMerge: { tokenEnv: "MERGE_TOKEN" } } })) as { jobs: Record<string, GithubJob> };
+      expect(doc.jobs["apply-check"]!.if).toMatch(/^github\.event_name == 'issue_comment'/);
       expect(githubHeadJobs(doc).map(([name]) => name)).not.toContain("apply");
+      for (const name of ["apply-plan", "apply"]) {
+        const [checkout, ...later] = doc.jobs[name]!.steps;
+        expect(secretsIn(checkout!.env), name).toEqual([CHECKOUT_TOKEN_ENV]);
+        expect(later.flatMap((s) => [...secretsIn(s.env), ...secretsIn(s.with)]), name).toEqual([]);
+        expect(later.some((s) => /^actions\/checkout@/.test(s.uses ?? "")), name).toBe(false);
+      }
     });
   });
 }

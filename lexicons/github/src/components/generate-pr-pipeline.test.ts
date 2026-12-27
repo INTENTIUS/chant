@@ -83,7 +83,7 @@ describe("the GitHub pull-request workflow", () => {
     };
     const key = "${{ secrets.RUNNER_PEM }}";
     expect(holds({ runnerKeySecret: "RUNNER_PEM" }, { applyOnMerge: true })).toEqual({ "plan-note": key, record: key, apply: key });
-    expect(holds({ runnerKeySecret: "RUNNER_PEM" }, { applyBeforeMerge: true })).toEqual({ "plan-note": key, record: key, apply: key });
+    expect(holds({ runnerKeySecret: "RUNNER_PEM" }, { applyBeforeMerge: true })).toEqual({ "plan-note": key, record: key, "apply-record": key });
     expect(holds({ identity: "oidc" }, { applyOnMerge: true })).toEqual({});
   });
 

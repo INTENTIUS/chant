@@ -1542,10 +1542,9 @@ function assertOpWaveIdTokens(where: string, field: string, idTokens: unknown): 
 /** A runtime profile's name, which stands in the applying job's command. */
 const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/** Refuse a wave's `runtime` no applying job could start. */
-function assertOpWaveRuntime(where: string, wave: OpWave): void {
-  const field = `wave "${wave.name}" runtime`;
-  const r = wave.runtime as unknown as Record<string, unknown> | null;
+/** Refuse an {@link OpWaveRuntime} that is not one: a wave's, or an apply before merge's. */
+export function assertApplyRuntime(where: string, field: string, runtime: unknown): asserts runtime is OpWaveRuntime {
+  const r = runtime as Record<string, unknown> | null;
   if (r === null || typeof r !== "object" || Array.isArray(r)) throw new Error(`${where}: ${field} must be { "name", "profile"?, "cloud"?, "variables"? }.`);
   const extra = Object.keys(r).find((key) => !["name", "profile", "cloud", "variables"].includes(key));
   if (extra !== undefined) throw new Error(`${where}: ${field}.${extra} is not a setting; a runtime takes name, profile, cloud and variables.`);
@@ -1557,6 +1556,11 @@ function assertOpWaveRuntime(where: string, wave: OpWave): void {
   if (r.variables !== undefined && (r.variables === null || typeof r.variables !== "object" || Array.isArray(r.variables) || !Object.entries(r.variables).every(([k, v]) => ENV_NAME.test(k) && typeof v === "string"))) {
     throw new Error(`${where}: ${field}.variables must be { "<name>": "<value>" }.`);
   }
+}
+
+/** Refuse a wave's `runtime` no applying job could start. */
+function assertOpWaveRuntime(where: string, wave: OpWave): void {
+  assertApplyRuntime(where, `wave "${wave.name}" runtime`, wave.runtime);
   if (wave.rest) throw new Error(`${where}: wave "${wave.name}" has runtime and rest; the waves after it run in its one job, so no applying job could start a machine for them.`);
   for (const group of wave.jobs ?? []) {
     const own = group.cloud !== undefined && group.cloud !== "none" ? "cloud" : group.idTokens !== undefined ? "idTokens" : undefined;

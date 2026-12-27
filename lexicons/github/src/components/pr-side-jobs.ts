@@ -5,17 +5,18 @@
  * (`./generate-pipeline.ts`) and the product plan
  * (`./product-plan-pipeline.ts`) both render them, so a product's pipeline
  * has the same ones on either. Each runs at the target branch's commit or
- * checks its head out in a step of its own; `env-up` alone runs the
- * change's code, and holds no forge token while it does.
+ * checks its head out in a step of its own; `env-plan`, `env-up`,
+ * `apply-plan` and `apply` run the change's code, and hold no forge token
+ * while they do.
  */
 import { memberRepoPath } from "@intentius/chant/lexicon";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGithubOptions } from "@intentius/chant/lexicon";
-import { forgejoRepoLockLines, REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
+import { forgejoRepoLockLines, forgejoRepoUnlockLines, REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
 import type { CiProductWords } from "@intentius/chant/ci-product-words";
 import { GITHUB_JOB_TOKEN, GITHUB_RUNNER } from "@intentius/chant/ci-jobs";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, dropOidcRequest, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
-import { prApplyComment, PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, prApplyWaveJobName, prLoopSetup, prLoopPassedEnv, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, type PrActionJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
+import { prApplyComment, PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, prApplyWaveJobName, prLoopSetup, prLoopPassedEnv, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, APPLY_HEAD_FETCH, assertApplyRuntimeAtRoot, PR_APPLY_APPROVED_VAR, PR_APPLY_HEAD_VAR, PR_APPLY_PHASE_JOBS, prApplyPhaseDir, pullRequestFetch, type PrActionJob, type PrApplyPhase, type PrApplyPhaseJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { refusedHandover, refusedWaveGithubJobs } from "./refused-wave-jobs";
 import { afterEarlierWave,CACHE_RESTORE, CACHE_SAVE, CHECKOUT, checkoutStep, concurrency, runSteps, UPLOAD_ARTIFACT } from "./ci-jobs";
 
@@ -152,17 +153,136 @@ export function githubApplySide(o: {
     : loop.applyOnMerge
       ? [["apply", applyJob(apply, [], "Apply the newest green commit under the merged changes' approvals")]]
       : loop.applyBeforeMerge
-        ? [["apply", { ...applyJob(apply, [], "Apply the pull request's head under its gate, once it is approved, mergeable, undiverged and green"), if: onComment }]]
+        ? beforeMergeGithubJobs({ forge: o.forge, env, image, beforeScript, extraScript, loop, ...(member ? { member } : {}), phases: apply.phases ?? [], onComment, restoreRecord: restoreRecord(), saveRecord: saveRecord() })
         : [];
-  // The apply before merge runs the change's code, so a refused plan's summary is two more jobs' work and the key is in one of theirs.
+  // A refused plan's summary is two more jobs' work, and the model's key is in one of theirs.
   const refusedJobs = refusedWaveGithubJobs(o.forge, { env, image, beforeScript, loop, ...(member ? { member } : {}) });
-  if (refusedJobs.length > 0) {
-    const early = greenJobs[0]![1];
-    const { outputs, step } = refusedHandover(o.forge);
-    const own = early.steps as Array<Record<string, unknown>>;
-    greenJobs[0] = ["apply", { ...early, outputs, steps: [...own, ...afterTrade(identity, [step])] }];
-  }
   return { recordJob, greenJobs, refusedJobs, onGreen };
+}
+
+const APPLY_TITLES: Record<PrApplyPhase, string> = {
+  check: "Ask whether the pull request is approved, mergeable, undiverged and green",
+  plan: "Plan the pull request's head; nothing applies",
+  gate: "Decide whether this head may apply this plan",
+  apply: "Plan the approved head again and apply it when its plan is the approved one",
+  record: "Record the apply, post its report and merge when asked to",
+};
+
+/**
+ * The apply before merge, a job for each phase. `apply-plan` and `apply` run
+ * the pull request's code, so each checks it out with a script that alone sees
+ * the job's token, starts every later step without the token variables, and
+ * hands its result on as the job's outputs. The other jobs run the target
+ * branch's commit. With a runtime `apply` is one of them, and its machine
+ * runs the pull request's code.
+ */
+function beforeMergeGithubJobs(o: {
+  forge: "github" | "forgejo";
+  env: string;
+  image: string;
+  beforeScript: string[];
+  extraScript: string[];
+  loop: PrLoop;
+  member?: Member;
+  phases: readonly PrApplyPhaseJob[];
+  onComment: string;
+  restoreRecord: Record<string, unknown>;
+  saveRecord: Record<string, unknown>;
+}): Array<[string, Record<string, unknown>]> {
+  const { forge, env, image, beforeScript, extraScript, loop, member } = o;
+  assertApplyRuntimeAtRoot(loop, member);
+  const names = PR_APPLY_PHASE_JOBS;
+  const rooted = !member || member.dir === "." || member.dir === "";
+  const repoLock = loop.lockGrain === "repo" && forge === "forgejo";
+  const approved = `needs.${names.gate}.outputs.${PR_APPLY_APPROVED_VAR} == 'true'`;
+  const vars = (phase: PrApplyPhase): string => `${prApplyPhaseDir(phase)}/vars.env`;
+  const readVars = (phase: PrApplyPhase): string => `if [ -f ${vars(phase)} ]; then cat ${vars(phase)} >> "$GITHUB_OUTPUT"; fi`;
+  const varOutput = (phase: PrApplyPhase, name: string): Record<string, string> => ({ [name]: `\${{ steps.${names[phase]}.outputs.${name} }}` });
+  // A hand-over too large for the forge's outputs keeps no part of it, so the job after it finds none and applies nothing.
+  const handOn = (phase: PrApplyPhase, before?: string): string[] => handoverTrap(prApplyPhaseDir(phase), forge, { noteFiles: ["vars.env"], label: "chant", ...(before ? { before } : {}) });
+  const from: Record<PrApplyPhase, PrApplyPhase[]> = { check: [], plan: [], gate: ["plan"], apply: ["gate"], record: ["gate", "apply"] };
+  const needs: Record<PrApplyPhase, PrApplyPhase[]> = { check: [], plan: ["check"], gate: ["check", "plan"], apply: ["check", "gate"], record: ["check", "gate", "apply"] };
+  const starts: Record<PrApplyPhase, string | undefined> = {
+    check: o.onComment,
+    plan: undefined,
+    // The gate reports a plan job that failed too.
+    gate: `always() && needs.${names.check}.result == 'success'`,
+    apply: approved,
+    // However the apply ended, its record, and the locks the gate took, are this job's.
+    record: `always() && ${approved}`,
+  };
+  const writes = { contents: "write", "pull-requests": "write", statuses: "write" };
+  const permissions: Record<PrApplyPhase, Record<string, string>> = {
+    check: { ...writes, contents: "read", checks: "read" },
+    plan: { contents: "read" },
+    gate: { ...writes, checks: "read" },
+    apply: { contents: "read" },
+    record: writes,
+  };
+  const lockLines = repoLock ? { gate: forgejoRepoLockLines({ keepIf: vars("gate") }), record: forgejoRepoUnlockLines() } : { gate: [], record: [] };
+  const own: Record<PrApplyPhase, { before: string[]; after: string[] }> = {
+    check: { before: [pullRequestFetch(forge)], after: [readVars("check")] },
+    plan: { before: handOn("plan"), after: [] },
+    gate: { before: [...lockLines.gate, ...handOn("gate", repoLock ? "chant_unlock" : undefined), APPLY_HEAD_FETCH], after: [readVars("gate")] },
+    apply: { before: handOn("apply"), after: extraScript },
+    record: { before: [...lockLines.record, APPLY_HEAD_FETCH], after: [] },
+  };
+  const refused = refusedHandover(forge, loop);
+
+  const jobOf = (p: PrApplyPhaseJob): Record<string, unknown> => {
+    const first = p.runsChange ? dropJobTokens("sh") : p.identity ? dropOidcRequest("sh") : undefined;
+    const run = (lines: string[], more: Record<string, unknown> = {}): Record<string, unknown> => ({ ...more, run: [...(first ? [first] : []), ...lines].join("\n") });
+    const command = run([...own[p.phase].before, ...(p.setup ?? []), p.command, ...own[p.phase].after], { name: APPLY_TITLES[p.phase], id: p.jobName, env: p.env });
+    const checkout = p.runsChange
+      ? {
+          name: "Check out the pull request's head",
+          ...(rooted ? {} : { "working-directory": "." }),
+          env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN, HEAD_SHA: p.env.HEAD_SHA! },
+          run: checkoutScript(true, true, { refEnv: "HEAD_SHA" }),
+        }
+      : { name: "Check out the target branch's commit", uses: CHECKOUT, with: { "fetch-depth": 0, ...(p.phase === "apply" ? { "persist-credentials": false } : {}) } };
+    const refusal = p.phase === "gate" || p.phase === "record" ? refused : undefined;
+    return {
+      ...(needs[p.phase].length > 0 ? { needs: needs[p.phase].map((n) => names[n]) } : {}),
+      ...(starts[p.phase] ? { if: starts[p.phase] } : {}),
+      "runs-on": GITHUB_RUNNER,
+      container: image,
+      // #4552: on the repo grain every apply of the repository shares one group.
+      ...(p.phase === "apply" ? { concurrency: concurrency(loop.lockGrain === "repo" ? REPO_APPLY_GROUP : prApplyGroup(env, member?.name)) } : {}),
+      permissions: withIdToken(p.identity, permissions[p.phase]),
+      ...(p.phase === "record" && !refusal
+        ? {}
+        : {
+            outputs: {
+              ...(p.phase === "check" ? varOutput("check", PR_APPLY_HEAD_VAR) : p.phase === "record" ? {} : handoverOutputs(p.jobName, forge)),
+              ...(p.phase === "gate" ? varOutput("gate", PR_APPLY_APPROVED_VAR) : {}),
+              ...refusal?.outputs,
+            },
+          }),
+      steps: [
+        ...(p.identity ? [tradeStep(p.identity.spec, p.identity.which, rooted)] : []),
+        checkout,
+        ...(p.runsChange ? [o.restoreRecord, ...prLoopSetup(image, loop.engineSetup).map((line) => run([line]))] : []),
+        ...beforeScript.map((line) => run([line])),
+        ...from[p.phase].map((job) => run([takeOverScript(names[job], prApplyPhaseDir(job), forge)], { name: `Take what the ${names[job]} job handed on` })),
+        // In a job that runs the change's code, the last step to run a script: one after it would start beside whatever that code left running.
+        command,
+        ...(p.phase === "apply" && p.runsChange ? [o.saveRecord] : []),
+        ...(refusal ? [run([refusal.script], refusal.step)] : []),
+        ...(p.phase === "gate" || p.phase === "record"
+          ? [
+              {
+                name: `Keep the ${p.phase === "gate" ? "gate" : "apply"} report`,
+                if: "always()",
+                uses: UPLOAD_ARTIFACT,
+                with: { name: `chant-pr-${p.phase === "gate" ? names.gate : "apply"}`, path: member ? memberRepoPath(member, PR_LOOP_REPORT_DIR) : PR_LOOP_REPORT_DIR, "if-no-files-found": "ignore", "include-hidden-files": true },
+              },
+            ]
+          : []),
+      ],
+    };
+  };
+  return o.phases.map((p) => [p.jobName, jobOf(p)]);
 }
 
 /** The job that marks the open pull requests' notes stale after a push to the target branch. */

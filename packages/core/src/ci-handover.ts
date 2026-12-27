@@ -245,23 +245,27 @@ export function handoverTrap(dir: string, forge: HandoverForge, opts: HandoverOp
   ];
 }
 
-/** A job's outputs that carry the report its step `step` handed on. */
-export function handoverOutputs(step: string, forge: HandoverForge): Record<string, string> {
-  return Object.fromEntries(handoverKeys(forge).map((k) => [k, `\${{ steps.${step}.outputs.${k} }}`]));
+/**
+ * A job's outputs that carry the report its step `step` handed on. A job that
+ * hands on a second one gives it a `name`: `refused` makes `refused_report_0`.
+ */
+export function handoverOutputs(step: string, forge: HandoverForge, name?: string): Record<string, string> {
+  return Object.fromEntries(handoverKeys(forge).map((k) => [name ? `${name}_${k}` : k, `\${{ steps.${step}.outputs.${k} }}`]));
 }
 
 /**
  * The script of the step that takes the report job `job` handed on into
  * `dir`. Each output comes in as toJSON's string, one line of a quoted
  * heredoc whose end no JSON string can be, so the change's outputs stay data.
+ * `name` is the one {@link handoverOutputs} took.
  */
-export function takeOverScript(job: string, dir: string, forge: HandoverForge): string {
+export function takeOverScript(job: string, dir: string, forge: HandoverForge, name?: string): string {
   // #4554: the log lines name the job the report came from.
   const unpack = job === "plan" ? UNPACK_JS : UNPACK_JS.replaceAll("the plan job", `the ${job} job`);
   return [
     "set -u",
     `node -e '${unpack}' ${dir} <<'END_OF_REPORT'`,
-    ...handoverKeys(forge).map((k) => `\${{ toJSON(needs.${job}.outputs.${k}) }}`),
+    ...handoverKeys(forge).map((k) => `\${{ toJSON(needs.${job}.outputs.${name ? `${name}_${k}` : k}) }}`),
     "END_OF_REPORT",
   ].join("\n");
 }
