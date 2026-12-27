@@ -92,6 +92,8 @@ describe("the alias table", () => {
       "command | control records list | control list",
       "command | reconcile | control reconcile",
       "command | publish | release publish",
+      "flag | rollout | --mode apply | --apply",
+      "flag | rollout | --mode dry-run",
     ]);
     expect(rows("plywood", plywood)).toEqual([
       "flag | config check | --file | --config",
@@ -119,6 +121,17 @@ describe("the alias table", () => {
     const tg = productAliases("terragucci", terragucci);
     expect(rewriteProductArgv(["publish", "--dry-run"], tg)).toEqual({ argv: ["release", "publish", "--dry-run"], notices: ["'publish' is now 'release publish'"] });
     for (const line of [["release", "publish"], ["release", "cut", "v1"], ["respond", "publish"], ["view", "--publish"]]) expect(rewriteProductArgv(line, tg)).toEqual({ argv: line, notices: [] });
+  });
+
+  test("terragucci's rollout --mode reads as --apply, or as neither flag for dry-run", () => {
+    const tg = productAliases("terragucci", terragucci);
+    const read = (line: string) => rewriteProductArgv(line.split(" "), tg).argv.join(" ");
+    expect(rewriteProductArgv(["rollout", "vpc", "--mode", "apply"], tg)).toEqual({ argv: ["rollout", "vpc", "--apply"], notices: ["--mode apply is now --apply"] });
+    expect(read("rollout vpc --mode=apply --from 1.0.0")).toBe("rollout vpc --apply --from 1.0.0");
+    expect(read("rollout vpc --mode dry-run --from 1.0.0")).toBe("rollout vpc --from 1.0.0");
+    expect(read("rollout --provider hashicorp/aws 6.0.0 --mode=dry-run")).toBe("rollout --provider hashicorp/aws 6.0.0");
+    // Another value, another command and what follows -- stay as written.
+    for (const line of ["rollout vpc --mode both", "rollout vpc --mode", "respond rollout --mode apply", "modules adopt x --mode apply", "rollout vpc -- --mode apply"]) expect(read(line)).toBe(line);
   });
 
   test("approve review stays the approval of a stage named review", () => {

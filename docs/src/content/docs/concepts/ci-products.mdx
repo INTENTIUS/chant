@@ -52,6 +52,8 @@ A package is one capability under each engine's own word. terragucci says `modul
 
 Every product publishes with `release publish`. In terragucci, `publish` is an older spelling of it.
 
+`rollout` writes its pull requests with `--apply`, and is a dry run without it. In terragucci, `--mode apply` is an older spelling of `--apply`, and `--mode dry-run` of leaving it off.
+
 ### Run the suite
 
 `@intentius/chant/product/conformance/vitest` exports `describeProductConformance`. It takes the product's declaration and reports one test per group of checks. `checkProductConformance`, in `@intentius/chant/product/conformance`, returns the same result as `{ problems, waiting, gaps, checks }` for any other test runner.

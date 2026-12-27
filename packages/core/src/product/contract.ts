@@ -68,6 +68,8 @@ export interface DefaultWhere<T> {
 export interface Settled<T> {
   value: T;
   was?: PerProduct<T>;
+  /** For a flag: an older spelling a product reads as the flag left off, such as `--mode dry-run`. */
+  unsaid?: PerProduct<T>;
   /** A config default that another key changes. */
   where?: DefaultWhere<T>;
 }
@@ -90,8 +92,8 @@ export interface OwnWords<T> {
 export type Ruled<T> = Settled<T> | OwnWords<T> | Waiting<T>;
 
 /** A settled choice. */
-export function value<T>(v: T, was?: PerProduct<T>): Settled<T> {
-  return was ? { value: v, was } : { value: v };
+export function value<T>(v: T, was?: PerProduct<T>, unsaid?: PerProduct<T>): Settled<T> {
+  return { value: v, ...(was ? { was } : {}), ...(unsaid ? { unsaid } : {}) };
 }
 
 /** A settled choice where each product says its engine's own word. */
@@ -337,7 +339,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   ...command("templates", "the templates a request may name", ["--registry"]),
   ...command("templates apps", "the apps made from a template, with the upgrade each has", ["--template"]),
   ...command("request", "open a pull request that adds an app, or an add-on to one, from a template", ["--name", "--app", "--version", "--input", "--dry-run"]),
-  ...command("rollout", "move a package's version as one pull request per wave", ["--from", { id: "write", title: "the flag that opens the pull requests", names: ruling("3", ["--apply", "--mode"], { terragucci: "--mode" }) }]),
+  ...command("rollout", "move a package's version as one pull request per wave", ["--from", { id: "write", title: "the flag that opens the pull requests", names: value("--apply", { terragucci: "--mode apply" }, { terragucci: "--mode dry-run" }) }]),
   { id: "command.rollout --provider", area: "command", title: "a rollout of a provider", of: "command.rollout", names: value("--provider"), engineConcept: "the providers a root locks at one version, apart from the packages it uses" },
   { id: "command.registry edge", area: "command", title: "write the function that checks a token in front of the registry", names: value("registry edge"), engineConcept: "the registry protocol the engine reads packages over, which static files serve" },
   { id: "command.image recipe", area: "command", title: "write the build of an image that holds the providers", names: value("image recipe"), engineConcept: "the providers a root downloads when it initialises, which a mirror in the image holds" },
@@ -466,7 +468,9 @@ export interface ProductNameAlias {
   kind: "command" | "flag" | "config" | "json" | "job" | "artifact";
   /** For a flag: the command it is on, by its name. */
   command?: string;
+  /** A flag with a value, such as `--mode apply`, is written with a space. */
   old: string;
+  /** Empty for a flag that says what leaving the name off says. */
   name: string;
 }
 
@@ -484,11 +488,12 @@ export function productAliases(product: CiProduct, words: Pick<CiProductWords, "
   };
   return contract.flatMap((c): ProductNameAlias[] => {
     if (!c.names || isWaiting(c.names) || "own" in c.names) return [];
-    const old = c.names.was?.[product];
-    if (old === undefined || old === c.names.value) return [];
+    const { value: held, was, unsaid } = c.names;
     if (c.area !== "command" && c.area !== "config" && c.area !== "json" && c.area !== "job" && c.area !== "artifact") return [];
     const on = c.of === undefined ? undefined : nameOf(c.of);
-    return [{ id: c.id, kind: c.of ? "flag" : c.area, ...(on ? { command: on } : {}), old: fillProductName(old, words), name: fillProductName(c.names.value, words) }];
+    const row = (old: string | undefined, name: string): ProductNameAlias[] =>
+      old === undefined || old === name ? [] : [{ id: c.id, kind: c.of ? "flag" : (c.area as ProductNameAlias["kind"]), ...(on ? { command: on } : {}), old: fillProductName(old, words), name: fillProductName(name, words) }];
+    return [...row(was?.[product], held), ...row(unsaid?.[product], "")];
   });
 }
 
@@ -501,7 +506,9 @@ export interface RewrittenArgv {
 /**
  * Reads a command line's older spellings: `relay` as `notify relay`, and
  * `--file` on `config check` as `--config`. The product runs the returned
- * line and prints the notices. Words after `--` are left as they are.
+ * line and prints the notices. Words after `--` are left as they are. A flag
+ * alias with a value reads both `--mode apply` and `--mode=apply`, and leaves
+ * another value of the flag for the product to refuse.
  *
  * `stages` names the promotion's stages. `approve <stage>` approves one, so
  * with a stage named `review`, `approve review` is that stage's approval and
@@ -523,16 +530,27 @@ export function rewriteProductArgv(argv: readonly string[], aliases: readonly Pr
     out = [...moved.name.split(" "), ...out.slice(moved.old.split(" ").length)];
     notices.push(`'${moved.old}' is now '${moved.name}'`);
   }
-  const end = out.indexOf("--") < 0 ? out.length : out.indexOf("--");
   for (const a of aliases) {
     if (a.kind !== "flag" || a.command === undefined || !starts(out, a.command)) continue;
+    const end = out.indexOf("--") < 0 ? out.length : out.indexOf("--");
+    const [flag, given] = a.old.split(" ") as [string, string?];
+    const next: string[] = [];
     let found = false;
-    out = out.map((w, i) => {
-      if (i >= end || (w !== a.old && !w.startsWith(`${a.old}=`))) return w;
+    for (let i = 0; i < out.length; i++) {
+      const w = out[i]!;
+      const two = given !== undefined && i + 1 < end && w === flag && out[i + 1] === given;
+      const one = given === undefined ? w === flag || w.startsWith(`${flag}=`) : w === `${flag}=${given}`;
+      if (i >= end || (!two && !one)) {
+        next.push(w);
+        continue;
+      }
       found = true;
-      return a.name + w.slice(a.old.length);
-    });
-    if (found) notices.push(`${a.old} is now ${a.name}`);
+      if (two) i++;
+      // Without a value of its own, the alias keeps what follows `=`.
+      if (a.name !== "") next.push(given === undefined ? a.name + w.slice(flag.length) : a.name);
+    }
+    out = next;
+    if (found) notices.push(a.name === "" ? `${a.old} is now what the command does with neither flag` : `${a.old} is now ${a.name}`);
   }
   return { argv: out, notices };
 }
