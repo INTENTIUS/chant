@@ -85,12 +85,15 @@ describe("the alias table", () => {
   test("lists each product's older spellings", () => {
     const rows = (product: "terragucci" | "plywood", words: typeof plywood) => productAliases(product, words).map((a) => [a.kind, a.command, a.old, a.name].filter(Boolean).join(" | "));
     expect(rows("terragucci", terragucci)).toEqual([
+      "flag | config identities | --project | --env",
       "command | relay | notify relay",
       "command | control records put | control put",
       "command | control records import | control import",
       "command | control records retire | control retire",
       "command | control records list | control list",
       "command | reconcile | control reconcile",
+      "flag | control reconcile | --mode apply | --apply",
+      "flag | control reconcile | --mode dry-run",
       "command | stage tf-plan | plan",
       "command | stage tf-apply | apply",
       "command | stage tf-drift | drift",
@@ -107,6 +110,8 @@ describe("the alias table", () => {
       "flag | forge check | --file | --config",
       "flag | forge check | --branch | --default-branch",
       "command | approve review | approve ephemeral",
+      "flag | estate | --report-url | --bucket",
+      "flag | control put | --file | --settings",
     ]);
   });
 
@@ -117,7 +122,7 @@ describe("the alias table", () => {
     expect(rewriteProductArgv(["control", "records", "put", "a/b/c"], tg).argv).toEqual(["control", "put", "a/b/c"]);
     expect(rewriteProductArgv(["forge", "check", "--branch=main"], pw)).toEqual({ argv: ["forge", "check", "--default-branch=main"], notices: ["--branch is now --default-branch"] });
     // A flag is an alias on its own command alone, and nothing after -- is read.
-    expect(rewriteProductArgv(["control", "put", "--file", "x.yml"], pw).notices).toEqual([]);
+    expect(rewriteProductArgv(["control", "retire", "--file", "x.yml"], pw).notices).toEqual([]);
     expect(rewriteProductArgv(["config", "check", "--", "--file"], pw).notices).toEqual([]);
     expect(rewriteProductArgv(["notify", "relay"], tg)).toEqual({ argv: ["notify", "relay"], notices: [] });
   });
@@ -151,6 +156,16 @@ describe("the alias table", () => {
     expect(read("rollout --provider hashicorp/aws 6.0.0 --mode=dry-run")).toBe("rollout --provider hashicorp/aws 6.0.0");
     // Another value, another command and what follows -- stay as written.
     for (const line of ["rollout vpc --mode both", "rollout vpc --mode", "respond rollout --mode apply", "modules adopt x --mode apply", "rollout vpc -- --mode apply"]) expect(read(line)).toBe(line);
+  });
+
+  test("one product's flag reads as the shared one, on its own command alone", () => {
+    const read = (product: "terragucci" | "plywood", line: string) => rewriteProductArgv(line.split(" "), productAliases(product, product === "terragucci" ? terragucci : plywood)).argv.join(" ");
+    expect(read("terragucci", "reconcile --config c.yml --mode apply")).toBe("control reconcile --config c.yml --apply");
+    expect(read("terragucci", "control reconcile --mode=dry-run --project a/b")).toBe("control reconcile --project a/b");
+    expect(read("terragucci", "config identities --project=a/b")).toBe("config identities --env=a/b");
+    expect(read("plywood", "estate --report-url s3://b/p")).toBe("estate --bucket s3://b/p");
+    expect(read("plywood", "control put a/b --file x.yml")).toBe("control put a/b --settings x.yml");
+    for (const line of ["mcp --report-url s3://b/p", "config identities --env prod", "estate --bucket s3://b"]) expect(read("plywood", line)).toBe(line);
   });
 
   test("approve review stays the approval of a stage named review", () => {
