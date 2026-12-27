@@ -153,6 +153,17 @@ describe("gitlabRootFile", () => {
     expect(gitlabRootFile(older, { path: PATH, content: CONTENT, product: "plywood", markers: ["Written by plywood"] }).how).toBe("moved");
   });
 
+  test("a product that wrote the root with no marker says so, and its file is known by its jobs", () => {
+    const before = (previous: string) => gitlabRootFile(previous, { path: PATH, content: CONTENT, product: "plywood", wroteRoot: true });
+    const moved = before(`${GITLAB}lint:\n  script: [npm run lint]\n`);
+    expect(moved).toMatchObject({ how: "moved", kept: ["lint"] });
+    expect(parseYAMLDocument(moved.text)).toEqual({ include: [{ local: PATH }], stages: ["plan", "test"], lint: { script: ["npm run lint"] } });
+    expect(before(moved.text).how).toBe("unchanged");
+    // A person's job of the same name runs neither chant nor the bin.
+    expect(() => before("plan:\n  script: [make plan]\n")).toThrow(/rename yours/);
+    expect(before("lint:\n  script: [npm run lint]\n").how).toBe("included");
+  });
+
   test("a person's root keeps every line and gains the include, however its own is written", () => {
     const mine = "# ours\nlint:\n  script: [npm run lint]\n";
     expect(root(mine)).toEqual({ text: `# ours\ninclude:\n  - local: ${PATH}\n\nlint:\n  script: [npm run lint]\n`, how: "included", kept: [] });
