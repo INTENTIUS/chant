@@ -94,7 +94,6 @@ describe("the alias table", () => {
   test("lists each product's older spellings", () => {
     const rows = (product: "terragucci" | "plywood", words: typeof plywood) => productAliases(product, words).map((a) => [a.kind, a.command, a.old, a.name].filter(Boolean).join(" | "));
     expect(rows("terragucci", terragucci)).toEqual([
-      "flag | config identities | --project | --env",
       "command | relay | notify relay",
       "command | control records put | control put",
       "command | control records import | control import",
@@ -183,7 +182,11 @@ describe("the alias table", () => {
     const read = (product: "terragucci" | "plywood", line: string) => rewriteProductArgv(line.split(" "), productAliases(product, product === "terragucci" ? terragucci : plywood)).argv.join(" ");
     expect(read("terragucci", "reconcile --config c.yml --mode apply")).toBe("control reconcile --config c.yml --apply");
     expect(read("terragucci", "control reconcile --mode=dry-run --project a/b")).toBe("control reconcile --project a/b");
-    expect(read("terragucci", "config identities --project=a/b")).toBe("config identities --env=a/b");
+    // --project names a control repository's project there, beside --env, and is no older spelling of it.
+    expect(read("terragucci", "config identities --project=a/b --env prod")).toBe("config identities --project=a/b --env prod");
+    const flag = (id: string) => PRODUCT_CONTRACT.find((c) => c.id === `command.config identities ${id}`)!.names!;
+    expect([heldValue(flag("project"), "terragucci"), heldValue(flag("project"), "plywood")]).toEqual(["--project", undefined]);
+    expect([heldValue(flag("narrow"), "terragucci"), heldValue(flag("narrow"), "plywood")]).toEqual(["--env", "--env"]);
     expect(read("plywood", "estate --report-url s3://b/p")).toBe("estate --bucket s3://b/p");
     expect(read("plywood", "control put a/b --file x.yml")).toBe("control put a/b --settings x.yml");
     for (const line of ["mcp --report-url s3://b/p", "config identities --env prod", "estate --bucket s3://b"]) expect(read("plywood", line)).toBe(line);

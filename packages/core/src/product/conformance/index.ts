@@ -438,6 +438,8 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     for (const c of capabilities) {
       const support = d.support[c.id];
       if (support === undefined) {
+        // A flag another product's engine alone has a word for, such as terragucci's `--project`, is nothing to declare here.
+        if (c.of !== undefined && c.names && "own" in c.names && heldValue(c.names, d.product) === undefined) continue;
         checks.support.push(`${c.id} (${c.title}) is not declared: say it is supported, refused with a reason, or a gap with its issue`);
       } else if ("refused" in support) {
         if (support.refused.trim() === "") checks.support.push(`${c.id} is refused with no reason`);

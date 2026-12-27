@@ -327,7 +327,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   // Commands and flags
   ...command("init", "set the repository up", ["--forge", "--gate", "--dry-run", "--no-bucket-check"]),
   ...command("config check", "check the config file", [configFlag]),
-  ...command("config identities", "the cloud identity of each stage", [configFlag, defaultBranchFlag, { id: "narrow", title: "the flag that narrows it", names: value("--env", { terragucci: "--project" }) }]),
+  ...command("config identities", "the cloud identity of each stage", [configFlag, defaultBranchFlag, { id: "narrow", title: "the flag that narrows it to one environment", names: value("--env") }, { id: "project", title: "the project of a control repository's config to read", names: ownWords({ terragucci: "--project" }) }]),
   ...command("forge check", "the identities beside the forge and the clouds", [configFlag, "--forge", "--repo", defaultBranchFlag, "--require-clouds"]),
   ...command("approve", "approve a waiting plan", ["--plan"]),
   ...command(value("approve ephemeral", { plywood: "approve review" }), "approve an ephemeral environment", [], "approve ephemeral"),

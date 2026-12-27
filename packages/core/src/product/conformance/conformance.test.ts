@@ -95,6 +95,17 @@ describe("one broken part per check", () => {
     expect((await brokenIn("support", { ...d, support: { ...d.support, "config.telemetry.trace_url": { refused: " " } } })).join()).toContain("refused with no reason");
   });
 
+  test("support: a flag one product alone has is declared by that product, and by no other", async () => {
+    const without = (product: "terragucci" | "plywood"): ProductDeclaration => {
+      const d = fixtureProduct(product);
+      const { "command.config identities project": _project, ...support } = d.support;
+      return pinned({ ...d, support });
+    };
+    const missing = expect.stringContaining("command.config identities project");
+    expect((await checkProductConformance(without("terragucci"))).checks.support).toEqual([missing]);
+    expect((await checkProductConformance(without("plywood"))).checks.support).toEqual([]);
+  });
+
   test("support: a gap whose check passes, and a refused key or command the product still takes", async () => {
     const d = fixtureProduct();
     expect(await brokenIn("support", { ...d, support: { ...d.support, "command.view": { gap: "#1" } } })).toEqual(["command.view is a gap (#1), and its check passes; declare it supported"]);
