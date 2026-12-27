@@ -90,7 +90,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ daemonSet?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Part...",
+        "type": "{ daemonSet?: MemberDefaults<\"DaemonSet\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberDef...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -172,7 +172,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ ingress?: Partial<Record<string, unknown>>; }",
+        "type": "{ ingress?: MemberDefaults<\"Ingress\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -257,7 +257,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Par...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberD...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -305,7 +305,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ serviceAccount?: Partial<Record<string, unknown>>; role?: Partial<Record<string, unknown>>; roleBinding?: Partial<R...",
+        "type": "{ serviceAccount?: MemberDefaults<\"ServiceAccount\">; role?: MemberDefaults<\"Role\">; roleBinding?: MemberDefaults<\"Rol...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -393,7 +393,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ ingress?: Partial<Record<string, unknown>>; }",
+        "type": "{ ingress?: MemberDefaults<\"Ingress\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -568,7 +568,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; service?: Partial<Record<string, unknown>>; hpa?: Partial<Record<str...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; service?: MemberDefaults<\"Service\">; hpa?: MemberDefaults<\"HorizontalPod...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -632,7 +632,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ storageClass?: Partial<Record<string, unknown>>; }",
+        "type": "{ storageClass?: MemberDefaults<\"StorageClass\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -684,7 +684,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ storageClass?: Partial<Record<string, unknown>>; }",
+        "type": "{ storageClass?: MemberDefaults<\"StorageClass\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -770,7 +770,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ daemonSet?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Part...",
+        "type": "{ daemonSet?: MemberDefaults<\"DaemonSet\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberDef...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -897,7 +897,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ job?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; role?: Partial<Record<st...",
+        "type": "{ job?: MemberDefaults<\"Job\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; role?: MemberDefaults<\"Role\">; role...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -1035,7 +1035,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ serviceAccount?: Partial<Record<string, unknown>>; role?: Partial<Record<string, unknown>>; roleBinding?: Partial<R...",
+        "type": "{ serviceAccount?: MemberDefaults<\"ServiceAccount\">; role?: MemberDefaults<\"Role\">; roleBinding?: MemberDefaults<\"Rol...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -1334,7 +1334,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; service?: Partial<Record<string, unknown>>; configMap?: Partial<Reco...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; service?: MemberDefaults<\"Service\">; configMap?: MemberDefaults<\"ConfigM...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -1430,7 +1430,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ cronJob?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; role?: Partial<Recor...",
+        "type": "{ cronJob?: MemberDefaults<\"CronJob\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; role?: MemberDefaults<\"Role...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -1512,7 +1512,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ storageClass?: Partial<Record<string, unknown>>; }",
+        "type": "{ storageClass?: MemberDefaults<\"StorageClass\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -1570,7 +1570,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ storageClass?: Partial<Record<string, unknown>>; }",
+        "type": "{ storageClass?: MemberDefaults<\"StorageClass\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -1643,7 +1643,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Par...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberD...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -1695,7 +1695,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ storageClass?: Partial<Record<string, unknown>>; }",
+        "type": "{ storageClass?: MemberDefaults<\"StorageClass\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -1787,7 +1787,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ daemonSet?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Part...",
+        "type": "{ daemonSet?: MemberDefaults<\"DaemonSet\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberDef...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -1863,7 +1863,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ ingress?: Partial<Record<string, unknown>>; }",
+        "type": "{ ingress?: MemberDefaults<\"Ingress\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -1927,7 +1927,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ storageClass?: Partial<Record<string, unknown>>; }",
+        "type": "{ storageClass?: MemberDefaults<\"StorageClass\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -2000,7 +2000,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Par...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberD...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -2086,7 +2086,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ daemonSet?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Part...",
+        "type": "{ daemonSet?: MemberDefaults<\"DaemonSet\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberDef...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -2229,7 +2229,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ daemonSet?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Part...",
+        "type": "{ daemonSet?: MemberDefaults<\"DaemonSet\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberDef...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -2308,7 +2308,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ inferenceService?: Partial<Record<string, unknown>>; }",
+        "type": "{ inferenceService?: MemberDefaults<\"InferenceService\">; }",
         "required": false
       }
     ]
@@ -2355,7 +2355,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ serviceAccount?: Partial<Record<string, unknown>>; role?: Partial<Record<string, unknown>>; roleBinding?: Partial<R...",
+        "type": "{ serviceAccount?: MemberDefaults<\"ServiceAccount\">; role?: MemberDefaults<\"Role\">; roleBinding?: MemberDefaults<\"Rol...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -2406,7 +2406,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; service?: Partial<Record<string, unknown>>; serviceAccount?: Partial...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; service?: MemberDefaults<\"Service\">; serviceAccount?: MemberDefaults<\"Se...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -2527,7 +2527,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; service?: Partial<Record<string, unknown>>; serviceMonitor?: Partial...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; service?: MemberDefaults<\"Service\">; serviceMonitor?: MemberDefaults<\"Se...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -2612,7 +2612,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ namespace?: Partial<Record<string, unknown>>; resourceQuota?: Partial<Record<string, unknown>>; limitRange?: Partia...",
+        "type": "{ namespace?: MemberDefaults<\"Namespace\">; resourceQuota?: MemberDefaults<\"ResourceQuota\">; limitRange?: MemberDefaul...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -2714,7 +2714,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; service?: Partial<Record<string, unknown>>; networkPolicy?: Partial<...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; service?: MemberDefaults<\"Service\">; networkPolicy?: MemberDefaults<\"Net...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -2824,7 +2824,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ daemonSet?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Part...",
+        "type": "{ daemonSet?: MemberDefaults<\"DaemonSet\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberDef...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -2890,7 +2890,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ namespace?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; role?: Partial<Rec...",
+        "type": "{ namespace?: MemberDefaults<\"Namespace\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; role?: MemberDefaults<\"...",
         "required": false,
         "description": "Per-member-kind defaults for fine-grained overrides, applied to every host's member of that kind."
       }
@@ -2985,7 +2985,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ daemonSet?: Partial<Record<string, unknown>>; service?: Partial<Record<string, unknown>>; serviceAccount?: Partial<...",
+        "type": "{ daemonSet?: MemberDefaults<\"DaemonSet\">; service?: MemberDefaults<\"Service\">; serviceAccount?: MemberDefaults<\"Serv...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -3087,7 +3087,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; service?: Partial<Record<string, unknown>>; headlessService?: Partia...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; service?: MemberDefaults<\"Service\">; headlessService?: MemberDefaults<\"S...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -3192,7 +3192,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ collector?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Part...",
+        "type": "{ collector?: MemberDefaults<\"OpenTelemetryCollector\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRol...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -3260,7 +3260,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Partial<Record<string, unknown>>; clusterRoleBindi...",
+        "type": "{ serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberDefaults<\"ClusterRole\">; clusterRoleBinding?...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides via mergeDefaults."
       }
@@ -3340,7 +3340,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Partial<Record<string, unknown>>; clusterRoleBindi...",
+        "type": "{ serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberDefaults<\"ClusterRole\">; clusterRoleBinding?...",
         "required": false
       }
     ]
@@ -3403,7 +3403,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ serviceAccount?: Partial<Record<string, unknown>>; clusterRole?: Partial<Record<string, unknown>>; clusterRoleBindi...",
+        "type": "{ serviceAccount?: MemberDefaults<\"ServiceAccount\">; clusterRole?: MemberDefaults<\"ClusterRole\">; clusterRoleBinding?...",
         "required": false
       }
     ]
@@ -3461,7 +3461,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ ingress?: Partial<Record<string, unknown>>; certificate?: Partial<Record<string, unknown>>; }",
+        "type": "{ ingress?: MemberDefaults<\"Ingress\">; certificate?: MemberDefaults<\"Certificate\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -3568,7 +3568,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; service?: Partial<Record<string, unknown>>; }",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; service?: MemberDefaults<\"Service\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -3688,7 +3688,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ statefulSet?: Partial<Record<string, unknown>>; service?: Partial<Record<string, unknown>>; pdb?: Partial<Record<st...",
+        "type": "{ statefulSet?: MemberDefaults<\"StatefulSet\">; service?: MemberDefaults<\"Service\">; pdb?: MemberDefaults<\"PodDisrupti...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -3789,7 +3789,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ servingRuntime?: Partial<Record<string, unknown>>; }",
+        "type": "{ servingRuntime?: MemberDefaults<\"ServingRuntime\"> | MemberDefaults<\"ClusterServingRuntime\">; }",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides via mergeDefaults."
       }
@@ -3922,7 +3922,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; service?: Partial<Record<string, unknown>>; ingress?: Partial<Record...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; service?: MemberDefaults<\"Service\">; ingress?: MemberDefaults<\"Ingress\">...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -4058,7 +4058,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ deployment?: Partial<Record<string, unknown>>; serviceAccount?: Partial<Record<string, unknown>>; role?: Partial<Re...",
+        "type": "{ deployment?: MemberDefaults<\"Deployment\">; serviceAccount?: MemberDefaults<\"ServiceAccount\">; role?: MemberDefaults...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
@@ -4106,7 +4106,7 @@ export const compositeCatalog: CompositeEntry[] = [
       },
       {
         "name": "defaults",
-        "type": "{ serviceAccount?: Partial<Record<string, unknown>>; role?: Partial<Record<string, unknown>>; roleBinding?: Partial<R...",
+        "type": "{ serviceAccount?: MemberDefaults<\"ServiceAccount\">; role?: MemberDefaults<\"Role\">; roleBinding?: MemberDefaults<\"Rol...",
         "required": false,
         "description": "Per-member defaults for fine-grained overrides."
       }
