@@ -136,6 +136,12 @@ const MOVES: readonly Move[] = [
     keep: "the waves change when init next writes them",
   },
   {
+    id: "credential.ephemeral",
+    key: "ephemeral.identity",
+    when: (r) => r.sets("ephemeral") && r.config.ephemeral !== false,
+    says: "a pull request's environment is planned with the plan identity, and a job takes the apply identity only once a person approved that head commit with that plan ({to}); one job held it throughout ({from}). An approval of the plan's digest alone no longer counts, and an empty plan starts no apply. Write the CI files again, and give the plan identity the pull request environments' state to read",
+  },
+  {
     id: "stage.merge approval coverage",
     key: "apply.approval",
     // Only a merge's waves read it: a release's approval is promote.approval, and an apply before merge has one plan.

@@ -95,10 +95,10 @@ describe("the action job (#5709)", () => {
 describe("the pull request environment (#5709)", () => {
   const base = { words: only("preview"), prEnvironment: true };
 
-  test("has the loop's four jobs, and the plan skips the close that tears it down", () => {
+  test("has the loop's jobs, and the plan skips the close that tears it down", () => {
     const { on, jobs } = github(base);
     const loop = loopGithub(base);
-    for (const name of ["env-up", "env-post", "env-down", "env-sweep"]) expect(jobs[name], name).toEqual(loop[name]);
+    for (const name of ["env-plan", "env-check", "env-up", "env-post", "env-down", "env-sweep"]) expect(jobs[name], name).toEqual(loop[name]);
     expect(on.schedule).toBeDefined();
     expect((on.pull_request as { types: string[] }).types).toContain("closed");
     expect(jobs.plan!.if).toContain("github.event.action != 'closed'");
@@ -110,7 +110,13 @@ describe("the pull request environment (#5709)", () => {
   });
 
   test("a product's own verbs take the jobs' lines", () => {
-    const o = { ...base, prEnvironmentCommands: { up: "plywood env up --output {output}", down: "plywood env down" } };
+    const own = { up: "plywood env up --output {output}", down: "plywood env down" };
+    // The split needs the product's plan too, and the one job takes its up alone.
+    expect(() => github({ ...base, prEnvironmentCommands: own })).toThrow("prEnvironmentCommands gives up and no plan");
+    expect(github({ ...base, prEnvironmentCommands: own, prEnvironmentIdentity: "apply" }).jobs["env-plan"]).toBeUndefined();
+    const o = { ...base, prEnvironmentCommands: { ...own, plan: "plywood env up --plan-only --output {output}", check: "plywood env check" } };
+    expect(github(o).jobs["env-plan"]!.steps.at(-1)!.run).toMatch(/plywood env up --plan-only --output \.chant\/pr-env$/);
+    expect(github(o).jobs["env-check"]!.steps.at(-1)!.run).toMatch(/^plywood env check\n/);
     const { jobs } = github(o);
     expect(jobs["env-up"]!.steps.at(-1)!.run).toMatch(/plywood env up --output \.chant\/pr-env$/);
     expect(JSON.stringify(jobs["env-down"])).toContain("plywood env down");
@@ -121,7 +127,7 @@ describe("the pull request environment (#5709)", () => {
 
   test("forks: skip holds env-up too, and a cancelled run cannot stop its apply", () => {
     const forks = github({ ...base, productPlan: { ...productPlan, forks: "skip" } }).jobs;
-    expect(forks["env-up"]!.if).toContain("github.event.pull_request.head.repo.full_name == github.repository");
+    for (const name of ["env-plan", "env-check", "env-up", "env-post"]) expect(forks[name]!.if, name).toContain("github.event.pull_request.head.repo.full_name == github.repository");
     expect(() => github({ ...base, productPlan: { ...productPlan, concurrency: { cancelInProgress: true } } })).toThrow("half way");
   });
 });

@@ -489,7 +489,7 @@ export interface ParsedArgs {
    * approved plans of the merges between or a gate of its own.
    */
   green?: boolean;
-  /** `chant build --pr-loop --pr-env` (#4298) — add the env-up, env-down and env-sweep jobs of a pull request's environment. */
+  /** `chant build --pr-loop --pr-env` (#4298) — add the env-plan, env-check, env-up, env-post, env-down and env-sweep jobs of a pull request's environment. */
   prEnv?: boolean;
   /**
    * `chant components pr-apply --before-merge` (#4301, ws-106): apply an open
@@ -981,6 +981,8 @@ export interface ParsedArgs {
   deployUnchanged?: boolean;
   /** `chant components promote --release <label|digest> --plan-only` (#4037): plan the release's change set for `--to`, store it and print it, and deploy nothing. `chant workspace train promote --gate` asks each member for it before any member deploys. */
   planOnly?: boolean;
+  /** `chant components pr-env up --approve-head <sha>`: the head commit an approval of gate `pr-env` names with the plan. */
+  approveHead?: string;
   /** `chant workspace train promote <env> <train> --continue` (#5119): advance the promote in flight of a train of repo members from the answers the control repo recorded, and start nothing new. */
   continueTrain?: boolean;
   /** `chant release cut --build <command>` (#4026): the shell command run in the member's directory before each environment's templates are read, with `CHANT_ENV` set to the environment. */

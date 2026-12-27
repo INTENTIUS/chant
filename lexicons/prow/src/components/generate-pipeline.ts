@@ -81,6 +81,7 @@ const NO_PROW_FORM: Array<[keyof PrLoopPipelineOptions, string]> = [
   ["control", "reads the control repo's token from a repository secret, which this generator does not map to a Secret yet"],
   ["identity", "trades the job's OIDC token for a cloud identity, and a Prow job has none; give the postsubmits a service account the cluster binds to the identity (prow.serviceAccounts)"],
   ["prEnvIdentity", "trades the job's OIDC token for a cloud identity, and a Prow job has none"],
+  ["prEnvPlanIdentity", "trades the job's OIDC token for a cloud identity, and a Prow job has none"],
   ["runners", "picks GitHub runners, and Prow jobs run on prow.untrustedCluster and prow.trustedCluster"],
   ["secrets", "maps repository secrets, and a Prow job reads a Secret through its pod spec"],
   ["noteCommands", "polls GitLab's merge request notes"],

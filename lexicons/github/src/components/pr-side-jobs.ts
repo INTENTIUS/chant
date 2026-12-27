@@ -15,7 +15,7 @@ import type { CiProductWords } from "@intentius/chant/ci-product-words";
 import { GITHUB_JOB_TOKEN, GITHUB_RUNNER } from "@intentius/chant/ci-jobs";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, dropOidcRequest, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
-import { prApplyComment, PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, prApplyWaveJobName, prLoopSetup, prLoopPassedEnv, prEnvJobs, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, type PrActionJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
+import { prApplyComment, PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, prApplyWaveJobName, prLoopSetup, prLoopPassedEnv, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, type PrActionJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { afterEarlierWave, CACHE_RESTORE, CACHE_SAVE, CHECKOUT, checkoutStep, concurrency, runSteps, UPLOAD_ARTIFACT } from "./ci-jobs";
 
 type PrLoop = NonNullable<GenerateGithubOptions["prLoop"]>;
@@ -211,7 +211,14 @@ export function actionDispatchInputs(action: PrActionJob, words: CiProductWords)
 }
 
 /**
- * The jobs of a pull request's environment (#4298). `env-up` runs on an
+ * The jobs of a pull request's environment (#4298). `env-plan` runs the
+ * change's code with the plan identity; `env-check`, at the target branch's
+ * commit with no cloud identity, answers whether a person approved that head
+ * with that plan; `env-up` starts only on a yes, and only it takes the apply
+ * identity. Running the failed `env-check` again after the approval runs
+ * `env-up` and `env-post` too, since both need it.
+ *
+ * `env-up` runs on an
  * opened, updated or reopened pull request and runs the change's code, so it
  * follows the plan job's handover (#4295): a checkout script that alone sees
  * the job's token, every later step started without the token variables,
@@ -234,7 +241,11 @@ export function prEnvGithubJobs(
   /** A condition env-up and its post job hold a pull request to, ` && ` first: `forks: "skip"` of the product plan (#5709). */
   only = "",
 ): { jobs: Record<string, unknown>; listed: GeneratedJob[] } {
-  const [up, post, down, sweep] = prEnvJobs(forge, loop, member?.name);
+  const byName = new Map(prEnvJobs(forge, loop, member?.name).map((j) => [j.jobName, j]));
+  const [up, post, down, sweep] = (["env-up", PR_ENV_POST_JOB, "env-down", "env-sweep"] as const).map((n) => byName.get(n)!) as [PrEnvJob, PrEnvJob, PrEnvJob, PrEnvJob];
+  // Both or neither: the plan-then-apply split.
+  const plan = byName.get(PR_ENV_PLAN_JOB);
+  const check = byName.get(PR_ENV_CHECK_JOB);
   const rooted = !member || member.dir === "." || member.dir === "";
   const reportPath = member ? memberRepoPath(member, PR_ENV_REPORT_DIR) : PR_ENV_REPORT_DIR;
   const prNumber = "${{ github.event.pull_request.number }}";
@@ -245,22 +256,23 @@ export function prEnvGithubJobs(
 
   // #4330: env-up, env-down and env-sweep trade the job's OIDC token for the pull request environments' identity, before the checkout.
   const identity = loop.prEnvIdentity;
-  const tradeStep: Array<Record<string, unknown>> = identity
-    ? [{ name: "Trade the job's OIDC token for the pull request environment's identity", ...(rooted ? {} : { "working-directory": "." }), env: { [TRADE_SPEC_ENV]: JSON.stringify(identity) }, run: tradeLine("$GITHUB_ENV", "github-env") }]
-    : [];
-  const withIdToken = (permissions: Record<string, string>): Record<string, string> => (identity ? { ...permissions, "id-token": "write" } : permissions);
+  const tradeFor = (spec: CloudTradeSpec | undefined, whose: string): Array<Record<string, unknown>> =>
+    spec ? [{ name: `Trade the job's OIDC token for the pull request environment's ${whose}`, ...(rooted ? {} : { "working-directory": "." }), env: { [TRADE_SPEC_ENV]: JSON.stringify(spec) }, run: tradeLine("$GITHUB_ENV", "github-env") }] : [];
+  const tradeStep = tradeFor(identity, "identity");
   // #4295: env-up runs the change's code and holds no forge token while it does; #4330: nor the token request variables.
   const drop = dropJobTokens("sh");
   const headStep = (line: string, name?: string, env?: Record<string, string>): Record<string, unknown> => ({ ...(name ? { name } : {}), ...(env ? { env } : {}), run: `${drop}\n${line}` });
-  const upJob = {
-    if: opened,
+  /** A job that runs the change's code: the environment's plan, or its apply. */
+  const headJob = (job: PrEnvJob, o: { spec: CloudTradeSpec | undefined; trade: Array<Record<string, unknown>>; group: string; stepName: string; needs?: string[]; only?: string }) => ({
+    ...(o.needs ? { needs: o.needs } : {}),
+    if: o.only ? `${opened} && ${o.only}` : opened,
     "runs-on": GITHUB_RUNNER,
     container: image,
-    concurrency: concurrency(group),
-    permissions: withIdToken({ contents: "read" }),
-    outputs: handoverOutputs(PR_ENV_UP_STEP_ID, forge),
+    concurrency: concurrency(o.group),
+    permissions: withIdToken(o.spec, { contents: "read" }),
+    outputs: handoverOutputs(job.jobName, forge),
     steps: [
-      ...tradeStep,
+      ...o.trade,
       {
         name: "Check out the change",
         ...(rooted ? {} : { "working-directory": "." }),
@@ -268,28 +280,63 @@ export function prEnvGithubJobs(
         run: checkoutScript(true, true),
       },
       ...[...prLoopSetup(image, loop.engineSetup), ...beforeScript].map((line) => headStep(line)),
-      ...(up.build ? [headStep(up.build[0]!, "Build the templates", { CHANT_ENV: up.env.CHANT_ENV! }), headStep(up.build[1]!, "Lint the project")] : []),
+      ...(job.build ? [headStep(job.build[0]!, "Build the templates", { CHANT_ENV: job.env.CHANT_ENV! }), headStep(job.build[1]!, "Lint the project")] : []),
       // The job's last step: a step after it would start beside whatever the change's code left running.
       {
-        name: "Apply this pull request's environment once its plan is approved",
-        id: PR_ENV_UP_STEP_ID,
-        env: up.env,
-        run: [drop, ...handoverTrap(PR_ENV_REPORT_DIR, forge), up.command, ...extraScript].join("\n"),
+        name: o.stepName,
+        id: job.jobName,
+        env: job.env,
+        run: [drop, ...handoverTrap(PR_ENV_REPORT_DIR, forge), job.command, ...(job === plan ? [] : extraScript)].join("\n"),
       },
     ],
-  };
+  });
+  const upJob = headJob(up, {
+    spec: identity,
+    trade: tradeStep,
+    group,
+    stepName: "Apply this pull request's environment once its plan is approved",
+    // No job takes the apply identity until env-check, which ran none of the change's code, says a person approved this head.
+    ...(check ? { needs: [PR_ENV_CHECK_JOB], only: `needs.${PR_ENV_CHECK_JOB}.outputs.${PR_ENV_APPROVED_VAR} == 'true'` } : {}),
+  });
+  const takeFrom = (job: string, when?: string) => ({ name: `Take the environment's report from the ${job} job`, ...(when ? { if: when } : {}), run: takeOverScript(job, PR_ENV_REPORT_DIR, forge) });
+  const baseCheckout = { name: "Check out the target branch's commit", uses: CHECKOUT, with: { ref: "${{ github.event.pull_request.base.sha }}", "fetch-depth": 0 } };
+  const splitJobs = plan && check
+    ? {
+        [PR_ENV_PLAN_JOB]: headJob(plan, {
+          spec: loop.prEnvPlanIdentity,
+          trade: tradeFor(loop.prEnvPlanIdentity, "plan identity"),
+          group: `chant-pr-env-plan-${member ? `${member.name}-` : ""}${prNumber}`,
+          stepName: "Plan this pull request's environment; nothing applies",
+        }),
+        [PR_ENV_CHECK_JOB]: {
+          needs: [PR_ENV_PLAN_JOB],
+          if: opened,
+          "runs-on": GITHUB_RUNNER,
+          container: image,
+          permissions: { contents: "read" },
+          outputs: { [PR_ENV_APPROVED_VAR]: `\${{ steps.${PR_ENV_CHECK_JOB}.outputs.${PR_ENV_APPROVED_VAR} }}` },
+          steps: [
+            baseCheckout,
+            ...runSteps(beforeScript),
+            takeFrom(PR_ENV_PLAN_JOB),
+            { name: "Ask whether a person approved this head commit with this plan", id: PR_ENV_CHECK_JOB, env: check.env, run: `${check.command}\ncat ${PR_ENV_APPROVED_FILE} >> "$GITHUB_OUTPUT"` },
+          ],
+        },
+      }
+    : undefined;
+  const postAfter = splitJobs ? PR_ENV_PLAN_JOB : "env-up";
   const postJob = {
-    needs: ["env-up"],
-    if: `always() && ${opened} && (needs.env-up.result == 'success' || needs.env-up.result == 'failure')`,
+    needs: splitJobs ? [PR_ENV_PLAN_JOB, PR_ENV_CHECK_JOB, "env-up"] : ["env-up"],
+    if: `always() && ${opened} && (needs.${postAfter}.result == 'success' || needs.${postAfter}.result == 'failure')`,
     "runs-on": GITHUB_RUNNER,
     container: image,
     concurrency: concurrency(`chant-pr-env-post-${member ? `${member.name}-` : ""}${prNumber}`),
     permissions: writes,
     steps: [
       // The target branch's commit: the chant this job runs is the target branch's, and none of the change's code is here.
-      { name: "Check out the target branch's commit", uses: CHECKOUT, with: { ref: "${{ github.event.pull_request.base.sha }}", "fetch-depth": 0 } },
+      baseCheckout,
       ...runSteps(beforeScript),
-      { name: "Take the environment's report from the env-up job", run: takeOverScript("env-up", PR_ENV_REPORT_DIR, forge) },
+      ...(splitJobs ? [takeFrom(PR_ENV_PLAN_JOB), takeFrom("env-up", "needs.env-up.result != 'skipped'")] : [takeFrom("env-up")]),
       keep("env-up"),
       { name: "Keep the environment's record and post its note", if: "always()", env: post.env, run: post.command },
     ],
@@ -299,7 +346,7 @@ export function prEnvGithubJobs(
     "runs-on": GITHUB_RUNNER,
     container: image,
     concurrency: concurrency(groupName),
-    permissions: withIdToken(writes),
+    permissions: withIdToken(identity, writes),
     steps: afterTrade(identity, [
       ...tradeStep,
       { uses: CHECKOUT, with: { "fetch-depth": 0, ...(ref ? { ref } : {}) } },
@@ -312,19 +359,23 @@ export function prEnvGithubJobs(
   });
   return {
     jobs: {
+      ...splitJobs,
       "env-up": upJob,
       [PR_ENV_POST_JOB]: postJob,
       "env-down": baseJob(down, "github.event_name == 'pull_request' && github.event.action == 'closed'", "${{ github.event.pull_request.base.ref }}", "Tear down what this pull request's environment owns", group),
       "env-sweep": baseJob(sweep, "github.event_name == 'schedule'", "", "Tear down the environments whose TTL passed or whose pull request closed", `chant-pr-env-sweep${member ? `-${member.name}` : ""}`),
     },
     listed: [
-      { jobName: "env-up", component: "pull request environment", stage: "env-up", needs: [] },
-      { jobName: PR_ENV_POST_JOB, component: "pull request environment note", stage: PR_ENV_POST_JOB, needs: ["env-up"] },
+      ...(splitJobs
+        ? [
+            { jobName: PR_ENV_PLAN_JOB, component: "pull request environment plan", stage: PR_ENV_PLAN_JOB, needs: [] },
+            { jobName: PR_ENV_CHECK_JOB, component: "pull request environment approval", stage: PR_ENV_CHECK_JOB, needs: [PR_ENV_PLAN_JOB] },
+          ]
+        : []),
+      { jobName: "env-up", component: "pull request environment", stage: "env-up", needs: upJob.needs ?? [] },
+      { jobName: PR_ENV_POST_JOB, component: "pull request environment note", stage: PR_ENV_POST_JOB, needs: postJob.needs },
       { jobName: "env-down", component: "pull request environment teardown", stage: "env-down", needs: [] },
       { jobName: "env-sweep", component: "pull request environment sweep", stage: "env-sweep", needs: [] },
     ],
   };
 }
-
-/** The id of the `pr-env up` step, whose outputs carry the report (#4295). */
-const PR_ENV_UP_STEP_ID = "env-up";

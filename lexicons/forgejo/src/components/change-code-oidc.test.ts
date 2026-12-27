@@ -224,7 +224,7 @@ describe("the pull request loop's jobs that trade (#5715)", () => {
 
   const words = { product: "product", noun: ["stack", "stacks"] as [string, string], commands: { plan: "plan" as const, apply: "apply" as const, action: "action" as const }, approve: "product approve {gate} --plan {digest} {sign}", op: "w", gateName: "wave-{k}", approval: "per-wave" as const, bin: "product" };
   const sideJobs = (forge: Forge): Record<string, Job> => {
-    const prLoop = { identity: { plan: CLOUD, apply: CLOUD }, prEnvironment: true, prEnvIdentity: CLOUD, actionJob: true, applyOnMerge: true, words };
+    const prLoop = { identity: { plan: CLOUD, apply: CLOUD }, prEnvironment: true, prEnvPlanIdentity: CLOUD, prEnvIdentity: CLOUD, actionJob: true, applyOnMerge: true, words };
     return (parseYAML((forge === "github" ? generateGithubPipeline : generateForgejoPipeline)(ESTATE, { env: "prod", beforeScript: ["warm-line"], extraScript: ["extra"], prLoop }).yaml) as unknown as Doc).jobs;
   };
 
@@ -240,6 +240,16 @@ describe("the pull request loop's jobs that trade (#5715)", () => {
     const seen = (await runStep(calls({ steps: rest }, command)))[command];
     cannotRequest(seen, true);
     expect(seen).toContain(FORGE_SECRET);
+  });
+
+  test.each(FORGES)("%s: the environment's plan and apply run the change's code with no token after their trade, and the check between them trades for nothing", async (forge) => {
+    const jobs = sideJobs(forge);
+    for (const name of ["env-plan", "env-up"]) {
+      expect(jobs[name]!.steps[0]!.env, name).toHaveProperty("CHANT_CLOUD_TRADE");
+      cannotRequest((await runStep(calls(jobs[name]!, "warm-line")))["warm-line"]);
+    }
+    expect(JSON.stringify(jobs["env-check"])).not.toMatch(/CHANT_CLOUD_TRADE|id-token|openid/);
+    expect((jobs["env-up"] as Job & { needs: string[] }).needs).toEqual(["env-check"]);
   });
 });
 

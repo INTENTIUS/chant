@@ -701,8 +701,10 @@ export function renderPrEnvNote(r: PrEnvReport, approver = "<you>"): string {
 }
 
 /** The commit status a report sets: success, failure, or pending while it waits on an approval. */
-export function prEnvStatusState(r: Pick<PrEnvReport, "status">): "success" | "failure" | "pending" {
-  if (r.status === "waiting" || r.status === "ready") return "pending";
+export function prEnvStatusState(r: Pick<PrEnvReport, "status" | "approvedBy">): "success" | "failure" | "pending" {
+  // A ready plan that needed no approval changes nothing, so no apply follows it.
+  if (r.status === "ready") return r.approvedBy ? "pending" : "success";
+  if (r.status === "waiting") return "pending";
   return r.status === "applied" || r.status === "nothing" || r.status === "destroyed" || r.status === "absent" ? "success" : "failure";
 }
 
@@ -710,7 +712,7 @@ export function prEnvStatusState(r: Pick<PrEnvReport, "status">): "success" | "f
 export function prEnvStatusDescription(r: PrEnvReport): string {
   const what: Record<PrEnvReport["status"], string> = {
     applied: `${r.env} applied, expires ${r.expiresAt ?? "?"}`,
-    ready: `${r.env} planned, with nothing left to approve`,
+    ready: r.approvedBy ? `${r.env} planned and approved; its apply follows` : `${r.env}: the plan changes nothing`,
     nothing: `${r.env}: nothing to deploy`,
     waiting: `${r.env} waits for an approval of its plan`,
     changed: `${r.env}: the plan changed after its approval`,

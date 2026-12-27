@@ -12,6 +12,7 @@ import { resolvePrEnvCloudIdentity } from "../ci-identity";
 import {
   PR_ENV_TEARDOWN_ENV,
   commandTeardownAdapter,
+  prEnvCheck,
   prEnvDown,
   prEnvHeadApproval,
   prEnvHeadApprovalDigest,
@@ -22,7 +23,7 @@ import {
   type PrEnvApproval,
   type PrEnvPorts,
 } from "./pr-env-run";
-import { handedPrEnvReport, livePrEnvironments, prEnvironmentSite, renderPrEnvNote, type PrEnvRecord, type PrEnvReport, type PrEnvTeardownAdapter } from "./pr-environment";
+import { handedPrEnvReport, livePrEnvironments, prEnvironmentSite, prEnvStatusState, renderPrEnvNote, type PrEnvRecord, type PrEnvReport, type PrEnvTeardownAdapter } from "./pr-environment";
 
 const HEAD = "b".repeat(40);
 const NOW = new Date("2026-10-23T10:00:00.000Z");
@@ -138,6 +139,44 @@ describe("up", () => {
     const applyJob = roots();
     expect((await prEnvUp({ ...UP, approval: "head", adapter: applyJob, ports: p })).record).toMatchObject({ commit: HEAD, planDigest: "sha256:set", approvedBy: ["reviewer"] });
     expect(applyJob.applied).toEqual(["network", "app"]);
+  });
+
+  describe("the check between the plan job and the apply job", () => {
+    const named = prEnvHeadApprovalDigest(HEAD, "sha256:set");
+    const approving = (digest: string) => ({ decideGate: async (i: { digest: string }): Promise<PrEnvApproval> => (i.digest === digest ? { status: "approved", approvedBy: ["reviewer"] } : { status: "pending" }) });
+    const planReport = async (changes?: number) => {
+      const r = await prEnvUp({ ...UP, approval: "head", planOnly: true, adapter: roots(changes === undefined ? {} : { changes }), ports: ports() });
+      return { exit: r.exit, report: JSON.parse(JSON.stringify(r.report)) as Record<string, unknown> };
+    };
+
+    test("waits with exit 3 until a person approves that head with that plan, while the plan job is green", async () => {
+      const { exit, report } = await planReport();
+      expect([exit, report.status]).toEqual([0, "waiting"]);
+      expect(await prEnvCheck({ pr: 7, head: HEAD, report, ports: approving("none") })).toMatchObject({ approved: false, exit: 3, message: expect.stringContaining(named) });
+      expect(await prEnvCheck({ pr: 7, head: HEAD, report, ports: approving(named) })).toMatchObject({ approved: true, exit: 0 });
+      // An approval of the plan alone, or of another head, starts nothing.
+      expect((await prEnvCheck({ pr: 7, head: HEAD, report, ports: approving("sha256:set") })).approved).toBe(false);
+      expect((await prEnvCheck({ pr: 7, head: "c".repeat(40), report, ports: approving(named) })).approved).toBe(false);
+    });
+
+    test("the plan job's word starts no apply: a report that says ready or approved is still asked about", async () => {
+      const { report } = await planReport();
+      for (const forged of [{ ...report, status: "ready" }, { ...report, status: "ready", approvedBy: ["reviewer"] }, { ...report, approvalDigest: "sha256:other" }]) {
+        expect((await prEnvCheck({ pr: 7, head: HEAD, report: forged, ports: approving("none") })).approved).toBe(false);
+      }
+    });
+
+    test("an empty plan and a change that reaches nothing end green and start no apply, and no usable report fails", async () => {
+      expect(await prEnvCheck({ pr: 7, head: HEAD, report: (await planReport(0)).report, ports: approving("none") })).toMatchObject({ approved: false, exit: 0 });
+      const { report } = await planReport();
+      expect(await prEnvCheck({ pr: 7, head: HEAD, report: { ...report, status: "nothing" }, ports: approving("none") })).toMatchObject({ approved: false, exit: 0 });
+      for (const bad of [undefined, { ...report, pr: 8, env: "pr-8" }, { ...report, status: "plan-failed" }]) expect(await prEnvCheck({ pr: 7, head: HEAD, report: bad, ports: approving(named) })).toMatchObject({ approved: false, exit: 1 });
+    });
+
+    test("the status of a plan that changes nothing is a success, and of an approved one pending until it applied", () => {
+      expect(prEnvStatusState({ status: "ready" })).toBe("success");
+      expect(prEnvStatusState({ status: "ready", approvedBy: ["reviewer"] })).toBe("pending");
+    });
   });
 
   test("an approval names a full commit sha", () => {
@@ -344,6 +383,7 @@ describe("the cloud identity of the environment's jobs (#4330)", () => {
   const aws = (rules: Array<{ environments?: string[]; plan: string; apply: string }>) => ({ aws: { endpoint: "http://localhost:4566", rules } });
 
   test("is the apply identity of the first rule that names the pull request environments", () => {
+    expect(resolvePrEnvCloudIdentity(aws([{ environments: ["pr-*"], plan: "pr-plan", apply: "pr-apply" }]), undefined, "plan")?.aws?.role).toBe("pr-plan");
     const spec = resolvePrEnvCloudIdentity(aws([{ environments: ["prod"], plan: "prod-plan", apply: "prod-apply" }, { environments: ["pr-*"], plan: "pr-plan", apply: "pr-apply" }]));
     expect(spec?.aws).toMatchObject({ role: "pr-apply" });
   });

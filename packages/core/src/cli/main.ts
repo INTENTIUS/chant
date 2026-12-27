@@ -1464,7 +1464,11 @@ Component release ledger + status:
                             --base <ref> --pr <n> applies the change to pr-<n>,
                             derived from ci.prEnvironment.template, once an
                             approval of its plan stands (chant approve pr-<n>
-                            pr-env --plan <digest>); post --pr <n> --head
+                            pr-env --plan <digest>), --approve-head <sha>
+                            makes the approval name the head commit too and
+                            --plan-only stops after the plan; check --pr <n>
+                            --head <sha> exits 3 until that plan is approved
+                            at that head; post --pr <n> --head
                             <sha> keeps the record up --no-push handed on and
                             posts the note; down --pr <n> tears down
                             only what carries pr-<n>'s ownership marker; sweep

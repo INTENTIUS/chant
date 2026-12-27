@@ -4,7 +4,7 @@
  * The pull request loop (`./generate-pipeline.ts`) and the product plan
  * (`./product-plan-pipeline.ts`) both render them.
  */
-import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_PLAN_NOTES_VAR,prLoopSetup, prEnvJobs, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, type PrActionJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
+import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_PLAN_NOTES_VAR, prLoopSetup, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, type PrActionJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
 import { memberRepoPath } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
@@ -107,6 +107,15 @@ export const GITLAB_SCHEDULE_RULE = '$CI_PIPELINE_SOURCE == "schedule"';
  * merge request closes, so `env-sweep`, from a pipeline schedule, is what
  * tears down a closed merge request's environment unattended, as it does one
  * whose TTL passed.
+ *
+ * `env-plan` and `env-check` come before `env-up`: the merge request's code
+ * plans with the plan identity, and the check, at the target branch's commit
+ * with no cloud identity, answers whether a person approved that head with
+ * that plan. A failed check leaves `env-up` skipped, so running it again
+ * after the approval starts `env-up`, and then `env-record`, which keeps the
+ * record and posts the note the apply ended in. `env-up` may fail without
+ * stopping the pipeline there, so `env-record` always follows it and is what
+ * turns red.
  */
 export function prEnvGitlabJobs(
   image: string,
@@ -120,7 +129,12 @@ export function prEnvGitlabJobs(
   /** The product's own note poll schedule (`noteCommandsJob.schedule`). Default chant's. */
   noteSchedule?: { variable: string; value: string },
 ): { jobs: Record<string, unknown>; listed: GeneratedJob[] } {
-  const [up, post, down, sweep] = prEnvJobs("gitlab", loop, member?.name);
+  const byName = new Map(prEnvJobs("gitlab", loop, member?.name).map((j) => [j.jobName, j]));
+  const [up, post, down, sweep] = (["env-up", PR_ENV_POST_JOB, "env-down", "env-sweep"] as const).map((n) => byName.get(n)!) as [PrEnvJob, PrEnvJob, PrEnvJob, PrEnvJob];
+  // Both or neither: the plan-then-apply split.
+  const plan = byName.get(PR_ENV_PLAN_JOB);
+  const check = byName.get(PR_ENV_CHECK_JOB);
+  const split = plan !== undefined && check !== undefined;
   const reportPath = member ? memberRepoPath(member, PR_ENV_REPORT_DIR) : PR_ENV_REPORT_DIR;
   const environment = "pr-$CI_MERGE_REQUEST_IID";
   const group = `chant-pr-env-${member ? `${member.name}-` : ""}$CI_MERGE_REQUEST_IID`;
@@ -130,11 +144,41 @@ export function prEnvGitlabJobs(
   const identity = loop.prEnvIdentity;
   const trading = identity ? { id_tokens: gitlabTradeIdTokens(identity) } : {};
   const tradeVars: Record<string, string> = identity ? { [TRADE_SPEC_ENV]: JSON.stringify(identity) } : {};
+  const baseCheckout = 'git checkout --quiet --detach "$BASE_SHA"';
+  const approvedFile = member ? memberRepoPath(member, PR_ENV_APPROVED_FILE) : PR_ENV_APPROVED_FILE;
+  // An empty plan passes the check and starts no apply. The line comes before the trade and before any of the change's code.
+  const onlyApproved = (what: string): string => `if [ "$${PR_ENV_APPROVED_VAR}" != "true" ]; then echo "${what}"; exit 0; fi`;
+  const planIdentity = loop.prEnvPlanIdentity;
   return {
     jobs: {
+      ...(split
+        ? {
+            [named(PR_ENV_PLAN_JOB)]: {
+              stage: PR_ENV_STAGE,
+              image,
+              rules: [{ if: onMergeRequest }],
+              resource_group: `chant-pr-env-plan-${member ? `${member.name}-` : ""}$CI_MERGE_REQUEST_IID`,
+              ...idTokens(planIdentity),
+              variables: { ...plan.env, ...(planIdentity ? { [TRADE_SPEC_ENV]: JSON.stringify(planIdentity) } : {}) },
+              // The merge request's code runs here, so the forge tokens go first, as in env-up.
+              script: [...(planIdentity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...prLoopSetup(image, loop.engineSetup), ...enter, ...beforeScript, ...(plan.build ?? []), plan.command],
+              artifacts,
+            },
+            [named(PR_ENV_CHECK_JOB)]: {
+              stage: PR_ENV_STAGE,
+              image,
+              needs: [named(PR_ENV_PLAN_JOB)],
+              rules: [{ if: onMergeRequest }],
+              variables: check.env,
+              script: [baseCheckout, ...enter, ...beforeScript, check.command],
+              artifacts: { reports: { dotenv: approvedFile } },
+            },
+          }
+        : {}),
       [named("env-up")]: {
         stage: PR_ENV_STAGE,
         image,
+        ...(split ? { needs: [named(PR_ENV_CHECK_JOB)], allow_failure: true } : {}),
         rules: [{ if: onMergeRequest }],
         resource_group: group,
         environment: { name: environment, on_stop: named("env-down") },
@@ -142,18 +186,33 @@ export function prEnvGitlabJobs(
         variables: { ...up.env, ...tradeVars },
         // #4295: the merge request's code runs in this job, so the job's shell drops the forge tokens first.
         // #4330: with an identity, the trade runs before that, and the same unset drops the token variables too.
-        script: [...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...script(up)],
+        script: [...(split ? [onlyApproved("no approved plan to apply")] : []), ...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...script(up)],
         artifacts,
       },
       [named(PR_ENV_POST_JOB)]: {
         stage: PR_ENV_POST_STAGE,
         image,
-        needs: [named("env-up")],
+        // With the split this one posts the plan and what it waits on, and env-record what the apply came to.
+        needs: split ? [named(PR_ENV_PLAN_JOB), named(PR_ENV_CHECK_JOB)] : [named("env-up")],
         rules: [{ if: onMergeRequest, when: "always" }],
         variables: post.env,
-        script: ['git checkout --quiet --detach "$BASE_SHA"', ...enter, ...beforeScript, post.command],
+        script: [baseCheckout, ...enter, ...beforeScript, post.command],
         artifacts,
       },
+      ...(split
+        ? {
+            [named(PR_ENV_RECORD_JOB)]: {
+              stage: PR_ENV_POST_STAGE,
+              image,
+              needs: [named(PR_ENV_CHECK_JOB), named("env-up")],
+              rules: [{ if: onMergeRequest }],
+              variables: post.env,
+              // `--result success`: env-up ran, so a report it did not hand on is a failure.
+              script: [onlyApproved("env-up applied nothing"), baseCheckout, ...enter, ...beforeScript, loop.prEnvironmentCommands?.post ? post.command : `${post.command} --result success`],
+              artifacts,
+            },
+          }
+        : {}),
       [named("env-down")]: {
         stage: PR_ENV_STAGE,
         image,
@@ -165,7 +224,7 @@ export function prEnvGitlabJobs(
         variables: { ...down.env, BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA", ...tradeVars },
         // The teardown holds the environments' identity, so the target branch's code runs it, as on GitHub and Forgejo.
         // The checkout comes before the trade: no file of the merge request is there once the job has the identity.
-        script: ['git checkout --quiet --detach "$BASE_SHA"', ...(identity ? gitlabTradeLines() : []), ...script(down)],
+        script: [baseCheckout, ...(identity ? gitlabTradeLines() : []), ...script(down)],
         artifacts,
       },
       [named("env-sweep")]: {
@@ -182,13 +241,23 @@ export function prEnvGitlabJobs(
       },
     },
     listed: [
-      { jobName: named("env-up"), component: "merge request environment", stage: PR_ENV_STAGE, needs: [] },
-      { jobName: named(PR_ENV_POST_JOB), component: "merge request environment note", stage: PR_ENV_POST_STAGE, needs: [named("env-up")] },
+      ...(split
+        ? [
+            { jobName: named(PR_ENV_PLAN_JOB), component: "merge request environment plan", stage: PR_ENV_STAGE, needs: [] },
+            { jobName: named(PR_ENV_CHECK_JOB), component: "merge request environment approval", stage: PR_ENV_STAGE, needs: [named(PR_ENV_PLAN_JOB)] },
+          ]
+        : []),
+      { jobName: named("env-up"), component: "merge request environment", stage: PR_ENV_STAGE, needs: split ? [named(PR_ENV_CHECK_JOB)] : [] },
+      { jobName: named(PR_ENV_POST_JOB), component: "merge request environment note", stage: PR_ENV_POST_STAGE, needs: split ? [named(PR_ENV_PLAN_JOB), named(PR_ENV_CHECK_JOB)] : [named("env-up")] },
+      ...(split ? [{ jobName: named(PR_ENV_RECORD_JOB), component: "merge request environment record", stage: PR_ENV_POST_STAGE, needs: [named(PR_ENV_CHECK_JOB), named("env-up")] }] : []),
       { jobName: named("env-down"), component: "merge request environment teardown", stage: PR_ENV_STAGE, needs: [] },
       { jobName: named("env-sweep"), component: "merge request environment sweep", stage: PR_ENV_STAGE, needs: [] },
     ],
   };
 }
+
+/** The job that keeps an environment's record once `env-up` ran, when `env-post` posted the plan before it. */
+export const PR_ENV_RECORD_JOB = "env-record";
 
 /** The stage the post job runs in, after `env-up` (#4295). */
 export const PR_ENV_POST_STAGE = "env-post";

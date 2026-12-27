@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { PLYWOOD, TERRAGUCCI } from "../__fixtures__/product-words";
-import { PRODUCT_APPROVAL_DEFAULT, resolveProductWords } from "../ci-product-words";
+import { PR_ENV_IDENTITY_DEFAULT, PR_ENV_IDENTITY_MODES } from "../ci-jobs";
+import { PRODUCT_APPROVAL_DEFAULT, PRODUCT_CONFIG_WORDS, resolveProductWords } from "../ci-product-words";
 import type { ForgeKind } from "../pr-forge";
 import { PRODUCT_CONFIG_DEFAULTS, PRODUCT_CONTRACT } from "./contract";
 import { MOVED_DEFAULT_IDS, movedProductDefaults, productApprovalSource, productDefault, ruleLeavesOutAuthor } from "./defaults";
@@ -106,6 +107,20 @@ describe("the order of the waves", () => {
     expect(one(id, "terragucci", { environments: { dev: {}, prod: {} } })!.notice).toContain("orders the waves by environment, and by dependency inside each");
     expect(one(id, "terragucci", { environments: { dev: {} } })).toBeUndefined();
     expect(one(id, "plywood", { environments: { dev: {}, prod: {} } })).toBeUndefined();
+  });
+});
+
+describe("a pull request environment's identity", () => {
+  test("is the plan's until a person approves, in the contract, the generators and the vocabulary, and both products' repositories are told", () => {
+    const id = "credential.ephemeral";
+    expect(PR_ENV_IDENTITY_DEFAULT).toBe(productDefault(id, "plywood"));
+    expect(PRODUCT_CONFIG_WORDS.find((w) => w.key === "ephemeral.identity")!.values).toEqual(PR_ENV_IDENTITY_MODES);
+    for (const product of ["terragucci", "plywood"] as const) {
+      expect(one(id, product, { ephemeral: { ttl: "24h" } })!.notice).toMatch(/set ephemeral\.identity: apply to keep it$/);
+      expect(one(id, product, { ephemeral: { identity: "apply" } })).toBeUndefined();
+      expect(one(id, product, {})).toBeUndefined();
+    }
+    expect(one(id, "plywood", { review_stacks: { ttl: "24h" } })).toBeDefined();
   });
 });
 

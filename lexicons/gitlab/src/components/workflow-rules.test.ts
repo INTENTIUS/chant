@@ -46,6 +46,8 @@ const words = {
   noun: ["stack", "stacks"] as [string, string],
   commands: { preview: "plan" as const, up: "apply" as const, agent: "agent" as const, fmt: "commit" as const, refresh: "commit" as const },
   bin: "npx --no-install plywood",
+  // The jobs that carry one approval over every wave, which `per-wave` has none of.
+  approval: "pull-request" as const,
 };
 const HEAD = "a".repeat(40);
 

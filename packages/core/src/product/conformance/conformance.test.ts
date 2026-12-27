@@ -270,7 +270,7 @@ describe("open choices", () => {
     expect(r.problems).toEqual([]);
     // A settled default is not waiting, and its other value is rendered all the same.
     expect(seen).toContainEqual(["github", { "config.locks.when": "plan" }, { locks: { when: "plan" } }]);
-    expect(seen).toContainEqual(["gitlab", { "credential.ephemeral": "plan-then-apply" }, { ephemeral: { ttl: "24h" } }]);
+    expect(seen).toContainEqual(["gitlab", { "credential.ephemeral": "apply" },{ ephemeral: { ttl: "24h" } }]);
     expect(await brokenIn("support", { ...d, choices: { "config.locks.when": ["never"], "config.gate": ["always"] } })).toEqual([
       "choices names never for config.locks.when; the contract allows apply, plan",
       "choices names config.gate, which has one value",

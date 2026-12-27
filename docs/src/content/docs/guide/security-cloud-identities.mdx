@@ -117,11 +117,13 @@ A SQL member on Azure Database for PostgreSQL signs in with an Entra token for t
 | `plan-note` | none | the target branch's commit |
 | `record` | plan | the merged commit |
 | `apply`, `apply-wave-<k>` | apply | the newest green commit |
-| `env-up` | apply, of a rule that names `pr-*` | the pull request's code |
+| `env-plan` | plan, of a rule that names `pr-*` | the pull request's code |
+| `env-check` | none | the target branch's commit |
+| `env-up` | apply, of the same rule, once a person approved the head commit with its plan | the pull request's code |
 | `env-down`, `env-sweep` | apply, of the same rule | the base branch's commit |
-| `env-post` | none | the target branch's commit |
+| `env-post`, and `env-record` on GitLab | none | the target branch's commit |
 
-The environment jobs come with `--pr-env` ([#4330](https://github.com/INTENTIUS/chant/issues/4330)). A rule that names no `environments` is skipped for them (`packages/core/src/ci-identity.ts:323`), so a catch-all apply identity never reaches a pull request's code. See [an environment per pull request](/chant/guide/pr-environments/#the-environments-cloud-identity).
+The environment jobs come with `--pr-env` ([#4330](https://github.com/INTENTIUS/chant/issues/4330)). With `ci.prEnvironment.identity` set to `apply`, `env-up` has no `env-plan` and `env-check` before it and holds the apply identity from its first step. A rule that names no `environments` is skipped for them (`packages/core/src/ci-identity.ts:323`), so a catch-all apply identity never reaches a pull request's code. See [an environment per pull request](/chant/guide/pr-environments/#the-environments-cloud-identity).
 
 The plan, record and apply jobs get `id-token: write` on GitHub and Forgejo (`withIdToken` in `lexicons/github/src/components/generate-pipeline.ts:290`). Forgejo's dialect keeps that one permission, and gives each job that asks for it `enable-openid-connect: true`, which Forgejo 15 reads in place of `id-token: write` ([#4964](https://github.com/INTENTIUS/chant/issues/4964)): the plan, record and apply jobs, the comment preview and action jobs, and the pull request environment's jobs. Each job's first step is the trade, ahead of its checkout (`generate-pipeline.ts:293` and `:362`). On GitLab the same jobs take an `id_tokens:` entry per cloud, and the trade is the first line of the script (`lexicons/gitlab/src/components/generate-pipeline.ts:384`).
 

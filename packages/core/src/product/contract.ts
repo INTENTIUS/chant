@@ -42,11 +42,10 @@ import type { ForgeKind } from "../pr-forge";
 export type CiProduct = "terragucci" | "plywood" | "sql-yodeler";
 
 /** A ruling that is not made yet. Its rows are in {@link OPEN_RULINGS}. */
-export type OpenRuling = "2" | "3";
+export type OpenRuling = "3";
 
 /** The open rulings, each as the question it answers. */
 export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
-  "2": "which identity plans an ephemeral environment",
   "3": "the shared name or default for a setting the products spell or set differently",
 };
 
@@ -428,7 +427,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "credential.plan note", area: "credential", title: "the note job's identity", credential: "plan-note", default: value("none") },
   { id: "credential.apply", area: "credential", title: "an apply job's identity", credential: "apply", default: value("apply") },
   { id: "credential.drift", area: "credential", title: "the drift job's identity", credential: "drift", default: value("plan"), scenario: SCHEDULED_DRIFT },
-  { id: "credential.ephemeral", area: "credential", title: "the ephemeral environment job's identity", credential: "ephemeral", default: ruling("2", ["apply", "plan-then-apply"], { terragucci: "apply", plywood: "apply" }), scenario: { config: { ephemeral: { ttl: "24h" } } } },
+  { id: "credential.ephemeral", area: "credential", title: "the ephemeral environment job's identity", credential: "ephemeral", default: decided("plan-then-apply", { moved: { terragucci: "apply", plywood: "apply" }, also: ["apply"] }), scenario: { config: { ephemeral: { ttl: "24h" } } } },
 ] satisfies Capability[]);
 
 /**

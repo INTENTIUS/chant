@@ -489,6 +489,11 @@ export function parseArgs(args: string[]): ParsedArgs {
       result.base = args[++i];
     } else if (arg === "--head") {
       result.head = args[++i];
+    } else if (arg === "--approve-head") {
+      // `chant components pr-env up --approve-head <sha>`: an approval names this head commit with the plan.
+      const sha = args[++i];
+      if (!sha || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) throw new Error("--approve-head needs the pull request's head as a full commit sha: --approve-head <sha>");
+      result.approveHead = sha;
     } else if (arg === "--include-dependents") {
       result.includeDependents = true;
     } else if (arg === "--cross-root") {

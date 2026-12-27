@@ -36,6 +36,7 @@ import {
   PR_ENV_EXIT,
   PR_ENV_GATE,
   expired,
+  handedPrEnvReport,
   livePrEnvironments,
   prEnvironmentName,
   renderPrEnvNote,
@@ -183,6 +184,37 @@ export async function prEnvHeadApproval(input: { pr: number; head: string; planD
   return input.ports.decideGate({ op: prEnvOp(input.pr, input.member), gate: PR_ENV_GATE, digest, description: `${prEnvironmentName(input.pr)} at ${input.head.slice(0, 12)}` });
 }
 
+/** What {@link prEnvCheck} answered. */
+export interface PrEnvChecked {
+  /** Whether the apply job may take the apply identity and run. */
+  approved: boolean;
+  /** 0 when the apply job runs or has nothing to do, 3 while an approval is awaited, 1 when the plan job handed on nothing usable. */
+  exit: number;
+  /** One line for the job's log. */
+  message: string;
+}
+
+/**
+ * The step between a pull request environment's plan job and its apply job.
+ * It runs none of the change's code and holds no cloud identity: it reads
+ * the plan job's report as data, takes the head from the forge's event, and
+ * answers whether a person approved that head with that plan
+ * ({@link prEnvHeadApproval}). An empty plan starts no apply, since the
+ * claim that it is empty comes from a job that ran the change's code.
+ */
+export async function prEnvCheck(input: { pr: number; head: string; member?: string; report: unknown; ports: Pick<PrEnvPorts, "decideGate"> }): Promise<PrEnvChecked> {
+  const env = prEnvironmentName(input.pr);
+  const handed = handedPrEnvReport(input.report, input);
+  if ("refusal" in handed) return { approved: false, exit: PR_ENV_EXIT.failed, message: handed.refusal };
+  const { report } = handed;
+  if (report.status === "nothing") return { approved: false, exit: PR_ENV_EXIT.done, message: `the change reaches nothing deployed, so ${env} has nothing to apply` };
+  if (!["ready", "waiting", "changed"].includes(report.status) || report.digest === "") return { approved: false, exit: PR_ENV_EXIT.failed, message: `the plan of ${env} is ${report.status}, so there is nothing to approve` };
+  const approval = await prEnvHeadApproval({ pr: input.pr, head: input.head, planDigest: report.digest, ...(input.member ? { member: input.member } : {}), ports: input.ports });
+  if (approval.status === "approved") return { approved: true, exit: PR_ENV_EXIT.done, message: `${env}'s plan is approved at ${input.head.slice(0, 12)}${approval.approvedBy?.length ? ` by ${approval.approvedBy.join(", ")}` : ""}` };
+  if (report.status === "ready" && !report.approvedBy) return { approved: false, exit: PR_ENV_EXIT.done, message: `the plan of ${env} changes nothing, so there is nothing to apply` };
+  return { approved: false, exit: PR_ENV_EXIT.waiting, message: `${env} waits for an approval of ${prEnvHeadApprovalDigest(input.head, report.digest)}; run this job again once it stands` };
+}
+
 /** The approve command an adapter's caller prints, the same the note shows. */
 export { prEnvApproveCommand } from "./pr-environment";
 
@@ -212,8 +244,9 @@ export interface PrEnvUpInput {
   approval?: "plan" | "head";
   /**
    * Plan, read the gate and stop, for a job that plans while another
-   * applies: a plan that is approved, or empty, ends as `ready` with exit 0,
-   * and nothing applies or is recorded.
+   * applies. A plan that is approved, or empty, ends as `ready`, and one
+   * still to approve as `waiting`. Both exit 0, since the job made its plan
+   * and {@link prEnvCheck} is what waits. Nothing applies or is recorded.
    */
   planOnly?: boolean;
   /** Who the record names. Default `chant`. */
@@ -291,7 +324,7 @@ export async function prEnvUp(input: PrEnvUpInput): Promise<PrEnvRunResult> {
     }
     if (approval.status !== "approved") {
       ports.log?.(`pr-env up: ${env} waits for an approval of ${named}`);
-      return settle({ ...base, digest, status: approval.status === "changed" ? "changed" : "waiting", components: planned.rows }, PR_ENV_EXIT.waiting);
+      return settle({ ...base, digest, status: approval.status === "changed" ? "changed" : "waiting", components: planned.rows }, input.planOnly ? PR_ENV_EXIT.done : PR_ENV_EXIT.waiting);
     }
     approvedBy = approval.approvedBy ?? [];
   }

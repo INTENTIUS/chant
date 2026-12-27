@@ -387,16 +387,17 @@ export const PR_ENV_IDENTITY_PROBE = "pr-1";
  * covers every environment, is never one it gets: give pull request
  * environments a rule of their own, such as `environments: ["pr-*"]`, whose
  * identity reaches only what they may touch. Undefined when no such rule
- * covers them.
+ * covers them. With `which` `"plan"`, the plan identity of the same rules,
+ * which env-plan takes.
  */
-export function resolvePrEnvCloudIdentity(decl: CloudIdentityDeclaration | undefined, member?: string): CloudTradeSpec | undefined {
+export function resolvePrEnvCloudIdentity(decl: CloudIdentityDeclaration | undefined, member?: string, which: "plan" | "apply" = "apply"): CloudTradeSpec | undefined {
   if (!decl) return undefined;
   const named: CloudIdentityDeclaration = {};
   for (const cloud of IDENTITY_CLOUDS) {
     const c = decl[cloud];
     if (c) (named as Record<string, unknown>)[cloud] = { ...c, rules: c.rules.filter((r) => r.environments !== undefined) };
   }
-  return resolveCloudIdentity(named, PR_ENV_IDENTITY_PROBE, member)?.apply;
+  return resolveCloudIdentity(named, PR_ENV_IDENTITY_PROBE, member)?.[which];
 }
 
 /** One apply job's targets (#4332): those that take the same identities, per cloud. */

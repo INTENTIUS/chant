@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { cleanScratch, declaration, git, repoFixture, scratchDir, writeFiles } from "./__fixtures__/contract-repo";
 import { checkRunEventLines } from "./__fixtures__/run-event-check";
-import { chantNodeModules, ciJobCommand, ciJobEnv, ciJobFailure, ciJobOp, ciLoopOptions, ciRun, CiRunError, ciStatusContext, ciStatusFromEnv, ciStatusUrl, formatCiRun } from "./ci-run";
+import { chantNodeModules, CI_JOB_NAMES, ciJobCommand, ciJobEnv, ciJobFailure, ciJobOp, ciLoopOptions, ciRun, CiRunError, ciStatusContext, ciStatusFromEnv, ciStatusUrl, formatCiRun } from "./ci-run";
 import type { CommitStatus, ForgeStatus, PrForge } from "../pr-forge";
 import { FORGE_TOKEN_VARS } from "../ci-handover";
 import { ciList, ciTick, evaluateCommit, readOpRunSource, revokedAnnotation } from "./ci-green";
@@ -1224,6 +1224,19 @@ describe("a pull request environment's jobs (#4330)", () => {
     expect(local.post).toBeUndefined();
   });
 
+  test("env-plan runs with no forge token and names the commit an approval binds, and env-check is the pipeline's alone", async () => {
+    const { app, base, sha } = workspace();
+    const out = join(scratchDir("chant-ci-run-env-out-"), "pr-env");
+    const r = await ciRun({ image: JOB_IMAGE, cwd: app, job: "env-plan", env: "pr-7", forge: "github", base, pr: 7, chant: fakeEnvChant(), hostEnv: HOST, output: out, push: false });
+    expect(r.op).toBe("pr-env-plan");
+    expect(r.post).toBeUndefined();
+    const env = envFile(out, "up");
+    for (const name of FORGE_TOKEN_VARS) expect(env[name]).toBeUndefined();
+    expect(env.HEAD_SHA).toBe(sha);
+    expect(readFileSync(join(out, "up.args"), "utf-8")).toContain("--plan-only");
+    expect(CI_JOB_NAMES).not.toContain("env-check");
+  });
+
   test("env-post reads the head and the up job's result from flags", () => {
     expect(() => ciRunEnvJobEnv({})).toThrow(/pass --head <sha>/);
     expect(ciRunEnvJobEnv({ head: "h".repeat(40), upResult: "failure" })).toMatchObject({ HEAD_SHA: "h".repeat(40), UP_RESULT: "failure", PR_NUMBER: "7" });
@@ -1232,5 +1245,5 @@ describe("a pull request environment's jobs (#4330)", () => {
 
 function ciRunEnvJobEnv(values: { head?: string; upResult?: string }): Record<string, string> {
   const post = prEnvJobs("github", {}, "app").find((j) => j.jobName === "env-post")!;
-  return ciJobEnv(post, { forge: "github", env: "pr-7", values: { pr: 7, base: "b".repeat(40), commit: "b".repeat(40), ...values }, hostEnv: HOST });
+  return ciJobEnv({ ...post, jobName: "env-post" }, { forge: "github", env: "pr-7", values: { pr: 7, base: "b".repeat(40), commit: "b".repeat(40), ...values }, hostEnv: HOST });
 }

@@ -286,6 +286,7 @@ The keys under `respond` are chant's event names, hyphenated as `CiResponses` sp
 |---|---|---|---|
 | `identity` | the cloud identities the jobs log in as | a map per cloud, with a role per stage word and per environment | `ci.identity` and the `ci-login` trade |
 | `ephemeral` | a copy of the members per open pull request | a map | `ci.prEnvironment` |
+| `ephemeral.identity` | when the jobs of a pull request's copy take the apply identity | `plan-then-apply`, `apply` | `ci.prEnvironment.identity` |
 | `ephemeral.ttl` | how long a pull request's copy lives after its last update | a duration such as `48h` | `ci.prEnvironment.ttl` |
 | `forge` | the forge the repository is on | `github`, `gitlab`, `forgejo` | `ci.forge` |
 | `forge_url` | the forge's address, for a forge on another scheme or port | a URL | the forge client's base URL |

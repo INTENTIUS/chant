@@ -1801,6 +1801,14 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     aliases: [{ product: "plywood", key: "review_stacks" }],
   },
   {
+    key: "ephemeral.identity",
+    concept: "when the jobs of a pull request's copy take the apply identity",
+    section: "identity",
+    values: ["plan-then-apply", "apply"],
+    chant: "`ci.prEnvironment.identity`",
+    products: ["terragucci", "plywood"],
+  },
+  {
     key: "ephemeral.ttl",
     concept: "how long a pull request's copy lives after its last update",
     section: "identity",
