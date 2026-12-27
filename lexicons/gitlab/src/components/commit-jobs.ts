@@ -167,6 +167,6 @@ export function gitlabCommitHeader(jobName: string, s: CommitSettings, tokenVar 
       ? `#   ${jobName}: answers ${s.comment} from a pipeline of the default branch started with ${GITLAB_COMMIT_PR_VAR}=<iid> and ${GITLAB_COMMIT_WORD_VAR}=${s.comment!.split(" ")[1]}`
       : `#   ${jobName}: after the check exits ${s.findings.join(" or ")} on a merge request, runs ${s.command.join(" ")} and pushes its change`,
     `#     ${gitlabCommitPushJobName(jobName)} pushes with ${tokenVar}: scope it to environment ${gitlabCommitEnvironment(jobName)}, protected and masked`,
-    `#     the change may touch ${s.allowed.join(", ")}; at most ${s.maxRuns} commits per merge request, counted on the ledger`,
+    `#     the change may touch ${[...s.allowed, ...s.allowedFiles].join(", ")}; at most ${s.maxRuns} commits per merge request, counted on the ledger`,
   ];
 }

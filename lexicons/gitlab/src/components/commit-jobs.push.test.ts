@@ -1,7 +1,7 @@
 /** #4749: a GitLab commit job after a check in a branch pipeline. */
 import { describe, expect, test } from "vitest";
 import { resolveCommitSpec, type OpCommitSpec } from "@intentius/chant/ci-commit";
-import { gitlabCommitJobs } from "./commit-jobs";
+import { gitlabCommitHeader, gitlabCommitJobs } from "./commit-jobs";
 
 const settings = (extra: Partial<OpCommitSpec> = {}) => resolveCommitSpec("tf-fmt", { on: "check", command: ["terragucci", "fmt", "--write"], allowed: ["infra/"], ...extra }, "terragucci");
 const jobs = (extra: Partial<OpCommitSpec>, onPush?: boolean) =>
@@ -23,5 +23,12 @@ describe("GitLab commit jobs after a check in a branch pipeline (#4749)", () => 
   test("a merge request pipeline still reads the merge request, and jobToken is refused", () => {
     expect((jobs({}).commit.script as string[]).join("\n")).toContain("CI_MERGE_REQUEST_IID");
     expect(() => jobs({ jobToken: true })).toThrow(/GitLab's job token cannot/);
+  });
+
+  test("the header names the files a change may touch beside the paths, and either alone", () => {
+    const line = (extra: Partial<OpCommitSpec>) => gitlabCommitHeader("check-commit", settings(extra)).at(-1);
+    expect(line({ allowed: [], allowedFiles: ["*.tf", "terragrunt.hcl"] })).toContain("the change may touch *.tf, terragrunt.hcl; at most");
+    expect(line({ allowedFiles: ["*.tf"] })).toContain("the change may touch infra/, *.tf; at most");
+    expect(line({})).toContain("the change may touch infra/; at most");
   });
 });
