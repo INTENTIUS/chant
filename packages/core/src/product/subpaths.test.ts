@@ -44,6 +44,12 @@ describe("the supported product subpaths (chant#5711)", () => {
     expect(SUPPORTED_PRODUCT_SUBPATHS).toContain("@intentius/chant/runner-start");
   });
 
+  test("a supported entry names what `pr-env check` answers with, for a product that writes those jobs itself", async () => {
+    expect(SUPPORTED_PRODUCT_SUBPATHS).toContain("@intentius/chant/components/pr-environment");
+    const entry = await import("../components/pr-environment");
+    expect([entry.PR_ENV_APPROVED_VAR, entry.PR_ENV_APPROVED_FILE]).toEqual(["CHANT_PR_ENV_APPROVED", ".chant/pr-env-approved.env"]);
+  });
+
   test("the types-only entries are listed", () => {
     expect(TYPES_ONLY_PRODUCT_SUBPATHS.filter((s) => !SUPPORTED_PRODUCT_SUBPATHS.includes(s))).toEqual([]);
   });

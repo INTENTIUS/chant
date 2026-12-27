@@ -55,8 +55,12 @@ export const PR_ENV_GATE = "pr-env";
 export const PR_ENV_LEDGER_DIR = "_pr-envs";
 export const PR_ENV_LEDGER_FILE = "records.jsonl";
 
-/** Where `pr-env` writes its report and note unless `--output` says. */
-export { PR_ENV_REPORT_DIR } from "../ci-jobs";
+/**
+ * Where `pr-env` writes its report and note unless `--output` says, and what
+ * a product that writes these jobs itself reads: the file and the variable
+ * `pr-env check` answers with, and the identity modes.
+ */
+export { PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_IDENTITY_DEFAULT, PR_ENV_IDENTITY_MODES, PR_ENV_REPORT_DIR, type PrEnvIdentityMode } from "../ci-jobs";
 
 /** The file `pr-env up --no-push` writes its record to under `--output`, for `pr-env post` (#4295). */
 export const PR_ENV_RECORD_FILE = "pr-env-record.json";
