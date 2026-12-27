@@ -24,11 +24,17 @@
  *   reads `review.json` from that job's artifacts as data and posts the note.
  *   The Op's name, the review job's name and the branches come from this
  *   file, never from the artifact.
+ *
+ * A spec that names the model's key (`reviewAgent: { keyEnv }`) gets a third
+ * job in the merge request pipeline, `<job>-model`. The review job unsets the
+ * key first and writes the prompt; the model's job checks nothing out, takes
+ * the prompt from the artifact and runs the review command with the key.
  */
 
 import { readFileSync } from "node:fs";
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import type { OpTrigger } from "@intentius/chant/lexicon";
+import { REVIEW_PROMPT_ONLY_ENV, type ReviewModelSettings } from "@intentius/chant/op/activities/review-agent";
 
 /** The variable `reviewAgent` reads its handoff directory from (`REVIEW_DIR_ENV`, review-agent.ts). */
 export const REVIEW_DIR_ENV = "CHANT_REVIEW_DIR";
@@ -45,6 +51,11 @@ const REVIEW_ARTIFACT_EXPIRY = "7 days";
 /** The name of the note job beside the Op's own job. */
 export function reviewNoteJobName(jobName: string): string {
   return `${jobName}-note`;
+}
+
+/** The name of the model's job, when the spec names the model's key. */
+export function reviewModelJobName(jobName: string): string {
+  return `${jobName}-model`;
 }
 
 /**
@@ -106,14 +117,45 @@ function noteModule(op: string, job: string, artifactDir: string, branches: read
   ].join("\n");
 }
 
+/** Install the pinned chant outside any checkout, in a directory of its own. */
+const installLines = (version: string): string[] => [
+  'dir="${TMPDIR:-/tmp}/chant-review-note"',
+  'mkdir -p "$dir"',
+  'cd "$dir"',
+  "echo '{\"private\":true}' > package.json",
+  `npm install --omit=peer --no-audit --no-fund --loglevel=error @intentius/chant@${version}`,
+];
+
+/** The model's job: the prompt from the review job's artifact, chant installed without the key, then the command with it. */
+function modelJob(i: GitlabReviewJobsInput, m: ReviewModelSettings): Record<string, unknown> {
+  const module = [
+    'import { runHandedReview } from "@intentius/chant/op/activities/review-agent";',
+    `const { exitCode } = await runHandedReview({ dir: process.env.CI_PROJECT_DIR + ${JSON.stringify(`/${i.artifactDir}`)}, command: ${JSON.stringify(m.command)}, keyEnv: ${JSON.stringify(m.keyEnv)}, timeout: ${m.timeout} });`,
+    'console.log(`the review command exited ${exitCode ?? "with no code"}`);',
+  ].join("\n");
+  return {
+    stage: i.stage,
+    image: i.image,
+    resource_group: reviewModelJobName(i.jobName),
+    timeout: `${m.timeout + 10} minutes`,
+    variables: { GIT_STRATEGY: "none" },
+    needs: [{ job: i.jobName, artifacts: true }],
+    rules: i.rules,
+    script: [
+      GITLAB_DROP_JOB_TOKENS,
+      `chant_model_key="$${m.keyEnv}"; unset ${m.keyEnv}`,
+      ...installLines(chantVersion()),
+      ["cat > model.mjs <<'MODEL'", module, "MODEL"].join("\n"),
+      `${m.keyEnv}="$chant_model_key" node --import tsx model.mjs`,
+    ],
+    artifacts: { paths: [i.artifactDir], expire_in: REVIEW_ARTIFACT_EXPIRY },
+  };
+}
+
 /** The note job's script: install the pinned chant outside any checkout and run {@link noteModule} with tsx. */
 function noteScript(version: string, module: string): string[] {
   return [
-    'dir="${TMPDIR:-/tmp}/chant-review-note"',
-    'mkdir -p "$dir"',
-    'cd "$dir"',
-    "echo '{\"private\":true}' > package.json",
-    `npm install --omit=peer --no-audit --no-fund --loglevel=error @intentius/chant@${version}`,
+    ...installLines(version),
     ["cat > note.mjs <<'NOTE'", module, "NOTE"].join("\n"),
     "node --import tsx note.mjs",
   ];
@@ -136,18 +178,20 @@ export interface GitlabReviewJobsInput {
   artifactDir: string;
   /** The branches the merge requests merge into, from the trigger; the default branch when absent. */
   branches?: readonly string[];
+  /** The model's key and command, which put the model in a job of its own. */
+  model?: ReviewModelSettings;
 }
 
-/** The review job and the note job of one split review. */
-export function gitlabReviewJobs(i: GitlabReviewJobsInput): { review: Record<string, unknown>; note: Record<string, unknown> } {
+/** The review job, the model's job when the spec names its key, and the note job of one split review. */
+export function gitlabReviewJobs(i: GitlabReviewJobsInput): { review: Record<string, unknown>; model?: Record<string, unknown>; note: Record<string, unknown> } {
   const review = {
     stage: i.stage,
     image: i.image,
     resource_group: i.jobName,
-    variables: { ...(i.variables ?? {}), [REVIEW_DIR_ENV]: REVIEW_DIR },
+    variables: { ...(i.variables ?? {}), [REVIEW_DIR_ENV]: REVIEW_DIR, ...(i.model ? { [REVIEW_PROMPT_ONLY_ENV]: "1" } : {}) },
     rules: i.rules,
-    // The merge request's code runs in this job, so its shell drops every token first.
-    script: [GITLAB_DROP_JOB_TOKENS, ...i.script],
+    // The merge request's code runs in this job, so its shell drops every token first, and the model's key.
+    script: [GITLAB_DROP_JOB_TOKENS, ...(i.model ? [`unset ${i.model.keyEnv}`] : []), ...i.script],
     artifacts: { paths: [i.artifactDir], expire_in: REVIEW_ARTIFACT_EXPIRY },
   };
   const note = {
@@ -157,7 +201,7 @@ export function gitlabReviewJobs(i: GitlabReviewJobsInput): { review: Record<str
     // Nothing of the repository is needed: the review is read from the review job's artifacts through the API.
     variables: { GIT_STRATEGY: "none" },
     rules: [{ if: GITLAB_REVIEW_NOTES_RULE }],
-    script: noteScript(chantVersion(), noteModule(i.name, i.jobName, i.artifactDir, i.branches)),
+    script: noteScript(chantVersion(), noteModule(i.name, i.model ? reviewModelJobName(i.jobName) : i.jobName, i.artifactDir, i.branches)),
   };
-  return { review, note };
+  return { review, ...(i.model ? { model: modelJob(i, i.model) } : {}), note };
 }

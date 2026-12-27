@@ -44,6 +44,7 @@ const waves = (approval?: "pr-review"): OpWavesSpec => ({ name: "up", op: "up", 
 const RECORD = { specFile: "waves.json", ...LINES, recordPlans: { cloud: CLOUD, before: [{ name: "Probe", run: ["probe"] }] } };
 const EARLY = { specFile: "waves.json", ...LINES, beforeMerge: { merge: "manual" as const } };
 const REVIEW: ScheduledOpSpec = { name: "review", trigger: { kind: "pull_request" }, reviewAgent: true };
+const KEYED: ScheduledOpSpec = { ...REVIEW, reviewAgent: { keyEnv: "MODEL_KEY", command: "review-it", timeout: 5 } };
 const AGENT: ScheduledOpSpec = { name: "agent", agent: { on: "comment", comment: "/chant agent", maxRuns: 3, timeout: 20 } };
 const FMT: ScheduledOpSpec = { name: "fmt", commit: { on: "comment", comment: "/chant fmt", command: ["fmt"], allowed: ["infra/"], tokenEnv: "PUSH_TOKEN" } };
 
@@ -59,7 +60,8 @@ const SHAPES: Record<string, (forge: Forge) => string[]> = {
   "waves that record a head's plans": (f) => G[f].waves(waves("pr-review"), RECORD).files.map((x) => x.yaml),
   "waves before merge": (f) => G[f].waves(waves(), EARLY).files.map((x) => x.yaml),
   "a review": (f) => G[f].op([REVIEW], LINES).files.map((x) => x.yaml),
-  "an agent": (f) => G[f].op([AGENT], LINES).files.map((x) => x.yaml),
+  "a review that names its model's key": (f) => G[f].op([KEYED], LINES).files.map((x) => x.yaml),
+  "an agent": (f) =>G[f].op([AGENT], LINES).files.map((x) => x.yaml),
   "a commit command": (f) => G[f].op([FMT], LINES).files.map((x) => x.yaml),
 };
 
@@ -69,6 +71,7 @@ const RUNS_CHANGE: Record<string, readonly string[]> = {
   "waves that record a head's plans": ["record-plans"],
   "waves before merge": ["wave-1-prod-plan", "wave-1-prod"],
   "a review": ["review"],
+  "a review that names its model's key": ["review"],
   "an agent": ["agent"],
   "a commit command": ["fmt"],
 };
@@ -131,6 +134,28 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
     }
   });
 
+  test("the review's model key is in the step that runs the model, in a job with none of the change's code", () => {
+    const jobs = jobsOf(forge, SHAPES["a review that names its model's key"]!(forge));
+    const named = (name: string): Job => jobs.find((j) => j.name === name)!.job;
+    if (forge === "gitlab") {
+      const model = named("review-model");
+      expect(named("review").script.slice(0, 2)).toEqual([expect.stringContaining("unset CHANT_FORGE_TOKEN"), "unset MODEL_KEY"]);
+      expect(model.variables).toEqual({ GIT_STRATEGY: "none" });
+      expect(model.script[1]).toBe('chant_model_key="$MODEL_KEY"; unset MODEL_KEY');
+      expect(model.script.at(-1)).toBe('MODEL_KEY="$chant_model_key" node --import tsx model.mjs');
+      expect(model.script.join("\n")).toContain('command: "review-it", keyEnv: "MODEL_KEY", timeout: 5');
+      expect(named("review-note").script.join("\n")).toContain('job: "review-model"');
+      return;
+    }
+    const holders = jobs.flatMap(({ name, job }) => job.steps.filter((s) => JSON.stringify(s.env ?? {}).includes("secrets.MODEL_KEY")).map((s) => `${name}: ${s.name}`));
+    expect(holders).toEqual(["review-model: Run the review command on the prompt"]);
+    const model = named("review-model");
+    expect(model.steps.some((s) => s.uses !== undefined || s.env?.CHANT_CHECKOUT_TOKEN !== undefined)).toBe(false);
+    if (forge === "github") expect(model.permissions).toEqual({});
+    expect(named("review").steps.at(-1)!.env).toEqual({ CHANT_REVIEW_DIR: ".chant/review", CHANT_REVIEW_PROMPT_ONLY: "1" });
+    expect(named("review-note").steps[0]!.run).toContain("needs.review-model.outputs.report_0");
+  });
+
   test("every other job of a pull request's own pipeline checks out the base commit first", () => {
     const strays = Object.keys(SHAPES).flatMap((shape) =>
       jobsOf(forge, SHAPES[shape]!(forge))
@@ -138,6 +163,7 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
         .filter(({ name, job }) => !RUNS_CHANGE[shape]!.includes(name) && !(forge !== "gitlab" && /issue_comment|'push'|'schedule'/.test(job.if ?? "")))
         .filter(({ job }) => {
           if (forge === "gitlab") {
+            if (job.variables?.GIT_STRATEGY === "none") return false;
             const at = job.script.findIndex((l) => l.includes('git checkout --quiet --detach "$BASE_SHA"'));
             return at < 0 || job.script.slice(0, at).some((l) => /^(npm|chant|product)/.test(l));
           }

@@ -15,6 +15,10 @@ import {
   changeSetText,
   createPostReviewNote,
   createReviewAgent,
+  createRunHandedReview,
+  REVIEW_PROMPT_ONLY_ENV,
+  REVIEW_PROMPT_RECORD,
+  reviewModelSettings,
   gitDiffIn,
   MAX_DIFF,
   parseReviewResult,
@@ -338,6 +342,44 @@ describe("handoff mode runs the model without posting (#4326)", () => {
     const result = await run({ op: "pr-review", changeSet: doc(), mode: "handoff", dir: "/r" });
     expect(result.risk).toBe("unknown");
     expect(readReviewRecord(written[result.recordFile!]!)!.exitCode).toBe(2);
+  });
+});
+
+describe("a model with a job of its own", () => {
+  test("the Op's step writes the prompt and runs no model, and the model's job runs it with the key alone", async () => {
+    const { run, written } = harness({ env: { ...ENV, [REVIEW_DIR_ENV]: "/r", [REVIEW_PROMPT_ONLY_ENV]: "1" }, review: "never" });
+    const result = await run({ op: "pr-review", changeSet: doc(), mode: "handoff", questions: [{ id: "data-loss", text: "Is data lost?" }] });
+    expect(result).toMatchObject({ mode: "handoff", risk: "unknown", exitCode: null, recordFile: `/r/${REVIEW_PROMPT_RECORD}` });
+    expect(Object.keys(written)).toEqual([`/r/${REVIEW_PROMPT_RECORD}`]);
+
+    const out: Record<string, string> = {};
+    const calls: Array<{ command: string; input: string; env: Record<string, string>; ms: number }> = [];
+    const model = createRunHandedReview({
+      readFile: async (p) => written[p]!,
+      write: async (p, text) => void (out[p] = text),
+      env: { PATH: "/bin", GITHUB_TOKEN: "t", MODEL_KEY: "k" },
+      run: async (command, input, env, ms) => {
+        calls.push({ command, input, env, ms });
+        return { stdout: "Fine.\n\nrisk: low\nanswer data-loss: 0.2\n", exitCode: 0 };
+      },
+    });
+    await model({ dir: "/r", command: "review", keyEnv: "MODEL_KEY", timeout: 3 });
+    expect(calls).toEqual([{ command: "review", input: expect.stringContaining("<change_set"), env: { PATH: "/bin", MODEL_KEY: "k" }, ms: 180_000 }]);
+    expect(readReviewRecord(out[`/r/${REVIEW_RECORD}`]!)).toEqual({ review: "Fine.\n\nrisk: low\nanswer data-loss: 0.2\n", exitCode: 0, digest: "sha256:0123456789abcdef0123", instructions: "none", answers: { "data-loss": 0.2 } });
+  });
+
+  test("no prompt, or a file that is none, is an error that names it", async () => {
+    const missing = createRunHandedReview({ readFile: async () => Promise.reject(new Error("ENOENT")) });
+    await expect(missing({ dir: "/r" })).rejects.toThrow(/no review prompt at \/r\/prompt.json/);
+    const garbled = createRunHandedReview({ readFile: async () => '{"prompt":""}' });
+    await expect(garbled({ dir: "/r" })).rejects.toThrow(/does not read as a review prompt/);
+  });
+
+  test("a key that is a forge token or no variable name is refused", () => {
+    expect(reviewModelSettings("r", true)).toBeUndefined();
+    expect(() => reviewModelSettings("r", { keyEnv: "GITHUB_TOKEN" })).toThrow(/is a forge token/);
+    expect(() => reviewModelSettings("r", { keyEnv: "a b" })).toThrow(/is not a variable name/);
+    expect(() => reviewModelSettings("r", { keyEnv: "K", command: "x ${{ secrets.Y }}" })).toThrow(/reviewAgent.command/);
   });
 });
 

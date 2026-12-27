@@ -142,7 +142,8 @@ import type {
 } from "@intentius/chant/lexicon";
 
 import { emitGitlabFile } from "./ci-jobs";
-import { assertReviewSplit, GITLAB_REVIEW_NOTES_VAR, gitlabReviewJobs, REVIEW_DIR, reviewNoteJobName } from "./review-jobs";
+import { reviewModelSettings } from "@intentius/chant/op/activities/review-agent";
+import { assertReviewSplit, GITLAB_REVIEW_NOTES_VAR, gitlabReviewJobs, REVIEW_DIR, reviewModelJobName, reviewNoteJobName } from "./review-jobs";
 import { AGENT_ALERT_SCHEDULE, AGENT_DIR, isFactTrigger, resolveAgentSpec } from "@intentius/chant/ci-agent";
 import { activeProductWords } from "@intentius/chant/ci-product-words";
 import { TRIGGER_GUARD_RULE, triggerPipelineWarnings } from "./trigger-pipeline-jobs";
@@ -319,7 +320,7 @@ export function generateGitlabOpPipeline(
     const subject = `Scheduled Op "${spec.name}"`;
     // #4622: what the Op's job keeps after its run. A split review and a comment agent have no single job to keep it from.
     const artifacts = scheduledOpArtifacts(spec);
-    if (artifacts.length > 0 && (spec.reviewAgent === true || spec.agent?.on === "comment")) {
+    if (artifacts.length > 0 && (spec.reviewAgent || spec.agent?.on === "comment")) {
       throw new Error(`${subject} sets artifacts, which a reviewAgent split or a comment agent does not keep; put them on a cron, push or pull_request Op.`);
     }
     // #4631: the job's cloud identities and the update on drift, checked before anything renders.
@@ -421,7 +422,8 @@ export function generateGitlabOpPipeline(
     const trigger = resolveOpTrigger(spec);
     assertTriggerSupportsMode(spec.name, findingMode, trigger);
     // A split review (#4544): the merge request pipeline runs the model with no forge token, and a pipeline of the default branch posts.
-    const split = spec.reviewAgent === true;
+    const split = Boolean(spec.reviewAgent);
+    const reviewModel = reviewModelSettings(spec.name, spec.reviewAgent);
     if (split) assertReviewSplit(spec.name, trigger, findingMode, spec.permissions);
     // #5715: the review job declares no id_tokens; a token the spec names itself is refused rather than left out unsaid.
     if (split && ownIdTokens && Object.keys(ownIdTokens).length > 0) {
@@ -448,7 +450,9 @@ export function generateGitlabOpPipeline(
     if (split) {
       anyReview = true;
       opLines.push(
-        `#     reviewAgent: the review job holds no forge token and keeps its review as an artifact; ${reviewNoteJobName(jobName)} posts it` +
+        (reviewModel
+          ? `#     reviewAgent: the review job holds no forge token and no ${reviewModel.keyEnv}; ${reviewModelJobName(jobName)} runs the model with it and keeps the review; ${reviewNoteJobName(jobName)} posts it`
+          : `#     reviewAgent: the review job holds no forge token and keeps its review as an artifact; ${reviewNoteJobName(jobName)} posts it`) +
           ` from a pipeline of the default branch started with ${GITLAB_REVIEW_NOTES_VAR}="1"`,
       );
     }
@@ -481,7 +485,8 @@ export function generateGitlabOpPipeline(
 
     const rulesFor = changes && trigger.kind !== "cron" ? rules.map((r) => ({ ...r, changes })) : rules;
     if (split) {
-      const { review, note } = gitlabReviewJobs({
+      const { review, model, note } = gitlabReviewJobs({
+        ...(reviewModel ? { model: reviewModel } : {}),
         name: spec.name,
         jobName,
         stage,
@@ -493,6 +498,11 @@ export function generateGitlabOpPipeline(
         ...(trigger.kind === "pull_request" && trigger.branches?.length ? { branches: trigger.branches } : {}),
       });
       doc[jobName] = { ...review, ...(tags ? { tags } : {}), ...(spec.environment ? { environment: environmentDoc(spec.environment) } : {}) };
+      if (model) {
+        const modelName = reviewModelJobName(jobName);
+        doc[modelName] = { ...model, ...(tags ? { tags } : {}), ...(spec.environment ? { environment: environmentDoc(spec.environment) } : {}) };
+        noteJobs.push(modelName);
+      }
       const noteName = reviewNoteJobName(jobName);
       doc[noteName] = { ...note, ...(tags ? { tags } : {}) };
       noteJobs.push(noteName);

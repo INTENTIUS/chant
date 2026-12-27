@@ -55,7 +55,7 @@ export function assertScheduledOpCloud(spec: ScheduledOpSpec): void {
   const where = `Scheduled Op "${spec.name}"`;
   if (spec.cloud !== undefined) {
     assertOpWaveCloud(where, "cloud", spec.cloud);
-    if (spec.reviewAgent === true) throw new Error(`${where}: a reviewAgent Op's review job runs the change's code beside a model, so it takes no cloud identity.`);
+    if (spec.reviewAgent) throw new Error(`${where}: a reviewAgent Op's review job runs the change's code beside a model, so it takes no cloud identity.`);
     if (spec.agent?.on === "comment") throw new Error(`${where}: a comment agent's jobs take no cloud identity.`);
   }
   const update = spec.update;
@@ -64,7 +64,7 @@ export function assertScheduledOpCloud(spec: ScheduledOpSpec): void {
     throw new Error(`${where}: update must give the command its job runs: { "command": "<line>", "cloud"?: {...} }.`);
   }
   if (update.cloud !== undefined) assertOpWaveCloud(where, "update.cloud", update.cloud);
-  if (spec.reviewAgent === true) throw new Error(`${where}: update follows a drift check's run, and a reviewAgent Op runs a review; give it to a drift Op.`);
+  if (spec.reviewAgent) throw new Error(`${where}: update follows a drift check's run, and a reviewAgent Op runs a review; give it to a drift Op.`);
   if (spec.agent?.on === "comment") throw new Error(`${where}: update follows a drift check's run, and a comment agent's workflow has none.`);
   const trigger = resolveOpTrigger(spec);
   if (trigger.kind === "push") throw new Error(`${where}: update follows a drift check's run; give it a cron or pull_request trigger.`);

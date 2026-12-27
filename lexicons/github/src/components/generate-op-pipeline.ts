@@ -97,7 +97,8 @@ import type {
   ScheduledOpSpec,
 } from "@intentius/chant/lexicon";
 import { checkoutStep, concurrency, emitWorkflowYAML, jobTokenEnv, onTrigger, opConcurrencyGroup, runSteps, UPLOAD_ARTIFACT } from "./ci-jobs";
-import { assertReviewSplit, reviewJobs, reviewNoteJobName, reviewPermissions } from "./review-jobs";
+import { reviewModelSettings } from "@intentius/chant/op/activities/review-agent";
+import { assertReviewSplit, reviewJobs, reviewModelJobName, reviewNoteJobName, reviewPermissions } from "./review-jobs";
 import { AGENT_ALERT_SCHEDULE, isFactTrigger, resolveAgentSpec, type OpAgentSpec } from "@intentius/chant/ci-agent";
 import { activeProductWords } from "@intentius/chant/ci-product-words";
 import { agentJobName, agentPushJobName, driftFoundJob, driftFoundJobName, driftRunOutputs, driftRunStep, githubAgentJobs } from "./agent-jobs";
@@ -465,7 +466,7 @@ export function buildGithubOpPipelineDocs(
   for (const spec of ops) {
     // #4622: what the Op's job keeps after its run. A split review and a comment agent have no single job to keep it from.
     const artifacts = scheduledOpArtifacts(spec);
-    if (artifacts.length > 0 && (spec.reviewAgent === true || spec.agent?.on === "comment")) {
+    if (artifacts.length > 0 && (spec.reviewAgent || spec.agent?.on === "comment")) {
       throw new Error(`Scheduled Op "${spec.name}" sets artifacts, which a reviewAgent split or a comment agent does not keep; put them on a cron, push or pull_request Op.`);
     }
     // #4631: the job's cloud identities and the update on drift, checked before anything renders.
@@ -582,7 +583,8 @@ export function buildGithubOpPipelineDocs(
     // A live-resolution read (rate limits) always benefits from a token;
     // creating an issue/PR additionally needs `gh` CLI's own token variable.
     // A split review (#4326) runs the change's code beside a model: no step of that job holds a forge token.
-    const split = spec.reviewAgent === true;
+    const split = Boolean(spec.reviewAgent);
+    const reviewModel = reviewModelSettings(spec.name, spec.reviewAgent);
     if (split) assertReviewSplit(spec.name, trigger, findingMode, spec.permissions);
     // #4616: a drift agent follows the Op's job, which hands its output on and says whether it found drift.
     const driftAgent = spec.agent?.on === "drift" ? resolveAgentSpec(spec.name, spec.agent, words.product) : undefined;
@@ -642,6 +644,7 @@ export function buildGithubOpPipelineDocs(
           extraScript,
           ...(spec.variables ? { variables: spec.variables } : {}),
           ...(options.member ? { member: options.member } : {}),
+          ...(reviewModel ? { model: reviewModel } : {}),
         })
       : undefined;
 
@@ -743,8 +746,13 @@ export function buildGithubOpPipelineDocs(
     // A split review (#4326): the Op's job is the review job, and the note job rides beside it.
     if (review) {
       const runsOn = spec.runner !== undefined ? { "runs-on": githubRunsOn(spec.runner) } : {};
-      doc.jobsDoc = { [jobName]: { ...review.review, ...runsOn, ...(spec.environment ? { environment: environmentDoc(spec.environment) } : {}) } };
-      doc.reviewNoteDoc = { [reviewNoteJobName(jobName)]: { ...review.note, ...runsOn } };
+      const environment = spec.environment ? { environment: environmentDoc(spec.environment) } : {};
+      doc.jobsDoc = { [jobName]: { ...review.review, ...runsOn, ...environment } };
+      doc.reviewNoteDoc = {
+        // The environment may hold the model's key, so the model's job names it too.
+        ...(review.model ? { [reviewModelJobName(jobName)]: { ...review.model, ...runsOn, ...environment } } : {}),
+        [reviewNoteJobName(jobName)]: { ...review.note, ...runsOn },
+      };
     }
 
     files.push({ name: `${spec.name}.yml`, doc });

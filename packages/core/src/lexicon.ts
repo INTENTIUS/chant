@@ -1012,8 +1012,14 @@ export interface ScheduledOpSpec {
    * every open merge request's review (`postOpenReviewNotes`). The trigger
    * must be `pull_request` and the finding-mode `report`, since the first job
    * posts nothing.
+   *
+   * An object names the model's key and puts the model in a job of its own,
+   * `<job>-model`, between the two. The first job then runs the change's code
+   * without the key and hands on the prompt. The model's job checks nothing
+   * out and holds `keyEnv` in the step that runs `command` alone. `command`
+   * and `timeout` (minutes) take the place of the step's own.
    */
-  reviewAgent?: boolean;
+  reviewAgent?: boolean | { keyEnv: string; command?: string; timeout?: number };
   /**
    * Where this Op's generated jobs run (#4616): a runner label, a list of
    * labels, or on GitHub a runner group, as an Op wave's `runner` (#3914).
