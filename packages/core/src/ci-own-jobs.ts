@@ -350,6 +350,16 @@ export interface GitlabRootOptions {
    * of another kind, or a path with a wildcard, is not read.
    */
   read?: (path: string) => string | undefined;
+  /** The comment lines that head a root file this writes. Default: two that say where the product's jobs are and that the rest is the person's. */
+  head?: readonly string[];
+  /**
+   * Who lists the stages of a root that has no `stages:`. `root` (the default)
+   * writes the list there, so that no include a person adds later drops one.
+   * `included` leaves them to the included file, which holds while no include
+   * after it lists stages; a root the product wrote whole still gets a list
+   * when a job it keeps is in a stage the included file lacks.
+   */
+  stages?: "root" | "included";
 }
 
 export interface GitlabRoot {
@@ -448,14 +458,19 @@ function unionStages(files: readonly string[], jobs: ReadonlyMap<string, string>
  * GitLab replaces a `stages:` list and never merges two: the root's wins,
  * else that of the last include with one. So where an included file lists
  * stages, the root lists them all itself, and the order of the includes does
- * not matter. A list this wrote is under a comment saying so, and gains the
- * stages its files gain.
+ * not matter. A list this wrote is under a comment saying so, gains the
+ * stages its files gain and follows the included file's order.
  */
 export function gitlabRootFile(previous: string | undefined, options: GitlabRootOptions): GitlabRoot {
   const { path, content, product } = options;
-  const head = [`# ${product}'s jobs are in ${path}, which ${product} writes and this file includes.`, "# The jobs you add here are yours and stay as they are.", ""].join("\n");
+  const heading = options.head ?? [`# ${product}'s jobs are in ${path}, which ${product} writes and this file includes.`, "# The jobs you add here are yours and stay as they are."];
+  const head = heading.map((l) => `${l}\n`).join("");
   const bare = `${head}include:\n  - local: ${path}\n`;
-  const withStages = (text: string, stages: readonly string[]): string => (stages.length === 0 ? text : `${text}\n${rootStagesBlock(stages, product)}\n`);
+  const leaves = options.stages === "included";
+  const withStages = (text: string, stages: readonly string[]): string => {
+    const known = leaves ? [...GITLAB_DEFAULT_STAGES, ...stageList((parseYAMLDocument(content) ?? {}) as Record<string, unknown>)] : [];
+    return stages.every((s) => known.includes(s)) ? text : `${text}\n${rootStagesBlock(stages, product)}\n`;
+  };
   if (previous === undefined || previous.trim() === "") return { text: withStages(bare, unionStages([content], new Map())), how: "new", kept: [] };
 
   const parse = (text: string, at: string): Record<string, unknown> => {
@@ -504,22 +519,25 @@ export function gitlabRootFile(previous: string | undefined, options: GitlabRoot
   let above = place ? place[0] : 0;
   while (above > 0 && lines[above - 1]!.startsWith("#")) above--;
   const wrote = place !== undefined && lines.slice(above, place[0]).some((l) => l.startsWith(ROOT_STAGES_LINE));
+  const ours = stageList(included).filter((s) => !GITLAB_DEFAULT_STAGES.includes(s) || jobStages(content).has(s));
+  const inOrder = (list: readonly unknown[]): boolean => {
+    const at = ours.map((s) => list.indexOf(s));
+    return at.every((n, i) => n >= 0 && (i === 0 || n >= at[i - 1]!));
+  };
   if (doc.stages === undefined) {
-    const all = unionStages([content, ...theirs], blocks);
+    const all = leaves ? [] : unionStages([content, ...theirs], blocks);
     const include = topKeyLines(lines, "include")!;
     if (all.length > 0) text = [...lines.slice(0, include[1]), "", ...rootStagesBlock(all, product).split("\n"), ...lines.slice(include[1])].join("\n");
   } else if (wrote) {
     const had = stageList(doc);
-    const all = mergeGitlabStages(had, unionStages([content, ...theirs], blocks));
-    if (all.length > had.length) text = [...lines.slice(0, place[0]), ...stagesBlock(all).split("\n"), ...lines.slice(place[1])].join("\n");
+    const files = unionStages([content, ...theirs], blocks);
+    const grown = mergeGitlabStages(had, files);
+    const all = inOrder(grown) ? grown : mergeGitlabStages(files, had);
+    if (all.length > had.length || all !== grown) text = [...lines.slice(0, place[0]), ...stagesBlock(all).split("\n"), ...lines.slice(place[1])].join("\n");
     listed = all;
   }
-  if (listed) {
-    const ours = stageList(included).filter((s) => !GITLAB_DEFAULT_STAGES.includes(s) || jobStages(content).has(s));
-    const at = ours.map((s) => listed.indexOf(s));
-    if (at.some((n, i) => n < 0 || (i > 0 && n < at[i - 1]!))) {
-      throw new OwnJobsError(`${GITLAB_ROOT_FILE} lists its own stages, which GitLab reads in place of the included file's; add ${ours.join(", ")} to them, in that order`);
-    }
+  if (listed && !inOrder(listed)) {
+    throw new OwnJobsError(`${GITLAB_ROOT_FILE} lists its own stages, which GitLab reads in place of the included file's; add ${ours.join(", ")} to them, in that order`);
   }
   return { text, how: text === previous ? "unchanged" : "included", kept: [] };
 }

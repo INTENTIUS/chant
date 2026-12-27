@@ -219,6 +219,45 @@ describe("gitlabRootFile", () => {
     expect(more.text.match(/^stages:/gm)).toHaveLength(1);
   });
 
+  test("a list this wrote follows the file when its stages change order, and keeps the person's stage in place", () => {
+    const run = (previous: string | undefined, stages: string[]) =>
+      gitlabRootFile(previous, { path: PATH, content: `stages:\n${stages.map((s) => `  - ${s}\n`).join("")}${stages.map((s) => `${s}-job:\n  stage: ${s}\n  script: [npx plywood ci check]\n`).join("")}`, product: "plywood" });
+    const first = run(undefined, ["check", "plan", "apply"]).text;
+    const mine = first.replace("  - plan\n", "  - plan\n  - mine\n");
+    const next = run(mine, ["plan", "check", "apply"]);
+    expect((parseYAMLDocument(next.text) as { stages: string[] }).stages).toEqual(["plan", "check", "mine", "apply"]);
+    expect(run(next.text, ["plan", "check", "apply"])).toEqual({ text: next.text, how: "unchanged", kept: [] });
+    // A person's own list, under no such comment, is theirs to change.
+    expect(() => run("stages: [check, plan, apply]\n", ["plan", "check", "apply"])).toThrow(/add plan, check, apply to them, in that order/);
+  });
+
+  describe("with the stages left to the included file, and the product's own first lines", () => {
+    const TG = ".gitlab/terragucci.yml";
+    const MARK = "# Written by terragucci init";
+    const content = `${MARK}\nstages:\n  - build\n  - test\n  - check\n  - plan\n  - apply\n  - deploy\n${["check", "plan", "apply"].map((s) => `${s}:\n  stage: ${s}\n  script: [terragucci ${s}]\n`).join("")}`;
+    const head = ["# terragucci's jobs are in .gitlab/terragucci.yml, which terragucci init writes", "# and this file includes. Add your own jobs here; init keeps them."];
+    const tg = (previous?: string) => gitlabRootFile(previous, { path: TG, content, product: "terragucci", bins: ["terragucci"], markers: [MARK], head, stages: "included" });
+    const whole = `${head.join("\n")}\ninclude:\n  - local: ${TG}\n`;
+
+    test("a new root, an empty one and one the product wrote whole are the lines and the include", () => {
+      for (const before of [undefined, "", `${MARK}\nstages: [check]\n`]) expect(tg(before).text).toBe(whole);
+      expect(tg(whole)).toEqual({ text: whole, how: "unchanged", kept: [] });
+    });
+
+    test("a person's root gains the include and nothing else", () => {
+      expect(tg("# ours\n---\nvariables:\n  A: b\n\nunit:\n  script: [echo]\n").text).toBe(`# ours\n---\ninclude:\n  - local: ${TG}\n\nvariables:\n  A: b\n\nunit:\n  script: [echo]\n`);
+      const list = "include:\n    - template: Security/SAST.gitlab-ci.yml\n    - project: a/b\n      file: x.yml\nunit:\n  script: [echo]\n";
+      expect(tg(list).text).toBe(`include:\n    - local: ${TG}\n${list.slice("include:\n".length)}`);
+      for (const include of ["include: other.yml\n", "include: [other.yml]\n"]) expect(parseYAMLDocument(tg(include).text)).toEqual({ include: [{ local: TG }, "other.yml"] });
+      for (const has of [`include: ${TG}\n`, `include:\n  - /${TG}\n`, `include:\n  local: ${TG}\n`, `include:\n  - local: ./${TG}\n  - template: x.yml\n`]) expect(tg(has)).toEqual({ text: has, how: "unchanged", kept: [] });
+    });
+
+    test("stages of the person's own still have to list the file's in order", () => {
+      expect(tg("stages: [lint, check, plan, apply, ship]\n").text).toBe(`include:\n  - local: ${TG}\n\nstages: [lint, check, plan, apply, ship]\n`);
+      expect(() => tg("stages: [plan, check, apply]\n")).toThrow(/add check, plan, apply to them, in that order/);
+    });
+  });
+
   test("a file with no stages of its own gets no list in the root", () => {
     const content = "job:\n  script: [npx plywood ci check]\n";
     expect(parseYAMLDocument(gitlabRootFile(undefined, { path: PATH, content, product: "plywood" }).text)).toEqual({ include: [{ local: PATH }] });
