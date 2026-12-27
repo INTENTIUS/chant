@@ -69,7 +69,7 @@ describe("a default that depends on another key", () => {
 
 describe("a ruling", () => {
   test("holds a product to what it does today, and once made to the value", () => {
-    const open = ruling("1c", ["apply", "plan"], { terragucci: "apply", plywood: "plan" });
+    const open = ruling("3",["apply", "plan"], { terragucci: "apply", plywood: "plan" });
     expect([heldValue(open, "terragucci"), heldValue(open, "plywood"), heldValue(open, "sql-yodeler")]).toEqual(["apply", "plan", undefined]);
     expect(heldValue(value("apply"), "plywood")).toBe("apply");
   });

@@ -87,6 +87,13 @@ const MOVES: readonly Move[] = [
     when: (r) => r.guard === true,
     says: "a command the agent guard refuses exits {to}; it exited {from}, which now says a run waits for an approval and nothing else. Install the guard again to write the new code",
   },
+  {
+    id: "config.locks.when",
+    key: "locks.when",
+    // A lock is never taken at plan time on GitLab, so nothing moved there.
+    when: (r) => r.forge !== "gitlab",
+    says: "locks are taken at {to}, so an open pull request holds none; they were taken at {from}",
+  },
 ];
 
 /** The moves' ids, which the contract's `moved` entries are held to by a test. */

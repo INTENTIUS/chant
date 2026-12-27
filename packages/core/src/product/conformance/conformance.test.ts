@@ -63,7 +63,8 @@ describe("a product that conforms", () => {
   test.each(["plywood", "terragucci"] as const)("%s's fixture has no problems, and its open choices are listed", async (product) => {
     const r = await checkProductConformance(pinned(fixtureProduct(product)));
     expect(r.problems).toEqual([]);
-    expect(r.waiting.some((l) => l.startsWith("1c config.locks.when"))).toBe(true);
+    expect(r.waiting.some((l) => l.startsWith("3.9 config.lookup"))).toBe(true);
+    expect(r.waiting.some((l) => l.includes("locks.when"))).toBe(false);
     expect(r.waiting.some((l) => l.startsWith("3.5 command.audit"))).toBe(true);
     expect(r.gaps.length).toBeGreaterThan(0);
   });
@@ -112,7 +113,8 @@ describe("one broken part per check", () => {
     const d = fixtureProduct();
     const withDefault = (v: Record<string, unknown>): ProductDeclaration => ({ ...d, defaults: (config) => ({ ...d.defaults(config), ...v }) });
     expect(await brokenIn("config", withDefault({ gate: "never" }))).toEqual(["config.gate: the default is never; the contract says on-destructive"]);
-    expect(await brokenIn("config", withDefault({ "locks.when": "up" }))).toEqual(["config.locks.when: the default is apply; the contract records plan for plywood until ruling 1c is made"]);
+    expect(await brokenIn("config", withDefault({ "locks.when": "preview" }))).toEqual(["config.locks.when: the default is plan; the contract says apply"]);
+    expect(await brokenIn("config", withDefault({ "config.lookup": "directory" }))).toEqual(["config.lookup: the default is directory; the contract records repository for plywood until ruling 3.9 is made"]);
     expect((await brokenIn("config", withDefault({ "apply.merge": undefined }))).join()).toContain("is not known");
   });
 
@@ -266,10 +268,13 @@ describe("open choices", () => {
     };
     const r = await checkProductConformance(pinned({ ...d, render, choices: { "config.locks.when": ["plan", "apply"], "credential.ephemeral": ["apply", "plan-then-apply"] } }));
     expect(r.problems).toEqual([]);
-    expect(seen).toContainEqual(["github", { "config.locks.when": "apply" }, { locks: { when: "apply" } }]);
+    // A settled default is not waiting, and its other value is rendered all the same.
+    expect(seen).toContainEqual(["github", { "config.locks.when": "plan" }, { locks: { when: "plan" } }]);
     expect(seen).toContainEqual(["gitlab", { "credential.ephemeral": "plan-then-apply" }, { ephemeral: { ttl: "24h" } }]);
-    expect(r.waiting.find((l) => l.includes("config.locks.when"))).toMatch(/plan today, of apply, plan; also run with apply$/);
-    expect((await brokenIn("support", { ...d, choices: { "config.locks.when": ["never"], "config.gate": ["always"] } })).length).toBe(2);
+    expect(await brokenIn("support", { ...d, choices: { "config.locks.when": ["never"], "config.gate": ["always"] } })).toEqual([
+      "choices names never for config.locks.when; the contract allows apply, plan",
+      "choices names config.gate, which has one value",
+    ]);
   });
 });
 

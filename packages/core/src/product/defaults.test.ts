@@ -29,6 +29,17 @@ describe("the shared defaults", () => {
   });
 });
 
+describe("locks.when", () => {
+  test("is the apply stage, and plywood's repositories are told in its own words, apart from GitLab's", () => {
+    expect(productDefault("config.locks.when", "plywood")).toBe("apply");
+    expect(one("config.locks.when", "plywood", {})!.notice).toBe("plywood: locks are taken at up, so an open pull request holds none; they were taken at preview; set locks.when: preview to keep it");
+    expect(one("config.locks.when", "plywood", {}, "gitlab")).toBeUndefined();
+    expect(one("config.locks.when", "plywood", { locks: { when: "preview" } })).toBeUndefined();
+    expect(one("config.locks.when", "plywood", { locks: { grain: "stack" } })).toBeDefined();
+    expect(one("config.locks.when", "terragucci", {})).toBeUndefined();
+  });
+});
+
 describe("exit.guard", () => {
   test("is 1 in every product, and a checkout with terragucci's guard is told", () => {
     for (const product of ["plywood", "terragucci"] as const) expect(productDefault("exit.guard", product)).toBe(1);

@@ -93,9 +93,15 @@ The suite runs four command lines in an empty directory: `--help`, no arguments,
 
 Pass `{ peerManifests: ["<path>/package.json"] }` as the second argument to compare the pins with another product's.
 
+### Shared defaults
+
+`productDefault(<capability>, <product>)` from `@intentius/chant/product/defaults` reads a default of the contract, such as `config.locks.when`, so a product keeps no second copy. `movedProductDefaults(config, { words, forge })` lists the defaults that changed for one repository: the config leaves the setting out and uses the feature it is for. Each entry has a `notice`, one line with the default, the one before it and the setting that keeps it, for the product's `config check` to print.
+
+A default may have other values a product offers, such as `plan` for `locks.when`. A product names the ones it runs in `choices`, and the suite renders the pipeline with each.
+
 ### Settings where the products differ
 
-Some entries hold a value for each product, such as `locks.when`: `apply` in terragucci and `preview` in plywood. The suite holds each product to its recorded value, prints the entry in its `waiting` list with the values allowed, and renders the pipeline again for each other value in `choices`.
+Some entries hold a value for each product, such as `command.query`: a table in terragucci and SQL in plywood. The suite holds each product to its recorded value, prints the entry in its `waiting` list with the values allowed, and renders the pipeline again for each other value in `choices`.
 
 A name can carry the spelling a product used before. `productAliases` lists those spellings for a product, and `rewriteProductArgv` reads a command line that uses one: it returns the line under the contract's name, with a notice to print for each change. Older spellings of config keys are in the [vocabulary](/chant/reference/ci-product-config/).
 
