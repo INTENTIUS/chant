@@ -32,7 +32,8 @@ import {
 import type { OpConfig } from "../types";
 import { lineSplitter, parseRunLine, statusFromRecord } from "./records";
 import { repositoryRunLedger, type HostedRunLedger } from "./repository-ledger";
-import { GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV, httpsRemote, machineEntrypointScript, MACHINE_SCRIPT_LIMIT, machineScriptNames, SETUP_FAILED_EXIT, STOPPED_EXIT } from "./scripts";
+import { FORGE_TOKEN_VARS } from "../../forge-token-vars";
+import { GIT_READ_TOKEN_ENV, GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV, httpsRemote, machineEntrypointScript, MACHINE_SCRIPT_LIMIT, machineScriptNames, SETUP_FAILED_EXIT, STOPPED_EXIT } from "./scripts";
 
 /** Which run a machine was made for. The host stores it on the machine and gives it back from `list`. */
 export interface RunIdentity {
@@ -106,6 +107,13 @@ export interface RunMachineSpec {
   env: Record<string, string>;
   /** Environment that holds credentials. */
   secretEnv: Record<string, string>;
+  /** The machine runs a commit that has not merged. A host that hands over secrets of its own leaves out every one {@link isForgeTokenVar} names. */
+  change?: true;
+}
+
+/** Whether a variable by this name holds a token that may write to the repository, which a machine with {@link RunMachineSpec.change} never gets. */
+export function isForgeTokenVar(name: string): boolean {
+  return name === GIT_TOKEN_ENV || (FORGE_TOKEN_VARS as readonly string[]).includes(name);
 }
 
 /** Thrown by {@link RunMachineHost.start} when the platform already has a machine of that name. */
@@ -207,12 +215,19 @@ export function runMachineName(repoUrl: string, op: string, unit?: string): stri
 interface Resolved extends MachinePerRunTarget {
   repo: string;
   token?: string;
+  /** The profile's git token variable, when it is not set. */
+  tokenUnset?: string;
 }
 
 /** An http(s) URL without its user and password, which a CI checkout's `origin` often has: the URL goes into the script and the metadata. */
 function withoutCredentials(repo: string): { repo: string; password?: string } {
   const m = /^(https?:\/\/)(?:[^/@:]*(?::([^/@]*))?@)(.+)$/.exec(repo);
   return m ? { repo: m[1] + m[3], ...(m[2] ? { password: decodeURIComponent(m[2]) } : {}) } : { repo };
+}
+
+/** `vars` without a forge token of any name chant reads one by. */
+function withoutTokens(vars: Record<string, string> | undefined): Record<string, string> {
+  return Object.fromEntries(Object.entries(vars ?? {}).filter(([name]) => name !== GIT_READ_TOKEN_ENV && !isForgeTokenVar(name)));
 }
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -278,7 +293,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
   let activeProfile: string | undefined;
   let resolved: Promise<Resolved> | undefined;
 
-  const resolve = (): Promise<Resolved> => {
+  const resolveTarget = (): Promise<Resolved> => {
     resolved ??= (async () => {
       const config = opts.config ?? (await loadChantConfig(cwd).then((c) => c.config, () => ({}) as ChantConfig));
       const target = await opts.resolve({ profile: activeProfile, config, env });
@@ -287,12 +302,20 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
       })));
       const tokenVar = target.gitToken?.env ?? GIT_TOKEN_ENV;
       const token = env[tokenVar] || (target.gitToken ? undefined : password);
-      if (target.gitToken && !token) throw new Error(`${name} runtime: the profile's git token variable ${tokenVar} is not set.`);
-      return { ...target, repo, ...(token ? { token } : {}) };
+      return { ...target, repo, ...(token ? { token } : {}), ...(target.gitToken && !token ? { tokenUnset: tokenVar } : {}) };
     })();
     // A failed resolution is not remembered: the caller may fix it and ask again.
     resolved.catch(() => { resolved = undefined; });
     return resolved;
+  };
+  /** {@link resolveTarget} for a run that hands the machine the profile's git token. */
+  const resolve = async (): Promise<Resolved> => {
+    const r = await resolveTarget();
+    if (r.tokenUnset) {
+      resolved = undefined;
+      throw new Error(`${name} runtime: the profile's git token variable ${r.tokenUnset} is not set.`);
+    }
+    return r;
   };
 
   const selectProfile = (profile: string | undefined): void => {
@@ -383,13 +406,16 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
       if (command && !/^[a-z0-9][a-z0-9_-]*$/.test(command.unit)) throw new Error(`${name} runtime: ${JSON.stringify(command.unit)} is not a unit of lowercase letters, digits, "-" and "_".`);
       if (command && /[\r\n]/.test(command.line)) throw new Error(`${name} runtime: a command is one line.`);
       selectProfile(startOpts.profile);
-      const r = await resolve();
+      // A commit that has not merged: the checkout here is the target branch's, and the machine runs the pull request's head
+      // with no git token of the profile's, so the job that starts it need not hold one.
+      const change = command?.change;
+      const r = change ? await resolveTarget() : await resolve();
 
-      const commit = await git(["rev-parse", "HEAD"]);
+      const commit = change?.commit ?? (await git(["rev-parse", "HEAD"]));
       if ((await git(["rev-parse", "--show-prefix"]).catch(() => "")) !== "") {
         throw new Error(`${name} runtime: a machine runs the project at the root of its clone. Run this from the root of the repository.`);
       }
-      if ((await git(["status", "--porcelain", "--untracked-files=no"]).catch(() => "")) !== "") {
+      if (!change && (await git(["status", "--porcelain", "--untracked-files=no"]).catch(() => "")) !== "") {
         note(`this checkout has uncommitted changes; the machine runs commit ${commit.slice(0, 12)} without them`);
       }
 
@@ -399,7 +425,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
       if (busy) throw busyError(busy, op.name);
       // Runs whose client went away before it could clean up.
       for (const left of existing) {
-        if (left.exit?.kind === "lost" && !(await recordOf(left.run))) {
+        if (left.exit?.kind === "lost" && !change && !(await recordOf(left.run))) {
           note(`run ${left.run.runId} of "${op.name}" was lost with machine ${left.id}: ${left.exit.reason}`);
           await recordLost(op, left, left.exit.reason, []);
         }
@@ -422,7 +448,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         work: startOpts.work,
         preamble: r.preamble,
         outputFile: r.outputFile,
-        ...(command ? { command: { line: command.line, ...(command.files ? { files: command.files } : {}) } } : {}),
+        ...(command ? { command: { line: command.line, ...(command.files ? { files: command.files } : {}), ...(change ? { change } : {}) } } : {}),
       });
       if (command && script.length > MACHINE_SCRIPT_LIMIT) {
         throw new Error(`${name} runtime: the files handed to the machine make a script of ${script.length} characters, over the ${MACHINE_SCRIPT_LIMIT} a machine's command line holds.`);
@@ -433,8 +459,13 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
           run,
           name: runMachineName(r.repo, op.name, command?.unit),
           command: ["bash", "-c", script],
-          env: { ...r.env, [HOSTED_RUN_ID_ENV]: run.runId },
-          secretEnv: { ...r.secretEnv, ...(r.token ? { [GIT_TOKEN_ENV]: r.token } : {}) },
+          // A machine that runs an unmerged commit gets no forge token, the profile's own variables included: the job hands
+          // it at most one that reads the repository, which the entrypoint drops once it has cloned.
+          env: { ...(change ? withoutTokens(r.env) : r.env), [HOSTED_RUN_ID_ENV]: run.runId },
+          secretEnv: change
+            ? { ...withoutTokens(r.secretEnv), ...(env[GIT_READ_TOKEN_ENV] ? { [GIT_READ_TOKEN_ENV]: env[GIT_READ_TOKEN_ENV]! } : {}) }
+            : { ...r.secretEnv, ...(r.token ? { [GIT_TOKEN_ENV]: r.token } : {}) },
+          ...(change ? { change: true as const } : {}),
         });
       } catch (err) {
         if (!(err instanceof RunMachineExistsError)) throw err;
@@ -489,9 +520,10 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         reading.abort();
         lines.flush();
 
-        const stored = await recordOf(run);
+        // An unmerged commit's record is only what the machine printed: this job holds no token that writes the ledger.
+        const stored = change ? undefined : await recordOf(run);
         // The machine could not push it: this client can.
-        if (printed && !stored && printed.id === run.runId) await append(printed);
+        if (printed && !stored && !change && printed.id === run.runId) await append(printed);
         const record = printed ?? stored;
         const cancelled = startOpts.signal?.aborted === true;
         let status: OpRunStatus;

@@ -15,7 +15,7 @@ import type { StepRecord } from "../local-executor";
 import type { OpConfig } from "../types";
 import { createMachinePerRunRuntime, type RunMachine, type RunMachineExit, type RunMachineHost } from "./machine-runtime";
 import { repositoryRunLedger } from "./repository-ledger";
-import { GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV, MACHINE_CLONE_DIR, machineEntrypointScript, machineScriptNames, SETUP_FAILED_EXIT, STOPPED_EXIT, type MachineEntrypointOptions } from "./scripts";
+import { GIT_READ_TOKEN_ENV, GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV, MACHINE_CLONE_DIR, machineEntrypointScript, machineScriptNames, SETUP_FAILED_EXIT, STOPPED_EXIT, type MachineEntrypointOptions } from "./scripts";
 
 const LEDGER = "refs/heads/chant/lifecycle";
 const RECORD_PATH = "local/runs__deploy.jsonl";
@@ -203,6 +203,28 @@ describe("machineEntrypointScript", () => {
     expect(copied).toBe(m.out.stdout);
     expect(copied).toContain('"id":"r-1"');
     expect(copied).toContain("args: run deploy");
+  });
+
+  it("runs an unmerged commit from its pull request's ref, pushes nothing, and keeps the read token from its scripts", async () => {
+    git(laptop(), "checkout", "--quiet", "-b", "change");
+    // The install runs the change's own scripts, and so does the command: each looks for the token in what it can read.
+    const looks = "env; cat /proc/$PPID/environ 2>/dev/null | tr '\\\\0' '\\\\n'; ps eww -p $PPID 2>/dev/null; head -c 64 <&9 2>/dev/null; true";
+    writeFileSync(join(laptop(), "look"), `#!/usr/bin/env bash\n${looks}\n`);
+    chmodSync(join(laptop(), "look"), 0o755);
+    git(laptop(), "add", "look");
+    git(laptop(), "commit", "--quiet", "-m", "change");
+    const head = git(laptop(), "rev-parse", "HEAD");
+    git(laptop(), "push", "--quiet", "origin", `${head}:refs/pull/7/head`);
+    const change = { commit: head, ref: "refs/pull/7/head" };
+    const m = boot(entrypoint({ commit: head, command: { line: "bash -c './look; chant run deploy'", change } }), { [GIT_READ_TOKEN_ENV]: "s3cret" });
+    expect(await m.exit, m.out.stderr).toBe(0);
+    expect(git(join(m.home, MACHINE_CLONE_DIR), "rev-parse", "HEAD")).toBe(head);
+    expect(m.out.stdout).toContain('"id":"r-1"');
+    expect(m.out.stdout).toContain("HOME=");
+    expect(m.out.stdout + m.out.stderr + readFileSync(join(m.home, ".gitconfig"), "utf8")).not.toContain("s3cret");
+    // The record is the line it printed: nothing reached the repository.
+    expect(() => pushedRuns()).toThrow();
+    expect(() => entrypoint({ command: { line: "true", change: { commit: head, ref: "refs/heads/x; true" } } })).toThrow(/not the ref of a pull request's head/);
   });
 
   it("hands git the token from the environment and writes it nowhere", async () => {

@@ -10,6 +10,7 @@
 
 import { createHash } from "node:crypto";
 import {
+  isForgeTokenVar,
   RUN_METADATA_KEYS,
   runIdentityOf,
   RunMachineExistsError,
@@ -166,7 +167,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 /** The builds of one CodeBuild project, as machines. */
 export function codeBuildRunMachines(opts: CodeBuildRunMachinesOptions): RunMachineHost {
   const { project, client } = opts;
-  const secrets = opts.secrets ?? {};
+  const stored = opts.secrets ?? {};
   const pollMs = opts.pollMs ?? 3_000;
   const patienceMs = opts.patienceMs ?? 5 * 60_000;
 
@@ -224,6 +225,8 @@ export function codeBuildRunMachines(opts: CodeBuildRunMachinesOptions): RunMach
       // parameters, unless both arrive within milliseconds.
       const idempotencyToken = createHash("sha256").update(`${project}\0${spec.name}\0${before[0]?.id ?? ""}`).digest("hex");
 
+      // A build of an unmerged commit gets none of the profile's stored forge tokens.
+      const secrets = spec.change ? Object.fromEntries(Object.entries(stored).filter(([name]) => !isForgeTokenVar(name))) : stored;
       for (const name of Object.keys(spec.secretEnv).filter((n) => !secrets[n])) {
         opts.note?.(`${name} is set on this machine and is not sent to CodeBuild; name a stored secret in the profile for a run that needs it`);
       }

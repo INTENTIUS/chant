@@ -7,7 +7,7 @@ import type { OpRunRecord } from "../runtime";
 import type { OpConfig } from "../types";
 import { fakeRunMachineHost, memoryRunLedger, type FakeRunMachineHostOptions } from "./fake";
 import { createMachinePerRunRuntime, runIdentityOf, runMachineName, runMetadata, type MachinePerRunTarget, type RunMachineHost } from "./machine-runtime";
-import { GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV } from "./scripts";
+import { GIT_READ_TOKEN_ENV, GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV } from "./scripts";
 
 const OP = { name: "deploy", overview: "Deploy", phases: [], labels: { Env: "prod" } } as unknown as OpConfig;
 const REPO = "https://github.com/acme/infra.git";
@@ -269,6 +269,25 @@ describe("a command in place of the op's own run", () => {
     const handle = await provider.start(OP, { command: command("share-1", { record: (r: OpRunRecord) => void got.push(r.id) }) });
     expect((await handle.result()).state).toBe("failed");
     expect(got).toEqual([handle.runId]);
+  });
+
+  it("gives a machine for an unmerged commit no forge token and writes no ledger, whatever the profile and the job hold", async () => {
+    const change = { commit: "f".repeat(40), ref: "refs/merge-requests/7/head" };
+    const { provider, host, ledger } = setup({
+      env: { [GIT_READ_TOKEN_ENV]: "reads", GITHUB_TOKEN: "writes" },
+      // The profile's own git token is for a machine that pushes, so this job need not hold it.
+      target: { gitToken: { env: "PROD_GIT" }, env: { REGION: "ams", GITLAB_TOKEN: "writes" }, secretEnv: { KEY: "k", GH_TOKEN: "writes", [GIT_TOKEN_ENV]: "writes" } },
+      onStart: (m) => { m.print(`${JSON.stringify(record(m.spec.run.runId))}\n`); m.end({ kind: "exited", exitCode: 0 }); },
+    });
+    const handle = await provider.start(OP, { command: command("share-1", { change }) });
+    expect(await handle.result()).toMatchObject({ state: "completed" });
+    const { spec } = host.started[0];
+    expect(spec.change).toBe(true);
+    expect(spec.env).toEqual({ REGION: "ams", [HOSTED_RUN_ID_ENV]: handle.runId });
+    expect(spec.secretEnv).toEqual({ KEY: "k", [GIT_READ_TOKEN_ENV]: "reads" });
+    expect(spec.command[2]).toContain(change.commit);
+    expect(ledger.records).toEqual([]);
+    await expect(provider.start(OP, { command: command("share-2") })).rejects.toThrow(/git token variable PROD_GIT is not set/);
   });
 
   it("leaves a lost machine's record to the caller", async () => {

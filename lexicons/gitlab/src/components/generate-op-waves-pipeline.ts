@@ -158,6 +158,8 @@ import {
   opWaveJobInputsByWave,
   opWaveJobTimeout,
   opWaveOutcomeDir,
+  opWavePlanCloud,
+  opWaveSplitJobInputs,
   opWavesControlTarget,
   opWavesLastJobs,
   OP_WAVES_APPROVAL_STATUS_VAR,
@@ -790,7 +792,11 @@ interface GitlabSplitInput {
  * follow-on pipeline's variable, else the job's own, which it overrides),
  * keep their files at that wave's paths, also run in a push's follow-on
  * pipeline, and check out its `CHANT_WAVES_COMMIT` once it is on the
- * branch. Their needs on the waves before are optional, since those jobs
+ * branch. The plan job trades for the wave's plan identity. A wave with a
+ * `runtime` has an applying job that stays at the default branch and starts
+ * a machine, which runs the change's code; a private project names a token
+ * that reads it, as `CHANT_GIT_READ_TOKEN` among the runtime's variables.
+ * Their needs on the waves before are optional, since those jobs
  * are left out of a follow-on pipeline. The record job starts the follow-on
  * with `CHANT_FORGE_TOKEN`.
  */
@@ -820,7 +826,7 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
       out.push([name, restWave !== undefined && k < restWave ? beforeFollowOn(doc) : doc]);
     };
     const savedPlan = `${at(opWaveSavedPlanDir(spec, k))}/`;
-    if (!job.runsChange) {
+    if (job.phase === "gate" || job.phase === "record") {
       // The gate and record jobs: the default branch's code, with CHANT_FORGE_TOKEN.
       const gate = job.phase === "gate";
       // #4994: the product's report of the decision its after-gate hooks wrote, and the files it keeps.
@@ -856,30 +862,33 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
       });
       continue;
     }
-    // The plan and apply jobs, and the plan's policy job: the change's code, with no forge token.
+    // The plan and apply jobs, and the plan's policy job: the change's code, with no forge token. The plan runs ahead of the gate, so
+    // it holds the plan identity. An applying job on a runtime runs the default branch's code, and its machine runs the change's.
     const group = opWaveGroupOf(spec, job);
+    const runtime = opWaveJobRuntime(spec, job);
     const setup = [...setupOf[k - 1]!, ...(group ? groupSetup.get(`${wave.name}/${group.name}`)! : [])];
     const tags = gitlabTags(group?.runner ?? wave.runner ?? spec.runner);
     // #4992: the plan job names the wave's planEnvironment when it has one, else its environment, with `action: prepare`
     // below either way: it deploys nothing, so the environment's approval is asked of the applying job alone.
     const environment = job.phase === "plan" ? (wave.planEnvironment ?? wave.environment) : (group?.environment ?? wave.environment);
-    const cloud = opWaveJobCloud(spec, job);
-    const declared = gitlabIdTokensDoc(group?.idTokens ?? wave.idTokens);
+    const cloud = job.phase === "plan" ? opWavePlanCloud(spec, wave) : opWaveJobCloud(spec, job);
+    const declared = gitlabIdTokensDoc(runtime ? undefined : job.phase === "plan" ? (wave.planIdTokens ?? wave.idTokens) : (group?.idTokens ?? wave.idTokens));
     const idTokens = cloud ? { ...declared, ...gitlabTradeIdTokens(cloud) } : declared;
     const runner = group?.runner ?? wave.runner ?? spec.runner;
-    const add = inputs[k - 1];
+    const add = opWaveSplitJobInputs(inputs[k - 1], job.phase);
     const evidence = evidenceOf(job);
     const guard = jobGuardSpec({ forge: "gitlab", job: opWaveSplitJobLabel(spec.name, job), product, ...(environment ? { environment: environment.name } : {}), ...guardBranches, ...(runner !== undefined ? { runner } : {}), beforeMerge: { op: spec.name }, ...(rest ? { rest: k } : {}) });
     // #5715: the wave's own id tokens wait past the setup lines, for the product's login or command after them.
     const own = Object.keys(declared ?? {}).filter((v) => !(cloud && (OIDC_REQUEST_VARS as readonly string[]).includes(v)));
     const held = gitlabHeldIdTokens(own);
-    const head = [jobGuardLine(guard),...(cloud ? gitlabTradeLines() : []), beforeMergeCheckoutScript("gitlab", product), ...followCommit, GITLAB_SCRUB_ORIGIN, ...held.hold, GITLAB_DROP_JOB_TOKENS, ...dropModelKeys];
+    const head = [jobGuardLine(guard),...(cloud ? gitlabTradeLines() : []), beforeMergeCheckoutScript("gitlab", product, runtime ? { checkout: false } : {}), ...followCommit, GITLAB_SCRUB_ORIGIN, ...held.hold, GITLAB_DROP_JOB_TOKENS, ...dropModelKeys];
     const variables = {
       ...GITLAB_FULL_HISTORY,
       ...timeout.env,
       ...renderEnv,
       ...(wave.variables ?? {}),
       ...(group?.variables ?? {}),
+      ...(runtime?.variables ?? {}),
       ...(cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(cloud) } : {}),
       ...restVariables,
       [JOB_GUARD_ENV]: JSON.stringify(guard),

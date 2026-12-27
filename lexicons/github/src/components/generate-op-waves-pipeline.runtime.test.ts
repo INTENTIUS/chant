@@ -18,6 +18,48 @@ const spec = (w: Partial<OpWave>): OpWavesSpec => ({
 type Job = { env: Record<string, string>; permissions?: Record<string, string>; environment?: unknown; needs?: string[]; steps: unknown[] };
 const jobsOf = (w: Partial<OpWave>) => buildGithubOpWavesDoc(spec(w), { specFile: "w.json" }).doc.jobsDoc as Record<string, Job>;
 
+describe("a wave with a runtime, before merge", () => {
+  const split = (w: Partial<OpWave>) => buildGithubOpWavesDoc(spec(w), { specFile: "w.json", beforeMerge: { merge: "manual" } }).doc.jobsDoc as Record<string, Job & { if?: string }>;
+
+  test("the applying job stays at the default branch, holds no identity and a token that reads, and waits for the gate", () => {
+    const jobs = split({ runtime: { name: "fly", profile: "prod", variables: { FLY_API_TOKEN: "${{ secrets.FLY_API_TOKEN }}" } } });
+    expect(Object.keys(jobs)).toEqual(["wave-1-prod-plan", "wave-1-prod-gate", "wave-1-prod-share-1", "wave-1-prod-record", "before-merge-done"]);
+    const start = jobs["wave-1-prod-share-1"]!;
+    expect(start.needs).toEqual(["wave-1-prod-gate"]);
+    expect(start.if).toContain("needs.wave-1-prod-gate.result == 'success'");
+    expect(start.permissions).toEqual({ contents: "read" });
+    expect(start.environment).toEqual({ name: "production" });
+    const text = JSON.stringify(start);
+    expect(text).toContain("--on fly --profile prod --share 1 --phase apply");
+    expect(text).not.toMatch(/role\/|CHANT_FORGE_TOKEN: |git checkout -q --detach|TOOL_TOKEN_AUDIENCE/);
+    const command = (start.steps as { env?: object; run?: string }[]).find((s) => s.run?.includes("--phase apply"))!;
+    expect(command.env).toEqual({ CHANT_GIT_READ_TOKEN: "${{ github.token }}" });
+    // The runtime's token is in that job alone, and the plan job, which runs the change, holds the plan identity.
+    for (const other of ["wave-1-prod-plan", "wave-1-prod-gate", "wave-1-prod-record"]) expect(JSON.stringify(jobs[other])).not.toContain("FLY_API_TOKEN");
+    expect(JSON.stringify(jobs["wave-1-prod-plan"])).toContain("role/plan");
+  });
+
+  test("without one, the plan job trades for the plan identity and the applying job for the apply identity", () => {
+    const jobs = split({ cloud: role("apply"), planCloud: role("plan") });
+    expect(JSON.stringify(jobs["wave-1-prod-plan"])).toContain("role/plan");
+    expect(JSON.stringify(jobs["wave-1-prod-plan"])).not.toContain("role/apply");
+    expect(JSON.stringify(jobs["wave-1-prod"])).toContain("role/apply");
+    expect(jobs["wave-1-prod"]!.needs).toEqual(["wave-1-prod-gate"]);
+    expect(() => split({ cloud: role("apply") })).toThrow(/Name the plan identity in `planCloud`/);
+  });
+
+  test("a product whose login is in its own lines gives the plan job lines of its own", () => {
+    const waveJobs = { prod: { before: [{ name: "Log in", run: ["login apply"] }], prelude: ["as apply"], plan: { before: [{ name: "Log in", run: ["login plan"] }], prelude: ["as plan"] } } };
+    const jobs = buildGithubOpWavesDoc(spec({ cloud: undefined, idTokens: { T: "apply" }, planIdTokens: { T: "plan" } }), { specFile: "w.json", beforeMerge: { merge: "manual" }, waveJobs }).doc.jobsDoc as Record<string, Job>;
+    const plan = JSON.stringify(jobs["wave-1-prod-plan"]);
+    expect(plan).toMatch(/login plan.*as plan/);
+    expect(plan).not.toMatch(/login apply|as apply/);
+    expect(jobs["wave-1-prod-plan"]!.env.T_AUDIENCE).toBe("plan");
+    expect(jobs["wave-1-prod"]!.env.T_AUDIENCE).toBe("apply");
+    expect(JSON.stringify(jobs["wave-1-prod"])).toMatch(/login apply.*as apply/);
+  });
+});
+
 describe("a wave with a runtime", () => {
   const variables = { FLY_API_TOKEN: "${{ secrets.FLY_API_TOKEN }}", CHANT_GIT_TOKEN: "${{ github.token }}" };
 

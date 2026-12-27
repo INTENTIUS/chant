@@ -23,6 +23,16 @@
  *    `--phase record` writes those run records to the run ledger and exits
  *    as the wave's applying jobs did.
  *
+ * The plan job trades for the wave's plan identity (`opWavePlanCloud`),
+ * since it runs the change's code before the gate decides. The applying job
+ * holds the apply identity and starts after the gate.
+ *
+ * A wave with a `runtime` applies on a machine. Its applying job then
+ * checks out the default branch like the gate job, holds no write token and
+ * no apply identity, and starts the machine with `--on`. The machine alone
+ * runs the change's code: it fetches the decided head, plans the job's runs
+ * again and applies each whose digest the decision holds.
+ *
  * A push run of the same pipeline takes the same four jobs. A pipeline
  * without `beforeMerge` keeps one job per wave (or a deciding job and its
  * shares), since a push runs merged code.
@@ -77,8 +87,10 @@ export const OP_WAVE_PHASES: readonly OpWavePhase[] = ["plan", "gate", "apply", 
 /** One job of a split wave. `kind` is `decide` for the plan and gate jobs, `share` for an applying job and `wave` for the record job. */
 export interface OpWaveSplitJob extends OpWaveJob {
   phase: OpWavePhase;
-  /** The job checks out and runs the change's code: the plan and apply jobs. It holds no write token. */
+  /** The job checks out and runs the change's code: the plan job, and an applying job that applies where it runs. It holds no write token. */
   runsChange: boolean;
+  /** An applying job that starts a machine on the wave's runtime: the default branch's code, with no write token and no apply identity. */
+  startsMachine?: true;
   /** A job of the `rest` wave (#4992): it runs the wave `CHANT_WAVES_WAVE` names, its own number by default. */
   rest?: true;
 }
@@ -160,10 +172,11 @@ export function opWaveSplitJobs(spec: OpWavesSpec, jobs: readonly OpWaveJob[]): 
     out.push({ jobName: plan, wave: k, waveName: first.waveName, kind: "decide", needs, command: [...base, "--phase", "plan"], outcome: opWaveOutcomePath(spec, k), phase: "plan", runsChange: true, ...marks });
     out.push({ jobName: gate, wave: k, waveName: first.waveName, kind: "decide", needs: [plan], command: [...base, "--phase", "gate"], record: opWaveRecordPath(spec, k), outcome: opWaveOutcomePath(spec, k), phase: "gate", runsChange: false, ...marks });
     const applying = first.kind === "wave" ? [first] : own.filter((j) => j.kind === "share");
+    const machine = spec.waves[k - 1]!.runtime !== undefined;
     for (const job of applying) {
       // The wave's own applying job writes `-apply`, so it never reads its own outcome as the gate job's.
       const outcome = job.kind === "wave" ? opWaveOutcomePath(spec, k, { apply: true }) : job.outcome;
-      out.push({ ...job, kind: "share", needs: [gate], command: [...baseCommand(job, rest), "--phase", "apply"], record: opWaveRecordPath(spec, k), outcome, phase: "apply", runsChange: true, ...marks });
+      out.push({ ...job, kind: "share", needs: [gate], command: [...baseCommand(job, rest), "--phase", "apply"], record: opWaveRecordPath(spec, k), outcome, phase: "apply", runsChange: !machine, ...(machine ? { startsMachine: true as const } : {}), ...marks });
     }
     out.push({ jobName: opWaveRecordJobName(spec, k), wave: k, waveName: first.waveName, kind: "wave", needs: [...applying.map((j) => j.jobName), gate], record: opWaveRecordPath(spec, k), command: [...base, "--phase", "record"], outcome: opWaveOutcomePath(spec, k), phase: "record", runsChange: false, ...marks });
   }

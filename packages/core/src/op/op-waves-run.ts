@@ -99,6 +99,7 @@ import { appendRunRecord, DEFAULT_RUN_ENV } from "../lifecycle/run-ledger";
 import { LifecyclePushLostError, pushLifecycleRebasing } from "../lifecycle/git";
 import { HOSTED_RUN_ID_ENV } from "./host/scripts";
 import { runHostedOpWave, type HostedOpWaveEnd, type OpWaveHost } from "./op-waves-host";
+import { beforeMergeHeadRef, beforeMergeRunFromEnv } from "./before-merge";
 import { opWaveEvidenceRefusal, signOpWaveChecks } from "./op-waves-evidence";
 import { writeCheckClaimFile } from "../ci-evidence-claims";
 import { opWavesEvidenceProblems, type OpWavesEvidence } from "./op-waves-evidence-spec";
@@ -2694,10 +2695,10 @@ export async function runOpWave(options: RunOpWaveOptions): Promise<RunOpWaveRes
   // #4926: the policy step applies nothing, so it keeps no run record and no outcome file.
   if (options.policyOnly) return runOpWavePolicyOnly(options);
   const applying = options.share !== undefined || options.group !== undefined;
-  if (options.host && (!applying || options.phase !== undefined)) {
-    throw new Error(`Op waves "${options.spec.name}": only a share's or a job group's job after merge applies on a runtime; wave ${options.wave}'s ${options.phase ?? (options.decide ? "deciding" : "whole-wave")} job runs here`);
+  if (options.host && (!applying || (options.phase !== undefined && options.phase !== "apply"))) {
+    throw new Error(`Op waves "${options.spec.name}": only a share's or a job group's job applies on a runtime; wave ${options.wave}'s ${options.phase ?? (options.decide ? "deciding" : "whole-wave")} job runs here`);
   }
-  if (applying && options.phase === undefined && !options.host && !options.hosted && process.env[HOSTED_RUN_ID_ENV]) {
+  if (applying && (options.phase === undefined || options.phase === "apply") && !options.host && !options.hosted && process.env[HOSTED_RUN_ID_ENV]) {
     // Taken out of the environment first: a command of the wave that runs chant again starts a run of its own.
     options = { ...options, hosted: { runId: process.env[HOSTED_RUN_ID_ENV]! } };
     delete process.env[HOSTED_RUN_ID_ENV];
@@ -2725,7 +2726,7 @@ export async function runOpWave(options: RunOpWaveOptions): Promise<RunOpWaveRes
     throw err;
   }
   const { lost, ...record } = await recordOpWaveRun(options, started, { result });
-  printHostedRecord(options, record, lost);
+  printHostedRecord(options, record, lost, result.handoff);
   await closeOpWaveEvents(options, events, record, result);
   // plywood#22 finding 9: a run record that never reached the remote fails a job that would have passed.
   if (lost !== undefined && result.exitCode === CHANT_EXIT.done) result.exitCode = CHANT_EXIT.failed;
@@ -2733,11 +2734,11 @@ export async function runOpWave(options: RunOpWaveOptions): Promise<RunOpWaveRes
 }
 
 /** On a runtime's machine: the job's record as one JSON line, which the forge job waiting for the run reads. */
-function printHostedRecord(options: RunOpWaveOptions, record: OpRunRecordInput, lost: string | undefined): void {
+function printHostedRecord(options: RunOpWaveOptions, record: OpRunRecordInput, lost: string | undefined, handoff?: OpWaveSplitHandoff): void {
   if (!options.hosted) return;
   // A record that never reached the remote fails the job here, so it says so there too.
   const wave = record.wave && lost !== undefined && record.wave.exitCode === CHANT_EXIT.done ? { ...record.wave, exitCode: CHANT_EXIT.failed } : record.wave;
-  (options.hosted.print ?? ((line: string) => void process.stdout.write(`${line}\n`)))(JSON.stringify({ version: 1, ...record, id: options.hosted.runId, ...(wave ? { wave } : {}) }));
+  (options.hosted.print ?? ((line: string) => void process.stdout.write(`${line}\n`)))(JSON.stringify({ version: 1, ...record, id: options.hosted.runId, ...(wave ? { wave } : {}), ...(handoff ? { handoff } : {}) }));
 }
 
 /** How each hosted applying job's run ended, by its options: whose record the job's is. */
@@ -2759,9 +2760,19 @@ async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (
     return undefined;
   }
   if (decision.status === "waiting" || decision.status === "refused") return undefined;
-  const found = opWaveAt(spec, k)?.discover ? decision.members.map((m) => ({ target: m.member })) : undefined;
+  // Before merge this checkout is the target branch's, whose spec may not list a run the pull request adds. The machine cuts
+  // its share from the runs the plan job planned and blocked, so this side cuts the same ones.
+  const beforeMerge = options.phase === "apply";
+  const found = opWaveAt(spec, k)?.discover ? decision.members.map((m) => ({ target: m.member })) : beforeMerge ? decidedRuns(decision, blocked.keys()) : undefined;
+  // The job groups are the target branch's too: a run they do not hold would apply in no job and be missed.
+  const holds = opWaveAt(spec, k);
+  const ungrouped = beforeMerge && found && holds?.jobs ? opWaveGroupsProblem(holds, found.map((r) => r.target)) : undefined;
+  if (ungrouped !== undefined) {
+    log(`${ungrouped}, as the target branch has them, so nothing is applied; merge the job groups first, then apply the pull request`);
+    return { exitCode: CHANT_EXIT.failed, decision, applied: [], failed: [], moved: [], hooks: [] };
+  }
   const targets = jobRuns(options, found).filter((t) => !blocked.has(t));
-  if (targets.length === 0) return undefined;
+  if (targets.length === 0) return beforeMerge ? { exitCode: CHANT_EXIT.done, decision, applied: [], failed: [], moved: [], hooks: [] } : undefined;
   let commit = options.head;
   if (commit === undefined) {
     try {
@@ -2778,6 +2789,8 @@ async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (
     const main = options.defaultBranch ?? opWaveDefaultBranch();
     host = { ...host, env: { ...(branch ? { GITHUB_REF_NAME: branch } : {}), ...(main ? { CHANT_DEFAULT_BRANCH: main } : {}), ...host.env } };
   }
+  const run = beforeMerge ? beforeMergeRunFromEnv() : undefined;
+  const ref = beforeMergeHeadRef(run?.pr);
   const end = await runHostedOpWave(host, {
     spec,
     specFile: options.specFile,
@@ -2788,6 +2801,7 @@ async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (
     decision,
     ...(decided ? { decided } : {}),
     targets,
+    ...(beforeMerge ? { beforeMerge: ref !== undefined ? { ref } : {} } : {}),
   }, log);
   hostedEnds.set(options, end);
   const hosted = { runtime: on.provider.name, runId: end.runId, state: end.status.state, ...(end.problem !== undefined ? { problem: end.problem } : {}) };
@@ -2805,6 +2819,8 @@ async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (
     moved: [...w.moved],
     hooks: [],
     hosted,
+    // The releases and the hold the machine recorded nothing of: the wave's record job writes them with its token.
+    ...(beforeMerge && (end.record as OpWaveRunRecordFile).handoff ? { handoff: (end.record as OpWaveRunRecordFile).handoff } : {}),
     ...(w.outcome ? { outcome: { outcome: w.outcome } } : {}),
     ...(w.supersededBy ? { supersededBy: w.supersededBy } : {}),
     ...(w.blocked ? { blocked: w.blocked } : {}),
@@ -3013,14 +3029,15 @@ async function recordOpWaveRun(options: RunOpWaveOptions, started: string, outco
   const ci = resolveCiJob();
   // On a machine, and for a hosted run that left no record of its own, the record takes the hosted run's id.
   const end = hostedEnds.get(options);
-  const id = options.hosted?.runId ?? (end?.recorded === false ? end.runId : undefined);
+  // Before merge a machine writes no ledger, so the forge job's file is the one record, under the machine's run id.
+  const id = options.hosted?.runId ?? (end && (end.recorded === false || options.phase === "apply") ? end.runId : undefined);
   const record: OpRunRecordInput = {
     ...opWaveRunRecord(options, { started, ended: new Date().toISOString(), ...(gitSha ? { gitSha } : {}), ...(ci ? { runOrigin: ci.runOrigin } : {}) }, outcome),
     ...(id !== undefined ? { id } : {}),
   };
   if (end && !end.record) record.failure = { code: end.status.failure?.code ?? "command-failed", reason: end.problem!, exitCode: CHANT_EXIT.failed };
   // The record is built either way: the job's run events settle from it (#4555).
-  if (!port || end?.recorded) return record;
+  if (!port || (end?.recorded && options.phase !== "apply")) return record;
   try {
     const wrote = await port.append(record);
     if (wrote && wrote.pushWarning) log(`wave ${options.wave}: the run record was written and not pushed: ${wrote.pushWarning}`);
@@ -3081,7 +3098,7 @@ async function runOpWaveJob(options: RunOpWaveOptions): Promise<RunOpWaveResult>
     }
   }
   if (blocked.size > 0) log(`wave ${options.wave}: ${blockedWords(blocked)}, so not planned or applied`);
-  const mine = jobRuns(options);
+  const mine = options.host && options.phase === "apply" ? [] : jobRuns(options);
   if (mine.length > 0 && mine.every((t) => blocked.has(t))) {
     // Every run of this job is blocked: nothing to plan, decide or apply.
     const none: RunOpWaveResult = { exitCode: options.decide ? 0 : 1, applied: [], failed: [], moved: [], hooks: [], blocked: Object.fromEntries(blocked) };
@@ -3733,6 +3750,11 @@ function opWaveBefore(options: RunOpWaveOptions, dir: string): OpWaveBefore {
   return { blocked };
 }
 
+/** The runs a decision covers, with the ones its deciding job blocked: the wave as the change's own spec lists it. */
+function decidedRuns(decision: OpWaveDecision, blocked: Iterable<string>): OpWaveRun[] {
+  return [...new Set([...decision.members.map((m) => m.member), ...blocked])].map((target) => ({ target }));
+}
+
 /** The runs of wave `options.wave` this job holds (#4322): its slice for a share job, every run otherwise. Empty for a discovering wave. */
 function jobRuns(options: RunOpWaveOptions, runs?: readonly OpWaveRun[]): string[] {
   const wave = opWaveAt(options.spec, options.wave);
@@ -3753,7 +3775,10 @@ function writeOpWaveOutcome(options: RunOpWaveOptions, dir: string, result: RunO
   const out: Record<string, WaveMemberOutcome> = { ...(members ?? {}) };
   if (!members) {
     // #4987: a split wave's gate job decides the runs its plan job planned, which the spec at the default branch may not list.
-    const found = result.decision?.discovered !== undefined || (options.phase === "gate" && result.decision) ? result.decision.members.map((m) => ({ target: m.member })) : undefined;
+    // An applying job that starts a machine runs at the default branch too, and cuts its share as the machine does.
+    const found = options.phase === "apply" && options.host && result.decision
+      ? decidedRuns(result.decision, Object.keys(result.blocked ?? {}))
+      : result.decision?.discovered !== undefined || (options.phase === "gate" && result.decision) ? result.decision.members.map((m) => ({ target: m.member })) : undefined;
     const targets = new Set([...jobRuns(options, found), ...result.applied, ...result.failed, ...result.moved, ...Object.keys(result.blocked ?? {})]);
     const applied = new Set(result.applied);
     const failed = new Set(result.failed);
@@ -3972,11 +3997,12 @@ async function planOpWave(options: RunOpWaveOptions, { k, pass }: WaveAttempt<Ru
     if (slice.length === 0) return { end: result };
     // #4987: an applying job of a split wave plans nothing and runs no plan hooks (its plan and gate jobs did): it takes
     // the plan files the plan job saved, and shareUnmoved applies those whose digest the decision holds.
-    if (options.phase === "apply" && spec.step) {
+    // On a runtime's machine there are no plan files either: the decision came with it, and the runs are planned again there.
+    if (options.phase === "apply" && (spec.step || options.hosted)) {
       // #4992: a step's plan lives in the process that made it (the engine's saved plan, the artifact it hands its
       // apply), so the applying job plans its runs again through the step, as a share does, and shareUnmoved applies
       // each whose plan digest the decision holds. Its hooks ran in the plan and gate jobs.
-      ctx.steps = new Map();
+      if (spec.step) ctx.steps = new Map();
       const { members } = await planWaveRuns(ctx, slice);
       return { go: { kind: "share", ctx, decision, slice, planned: new Map(members.map((m) => [m.member, m])), holds: [] } };
     }

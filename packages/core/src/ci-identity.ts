@@ -458,18 +458,19 @@ export function cloudIdentityGroups(decl: CloudIdentityDeclaration | undefined, 
  * plan identity of the targets and each group's job for its group's apply
  * identities alone; the job of a group no rule covers gets `"none"`, so it
  * does not take the deciding job's. With one group, the wave's one job trades for that
- * group's apply identities, and `jobs` is absent. Neither, when no rule
- * covers a target.
+ * group's apply identities, and `jobs` is absent; `planCloud` is then its
+ * plan identities, which the plan job of a wave applied before merge
+ * trades for. Neither, when no rule covers a target.
  */
 export function cloudIdentityWave(
   decl: CloudIdentityDeclaration | undefined,
   env: string,
   member: string | undefined,
   targets: readonly string[],
-): { cloud?: CloudTradeSpec; jobs?: Array<{ name: string; runs: string[]; cloud: CloudTradeSpec | "none" }> } {
+): { cloud?: CloudTradeSpec; planCloud?: CloudTradeSpec; jobs?:Array<{ name: string; runs: string[]; cloud: CloudTradeSpec | "none" }> } {
   const groups = cloudIdentityGroups(decl, env, member, targets);
   if (groups.length === 0) return {};
-  if (groups.length === 1) return groups[0]!.identity ? { cloud: groups[0]!.identity.apply } : {};
+  if (groups.length === 1) return groups[0]!.identity ? { cloud: groups[0]!.identity.apply, planCloud: groups[0]!.identity.plan } : {};
   const plan = resolveCloudIdentity(decl, env, member)?.plan;
   return {
     ...(plan ? { cloud: plan } : {}),

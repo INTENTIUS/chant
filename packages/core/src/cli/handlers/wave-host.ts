@@ -13,6 +13,7 @@ import { activeProductWords } from "../../ci-product-words";
 import { loadChantConfig } from "../../config";
 import type { LexiconPlugin } from "../../lexicon";
 import { lexiconNames } from "../../lexicon-module";
+import { BEFORE_MERGE_DIGEST_ENV, BEFORE_MERGE_HEAD_ENV, BEFORE_MERGE_PR_ENV } from "../../op/before-merge";
 import { OP_WAVES_SPEC_COMMAND_ENV, OP_WAVES_SPEC_RUNS_ENV } from "../../op/op-waves-render-spec";
 import { runMachineName } from "../../op/host/machine-runtime";
 import { httpsRemote } from "../../op/host/scripts";
@@ -97,7 +98,7 @@ export function opWaveMachines(spec: OpWavesSpec, repo: string, options: { kept?
 }
 
 /** The variables a rendered wave job carries that change how the job runs, which the machine's job takes too. */
-const CARRIED = [OP_WAVES_SPEC_COMMAND_ENV, OP_WAVES_SPEC_RUNS_ENV, "CHANT_LOCK_WAIT", "CHANT_LOCK_POLL"] as const;
+const CARRIED = [OP_WAVES_SPEC_COMMAND_ENV, OP_WAVES_SPEC_RUNS_ENV, "CHANT_LOCK_WAIT", "CHANT_LOCK_POLL", BEFORE_MERGE_PR_ENV, BEFORE_MERGE_HEAD_ENV, BEFORE_MERGE_DIGEST_ENV] as const;
 
 /** Resolve the runtime `on` names for a wave's applying job. Throws when the project configures none that runs a command line. */
 export async function opWaveHostOn(options: OpWaveHostOnOptions): Promise<OpWaveHost> {

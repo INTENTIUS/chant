@@ -1490,6 +1490,13 @@ export interface OpWaveJobInputs {
    */
   prelude?: string[];
   /**
+   * With `beforeMerge`: the plan job's own `before` and `prelude`, each in
+   * place of the one above. The plan job runs ahead of the gate with the
+   * plan identity, so a product whose lines above log in with the apply
+   * identity gives the plan identity's lines here.
+   */
+  plan?: { before?: OpWaveRunStep[]; prelude?: string[] };
+  /**
    * A step run after the job whatever its exit, since a wave that waits at
    * its gate exits 3. GitHub and Forgejo: a step with `if: always()` after
    * the job's own steps. GitLab: its lines are the job's `after_script`.

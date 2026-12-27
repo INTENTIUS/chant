@@ -22,7 +22,7 @@ const spec: OpWavesSpec = {
   holds: { policy: true },
   waves: [
     { name: "dev", runs: [{ target: "dev" }], setup: [{ run: "npm ci" }] },
-    { name: "prod", runs: [{ target: "prod" }], cloud, environment: { name: "prod" } },
+    { name: "prod", runs: [{ target: "prod" }], cloud, planCloud: { aws: { ...cloud.aws, role: "arn:aws:iam::123456789012:role/plan" } }, environment: { name: "prod" } },
   ],
 } as OpWavesSpec;
 const options = {

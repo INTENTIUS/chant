@@ -441,6 +441,13 @@ export interface OpRunCommand {
   line: string;
   /** Files written into the clone before the line runs, by path from its root. */
   files?: Record<string, string>;
+  /**
+   * Run a commit that has not merged, in place of the checkout's own: a pull
+   * request's head, fetched by its `ref`. The machine then gets no token
+   * that writes to the repository and pushes nothing. Its record is the line
+   * it prints, which the caller writes to the ledger or hands on.
+   */
+  change?: { commit: string; ref?: string };
   /** Called with the run's record when it left one, before `result()` resolves. */
   record?: (record: OpRunRecord) => void;
 }

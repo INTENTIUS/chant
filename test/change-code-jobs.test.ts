@@ -49,10 +49,12 @@ interface Step { name?: string; uses?: string; run?: string; env?: Record<string
 interface Job { if?: string; permissions?: Record<string, string>; env?: Record<string, string>; steps: Step[]; script: string[]; rules?: Array<{ if?: string }>; variables?: Record<string, unknown>; environment?: { action?: string } }
 
 const CLOUD = { aws: { role: "arn:aws:iam::111111111111:role/preview", region: "us-east-1", audience: "sts.amazonaws.com" } };
+/** The identity that applies, which no job holds beside a pull request's code before that commit and its plan are approved. */
+const UP = { aws: { ...CLOUD.aws, role: "arn:aws:iam::111111111111:role/up" } };
 const ESTATE: DriverComponent[] = [{ name: "net", dependsOn: [], deploy: [{ phase: "Apply", steps: [{ kind: "terraform-apply", root: "net" }] }] }];
 const LINES = { beforeScript: ["npm ci"] };
 const LOOP = { env: "prod", ...LINES, prLoop: { identity: { plan: CLOUD, apply: CLOUD }, prEnvironment: true, prEnvPlanIdentity: CLOUD, prEnvIdentity: CLOUD, applyBeforeMerge: true, checkJob: true } };
-const waves = (approval?: "pr-review"): OpWavesSpec => ({ name: "up", op: "up", plan: ["product", "plan", "{target}", "{plan}"], apply: ["product", "apply", "{target}", "{plan}"], waves: [{ name: "prod", runs: [{ target: "prod" }], setup: [{ run: "warm" }], cloud: CLOUD, ...(approval ? { approval } : {}) }] }) as unknown as OpWavesSpec;
+const waves = (approval?: "pr-review"): OpWavesSpec => ({ name: "up", op: "up", plan: ["product", "plan", "{target}", "{plan}"], apply: ["product", "apply", "{target}", "{plan}"], waves: [{ name: "prod", runs: [{ target: "prod" }], setup: [{ run: "warm" }], cloud: UP, planCloud: CLOUD, ...(approval ? { approval } : {}) }] }) as unknown as OpWavesSpec;
 const RECORD = { specFile: "waves.json", ...LINES, recordPlans: { cloud: CLOUD, before: [{ name: "Probe", run: ["probe"] }] } };
 const EARLY = { specFile: "waves.json", ...LINES, beforeMerge: { merge: "manual" as const } };
 const REVIEW: ScheduledOpSpec = { name: "review", trigger: { kind: "pull_request" }, reviewAgent: true };

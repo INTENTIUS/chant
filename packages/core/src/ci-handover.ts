@@ -269,6 +269,15 @@ export function takeOverScript(job: string, dir: string, forge: HandoverForge): 
 /** The variable the checkout script reads the job's token from. */
 export const CHECKOUT_TOKEN_ENV = "CHANT_CHECKOUT_TOKEN";
 
+/**
+ * The environment variable a machine that runs an unmerged commit reads the
+ * token for its clone from: one that can read the repository and nothing
+ * else. The entrypoint takes it out of its environment before it starts
+ * anything, so no process of the change's code finds it, in its own
+ * environment or in the first process's.
+ */
+export const GIT_READ_TOKEN_ENV = "CHANT_GIT_READ_TOKEN";
+
 /** What a product changes in {@link checkoutScript} (#4554). */
 export interface CheckoutOptions {
   /** The variable the job's token is read from. Default {@link CHECKOUT_TOKEN_ENV}. */
