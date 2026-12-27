@@ -130,6 +130,17 @@ describe("one broken part per check", () => {
     expect(await brokenIn("commands", fixtureProduct("plywood", { help: (h) => h.replace("--allow-skip", "--skip") }))).toEqual(["command.promote --allow-skip: the help does not list --allow-skip on plywood promote"]);
   });
 
+  test.each([
+    ["plywood", "packages", "modules"],
+    ["terragucci", "modules", "packages"],
+  ] as const)("commands: %s says %s, its engine's word, and %s is not it", async (product, own, other) => {
+    const d = fixtureProduct(product, { help: (h) => h.replaceAll(`  ${own}`, `  ${other}`) });
+    const problems = await brokenIn("commands", d);
+    expect(problems.every((p) => p.startsWith("command.packages") && p.includes(`${product} ${own}`))).toBe(true);
+    const r = await checkProductConformance(pinned(fixtureProduct(product)));
+    expect(r.waiting.filter((l) => l.includes("packages"))).toEqual([]);
+  });
+
   test("exit codes: one outside chant's table, a usage error that is not 1, and help that misnames a code", async () => {
     expect((await brokenIn("exit codes", fixtureProduct("plywood", { exit: (argv) => (argv[0] === "no-such-command" ? 64 : undefined) }))).join()).toContain("exits 64, which chant's table does not hold");
     expect(await brokenIn("exit codes", fixtureProduct("plywood", { exit: (argv) => (argv[0] === "no-such-command" ? 2 : undefined) }))).toEqual(["exit.usage: the exit code of an unknown command is 2; the contract says 1"]);

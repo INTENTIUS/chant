@@ -30,6 +30,20 @@ describe("delivery", () => {
   });
 });
 
+describe("modules and packages", () => {
+  test("are one capability in each engine's own word, settled, with no alias between them", () => {
+    const words = PRODUCT_CONTRACT.filter((c) => /^(command|config)\.packages/.test(c.id) && c.of === undefined);
+    expect(words.length).toBe(8);
+    for (const c of words) {
+      const [tg, pw] = [heldValue(c.names!, "terragucci")!, heldValue(c.names!, "plywood")!];
+      expect(tg.startsWith("modules"), c.id).toBe(true);
+      expect(pw, c.id).toBe(tg.replace("modules", "packages"));
+      expect(c.names, c.id).not.toHaveProperty("waiting");
+    }
+    for (const [product, w] of [["terragucci", terragucci], ["plywood", plywood]] as const) expect(productAliases(product, w).filter((a) => a.id.includes("packages"))).toEqual([]);
+  });
+});
+
 describe("when a change applies", () => {
   test("a release where promotion is set and the merge otherwise, with each selectable by name", () => {
     const entry = PRODUCT_CONFIG_DEFAULTS["apply.when"]!;

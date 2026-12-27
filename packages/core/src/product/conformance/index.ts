@@ -209,7 +209,7 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
   const defaultProblems = (c: Capability): string[] => {
     if (!c.default) return [];
     const out = compare(c, c.default, defaultOf(c), "the default");
-    if (isWaiting(c.default) || !c.default.where) return out;
+    if (!("where" in c.default) || !c.default.where) return out;
     const { key, value, config } = c.default.where;
     return [...out, ...compare(c, { value }, defaultOf(c, d.defaults(config)), `the default where ${key} is set`)];
   };

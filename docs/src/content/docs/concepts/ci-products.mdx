@@ -43,6 +43,13 @@ A capability has an id that starts with its area, such as `command.config check`
 
 A capability with no entry fails the suite. An entry that one engine forces carries `engineConcept`, the engine concept behind it.
 
+A package is one capability under each engine's own word. terragucci says `modules`, after Terraform, and plywood says `packages`, after Pulumi:
+
+| Capability | terragucci | plywood |
+|---|---|---|
+| the packages in the registry's catalog | `modules`, `modules deprecate`, `modules yank`, `modules restore`, `modules consumers` | `packages`, `packages deprecate`, `packages yank`, `packages restore`, `packages consumers` |
+| config keys | `modules.publish`, `modules.attest`, `modules.require` | `packages.publish`, `packages.attest`, `packages.require` |
+
 ### Run the suite
 
 `@intentius/chant/product/conformance/vitest` exports `describeProductConformance`. It takes the product's declaration and reports one test per group of checks. `checkProductConformance`, in `@intentius/chant/product/conformance`, returns the same result as `{ problems, waiting, gaps, checks }` for any other test runner.
