@@ -77,7 +77,7 @@ import {
 } from "@intentius/chant/components/product-plan";
 import { emitGitlabFile } from "./ci-jobs";
 import { refusedWaveGitlabJobs } from "./refused-wave-jobs";
-import { GITLAB_SCHEDULE_RULE, gitlabActionJob, gitlabActionRule, gitlabApplyJob, gitlabApplyPrRule, prEnvGitlabJobs } from "./pr-side-jobs";
+import { beforeMergeGitlabJobs, GITLAB_SCHEDULE_RULE, GITLAB_SCRUB_ORIGIN, gitlabActionJob, gitlabActionRule, gitlabApplyJob, gitlabApplyPrRule, prEnvGitlabJobs } from "./pr-side-jobs";
 import { gitlabCheckJobs, gitlabOpenEvidenceJob, withCheckStages } from "./pr-check-jobs";
 import { opWavesPostsApprovalStatus } from "@intentius/chant/op/op-waves";
 import { opWavesRestWave } from "@intentius/chant/op/op-waves-follow-on";
@@ -119,9 +119,6 @@ export interface GitlabProductPlanPipeline {
   /** The file to write the YAML to, from the repository root (#5003): `productPlan.workflowFile`, or `.gitlab/<workflow>.gitlab-ci.yml`. */
   path: string;
 }
-
-/** The runner's clone keeps the job token in origin's URL; a re-plan drops it before the merge request's code runs (#4899). */
-const GITLAB_SCRUB_ORIGIN = `git remote set-url origin "$(git remote get-url origin | sed -E 's#//[^@/]*@#//#')"`;
 
 /**
  * A job's variables with the reach line kept as written (#4987): GitLab
@@ -171,7 +168,7 @@ function gitlabSideEntries(
     add(job.jobName, rule, named(job.jobName), gitlabApplyJob(job, { env, stage: job.jobName, image, rules: [{ if: rule }], loop, ...(member ? { member } : {}), script: [...prLoopSetup(image, options.engineSetup), ...beforeScript, ...(job.checkout ?? []), ...(job.setup ?? []), ...(job.build ?? []), job.run.command] }));
   if ((early || options.productPlan.recordOnMerge) && jobs.record) applySide(jobs.record, onPush);
   if (early) {
-    applySide(early, gitlabApplyPrRule(target));
+    for (const { name, job } of beforeMergeGitlabJobs(early.phases ?? [], { env, stage: early.jobName, image, rule: gitlabApplyPrRule(target), loop, ...(member ? { member } : {}), named, enter: [], beforeScript, extraScript: [] })) add(early.jobName, gitlabApplyPrRule(target), name, job);
     for (const { name, job } of refusedWaveGitlabJobs({ env, image, stage: early.jobName, rule: gitlabApplyPrRule(target), loop, ...(member ? { member } : {}), named, enter: [], beforeScript })) add(early.jobName, gitlabApplyPrRule(target), name, job);
   }
   if (jobs.action) add(jobs.action.jobName, gitlabActionRule(target), jobs.action.jobName, gitlabActionJob(jobs.action, { env, image, beforeScript, loop, ...(member ? { member } : {}), rule: gitlabActionRule(target) }));

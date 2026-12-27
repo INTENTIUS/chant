@@ -4,7 +4,7 @@
  * directory that gets the files the entrypoint writes and runs the job's own
  * command line there.
  */
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +17,9 @@ import { memoryGateLedgerPort } from "./gate";
 import { fakeRunMachineHost, memoryRunLedger, type FakeRunMachine } from "./host/fake";
 import { createMachinePerRunRuntime } from "./host/machine-runtime";
 import { HOSTED_RUN_ID_ENV } from "./host/scripts";
-import { assertOpWavesSpec, opWaveOutcomePath, type OpWavesSpec } from "./op-waves";
+import { BEFORE_MERGE_HEAD_ENV, BEFORE_MERGE_PR_ENV } from "./before-merge";
+import { assertOpWavesSpec, opWaveOutcomeDir, opWaveOutcomePath, type OpWavesSpec } from "./op-waves";
+import { opWaveRunRecordFileName } from "./op-waves-split";
 import { opWaveHostLine, opWaveHostUnit, type OpWaveHost } from "./op-waves-host";
 import { runOpWave, type OpWaveExec, type RunOpWaveOptions } from "./op-waves-run";
 import type { OpRunRecord, OpRunRecordInput, OpRuntimeProvider } from "./runtime";
@@ -68,7 +70,9 @@ function setup(play: Play = (_m, run) => run()) {
       const stdout = process.stdout.write;
       process.stdout.write = ((text: string) => { m.print(text); return true; }) as typeof process.stdout.write;
       try {
-        const result = await runOpWave({ ...common, cwd: machine, exec: exec("machine"), runs: { append: async (r) => void records.machine.push(r) }, log: () => {}, ...(args.share !== undefined ? { share: args.share } : {}), ...(args.base ? { base: args.base } : {}) });
+        // Its clone is at the commit the script checks out.
+        const head = /git checkout --quiet --force --detach ([0-9a-f]{40})/.exec(script)![1]!;
+        const result = await runOpWave({ ...common, head, cwd: machine, exec: exec("machine"), runs: { append: async (r) => void records.machine.push(r) }, log: () => {}, ...(args.phase !== undefined ? { phase: args.phase as RunOpWaveOptions["phase"] } : {}), ...(args.share !== undefined ? { share: args.share } : {}), ...(args.base ? { base: args.base } : {}) });
         expect(process.env[HOSTED_RUN_ID_ENV]).toBeUndefined();
         m.end({ kind: "exited", exitCode: result.exitCode });
       } catch {
@@ -227,6 +231,70 @@ describe("an applying job on a runtime", () => {
     await h.run({ decide: true });
     await expect(h.run({ share: 1, host: { provider: { name: "local" } as OpRuntimeProvider } })).rejects.toThrow(/the local runtime does not run a command line/);
     expect(existsSync(join(h.forge, opWaveOutcomePath(spec, 1, { share: 1 })))).toBe(true);
+  });
+});
+
+describe("an apply before merge on a runtime", () => {
+  const HEAD = "a".repeat(40);
+  const before = { [BEFORE_MERGE_PR_ENV]: "7", [BEFORE_MERGE_HEAD_ENV]: HEAD, CHANT_FORGE_TOKEN: "writes", GITHUB_TOKEN: "writes" };
+  /** The wave planned and decided as its plan and gate jobs do, ready for share 1's applying job. */
+  async function decided(play?: Play, plans?: Record<string, string>) {
+    const h = setup(play);
+    vi.stubEnv("GITLAB_CI", "");
+    for (const [k, v] of Object.entries(before)) vi.stubEnv(k, v);
+    const run = (over: Partial<RunOpWaveOptions>) => h.run({ head: HEAD, ...over });
+    Object.assign(h.plans, plans);
+    expect(await run({ phase: "plan" })).toMatchObject({ exitCode: 0 });
+    expect(await run({ phase: "gate" })).toMatchObject({ exitCode: 0 });
+    h.calls.forge.length = 0;
+    h.records.forge.length = 0;
+    const file = () => JSON.parse(readFileSync(join(h.forge, opWaveOutcomeDir(spec), opWaveRunRecordFileName(1, { share: 1 })), "utf-8")) as OpRunRecord;
+    return { ...h, file, apply: (over: Partial<RunOpWaveOptions> = {}) => run({ phase: "apply", share: 1, host: h.on, ...over }) };
+  }
+  afterEach(() => void vi.unstubAllEnvs());
+
+  test("the machine fetches the decided head, applies the approved digest, and holds no forge token", async () => {
+    const h = await decided();
+    expect(await h.apply(), h.log.join("\n")).toMatchObject({ exitCode: 0, applied: ["a", "b"], failed: [], moved: [] });
+    // The forge's job ran none of the change's commands, and wrote its record as a file for the record job.
+    expect(h.calls.forge).toEqual([]);
+    expect(h.calls.machine.map((c) => c.split(" ").slice(0, 3).join(" "))).toEqual(["tool plan a", "tool plan b", "tool apply a", "tool apply b"]);
+    expect(h.records).toEqual({ forge: [], machine: [] });
+    expect(h.file()).toMatchObject({ id: h.host.started[0]!.spec.run.runId, wave: { share: 1, exitCode: 0, applied: ["a", "b"] } });
+    expect(h.ledger.records).toEqual([]);
+    const { command, env, secretEnv, change } = h.host.started[0]!.spec;
+    expect(change).toBe(true);
+    expect(command[2]).toContain(`+refs/pull/7/head:refs/remotes/chant/before-merge-head`);
+    expect(command[2]).toContain(`git checkout --quiet --force --detach ${HEAD}`);
+    expect(command[2]).not.toContain("git push");
+    expect(JSON.stringify([command, env, secretEnv])).not.toContain("writes");
+    expect(secretEnv).toEqual({});
+  });
+
+  test("a plan that moved is refused with exit 4", async () => {
+    const h = await decided();
+    h.plans.b = "9";
+    expect(await h.apply()).toMatchObject({ exitCode: 4, applied: ["a"], moved: ["b"] });
+    expect(h.file()).toMatchObject({ wave: { exitCode: 4, applied: ["a"], moved: ["b"] } });
+  });
+
+  test("a wave its gate has not approved starts no machine and exits 3", async () => {
+    const h = setup();
+    for (const [k, v] of Object.entries(before)) vi.stubEnv(k, v);
+    const gated: OpWavesSpec = { ...spec, waves: [{ ...spec.waves[0]!, gate: "always" }] };
+    const job = { head: HEAD, spec: gated, show: () => ({ sha: BASE, text: JSON.stringify(gated) }) };
+    await h.run({ ...job, phase: "plan" });
+    expect(await h.run({ ...job, phase: "gate" })).toMatchObject({ exitCode: 3 });
+    expect(await h.run({ ...job, phase: "apply", share: 1, host: h.on })).toMatchObject({ exitCode: 3, applied: [] });
+    expect(h.host.started).toEqual([]);
+  });
+
+  test("a run the target branch's job groups do not hold stops the job", async () => {
+    const h = await decided();
+    const grouped: OpWavesSpec = { ...spec, waves: [{ name: "apply", gate: "never", runs: [{ target: "a" }, { target: "b" }], jobs: [{ name: "one", runs: ["a", "b"] }] }] };
+    expect(await h.apply({ spec: grouped, share: undefined, group: "one" })).toMatchObject({ exitCode: 1, applied: [] });
+    expect(h.log.join("\n")).toMatch(/run "c" is in no job group.*as the target branch has them, so nothing is applied/);
+    expect(h.host.started).toEqual([]);
   });
 });
 

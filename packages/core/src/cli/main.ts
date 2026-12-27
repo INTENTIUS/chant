@@ -1509,6 +1509,13 @@ Component release ledger + status:
                             pull request once every member applied and the
                             records are pushed, with that token alone and
                             the applied head checked again (#4636);
+                            --phase check|plan|gate|apply|record runs one
+                            job of it, as a rendered pipeline does: only
+                            plan and apply run the pull request's code,
+                            and neither takes a forge token; the jobs at
+                            the target branch's commit take --head <sha>;
+                            --on <lexicon> [--profile <name>] with
+                            --phase apply starts a machine that applies;
                             --respond <list> turns the failed apply's
                             triage and the refused apply's diff on or off
                             (wave-refused=diff|summary|off,

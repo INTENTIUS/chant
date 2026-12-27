@@ -1,7 +1,8 @@
 /**
  * The two jobs after an apply before merge that write the refused wave's
- * summary (`respond: { "wave-refused": "summary" }`). The apply runs the pull
- * request's code, so it holds no model key: it hands the refusal on as data.
+ * summary (`respond: { "wave-refused": "summary" }`). No job of the apply
+ * holds a model key: the gate and the record, which hold a forge token that
+ * writes, hand a refusal on as data.
  *
  * - `apply-model` checks nothing out, installs the pinned chant and runs the
  *   model with its key in one step (`runHandedSummary`,

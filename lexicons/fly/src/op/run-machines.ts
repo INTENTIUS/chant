@@ -19,6 +19,7 @@
 import { createHash } from "node:crypto";
 import {
   MACHINE_STOP_GRACE_S,
+  readTokenToFd,
   runIdentityOf,
   RunMachineExistsError,
   runMetadata,
@@ -45,10 +46,17 @@ export const STOP_TIMEOUT_S = MACHINE_STOP_GRACE_S + LINGER_S + 15;
 /** Bytes read per exec. Fly refuses an answer over a size it does not publish with 413; the reader then asks for less. */
 const READ_BYTES = 48 * 1024;
 
-/** Runs the entrypoint (`$1`), passes SIGTERM on, and waits for the reader before it exits as the entrypoint did. */
+/**
+ * Runs the entrypoint (`$1`), passes SIGTERM on, and waits for the reader
+ * before it exits as the entrypoint did. A token for the clone of an unmerged
+ * commit goes on to the entrypoint by descriptor and stays in neither this
+ * process's environment nor its open files.
+ */
 export const WRAPPER = [
+  readTokenToFd('chant "$1"'),
   "child= ; trap 'again=1; [ -z \"$child\" ] || kill -TERM \"$child\" 2>/dev/null' TERM INT",
   'bash -c "$1" & child=$!',
+  '[ -z "${CHANT_READ_FD:-}" ] || exec 9<&-',
   "while :; do again=; wait \"$child\"; code=$?; [ -n \"$again\" ] || break; done; child=",
   `printf %s "$code" > ${ENDED_FILE}`,
   `for _ in $(seq 1 ${LINGER_S * 5}); do [ ! -e ${READ_FILE} ] || break; sleep 0.2; done`,

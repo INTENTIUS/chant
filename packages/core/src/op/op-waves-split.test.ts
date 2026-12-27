@@ -9,7 +9,7 @@ import { describe, expect, test } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { opWaveJobs, opWaveOutcomeDir, opWaveRecordPath, type OpWavesSpec } from "./op-waves";
+import { opWaveJobs, opWaveOutcomeDir, opWavePlanCloud, opWaveRecordPath, type OpWavesSpec } from "./op-waves";
 import { opWavePlanPath, runOpWave, type OpWaveExec, type OpWaveRunPort, type OpWaveSavedPlan, type OpWaveShowAtBase } from "./op-waves-run";
 import { assertOpWavesSplit, opWaveRunRecordFileName, opWaveSavedPlanPath, opWaveSplitJobs, opWaveSplitLastJobs } from "./op-waves-split";
 import { memoryGateLedgerPort } from "./gate";
@@ -74,6 +74,29 @@ describe("the split jobs of a before-merge pipeline (#4987)", () => {
     expect(split[2]!.outcome).toBe(".chant/op-waves/migrations/outcomes/outcome-wave-1-apply.json");
     expect(split[1]!.outcome).toBe(".chant/op-waves/migrations/outcomes/outcome-wave-1.json");
     expect(opWaveSplitLastJobs(spec)).toEqual(["wave-2-prod-record"]);
+  });
+
+  test("on a runtime the applying job starts the machine at the default branch, and the plan job alone runs the change", () => {
+    const hosted: OpWavesSpec = { ...spec, waves: [{ ...spec.waves[0]!, runtime: { name: "fly", profile: "prod" } }] };
+    const split = opWaveSplitJobs(hosted, opWaveJobs(hosted, "waves.json", { beforeMerge: true }));
+    expect(split.map((j) => [j.jobName, j.phase, j.runsChange, j.startsMachine])).toEqual([
+      ["wave-1-staging-plan", "plan", true, undefined],
+      ["wave-1-staging-gate", "gate", false, undefined],
+      ["wave-1-staging-share-1", "apply", false, true],
+      ["wave-1-staging-record", "record", false, undefined],
+    ]);
+    expect(split[2]!.command.join(" ")).toContain("--on fly --profile prod --share 1 --phase apply");
+    expect(split[0]!.command.join(" ")).not.toContain("--on");
+  });
+
+  test("the plan job takes the plan identity, and a wave that gives the apply identity alone is refused", () => {
+    const cloud = (role: string) => ({ aws: { role, region: "us-east-1", audience: "sts.amazonaws.com" } });
+    const wave = { name: "prod", cloud: cloud("apply") };
+    expect(opWavePlanCloud(spec, { ...wave, planCloud: cloud("plan") })).toEqual(cloud("plan"));
+    expect(() => opWavePlanCloud(spec, wave)).toThrow(/Name the plan identity in `planCloud`/);
+    // With groups or a runtime the wave's own `cloud` is the plan identity already.
+    expect(opWavePlanCloud(spec, { ...wave, runtime: { name: "fly" } })).toEqual(cloud("apply"));
+    expect(opWavePlanCloud(spec, { name: "prod" })).toBeUndefined();
   });
 
   test("a step spec and a rest wave split (#4992)", () => {

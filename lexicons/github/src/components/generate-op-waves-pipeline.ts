@@ -163,6 +163,8 @@ import {
   opWaveJobInputsByWave,
   opWaveJobTimeout,
   opWaveOutcomeDir,
+  opWavePlanCloud,
+  opWaveSplitJobInputs,
   opWavesControlTarget,
   opWavesLastJobs,
   opWavesApprovalStatusCommand,
@@ -226,7 +228,7 @@ import { applyStatusCommand, applyStatusJobName, assertApplyStatusContext, type 
 import { PR_STALE_JOB } from "@intentius/chant/components/pr-pipeline";
 import { opWaveRunRecordFileName, opWaveSavedPlanDir, opWaveSavedPlanPath, opWaveSplitJobLabel, opWaveSplitJobs, type OpWaveSplitJob } from "@intentius/chant/op/op-waves-split";
 import { opWaveSplitResumeEnv } from "@intentius/chant/op/op-waves-split-resume";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, dropJobTokens, handoverOutputs, packJs, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, dropJobTokens, GIT_READ_TOKEN_ENV, handoverOutputs, packJs, takeOverScript } from "@intentius/chant/ci-handover";
 import {
   FOLLOW_ON_TOKEN_ENV,
   FORGE_TOKEN_VAR,
@@ -642,6 +644,12 @@ export const FOLLOW_ON_DISPATCH_INPUTS: Record<string, { description: string; re
  * secrets. Forgejo ignores `permissions:`, so its job token can write; the
  * plan and apply jobs keep it to the checkout step there too.
  *
+ * The plan job trades for the wave's plan identity (`opWavePlanCloud`). A
+ * wave with a `runtime` has an applying job that stays at the default
+ * branch, trades for the identity that starts the machine when a cloud
+ * hosts it, and runs none of the change's code. On GitHub it hands the
+ * machine the job's token for the clone, which `contents: read` limits.
+ *
  * #4992: the rest wave's jobs run the wave `CHANT_WAVES_WAVE` names (the
  * `wave` input of a follow-on run, else their own), keep their files at
  * that wave's paths, and in a push's follow-on check out the `commit` input
@@ -669,7 +677,7 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
   for (const job of split) {
     const k = job.wave;
     const wave = spec.waves[k - 1]!;
-    const add = inputs[k - 1];
+    const add = opWaveSplitJobInputs(inputs[k - 1], job.phase);
     // #4992: the rest wave's jobs run the wave a follow-on names; the jobs of the waves before it do not run in one.
     const rest = job.rest === true;
     const restEnv = rest ? follow : {};
@@ -678,7 +686,7 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
       return restWave !== undefined && k < restWave ? beforeFollowOn(filled, names) : filled;
     };
     const followCommit = rest ? [{ name: "Check out the commit a push's follow-on goes on with", run: followOnCommitScript(product) }] : [];
-    if (!job.runsChange) {
+    if (job.phase === "gate" || job.phase === "record") {
       // The gate and record jobs: the default branch's code, with the token.
       const gate = job.phase === "gate";
       // #4992: on Forgejo the plan and applying jobs hand their files on as job outputs; these jobs take them back and keep them as artifacts.
@@ -743,13 +751,15 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
       );
       continue;
     }
-    // The plan and apply jobs: the change's code, with no write token.
+    // The plan and apply jobs: the change's code, with no write token. The plan job runs ahead of the gate, so it holds the plan
+    // identity. An applying job on a runtime runs the default branch's code, and its machine runs the change's.
     const group = opWaveGroupOf(spec, job);
-    const cloud = opWaveJobCloud(spec, job);
+    const runtime = opWaveJobRuntime(spec, job);
+    const cloud = job.phase === "plan" ? opWavePlanCloud(spec, wave) : opWaveJobCloud(spec, job);
     // #4992: the applying job is the deployment, so the wave's environment (and its reviewers) is on it alone; the plan
     // job names the wave's `planEnvironment`, one with no reviewers, when the plan needs an environment's secrets or claim.
     const environment = job.phase === "plan" ? wave.planEnvironment : (group?.environment ?? wave.environment);
-    const idTokens = group?.idTokens ?? wave.idTokens;
+    const idTokens = runtime ? undefined : job.phase === "plan" ? (wave.planIdTokens ?? wave.idTokens) : (group?.idTokens ?? wave.idTokens);
     const idToken = idTokens !== undefined || cloud !== undefined;
     const runner = group?.runner ?? wave.runner ?? spec.runner;
     const evidence = evidenceOf(job);
@@ -760,10 +770,10 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
     const requests = (step: Record<string, unknown>): Record<string, unknown> =>
       idTokens !== undefined && cloud === undefined && typeof step.run === "string" ? { ...step, run: `${dropForgeTokens("sh")}\n${step.run}` } : noToken(step);
     const checkout = {
-      name: "Check out the default branch and the pull request's decided head, with the token in this step alone",
+      name: runtime ? "Check out the default branch and fetch the pull request's decided head, with the token in this step alone" : "Check out the default branch and the pull request's decided head, with the token in this step alone",
       env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN },
       // #4992: a push's follow-on checks out the commit it goes on with, once it is on the branch.
-      run: [checkoutScript(true), beforeMergeCheckoutScript(forge, product), ...(rest ? [followOnCommitScript(product)] : [])].join("\n"),
+      run: [checkoutScript(true), beforeMergeCheckoutScript(forge, product, runtime ? { checkout: false } : {}), ...(rest ? [followOnCommitScript(product)] : [])].join("\n"),
     };
     const steps: Array<Record<string, unknown>> = [
       guardStep({ forge, job: opWaveSplitJobLabel(spec.name, job), product, ...(environment && forge === "github" ? { environment: environment.name } : {}), branches, ...onDefault, ...(runner !== undefined ? { runner } : {}), idToken, beforeMerge: { op: spec.name }, ...(rest ? { rest: k } : {}) }),
@@ -772,7 +782,8 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
     ];
     if (job.phase === "apply") {
       steps.push(downloadArtifactStep(`Download wave ${k}'s decision`, art.decision(k), dirnameOf(job.record!)));
-      steps.push(downloadArtifactStep(`Download wave ${k}'s saved plan`, art.plan(k), restAt(job, opWaveSavedPlanDir(spec, k))));
+      // The machine plans its runs again and gets the decision with its files.
+      if (!runtime) steps.push(downloadArtifactStep(`Download wave ${k}'s saved plan`, art.plan(k), restAt(job, opWaveSavedPlanDir(spec, k))));
     }
     if (job.phase === "apply" || job.needs.length > 0) steps.push(names.earlierStep(spec));
     const later: Array<Record<string, unknown>> = [...[...[...(wave.setup ?? []), ...(group?.setup ?? [])].map(setupStepDoc), ...runSteps(options.beforeScript ?? [])].map(noToken), ...(add?.before ?? []).map(runStepDoc).map(requests)];
@@ -783,6 +794,9 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
       name: commandStep,
       ...(policyStep ? { if: `\${{ !cancelled() && (success() || steps.${OP_WAVE_POLICY_STEP_ID}.outcome == 'failure') }}` } : {}),
       ...(evidence?.commandMode ? { env: { [WAVE_EVIDENCE_ENV]: evidence.commandMode } } : {}),
+      // The machine clones a private repository with the job's token, which `contents: read` limits. Forgejo's job token can
+      // write, so a private repository there names a read token under the runtime's variables.
+      ...(runtime && forge === "github" ? { env: { [GIT_READ_TOKEN_ENV]: GITHUB_JOB_TOKEN } } : {}),
       run: [...(add?.prelude ?? []), job.command.join(" ")].join("\n"),
     }));
     later.push(...runSteps(options.extraScript ?? []).map(noToken));
@@ -813,7 +827,7 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
         // The job's token reads; the checkout step alone holds it.
         permissions: { contents: "read", ...(idToken ? { "id-token": "write" } : {}) },
         "timeout-minutes": timeout.minutes,
-        env: { ...timeout.env, ...renderEnv, ...bmEnv, ...restEnv, ...(group || idTokens ? { ...wave.variables, ...group?.variables, ...idTokenAudienceEnv(idTokens) } : wave.variables) },
+        env: { ...timeout.env, ...renderEnv, ...bmEnv, ...restEnv, ...(group || idTokens ? { ...wave.variables, ...group?.variables, ...idTokenAudienceEnv(idTokens) } : wave.variables), ...runtime?.variables },
         ...(handover ? { outputs: handoverOutputs(SPLIT_HANDOVER_STEP, "forgejo") } : {}),
       },
       steps,

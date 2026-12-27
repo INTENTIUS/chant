@@ -1482,15 +1482,15 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
   },
   {
     key: "apply.runtime",
-    concept: "the machine a merge's waves apply on, in place of the forge's runner",
+    concept: "the machine an approved plan applies on, before a merge, after it or in a promotion, in place of the forge's runner",
     section: "apply",
     value: "a map",
-    chant: "`waves[].runtime` in the op-waves spec",
+    chant: "`waves[].runtime` in the op-waves spec, and the pull request loop's `applyRuntime`",
     products: ["terragucci", "plywood"],
   },
   {
     key: "apply.runtime.on",
-    concept: "the runtime a merge's waves apply on, by its lexicon's name, as `--on` names it",
+    concept: "the runtime an approved plan applies on, by its lexicon's name, as `--on` names it",
     section: "apply",
     values: ["fly", "k8s", "aws"],
     chant: "`waves[].runtime.name`",

@@ -302,6 +302,19 @@ describe("secrets", () => {
     expect(stderr.join("")).not.toContain("not sent");
   });
 
+  it("that write to the forge stay out of a build of an unmerged commit, which gets the read token the profile stores", async () => {
+    const aws = fakeAws();
+    const { runtime } = setup(
+      aws,
+      { gitToken: { secretsManager: "chant/git:token" }, secrets: { API_KEY: { parameterStore: "/ops/api-key" }, CHANT_GIT_READ_TOKEN: { secretsManager: "chant/git:read" } } },
+      { ...KEYS },
+    );
+    await runtime.start(OP, { command: { unit: "wave-1-share-1", line: "chant run wave", change: { commit: "f".repeat(40), ref: "refs/pull/7/head" } } });
+    const sent = (aws.calls.find((c) => c.op === "StartBuild")!.input as { environmentVariablesOverride: { name: string }[] }).environmentVariablesOverride.map((v) => v.name);
+    expect(sent).toEqual(expect.arrayContaining(["API_KEY", "CHANT_GIT_READ_TOKEN"]));
+    expect(sent).not.toContain("CHANT_GIT_TOKEN");
+  });
+
   it("that only this machine has stay here, and the run says so", async () => {
     const aws = fakeAws();
     const { runtime, stderr } = setup(aws, {}, { ...KEYS, CHANT_GIT_TOKEN: "ghp_client" });

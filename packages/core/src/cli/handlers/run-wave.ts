@@ -123,12 +123,14 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
   }
   // An applying job with --on starts its apply on that lexicon's op runtime and waits for it. `local` is this job's own process.
   const on = args.on === "local" ? undefined : args.on;
-  if (on !== undefined && (phase !== undefined || (args.share === undefined && args.group === undefined))) {
-    console.error(formatError({ message: "--on runs an applying job's apply on a runtime: pass it with --share or --group, after merge", hint: "The deciding job (--decide) and the phases of a wave before merge run where they are started." }));
+  if (on !== undefined && ((phase !== undefined && phase !== "apply") || (args.share === undefined && args.group === undefined))) {
+    console.error(formatError({ message: "--on runs an applying job's apply on a runtime: pass it with --share or --group", hint: "The deciding job (--decide) and the plan, gate and record phases of a wave before merge run where they are started." }));
     return 1;
   }
-  // The gate and record jobs run at the default branch; a before-merge run's applied commit is its decided head.
-  const decidedHead = phase === "gate" || phase === "record" ? beforeMergeRunFromEnv().head : undefined;
+  // The gate and record jobs run at the default branch, and so does an applying job that starts a machine; a before-merge
+  // run's applied commit is its decided head.
+  const atDefault = phase === "gate" || phase === "record" || (phase === "apply" && on !== undefined);
+  const decidedHead = atDefault ? beforeMergeRunFromEnv().head : undefined;
   let spec: OpWavesSpec | undefined;
   const job = { ...(args.share !== undefined ? { share: args.share } : {}), ...(args.group !== undefined ? { group: args.group } : {}) };
   let ended = false;
@@ -146,7 +148,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       const file = relative(process.cwd(), path);
       const command = at.opWavesSpecCommandFromEnv();
       // #5046: with CHANT_WAVES_SPEC_RUNS=head the runs come from the applied commit; the gate and record jobs take them from the saved plan.
-      const runsAtHead = at.opWavesSpecRunsAtHead() && phase !== "gate" && phase !== "record";
+      const runsAtHead = at.opWavesSpecRunsAtHead() && !atDefault;
       // #5324: every render is checked against the pipeline's schema, and a folded pipeline document becomes its stage's spec.
       const { checkedRender } = await import("../../pipeline/rendered");
       const rendered = at.renderOpWavesJobSpec({

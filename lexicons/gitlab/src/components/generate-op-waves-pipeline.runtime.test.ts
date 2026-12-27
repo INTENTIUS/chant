@@ -31,6 +31,23 @@ test("the applying job starts the run in the wave's environment, with the runtim
   expect(decide.variables).not.toHaveProperty("CHANT_GIT_TOKEN");
 });
 
+test("before merge the applying job stays at the default branch, drops the forge tokens and starts the machine after the gate", () => {
+  const yaml = generateGitlabOpWavesPipeline(spec({ name: "fly", variables: { FLY_API_TOKEN: "$FLY", CHANT_GIT_READ_TOKEN: "$READS" } }), { specFile: "w.json", beforeMerge: { merge: "manual" } }).files[0]!.yaml;
+  const jobs = parseYAML(yaml) as Record<string, Job & { needs?: unknown }>;
+  const start = jobs["wave-1-prod-share-1"]!;
+  expect(start.needs).toEqual(["wave-1-prod-gate"]);
+  expect(start.id_tokens).toBeUndefined();
+  expect(start.variables).toMatchObject({ FLY_API_TOKEN: "$FLY", CHANT_GIT_READ_TOKEN: "$READS" });
+  const script = start.script.join("\n");
+  expect(script).toContain("--on fly --share 1 --phase apply");
+  expect(script).not.toContain("git checkout -q --detach");
+  expect(script.indexOf("unset CHANT_FORGE_TOKEN")).toBeGreaterThan(-1);
+  expect(script.indexOf("unset CHANT_FORGE_TOKEN")).toBeLessThan(script.indexOf("--phase apply"));
+  expect(JSON.stringify(start)).not.toContain("role/");
+  expect(JSON.stringify(jobs["wave-1-prod-plan"])).toContain("role/plan");
+  expect(jobs["wave-1-prod-plan"]!.variables).not.toHaveProperty("FLY_API_TOKEN");
+});
+
 test("a runtime in a cloud gives the applying job the identity that starts the machine", () => {
   const apply = jobsOf({ name: "aws", cloud: role("start") })["wave-1-prod-share-1"]!;
   expect(JSON.stringify(apply.variables)).toContain("role/start");

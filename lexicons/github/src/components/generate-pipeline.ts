@@ -66,6 +66,7 @@ import {
   GREEN_TAG_PATTERN,
   GREEN_TICK_WORKFLOW,
   PR_LOOP_REPORT_DIR,
+  prApplyPhaseTitle,
   prApplyWaveJobName,
   prLoopJobs,
   prLoopPostJob,
@@ -596,10 +597,10 @@ function prLoopGithubDoc(
       ...(action ? [{ jobName: action.jobName, component: "day-2 action", stage: action.jobName, needs: [] }] : []),
       ...applyNames.map((name, i) => ({
         jobName: name,
-        component: name === "record" ? "merge record" : loop.applyBeforeMerge ? "apply before merge" : loop.waveGate ? `green apply, wave ${i}` : "green apply",
+        component: name === "record" ? "merge record" : loop.applyBeforeMerge ? prApplyPhaseTitle(name) : loop.waveGate ? `green apply, wave ${i}` : "green apply",
         stage: name,
-        // The record runs on a push and the apply on a green commit, so only the waves need each other.
-        needs: i > 1 ? [applyNames[i - 1]] : [],
+        // The record runs on a push and the apply on a green commit, so only the waves, and the parts of an apply before merge, need each other.
+        needs: (applyJobs[i]![1].needs as string[] | undefined) ?? [],
       })),
       ...refusedJobs.map(([name, job]) => ({ jobName: name, component: name === REFUSED_MODEL_JOB ? "refused plan summary" : "refused plan note", stage: name, needs: job.needs as string[] })),
       ...controlJobs.map(([name]) => ({ jobName: name, component: "control repo dispatch", stage: name, needs: [lastGreen!] })),

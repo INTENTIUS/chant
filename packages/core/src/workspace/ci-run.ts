@@ -579,6 +579,12 @@ export interface CiRunRequest {
    * `pr-apply --wave <k>`. Needs `--wave-gate`.
    */
   wave?: number;
+  /**
+   * `--phase record`: the record job of an apply before merge. It runs in
+   * place at the target branch's commit, and the run it records is of
+   * `head`, the pull request's.
+   */
+  phase?: string;
   signal?: AbortSignal;
 }
 
@@ -737,8 +743,12 @@ export async function ciRun(req: CiRunRequest): Promise<CiRunResult> {
   const top = gitTop(cwd);
   if (!top) throw new CiRunError("a job runs in a fresh checkout of a commit, and this directory is not in a git repository");
   // #4330: env-post runs at the target branch's commit, none of the change's code.
-  const commit = resolveJobCommit(top, req.commit ?? (req.job === PR_ENV_POST_JOB && req.base ? req.base : "HEAD"));
-  if (req.inPlace && commit !== resolveJobCommit(top, "HEAD")) throw new CiRunError(`--in-place runs the checkout's HEAD, and --commit names ${commit.slice(0, 12)}`);
+  const recording = req.phase !== undefined;
+  if (recording && (req.phase !== "record" || req.job !== "apply" || !req.loop?.applyBeforeMerge || !req.inPlace || !req.head)) {
+    throw new CiRunError("--phase record is the record job of an apply before merge: ci run apply --in-place --apply-before-merge --phase record --head <sha>");
+  }
+  const commit = resolveJobCommit(top, recording ? req.head! : (req.commit ?? (req.job === PR_ENV_POST_JOB && req.base ? req.base : "HEAD")));
+  if (req.inPlace && !recording && commit !== resolveJobCommit(top, "HEAD")) throw new CiRunError(`--in-place runs the checkout's HEAD, and --commit names ${commit.slice(0, 12)}`);
   if (req.local && req.inPlace) throw new CiRunError("--in-place runs a forge job in the forge's checkout, and --local runs one on this machine; pass one of them");
   const place = ciJobPlace(cwd, top);
   const loop = req.local ? localLoop(req.loop) : (req.loop ?? {});
@@ -747,12 +757,15 @@ export async function ciRun(req: CiRunRequest): Promise<CiRunResult> {
   const envIdentity = isCiEnvJob(req.job) ? (loop.prEnvironmentIdentity ?? scopeSource(cwd).declaration?.ci?.prEnvironment?.identity) : undefined;
   const envLoop = envIdentity ? { ...loop, prEnvironmentIdentity: envIdentity } : loop;
   const jobs: CiJob[] = isCiEnvJob(req.job) ? prEnvJobs(req.forge, envLoop, place.member).flatMap((j) => (j.jobName === "env-check" ? [] : [{ ...j, jobName: j.jobName }])) : prLoopJobs(req.forge, req.env, loop, place.member);
-  const found = jobs.find((j) => j.jobName === req.job);
+  const whole = jobs.find((j) => j.jobName === req.job);
+  const record = recording ? (whole as PrLoopJob | undefined)?.phases?.find((p) => p.phase === "record") : undefined;
+  const found: CiJob | undefined = whole && record ? { ...(whole as PrLoopJob), command: record.inner!, env: record.env, setup: undefined } : whole;
   if (!found) throw new CiRunError(`the pull-request pipeline has no ${req.job} job; it has ${jobs.map((j) => j.jobName).join(" and ")}`);
   if (req.wave !== undefined && (req.job !== "apply" || !req.loop?.waveGate)) throw new CiRunError("--wave names the one wave an apply runs, and takes --wave-gate: ci run apply --wave-gate <gate> --wave <k>");
   // #4147: before anything runs or any secret reaches a step, the provisioner's word that this runner was started for this job.
   // #4168: under the isolated-runners security group an apply job requires the statement too, unless it runs on this machine.
-  const isolated = !req.requireRunnerStart && !req.local && req.job === "apply" && securityGroupsAt(cwd).has("isolated-runners");
+  // The apply job of an apply before merge checks the statement itself, before it plans; its record job applies nothing.
+  const isolated = !req.requireRunnerStart && !req.local && !recording && req.job === "apply" && securityGroupsAt(cwd).has("isolated-runners");
   const started = req.requireRunnerStart || isolated ? runnerStartFor(req, { top, commit, hostEnv }) : undefined;
   // A generated wave job's command, as prLoopWaveJobs writes it. #4161: a local job's command posts no status or note.
   const forgeCommand = req.noForge ? found.command.replace(` --forge ${req.forge}`, "") : found.command;
@@ -1223,7 +1236,7 @@ export function ciLoopOptions(args: CommandContext["args"]): PrLoopPipelineOptio
 const USAGE =
   "chant ci run plan|record|apply|env-plan|env-up|env-post|env-down|env-sweep --env <env> --base <sha> [--pr <n>] [--commit <sha>] [--head <sha>] [--result <r>] [--forge github|gitlab|forgejo] " +
   "[--gate <name>] [--wave-gate <name>] [--wave <k>] [--branch <name>] [--events-json] [--report-url <url>] [--run-index-limit <n>] [--image <image>] [--before-script <line>]... " +
-  "[--pr-build] [--pr-build-command <line>] [--parallelism <n>] [--comment-targets] [--refresh] [--require-review] [--apply-before-merge [--requires <list>] [--merge auto --merge-token-env <VAR> [--merge-method <m>]]] [--no-status] [--status-url <url template>] " +
+  "[--pr-build] [--pr-build-command <line>] [--parallelism <n>] [--comment-targets] [--refresh] [--require-review] [--apply-before-merge [--requires <list>] [--merge auto --merge-token-env <VAR> [--merge-method <m>]] [--phase record]] [--no-status] [--status-url <url template>] " +
   "[--chant <command>] [--pass-env <NAME>]... [--secrets <file>] [--key <runner key.pem>] [-o <dir>] [--in-place | --local] [--no-push] [--verbose] | chant ci run --at <sha> [--release [--label <label>] [--levels <levels>]] | chant ci run --setup-key [--key-type ed25519|ecdsa-p256] [--trust [--principal <name>]] [--state <dir>] [--branch <name>]";
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -1331,6 +1344,7 @@ export async function runCiRun(ctx: CommandContext): Promise<number> {
       ...(args.local ? { local: true } : {}),
       ...(args.noPush ? { push: false } : {}),
       ...(args.wave !== undefined ? { wave: args.wave } : {}),
+      ...(args.phase !== undefined ? { phase: args.phase } : {}),
       ...(args.requireRunnerStart ? { requireRunnerStart: true } : {}),
       ...(args.runIndexLimit ? { runIndexLimit: args.runIndexLimit } : {}),
       ...(args.image ? { image: args.image } : {}),

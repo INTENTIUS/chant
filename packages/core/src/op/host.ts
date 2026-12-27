@@ -14,6 +14,7 @@
 
 export {
   finishScript,
+  GIT_READ_TOKEN_ENV,
   GIT_TOKEN_ENV,
   HOSTED_RUN_ID_ENV,
   httpsRemote,
@@ -24,6 +25,7 @@ export {
   machineEntrypointScript,
   machineScriptNames,
   prepareScript,
+  readTokenToFd,
   repoName,
   runCommand,
   runScript,
@@ -39,6 +41,7 @@ export { repositoryRunLedger, settleRunRecords } from "./host/repository-ledger"
 export type { HostedRunLedger, RepositoryRunLedgerOptions } from "./host/repository-ledger";
 export {
   createMachinePerRunRuntime,
+  isForgeTokenVar,
   OUTPUT_DRAIN_MS,
   RUN_METADATA_KEYS,
   runIdentityOf,

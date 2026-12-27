@@ -298,6 +298,19 @@ describe("the scripts on the machine", () => {
     expect(await code).toBe(3);
   });
 
+  it("hands the token for an unmerged commit's clone on by descriptor, out of every process's environment", async () => {
+    const { dir, wrapper } = await here();
+    await writeFile(`${dir}/chant-run.read`, "");
+    const entrypoint = `IFS= read -r got <&9; exec 9<&-; echo "got $got"; env; ps eww -p $PPID 2>/dev/null || tr '\\0' '\\n' < /proc/$PPID/environ`;
+    const child = spawn("bash", ["-c", wrapper, "chant", entrypoint], { env: { PATH: process.env.PATH, CHANT_GIT_READ_TOKEN: "s3cret", KEEP: "1" } });
+    let out = "";
+    child.stdout.on("data", (d) => { out += String(d); });
+    expect(await new Promise((done) => child.on("close", done))).toBe(0);
+    expect(out).toContain("got s3cret");
+    expect(out).toContain("KEEP=1");
+    expect(out.replace("got s3cret", "")).not.toContain("s3cret");
+  });
+
   it("passes SIGTERM on and keeps the run's own exit code", async () => {
     const { dir, wrapper } = await here();
     await writeFile(`${dir}/chant-run.read`, "");

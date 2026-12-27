@@ -165,7 +165,8 @@ describe("one apply job per identity (#4332)", () => {
   });
 
   test("with one group the wave's one job trades its apply identities and has no jobs", () => {
-    expect(cloudIdentityWave(DECL, "prod", "infra", ["envs/prod/net"])).toEqual({ cloud: resolveTargetCloudIdentity(DECL, "prod", "infra", "envs/prod/net")!.apply });
+    const own = resolveTargetCloudIdentity(DECL, "prod", "infra", "envs/prod/net")!;
+    expect(cloudIdentityWave(DECL, "prod", "infra", ["envs/prod/net"])).toEqual({ cloud: own.apply, planCloud: own.plan });
     expect(cloudIdentityWave(undefined, "prod", "infra", ["x"])).toEqual({});
   });
 

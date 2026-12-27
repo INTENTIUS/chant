@@ -146,6 +146,12 @@ export function beforeMergeRunFromEnv(env: Record<string, string | undefined> = 
   return { ...(pr ? { pr } : {}), ...(head ? { head } : {}), ...(digest ? { digest } : {}) };
 }
 
+/** The ref the job's forge keeps pull request `pr`'s head at. A number that is not one gives none. */
+export function beforeMergeHeadRef(pr: string | undefined, env: Record<string, string | undefined> = process.env): string | undefined {
+  if (pr === undefined || !PR.test(pr)) return undefined;
+  return env.GITLAB_CI ? `refs/merge-requests/${pr}/head` : `refs/pull/${pr}/head`;
+}
+
 /** Whether a run names a decision at all: any of the three variables set. */
 export function isBeforeMergeRun(run: BeforeMergeRun): boolean {
   return run.pr !== undefined || run.head !== undefined || run.digest !== undefined;

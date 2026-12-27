@@ -25,8 +25,14 @@ export const REPO_LOCK_REF = "refs/tags/chant-apply-lock";
  * and let go of it when the step's shell exits. They run in the apply
  * command's own step, before it, so the trap fires when the apply ends.
  * Waits up to an hour, polling every `CHANT_LOCK_POLL` seconds (default 10).
+ *
+ * With `keepIf`, the lock is for the jobs after this one too: the lines set
+ * no trap and define `chant_unlock`, which the step's own exit trap calls and
+ * which lets go only when the file `keepIf` is absent. An earlier attempt of
+ * the same run may have left the tag, so its lease is taken over. The last
+ * job of the run lets go with {@link forgejoRepoUnlockLines}.
  */
-export function forgejoRepoLockLines(): string[] {
+export function forgejoRepoLockLines(o: { keepIf?: string } = {}): string[] {
   const id = "${GITHUB_RUN_ID:-$$}";
   return [
     `lock_ref="${REPO_LOCK_REF}"`,
@@ -39,7 +45,7 @@ export function forgejoRepoLockLines(): string[] {
     '  if [ -n "$held" ] && git fetch -q origin "+$lock_ref:$lock_ref" 2>/dev/null; then',
     '    lease="$(git log -1 --format=%s "$lock_ref")"',
     '    holder="$(echo "$lease" | cut -d" " -f2)"; since="$(echo "$lease" | cut -d" " -f3)"',
-    '    if [ "$(chant lock --alive "$holder" 2>/dev/null)" = dead ] || [ $(( $(date +%s) - ${since:-0} )) -ge "$stale" ]; then',
+    `    if ${o.keepIf ? `[ "$holder" = "${id}" ] || ` : ""}[ "$(chant lock --alive "$holder" 2>/dev/null)" = dead ] || [ $(( $(date +%s) - \${since:-0} )) -ge "$stale" ]; then`,
     '      echo "the apply lock was held by run $holder, which is gone; taking it over"',
     '      git push -q --force-with-lease="$lock_ref:$held" origin "+$mine:$lock_ref" 2>/dev/null && break',
     "    fi",
@@ -47,6 +53,21 @@ export function forgejoRepoLockLines(): string[] {
     '  if [ "$tries" -ge 360 ]; then echo "another apply has held $lock_ref for an hour" >&2; exit 1; fi',
     '  sleep "${CHANT_LOCK_POLL:-10}"; tries=$((tries + 1))',
     "done",
-    "trap 'git push -q --force-with-lease=\"$lock_ref:$mine\" origin \":$lock_ref\" || true' EXIT",
+    o.keepIf
+      ? `chant_unlock() { [ -f "${o.keepIf}" ] || git push -q --force-with-lease="$lock_ref:$mine" origin ":$lock_ref" || true; }`
+      : "trap 'git push -q --force-with-lease=\"$lock_ref:$mine\" origin \":$lock_ref\" || true' EXIT",
+  ];
+}
+
+/** The lines that let go, when the step exits, of the repo lock an earlier job of this run took with `keepIf`. A tag another run holds stays. */
+export function forgejoRepoUnlockLines(): string[] {
+  return [
+    `lock_ref="${REPO_LOCK_REF}"`,
+    "chant_unlock() {",
+    '  held="$(git ls-remote origin "$lock_ref" | cut -f1)"; [ -n "$held" ] || return 0',
+    '  git fetch -q origin "+$lock_ref:$lock_ref" || return 0',
+    '  case "$(git log -1 --format=%s "$lock_ref")" in "run ${GITHUB_RUN_ID:-none} "*) git push -q --force-with-lease="$lock_ref:$held" origin ":$lock_ref" || true ;; esac',
+    "}",
+    "trap chant_unlock EXIT",
   ];
 }

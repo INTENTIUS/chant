@@ -1,8 +1,8 @@
 /**
  * The refused wave's summary beside an apply before merge, on GitLab CI
- * (`@intentius/chant/components/refused-wave-jobs`). The apply runs the merge
- * request's code, so its shell drops the model keys and it hands the refusal
- * on as an artifact. `apply-model` checks nothing out and gives the key to
+ * (`@intentius/chant/components/refused-wave-jobs`). The apply's gate and
+ * record jobs hold a forge token that writes, so each drops the model keys
+ * and hands the refusal on as an artifact. `apply-model` checks nothing out and gives the key to
  * one line. `apply-summary`, at the target branch's commit, writes the note.
  * Both start whatever the apply came to and end at once when it refused
  * nothing.
@@ -10,7 +10,7 @@
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
 import { REFUSED_SUMMARY_DIR, REFUSED_WAVE_DIR, REFUSED_WAVE_RECORD } from "@intentius/chant/ci-respond-summary-env";
-import { GITLAB_APPLY_PR_VAR } from "@intentius/chant/components/pr-pipeline";
+import { GITLAB_APPLY_PR_VAR, PR_APPLY_PHASE_JOBS } from "@intentius/chant/components/pr-pipeline";
 import { refusedLedgerLines, refusedWaveJobs, REFUSED_LEDGER_DIR_ENV, REFUSED_MODEL_ENV, REFUSED_MODEL_JOB, REFUSED_SUMMARY_JOB } from "@intentius/chant/components/refused-wave-jobs";
 import { memberRepoPath, type ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
 import { chantVersion, installLines } from "./review-jobs";
@@ -38,17 +38,19 @@ export function refusedWaveGitlabJobs(o: {
   const none = `if [ ! -f "${refused}" ]; then echo "the apply handed on no refused plan"; exit 0; fi`;
   const rules = [{ if: o.rule, when: "always" }];
   const others = pipelineModelKeys(o.loop).filter((k) => k !== made.keyEnv);
-  const apply = o.named("apply");
+  // One of the two refused: the gate, or the record of an apply that found its plan moved.
+  const refusing = [PR_APPLY_PHASE_JOBS.gate, PR_APPLY_PHASE_JOBS.record].map(o.named);
+  const takes = refusing.map((job) => ({ job, artifacts: true }));
   const model = o.named(REFUSED_MODEL_JOB);
   return [
     {
       name: model,
       bare: REFUSED_MODEL_JOB,
-      needs: [apply],
+      needs: refusing,
       job: {
         stage: o.stage,
         image: o.image,
-        needs: [{ job: apply, artifacts: true }],
+        needs: takes,
         rules,
         timeout: `${made.timeout + 10} minutes`,
         variables: { GIT_STRATEGY: "none" },
@@ -70,14 +72,11 @@ export function refusedWaveGitlabJobs(o: {
     {
       name: o.named(REFUSED_SUMMARY_JOB),
       bare: REFUSED_SUMMARY_JOB,
-      needs: [apply, model],
+      needs: [...refusing, model],
       job: {
         stage: o.stage,
         image: o.image,
-        needs: [
-          { job: apply, artifacts: true },
-          { job: model, artifacts: true },
-        ],
+        needs: [...takes, { job: model, artifacts: true }],
         rules,
         variables: { PR_NUMBER: `$${GITLAB_APPLY_PR_VAR}`, ...made.note.env },
         // The target branch's commit: the job's own clone, where none of the merge request's code runs.

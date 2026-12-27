@@ -14,13 +14,12 @@
  * agent's job keeps the key of the model it runs.
  *
  * With `wave-refused: summary` no job that runs the change's code holds the
- * summary's key on any forge, the `apply` before merge included: it hands the
- * refusal to `apply-model`, which checks nothing out.
+ * summary's key on any forge.
  *
- * The pull request loop's `apply` before merge is the one job outside the
- * token rule. It starts from the default branch's file on a comment or a target
- * branch's pipeline, checks the approval and the required checks, and then
- * applies the reviewed head in the same process that writes the ledger.
+ * The rule has no exception. A job that runs a pull request's code before the
+ * merge holds the identity that applies only where a gate job, which runs the
+ * target branch's code, has decided that commit and its plan first. With a
+ * runtime no job that runs the change's code holds it at all.
  */
 
 import { describe, expect, test } from "vitest";
@@ -46,13 +45,18 @@ import { generateGitlabProductPlanPipeline } from "@intentius/chant-lexicon-gitl
 const FORGES = ["github", "forgejo", "gitlab"] as const;
 type Forge = (typeof FORGES)[number];
 interface Step { name?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown> }
-interface Job { if?: string; permissions?: Record<string, string>; env?: Record<string, string>; steps: Step[]; script: string[]; rules?: Array<{ if?: string }>; variables?: Record<string, unknown>; environment?: { action?: string } }
+interface Job { if?: string; needs?: Array<string | { job: string }>; permissions?: Record<string, string>; env?: Record<string, string>; steps: Step[]; script: string[]; rules?: Array<{ if?: string; when?: string }>; variables?: Record<string, unknown>; environment?: { action?: string } }
 
 const CLOUD = { aws: { role: "arn:aws:iam::111111111111:role/preview", region: "us-east-1", audience: "sts.amazonaws.com" } };
+/** The identity that applies, which no job holds beside a pull request's code before that commit and its plan are approved. */
+const UP = { aws: { ...CLOUD.aws, role: "arn:aws:iam::111111111111:role/up" } };
 const ESTATE: DriverComponent[] = [{ name: "net", dependsOn: [], deploy: [{ phase: "Apply", steps: [{ kind: "terraform-apply", root: "net" }] }] }];
 const LINES = { beforeScript: ["npm ci"] };
-const LOOP = { env: "prod", ...LINES, prLoop: { identity: { plan: CLOUD, apply: CLOUD }, prEnvironment: true, prEnvPlanIdentity: CLOUD, prEnvIdentity: CLOUD, applyBeforeMerge: true, checkJob: true } };
-const waves = (approval?: "pr-review"): OpWavesSpec => ({ name: "up", op: "up", plan: ["product", "plan", "{target}", "{plan}"], apply: ["product", "apply", "{target}", "{plan}"], waves: [{ name: "prod", runs: [{ target: "prod" }], setup: [{ run: "warm" }], cloud: CLOUD, ...(approval ? { approval } : {}) }] }) as unknown as OpWavesSpec;
+const LOOP = { env: "prod", ...LINES, prLoop: { identity: { plan: CLOUD, apply: UP }, prEnvironment: true, prEnvPlanIdentity: CLOUD, prEnvIdentity: UP, applyBeforeMerge: true, checkJob: true } };
+/** The identity that starts a machine, and the runtime both products apply on with it. */
+const STARTER = { aws: { ...CLOUD.aws, role: "arn:aws:iam::111111111111:role/starter" } };
+const RUNTIME = { name: "fly", profile: "prod", cloud: STARTER };
+const waves = (approval?: "pr-review", runtime?: typeof RUNTIME): OpWavesSpec => ({ name: "up", op: "up", plan: ["product", "plan", "{target}", "{plan}"], apply: ["product", "apply", "{target}", "{plan}"], waves: [{ name: "prod", runs: [{ target: "prod" }], setup: [{ run: "warm" }], ...(runtime ? { runtime } : { cloud: UP }), planCloud: CLOUD, ...(approval ? { approval } : {}) }] }) as unknown as OpWavesSpec;
 const RECORD = { specFile: "waves.json", ...LINES, recordPlans: { cloud: CLOUD, before: [{ name: "Probe", run: ["probe"] }] } };
 const EARLY = { specFile: "waves.json", ...LINES, beforeMerge: { merge: "manual" as const } };
 const REVIEW: ScheduledOpSpec = { name: "review", trigger: { kind: "pull_request" }, reviewAgent: true };
@@ -68,11 +72,19 @@ const G = {
 
 const PRODUCT = { github: generateProductPlanPipeline, forgejo: generateForgejoProductPlanPipeline, gitlab: generateGitlabProductPlanPipeline };
 
+/** plywood's pull request file: a product plan beside the loop's side jobs. */
+const earlyProduct = (forge: Forge, more: Record<string, unknown> = {}): string =>
+  PRODUCT[forge]("prod", { words: PRODUCT_WORDS, ...LINES, productPlan: PLAN_VERB, ...LOOP.prLoop, ...(forge === "gitlab" ? { noteCommands: true } : {}), ...more } as never).yaml;
+
 /** Each shape's generated files, by forge. */
 const SHAPES: Record<string, (forge: Forge) => string[]> = {
   "the pull request loop": (f) => [G[f].loop(ESTATE, LOOP).yaml],
   "waves that record a head's plans": (f) => G[f].waves(waves("pr-review"), RECORD).files.map((x) => x.yaml),
+  "the pull request loop on a runtime": (f) => [G[f].loop(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, applyRuntime: RUNTIME } }).yaml],
+  "a product plan with an apply before merge": (f) => [earlyProduct(f)],
+  "a product plan with an apply before merge on a runtime": (f) => [earlyProduct(f, { applyRuntime: RUNTIME })],
   "waves before merge": (f) => G[f].waves(waves(), EARLY).files.map((x) => x.yaml),
+  "waves before merge on a runtime": (f) => G[f].waves(waves(undefined, RUNTIME), EARLY).files.map((x) => x.yaml),
   "a review": (f) => G[f].op([REVIEW], LINES).files.map((x) => x.yaml),
   "a review that names its model's key": (f) => G[f].op([KEYED], LINES).files.map((x) => x.yaml),
   "an agent": (f) =>G[f].op([AGENT], LINES).files.map((x) => x.yaml),
@@ -81,9 +93,13 @@ const SHAPES: Record<string, (forge: Forge) => string[]> = {
 
 /** The jobs of each shape that run the change's code. */
 const RUNS_CHANGE: Record<string, readonly string[]> = {
-  "the pull request loop": ["plan", "check", "env-plan", "env-up"],
+  "the pull request loop": ["plan", "check", "env-plan", "env-up", "apply-plan", "apply"],
+  "the pull request loop on a runtime": ["plan", "check", "env-plan", "env-up", "apply-plan"],
+  "a product plan with an apply before merge": ["plan", "replan", "check", "env-plan", "env-up", "apply-plan", "apply"],
+  "a product plan with an apply before merge on a runtime": ["plan", "replan", "check", "env-plan", "env-up", "apply-plan"],
   "waves that record a head's plans": ["record-plans"],
   "waves before merge": ["wave-1-prod-plan", "wave-1-prod"],
+  "waves before merge on a runtime": ["wave-1-prod-plan"],
   "a review": ["review"],
   "a review that names its model's key": ["review"],
   "an agent": ["agent"],
@@ -151,7 +167,7 @@ const KEYED_SHAPES: Record<string, { files: () => string[]; runs: Record<string,
   // plywood's pull request file.
   "a product plan, its check, its review environment and an apply before merge": {
     files: () => productPlan({ checkJob: true, prEnvironment: true, prEnvPlanIdentity: CLOUD, prEnvIdentity: CLOUD, applyBeforeMerge: true }),
-    runs: { plan: undefined, replan: undefined, check: undefined, "env-plan": undefined, "env-up": undefined, apply: undefined },
+    runs: { plan: undefined, replan: undefined, check: undefined, "env-plan": undefined, "env-up": undefined, "apply-plan": undefined, apply: undefined },
   },
   // terragucci's plan jobs.
   "a product plan that trades": {
@@ -160,7 +176,7 @@ const KEYED_SHAPES: Record<string, { files: () => string[]; runs: Record<string,
   },
   "the pull request loop": {
     files: () => [generateGitlabPipeline(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, words: PRODUCT_WORDS, previewComment: true, modelKeys: KEYS } }).yaml],
-    runs: { plan: undefined, "comment-preview": undefined, check: undefined, "env-plan": undefined, "env-up": undefined, apply: undefined },
+    runs: { plan: undefined, "comment-preview": undefined, check: undefined, "env-plan": undefined, "env-up": undefined, "apply-plan": undefined, apply: undefined },
   },
   "waves that record a head's plans": {
     files: () => generateGitlabOpWavesPipeline(waves("pr-review"), { ...RECORD, modelKeys: KEYS }).files.map((x) => x.yaml),
@@ -191,6 +207,21 @@ function keyProblems(job: Job & { after_script?: string[] }, keys: readonly stri
   return out;
 }
 
+/** Each job that applies with the change's code, the job that decides for it, and the plan job the decision reads. */
+const DECIDED_BY: Record<string, { gate: string; plan: string }> = {
+  "env-up": { gate: "env-check", plan: "env-plan" },
+  apply: { gate: "apply-gate", plan: "apply-plan" },
+  "wave-1-prod": { gate: "wave-1-prod-gate", plan: "wave-1-prod-plan" },
+};
+/** The jobs that check the change's head out before a merge. */
+const checksOutHead = (forge: Forge, { job }: Found): boolean =>
+  forge === "gitlab"
+    ? job.script.some((l) => /git checkout (-q|--quiet) --detach "\$(HEAD_SHA|CHANT_BEFORE_MERGE_HEAD)"/.test(l))
+    : job.steps.some((s) => s.env?.CHANT_CHECKOUT_TOKEN !== undefined && (s.env.HEAD_SHA !== undefined || /git checkout -q --detach "\$CHANT_BEFORE_MERGE_HEAD"/.test(s.run ?? "")));
+const needsOf = (job: Job): string[] => [job.needs ?? []].flat().map((n) => (typeof n === "string" ? n : n.job));
+/** The conditions a GitHub or Forgejo job starts under, its own and those of the jobs it needs. */
+const startedBy = (jobs: Found[], job: Job): string => [job.if ?? "", ...needsOf(job).map((n) => { const found = jobs.find((j) => j.name === n); return found ? startedBy(jobs, found.job) : ""; })].join(" ");
+
 const problems = (forge: Forge, found: Found): string[] => (forge === "gitlab" ? gitlabProblems(found) : actionsProblems(forge, found));
 
 describe.each(FORGES)("%s: a job that runs a pull request's code holds no token that writes", (forge) => {
@@ -200,6 +231,37 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
       const found = jobs.find((j) => j.name === name);
       expect(found, `${name} in ${jobs.map((j) => j.name).join(", ")}`).toBeDefined();
       expect(problems(forge, found!), name).toEqual([]);
+    }
+  });
+
+  test.each(Object.keys(SHAPES))("the identity that applies reaches the change's code only after its gate: %s", (shape) => {
+    const jobs = jobsOf(forge, SHAPES[shape]!(forge));
+    for (const found of jobs) {
+      const runsChange = RUNS_CHANGE[shape]!.includes(found.name);
+      if (checksOutHead(forge, found)) expect(runsChange, `${found.name} checks the change's head out`).toBe(true);
+      if (!runsChange || !JSON.stringify(found.job).includes(UP.aws.role)) continue;
+      const by = DECIDED_BY[found.name];
+      expect(by, `${found.name} holds the identity that applies, and no gate decides for it`).toBeDefined();
+      const gate = jobs.find((j) => j.name === by!.gate)!;
+      expect(needsOf(found.job), found.name).toContain(by!.gate);
+      expect(needsOf(gate.job), by!.gate).toContain(by!.plan);
+      expect(RUNS_CHANGE[shape]).not.toContain(by!.gate);
+      expect(JSON.stringify(jobs.find((j) => j.name === by!.plan)!.job), by!.plan).not.toContain(UP.aws.role);
+      // The job does not start when its gate refused.
+      if (forge === "gitlab") expect((found.job.rules ?? []).some((r) => r.when === "always"), found.name).toBe(false);
+      else expect(found.job.if, found.name).toMatch(new RegExp(`needs\\.${by!.gate}\\.(result == 'success'|outputs\\.\\w+ == 'true')`));
+    }
+  });
+
+  test("on a runtime no job but a pull request environment's holds the identity that applies", () => {
+    for (const shape of Object.keys(SHAPES).filter((s) => s.endsWith("on a runtime"))) {
+      const jobs = jobsOf(forge, SHAPES[shape]!(forge));
+      expect(jobs.filter(({ job }) => JSON.stringify(job).includes(UP.aws.role)).map((j) => j.name).filter((n) => !n.startsWith("env-")), shape).toEqual([]);
+      const starters = jobs.filter(({ job }) => JSON.stringify(job).includes(STARTER.aws.role));
+      expect(starters.map((j) => j.name), shape).toEqual([shape.startsWith("waves") ? "wave-1-prod-share-1" : "apply"]);
+      // The job that starts the machine hands it no token that writes: GitHub's is held to reading, and the others name their own.
+      if (forge === "github") expect(starters[0]!.job.permissions, shape).toEqual({ contents: "read", "id-token": "write" });
+      if (forge === "forgejo") expect(starters[0]!.job.steps.filter((s) => /--on fly/.test(s.run ?? "")).flatMap((s) => holds(s.env)), shape).toEqual([]);
     }
   });
 
@@ -244,22 +306,22 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
     const drops = (jobs: Found[], name: string): boolean => jobs.find((j) => j.name === name)!.job.script.some((l) => dropsKeys(l, ["SUMMARY_KEY"]));
     expect(["wave-1-prod-plan", "wave-1-prod", "wave-1-prod-gate", "wave-1-prod-record"].map((n) => drops(split, n))).toEqual([true, true, false, false]);
     const loop = jobsOf("gitlab", [generateGitlabPipeline(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, ...summary } }).yaml]);
-    expect(RUNS_CHANGE["the pull request loop"]!.concat("apply").map((n) => drops(loop, n))).toEqual([true, true, true, true, true]);
+    expect(RUNS_CHANGE["the pull request loop"]!.filter((n) => !drops(loop, n))).toEqual([]);
   });
 
   // `wave-refused: summary` with a model key, a daily limit and an apply before merge.
   const SUMMARY = { respond: { "wave-refused": "summary" as const }, waveSummary: { keyEnv: "SUMMARY_KEY", command: "sum-it", maxRuns: 2, timeout: 5 } };
   const SUMMARIZED: Record<string, { files: () => string[]; runs: readonly string[]; apply?: string }> = {
-    "the pull request loop": { files: () => [G[forge].loop(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, ...SUMMARY } }).yaml], runs: ["plan", "check", "env-plan", "env-up", "apply"], apply: "apply" },
+    "the pull request loop": { files: () => [G[forge].loop(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, ...SUMMARY } }).yaml], runs: ["plan", "check", "env-plan", "env-up", "apply-plan", "apply"], apply: "apply" },
     "a member's pull request loop": {
       files: () => [G[forge].loop(ESTATE, { ...LOOP, member: { name: "api", dir: "svc/api" }, prLoop: { ...LOOP.prLoop, ...SUMMARY } } as never).yaml],
-      runs: ["plan", "apply"],
+      runs: ["plan", "apply-plan", "apply"],
       apply: "apply",
     },
     // plywood's pull request file.
     "a product plan with an apply before merge": {
       files: () => [PRODUCT[forge]("prod", { words: PRODUCT_WORDS, ...LINES, productPlan: PLAN_VERB, checkJob: true, prEnvironment: true, applyBeforeMerge: true, ...SUMMARY } as never).yaml],
-      runs: ["plan", "check", "env-up", "apply"],
+      runs: ["plan", "check", "env-up", "apply-plan", "apply"],
       apply: "apply",
     },
     // Both products' waves.
@@ -280,6 +342,8 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
     const model = jobs.get("apply-model")!.job;
     const note = jobs.get("apply-summary")!.job;
     const early = jobs.get("apply")!.job;
+    // The two jobs that can refuse a plan, both at the target branch's commit.
+    const refusing = ["apply-gate", "apply-record"].map((name) => jobs.get(name)!.job);
     if (forge === "gitlab") {
       const at = shape.startsWith("a member's") ? "svc/api/" : "";
       const holders = found.filter(({ job }) => job.script.some((l) => /SUMMARY_KEY="\$chant_model_key"/.test(l))).map((j) => j.name.replace(/^api-/, ""));
@@ -288,7 +352,10 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
       expect(model.script[0]).toBe('chant_model_key="$SUMMARY_KEY"; unset SUMMARY_KEY');
       expect(model.script.at(-1)).toBe('SUMMARY_KEY="$chant_model_key" node --import tsx model.mjs');
       expect(model.script.join("\n")).toContain(`$CI_PROJECT_DIR/${at}.chant/refused-wave`);
-      expect(JSON.stringify(early)).toContain(`"${at}.chant/refused-wave"`);
+      for (const job of refusing) {
+        expect(JSON.stringify(job)).toContain(`"${at}.chant/refused-wave"`);
+        expect(job.script.some((l) => dropsKeys(l, ["SUMMARY_KEY"]))).toBe(true);
+      }
       expect(model.rules).toEqual([{ ...early.rules![0], when: "always" }]);
       expect(note.rules).toEqual(model.rules);
       expect(note.script.some((l) => dropsKeys(l, ["SUMMARY_KEY"]))).toBe(true);
@@ -303,8 +370,8 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
     // The read token and the key are never in one step.
     expect(model.steps.filter((s) => holds(s.env).length > 0).map((s) => s.name)).toEqual(["Read the ledger the summary's limits are counted from"]);
     expect(clears(model.steps.at(-1)!.run!.split("\n")[0])).toBe(true);
-    expect(model.steps[0]!.run).toContain("needs.apply.outputs.report_0");
-    expect(early.steps.at(-1)!.run).toContain(".chant/refused-wave/refused.json");
+    expect(model.steps.slice(0, 2).map((s) => /needs\.([\w-]+)\.outputs\.refused_report_0/.exec(s.run!)![1])).toEqual(["apply-gate", "apply-record"]);
+    for (const job of refusing) expect(job.steps.some((s) => s.run?.includes(".chant/refused-wave/refused.json"))).toBe(true);
     // The note is written at the commit an issue_comment run is built from: the target branch's.
     expect(note.steps.find((s) => s.uses)!.with?.ref).toBeUndefined();
     expect(note.steps.at(-1)!.run).toMatch(/^(chant|product) components pr-post --refused --pr "\$PR_NUMBER" --env prod --forge (github|forgejo)/);
@@ -318,10 +385,11 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
   });
 
   test("every other job of a pull request's own pipeline checks out the base commit first", () => {
-    const strays = Object.keys(SHAPES).flatMap((shape) =>
-      jobsOf(forge, SHAPES[shape]!(forge))
+    const strays = Object.keys(SHAPES).flatMap((shape) => {
+      const all = jobsOf(forge, SHAPES[shape]!(forge));
+      return all
         .filter(({ job, doc }) => (forge === "gitlab" ? (job.rules ?? []).some((r) => r.if?.includes("merge_request_event")) : Object.keys((doc.on ?? {}) as object).some((e) => e.startsWith("pull_request"))))
-        .filter(({ name, job }) => !RUNS_CHANGE[shape]!.includes(name) && !(forge !== "gitlab" && /issue_comment|'push'|'schedule'/.test(job.if ?? "")))
+        .filter(({ name, job }) => !RUNS_CHANGE[shape]!.includes(name) && !(forge !== "gitlab" && /issue_comment|'push'|'schedule'/.test(startedBy(all, job))))
         .filter(({ job }) => {
           if (forge === "gitlab") {
             if (job.variables?.GIT_STRATEGY === "none") return false;
@@ -332,8 +400,8 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
           // A job that checks nothing out runs no code of the change.
           return checkout !== undefined && !/base/.test(JSON.stringify([checkout.with ?? {}, checkout.env ?? {}]));
         })
-        .map(({ name }) => `${shape}: ${name}`),
-    );
+        .map(({ name }) => `${shape}: ${name}`);
+    });
     expect(strays).toEqual([]);
   });
 });

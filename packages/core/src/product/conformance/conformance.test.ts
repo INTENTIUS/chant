@@ -195,6 +195,11 @@ describe("one broken part per check", () => {
     expect(await broken((r) => ({ ...r, credentials: { ...r.credentials, plan: "apply" } }))).toEqual(["credential.plan: the identity of the plan job on github is apply; the contract says plan"]);
   });
 
+  test("pipeline: the plan of an apply before merge holds the plan identity", async () => {
+    const got = await brokenIn("pipeline", fixtureProduct("terragucci", { rendered: (r) => ({ ...r, credentials: { ...r.credentials, "before-merge-plan": "apply" } }) }));
+    expect(got).toContain("credential.plan before merge: the identity of the before-merge-plan job on github is apply; the contract says plan");
+  });
+
   test("release mode: the binding, the waves, the promote job and each stage's own targets", async () => {
     const graph = (change: (text: string) => string) => (r: RenderedProduct): RenderedProduct => (r.files[".chant/pipeline.ts"] ? { ...r, files: { ...r.files, ".chant/pipeline.ts": change(r.files[".chant/pipeline.ts"]) } } : r);
     const broken = (change: (r: RenderedProduct) => RenderedProduct): Promise<string[]> => brokenIn("pipeline", fixtureProduct("terragucci", { rendered: (r, forge) => (forge === "github" ? change(r) : r) }));
@@ -246,8 +251,9 @@ describe("one broken part per check", () => {
       "stage.apply on a runtime on github: no job starts its apply with --on fly",
       "stage.apply on a runtime on github: the apply job's identity is apply; with the apply on fly it is none",
     ]);
+    expect(problems.filter((p) => p.startsWith("stage.apply before-merge on a runtime on github"))).toHaveLength(2);
     const gap = { gap: "INTENTIUS/chant#1" };
-    expect((await checkProductConformance(pinned({ ...without, support: { ...d.support, "stage.apply on a runtime": gap, "stage.promote on a runtime": gap } }))).problems).toEqual([]);
+    expect((await checkProductConformance(pinned({ ...without, support: { ...d.support, "stage.apply on a runtime": gap, "stage.apply before-merge on a runtime": gap, "stage.promote on a runtime": gap } }))).problems).toEqual([]);
     // Once the product offers it, the entry is stale.
     expect((await checkProductConformance(pinned({ ...d, support: { ...d.support, "stage.apply on a runtime": gap } }))).problems).toHaveLength(1);
   });

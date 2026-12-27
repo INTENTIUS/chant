@@ -76,7 +76,6 @@ describe("the spec", () => {
     refuses({ runtime: { name: "fly", image: "x" } }, /runtime\.image is not a setting/);
     refuses({ runtime: { name: "fly", variables: { "a-b": "x" } } }, /runtime\.variables must be/);
     refuses({ runtime, jobs: [{ name: "all", runs: ["*"], cloud: plan }] }, /job group "all" has cloud/);
-    expect(() => opWaveJobs(spec({ runtime }), "w.json", { beforeMerge: true })).toThrow(/takes an apply after merge/);
     const rest = { ...spec({ runtime, runs: [], discover: true, rest: true }), plan: undefined, planWave: ["tool", "{runs}", "{plans}"] } as OpWavesSpec;
     expect(() => assertOpWavesSpec(rest)).toThrow(/has runtime and rest/);
   });

@@ -483,6 +483,22 @@ export interface OpWave {
    */
   cloud?: CloudTradeSpec;
   /**
+   * The cloud identities the wave's plan job trades for before merge, where
+   * the wave is split and `cloud` is what its applying job holds: the plan
+   * (preview) identities of the wave's targets. The plan job runs the pull
+   * request's code ahead of the gate, so a split wave with `cloud` and
+   * neither `jobs` nor `runtime` names one. With `jobs` or `runtime` it
+   * defaults to `cloud`, which is a plan identity there.
+   * `cloudIdentityWave` gives it.
+   */
+  planCloud?: CloudTradeSpec;
+  /**
+   * The OIDC tokens the wave's plan job gets before merge, in place of
+   * `idTokens`: a product whose login takes a token of its own names the
+   * plan identity's audience here. Default: `idTokens`.
+   */
+  planIdTokens?: Record<string, string>;
+  /**
    * Split the wave's apply into job groups (#3914): a deciding job, which
    * runs with the wave's own settings, plans every run and decides the gate,
    * and a job per group (per share of a group), each applying its runs. Not
@@ -495,8 +511,11 @@ export interface OpWave {
    * share too. The deciding job holds the wave's own `cloud`, a plan
    * identity. An applying job starts a run on the runtime and waits: the
    * machine applies, with its own identity, the plans the decision holds.
-   * Unset, the applying jobs apply where they run. Not with `rest`, a
-   * group's own `cloud` or `idTokens`, or an apply before merge.
+   * Unset, the applying jobs apply where they run. Not with `rest`, or a
+   * group's own `cloud` or `idTokens`.
+   *
+   * Before merge the applying job checks out the default branch and holds
+   * no apply identity: the machine alone runs the pull request's code.
    */
   runtime?: OpWaveRuntime;
   /**
@@ -998,6 +1017,11 @@ export function opWaveJobInputsByWave(spec: Pick<OpWavesSpec, "name" | "waves">,
   return names.map((name) => waveJobs?.[name]);
 }
 
+/** What a product adds to one job of a split wave: the plan job's own `before` and `prelude` stand in for the wave's. */
+export function opWaveSplitJobInputs(add: OpWaveJobInputs | undefined, phase: string): OpWaveJobInputs | undefined {
+  return phase === "plan" && add?.plan ? { ...add, ...add.plan } : add;
+}
+
 /** The paths a product's wave job artifact keeps (#4994): `path`, one or a list. */
 export function opWaveJobArtifactPaths(artifact: { path: string | readonly string[] }): string[] {
   return typeof artifact.path === "string" ? [artifact.path] : [...artifact.path];
@@ -1377,6 +1401,8 @@ export function assertOpWavesSpec(spec: OpWavesSpec): void {
     if (wave.runner !== undefined) assertOpWaveRunner(where, `wave "${wave.name}" runner`, wave.runner);
     if (wave.idTokens !== undefined) assertOpWaveIdTokens(where, `wave "${wave.name}" idTokens`, wave.idTokens);
     if (wave.cloud !== undefined) assertOpWaveCloud(where, `wave "${wave.name}" cloud`, wave.cloud);
+    if (wave.planCloud !== undefined) assertOpWaveCloud(where, `wave "${wave.name}" planCloud`, wave.planCloud);
+    if (wave.planIdTokens !== undefined) assertOpWaveIdTokens(where, `wave "${wave.name}" planIdTokens`, wave.planIdTokens);
     if (wave.jobs !== undefined) assertOpWaveJobGroups(where, wave);
     if (wave.runtime !== undefined) assertOpWaveRuntime(where, wave);
     if (wave.discover !== undefined && typeof wave.discover !== "boolean") throw new Error(`${where}: wave "${wave.name}" has discover ${JSON.stringify(wave.discover)}; use true or false.`);
@@ -1516,10 +1542,9 @@ function assertOpWaveIdTokens(where: string, field: string, idTokens: unknown): 
 /** A runtime profile's name, which stands in the applying job's command. */
 const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/** Refuse a wave's `runtime` no applying job could start. */
-function assertOpWaveRuntime(where: string, wave: OpWave): void {
-  const field = `wave "${wave.name}" runtime`;
-  const r = wave.runtime as unknown as Record<string, unknown> | null;
+/** Refuse an {@link OpWaveRuntime} that is not one: a wave's, or an apply before merge's. */
+export function assertApplyRuntime(where: string, field: string, runtime: unknown): asserts runtime is OpWaveRuntime {
+  const r = runtime as Record<string, unknown> | null;
   if (r === null || typeof r !== "object" || Array.isArray(r)) throw new Error(`${where}: ${field} must be { "name", "profile"?, "cloud"?, "variables"? }.`);
   const extra = Object.keys(r).find((key) => !["name", "profile", "cloud", "variables"].includes(key));
   if (extra !== undefined) throw new Error(`${where}: ${field}.${extra} is not a setting; a runtime takes name, profile, cloud and variables.`);
@@ -1531,6 +1556,11 @@ function assertOpWaveRuntime(where: string, wave: OpWave): void {
   if (r.variables !== undefined && (r.variables === null || typeof r.variables !== "object" || Array.isArray(r.variables) || !Object.entries(r.variables).every(([k, v]) => ENV_NAME.test(k) && typeof v === "string"))) {
     throw new Error(`${where}: ${field}.variables must be { "<name>": "<value>" }.`);
   }
+}
+
+/** Refuse a wave's `runtime` no applying job could start. */
+function assertOpWaveRuntime(where: string, wave: OpWave): void {
+  assertApplyRuntime(where, `wave "${wave.name}" runtime`, wave.runtime);
   if (wave.rest) throw new Error(`${where}: wave "${wave.name}" has runtime and rest; the waves after it run in its one job, so no applying job could start a machine for them.`);
   for (const group of wave.jobs ?? []) {
     const own = group.cloud !== undefined && group.cloud !== "none" ? "cloud" : group.idTokens !== undefined ? "idTokens" : undefined;
@@ -1787,7 +1817,6 @@ export function opWaveJobs(spec: OpWavesSpec, specFile: string, options: { bin?:
     const command = [...opWaveBinArgv(options.bin), "run", "wave", "--spec", specFile, "--wave", String(k), ...base, ...(options.renderSpec ? ["--render-spec"] : [])];
     const prefix = `wave-${k}-${wave.name}`;
     const shares = wave.shares ?? 1;
-    if (wave.runtime && options.beforeMerge) throw new Error(`Op waves "${spec.name}": wave "${wave.name}" applies on the ${wave.runtime.name} runtime, which takes an apply after merge; before merge its applying jobs run on the forge's runner. Leave runtime out, or apply after merge.`);
     // An applying job on a runtime starts a run there; the deciding job runs here either way.
     const onRuntime = (group?: OpWaveJobGroup): string[] => {
       const profile = group?.profile ?? wave.runtime?.profile;
@@ -1855,6 +1884,18 @@ export function opWaveJobCloud(spec: OpWavesSpec, job: Pick<OpWaveJob, "wave" | 
   if (runtime) return runtime.cloud;
   const cloud = opWaveGroupOf(spec, job)?.cloud ?? opWaveAt(spec, job.wave)?.cloud;
   return cloud === "none" ? undefined : cloud;
+}
+
+/**
+ * The cloud identities a split wave's plan job trades for: the wave's
+ * `planCloud`, else its `cloud` where `jobs` or `runtime` makes that the
+ * deciding job's plan identity. Throws for a wave whose `cloud` is the
+ * applying job's, since the plan job runs the pull request's code before
+ * anyone approved it.
+ */
+export function opWavePlanCloud(spec: Pick<OpWavesSpec, "name">, wave: Pick<OpWave, "name" | "cloud" | "planCloud" | "jobs" | "runtime">): CloudTradeSpec | undefined {
+  if (wave.planCloud !== undefined || wave.cloud === undefined || wave.jobs !== undefined || wave.runtime !== undefined) return wave.planCloud ?? wave.cloud;
+  throw new Error(`Op waves "${spec.name}": wave "${wave.name}" applies before merge with \`cloud\`, the identity it applies with, and its plan job runs the pull request's code before the gate. Name the plan identity in \`planCloud\`, as cloudIdentityWave (@intentius/chant/ci-identity) gives it.`);
 }
 
 /** Wave `k` of the spec, or past its waves the `rest` wave, which stands for each wave its plan found (#3821, #4992); undefined when there is none. */

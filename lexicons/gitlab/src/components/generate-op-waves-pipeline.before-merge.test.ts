@@ -20,7 +20,7 @@ const spec: OpWavesSpec = {
   apply: ["terragucci", "apply", "{target}", "--plan", "{plan}"],
   waves: [
     { name: "dev", runs: [{ target: "dev" }], setup: [{ run: "npm ci" }] },
-    { name: "prod", runs: [{ target: "prod" }], cloud },
+    { name: "prod", runs: [{ target: "prod" }], cloud, planCloud: { aws: { ...cloud.aws, role: "arn:aws:iam::123456789012:role/plan" } } },
   ],
 } as OpWavesSpec;
 const options = { specFile: ".chant/op-waves/tf-apply.spec.json", bin: "terragucci" };
