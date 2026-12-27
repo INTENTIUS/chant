@@ -214,6 +214,9 @@ export const SLOW_UNIT_TEST_FILES: readonly string[] = [
   // The same promote split over its jobs, each applying job in a clone that stands for its machine; 2 to 11s per test on
   // a loaded Mac.
   "packages/core/src/cli/handlers/promote-runtime.test.ts",
+  // The same promote in release mode, wave by wave with an approval for each; 7.3 to 7.6s per test in a full suite on
+  // an 18-core Mac the suite held at load 22, and under 5s each alone.
+  "packages/core/src/cli/handlers/promote-release-mode.test.ts",
   // #5657: each test builds bare remotes and clones and pushes through the commit job in temp repos; the
   // allowedFiles test took 5.4s on a loaded Mac (1.1s alone).
   "packages/core/src/ci-commit.test.ts",
