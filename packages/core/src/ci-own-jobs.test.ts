@@ -129,7 +129,7 @@ describe("gitlabRootFile", () => {
   test("with no root file writes one with the include, and then leaves it", () => {
     const first = root();
     expect(first).toMatchObject({ how: "new", kept: [] });
-    expect(parseYAMLDocument(first.text)).toEqual({ include: [{ local: PATH }] });
+    expect(parseYAMLDocument(first.text)).toEqual({ include: [{ local: PATH }], stages: ["plan"] });
     expect(first.text).not.toContain(GENERATED_MARKER);
     expect(root(first.text)).toEqual({ text: first.text, how: "unchanged", kept: [] });
   });
@@ -166,8 +166,10 @@ describe("gitlabRootFile", () => {
 
   test("a person's root keeps every line and gains the include, however its own is written", () => {
     const mine = "# ours\nlint:\n  script: [npm run lint]\n";
-    expect(root(mine)).toEqual({ text: `# ours\ninclude:\n  - local: ${PATH}\n\nlint:\n  script: [npm run lint]\n`, how: "included", kept: [] });
-    expect(root(`include:\n- local: ci/a.yml # a\n${mine}`).text).toBe(`include:\n- local: ${PATH}\n- local: ci/a.yml # a\n${mine}`);
+    // The list it gains: the file's stages, and `test`, which GitLab gives a job that names none.
+    const stages = root().text.slice(root().text.indexOf("# The stages")).replace("  - plan\n", "  - plan\n  - test\n");
+    expect(root(mine)).toEqual({ text: `# ours\ninclude:\n  - local: ${PATH}\n\n${stages}\nlint:\n  script: [npm run lint]\n`, how: "included", kept: [] });
+    expect(root(`include:\n- local: ci/a.yml # a\n${mine}`).text).toBe(`include:\n- local: ${PATH}\n- local: ci/a.yml # a\n\n${stages}${mine}`);
     for (const include of ["include: ci/a.yml\n", "include: [ci/a.yml]\n", "include:\n  local: ci/a.yml\n"]) {
       const r = root(`${include}${mine}`);
       const doc = parseYAMLDocument(r.text) as { include: unknown[] };
@@ -175,7 +177,51 @@ describe("gitlabRootFile", () => {
       expect(doc.include[0]).toEqual({ local: PATH });
       expect(r.text.endsWith(mine)).toBe(true);
     }
-    expect(root(`include: /${PATH}\n${mine}`).how).toBe("unchanged");
+    const had = root(`include: /${PATH}\n${mine}`);
+    expect(had.text.startsWith(`include: /${PATH}\n\n${stages}`)).toBe(true);
+    expect(root(had.text).how).toBe("unchanged");
+  });
+
+  // GitLab's rule: a `stages:` list is replaced, never merged. The root's wins, else the last include's that has one.
+  const read = (files: Record<string, string>) => (text: string) => {
+    const doc = parseYAMLDocument(text) as { stages?: string[]; include: { local: string }[] };
+    const all: Record<string, string> = { ...files, [PATH]: CONTENT };
+    return doc.stages ?? doc.include.map((i) => (parseYAMLDocument(all[i.local]!) as { stages?: string[] }).stages).filter(Boolean).at(-1);
+  };
+  const THEIRS = "stages: [lint]\nmine:\n  stage: lint\n  script: [x]\n";
+
+  test("an include a person adds later, on either side, drops no stage of the file's", () => {
+    const text = root().text;
+    for (const later of [text.replace(`- local: ${PATH}\n`, `- local: ${PATH}\n  - local: ci/mine.yml\n`), text.replace("include:\n", "include:\n  - local: ci/mine.yml\n")]) {
+      expect(read({ "ci/mine.yml": THEIRS })(later)).toContain("plan");
+      // With the person's files to read, the next run names their stages too.
+      const next = gitlabRootFile(later, { path: PATH, content: CONTENT, product: "plywood", read: (p) => (p === "ci/mine.yml" ? THEIRS : undefined) });
+      expect(next.how).toBe("included");
+      expect(read({ "ci/mine.yml": THEIRS })(next.text)).toEqual(["plan", "lint"]);
+      expect(gitlabRootFile(next.text, { path: PATH, content: CONTENT, product: "plywood", read: () => THEIRS }).text).toBe(next.text);
+    }
+  });
+
+  test("the stages the root names are those of every include it can read, nested ones too, and of its jobs", () => {
+    const files: Record<string, string> = { "ci/a.yml": "include: ci/b.yml\n", "ci/b.yml": THEIRS };
+    const r = gitlabRootFile("include:\n  - local: ci/a.yml\nunit:\n  script: [x]\n.base:\n  stage: deploy\n", { path: PATH, content: CONTENT, product: "plywood", read: (p) => files[p] });
+    expect((parseYAMLDocument(r.text) as { stages: string[] }).stages).toEqual(["plan", "lint", "test", "deploy"]);
+  });
+
+  test("a root that has the include and no stages gets them, and a stage the file gains is added to the list", () => {
+    const had = `include:\n  - local: ${PATH}\n`;
+    const first = root(had);
+    expect(first.how).toBe("included");
+    expect(parseYAMLDocument(first.text)).toEqual({ include: [{ local: PATH }], stages: ["plan"] });
+    const mine = first.text.replace("  - plan\n", "  - plan\n  - mine\n");
+    const more = gitlabRootFile(mine, { path: PATH, content: CONTENT.replace("  - plan\n", "  - plan\n  - apply\n"), product: "plywood" });
+    expect((parseYAMLDocument(more.text) as { stages: string[] }).stages).toEqual(["plan", "mine", "apply"]);
+    expect(more.text.match(/^stages:/gm)).toHaveLength(1);
+  });
+
+  test("a file with no stages of its own gets no list in the root", () => {
+    const content = "job:\n  script: [npx plywood ci check]\n";
+    expect(parseYAMLDocument(gitlabRootFile(undefined, { path: PATH, content, product: "plywood" }).text)).toEqual({ include: [{ local: PATH }] });
   });
 
   test("a person's root with a job of the same name, or stages without the file's, is refused with what to change", () => {

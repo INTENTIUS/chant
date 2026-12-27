@@ -343,12 +343,19 @@ export interface GitlabRootOptions {
   markers?: readonly string[];
   /** The product's jobs were in the root file before, and it wrote the file with no marker: a root with one of the included file's jobs, running chant or a bin, is that file. */
   wroteRoot?: boolean;
+  /**
+   * The text of a file the root includes by `local:`, by its path from the
+   * repository's root, or undefined when there is none. With it the root's
+   * `stages:` names the stages of the person's included files too. An include
+   * of another kind, or a path with a wildcard, is not read.
+   */
+  read?: (path: string) => string | undefined;
 }
 
 export interface GitlabRoot {
   /** The root file's text. */
   text: string;
-  /** `new`: there was none. `moved`: the root held the generated jobs, which the included file has now. `included`: the include went into a person's file. `unchanged`: it was there. */
+  /** `new`: there was none. `moved`: the root held the generated jobs, which the included file has now. `included`: the include, or the stages, went into a person's file. `unchanged`: nothing to write. */
   how: "new" | "moved" | "included" | "unchanged";
   /** On `moved`, the person's jobs kept in the root, and `include:` when it had one. */
   kept: string[];
@@ -381,6 +388,50 @@ function withInclude(text: string, doc: Record<string, unknown>, path: string): 
   return [...lines.slice(0, at[0]), ...block.split("\n"), ...lines.slice(at[1])].join("\n");
 }
 
+/** How the comment above a `stages:` list {@link gitlabRootFile} wrote starts: it adds to such a list, and asks a person to add to theirs. */
+const ROOT_STAGES_LINE = "# The stages of every included file.";
+
+const stagesBlock = (stages: readonly string[]): string => emitYAMLEntry("stages", [...stages], 0).replace(/^\n+|\n+$/g, "");
+
+/** The stages block a root gets, under its comment. */
+const rootStagesBlock = (stages: readonly string[], product: string): string =>
+  [`${ROOT_STAGES_LINE} GitLab reads this list in place of theirs, in any order of the includes.`, `# ${product} adds the ones its file gains; add yours here.`, stagesBlock(stages)].join("\n");
+
+/** The texts of the files `doc` includes by `local:`, nested ones too, as far as `read` gives them. */
+function localIncludes(doc: Record<string, unknown>, read: GitlabRootOptions["read"], seen: Set<string>): string[] {
+  return asList(doc.include).flatMap((entry): string[] => {
+    const path = localOf(entry);
+    if (path === undefined || seen.has(path)) return [];
+    seen.add(path);
+    const text = read?.(path);
+    if (text === undefined) return [];
+    let nested: unknown;
+    try {
+      nested = parseYAMLDocument(text);
+    } catch {
+      // The person's file; GitLab says what is wrong with it.
+      return [];
+    }
+    return [text, ...(nested && typeof nested === "object" ? localIncludes(nested as Record<string, unknown>, read, seen) : [])];
+  });
+}
+
+/**
+ * The stages a root has to list so that none of its files loses one, since
+ * GitLab replaces a `stages:` list and never merges two. `files` are the
+ * included file first and the person's included files; `jobs` the job blocks
+ * of the root. Empty when no file lists stages: GitLab's defaults hold then.
+ */
+function unionStages(files: readonly string[], jobs: ReadonlyMap<string, string>, more: readonly string[] = []): string[] {
+  const listed = [...files.map((text) => stageList((parseYAMLDocument(text) ?? {}) as Record<string, unknown>)), [...more]];
+  if (listed.every((l) => l.length === 0)) return [];
+  const blocks = [...jobs, ...files.slice(1).flatMap((text) => [...jobBlocks(text, "gitlab")])];
+  // A hidden block is no job, so it counts where it names a stage.
+  const used = blocks.filter(([name, block]) => !name.startsWith(".") || /^\s+stage:/m.test(block)).map(([, block]) => stageOf(block));
+  const rank = (s: string): number => GITLAB_DEFAULT_STAGES.indexOf(s);
+  return mergeGitlabStages(listed.reduce<string[]>(mergeGitlabStages, []), used.sort((a, b) => rank(a) - rank(b)));
+}
+
 /**
  * What `.gitlab-ci.yml` becomes when a product's jobs are in a file of their
  * own that it includes. `previous` is the file now, undefined when there is
@@ -392,14 +443,20 @@ function withInclude(text: string, doc: Record<string, unknown>, path: string): 
  *   `include:` and the stages those need stay. This happens once.
  * - A person's root keeps every line and gains the include. A job name both
  *   files have is refused, since GitLab would merge the two, and so is a
- *   `stages:` list without the included file's stages, which GitLab reads
- *   in place of that file's.
+ *   `stages:` list of the person's without the included file's stages.
+ *
+ * GitLab replaces a `stages:` list and never merges two: the root's wins,
+ * else that of the last include with one. So where an included file lists
+ * stages, the root lists them all itself, and the order of the includes does
+ * not matter. A list this wrote is under a comment saying so, and gains the
+ * stages its files gain.
  */
 export function gitlabRootFile(previous: string | undefined, options: GitlabRootOptions): GitlabRoot {
   const { path, content, product } = options;
   const head = [`# ${product}'s jobs are in ${path}, which ${product} writes and this file includes.`, "# The jobs you add here are yours and stay as they are.", ""].join("\n");
-  const fresh = `${head}include:\n  - local: ${path}\n`;
-  if (previous === undefined || previous.trim() === "") return { text: fresh, how: "new", kept: [] };
+  const bare = `${head}include:\n  - local: ${path}\n`;
+  const withStages = (text: string, stages: readonly string[]): string => (stages.length === 0 ? text : `${text}\n${rootStagesBlock(stages, product)}\n`);
+  if (previous === undefined || previous.trim() === "") return { text: withStages(bare, unionStages([content], new Map())), how: "new", kept: [] };
 
   const parse = (text: string, at: string): Record<string, unknown> => {
     let doc: unknown;
@@ -414,6 +471,7 @@ export function gitlabRootFile(previous: string | undefined, options: GitlabRoot
   };
   const doc = parse(previous, GITLAB_ROOT_FILE);
   const included = parse(content, path);
+  const theirs = localIncludes(doc, options.read, new Set([path]));
   const has = asList(doc.include).some((v) => localOf(v) === path);
 
   const top = previous.split("\n").slice(0, 3).join("\n");
@@ -425,14 +483,9 @@ export function gitlabRootFile(previous: string | undefined, options: GitlabRoot
     const lines = previous.split("\n");
     const include = topKeyLines(lines, "include");
     const old = include ? `${lines.slice(...include).join("\n")}\n` : "";
-    let text = include === undefined ? fresh : `${head}${has ? old : withInclude(old, doc, path)}`;
-    if (include || own.size > 0) {
-      // The root's list is the one GitLab reads, so it is written only when something here needs a stage the included file lacks.
-      const ours = stageList(included);
-      const used = [...own.values()].map(stageOf);
-      const all = mergeGitlabStages(mergeGitlabStages(ours, stageList(doc).filter((s) => include || used.includes(s))), used);
-      if (all.length > ours.length) text += `\n${emitYAMLEntry("stages", all, 0).replace(/^\n+|\n+$/g, "")}\n`;
-    }
+    const used = [...own.values()].map(stageOf);
+    const before = stageList(doc).filter((s) => include || used.includes(s));
+    const text = withStages(include === undefined ? bare : `${head}${has ? old : withInclude(old, doc, path)}`, unionStages([content, ...theirs], own, before));
     const kept = [...own.keys(), ...(include ? ["include:"] : [])];
     return {
       text: own.size > 0 ? `${text}\n${[...own.values()].join("\n\n")}\n` : text,
@@ -443,15 +496,32 @@ export function gitlabRootFile(previous: string | undefined, options: GitlabRoot
   }
 
   if (clash.length > 0) throw new OwnJobsError(`${GITLAB_ROOT_FILE} has ${clash.length === 1 ? "a job" : "jobs"} named ${clash.join(", ")}, as ${path} does, and GitLab would merge the two; rename yours`);
-  if (Array.isArray(doc.stages)) {
+  let text = has ? previous : withInclude(previous, doc, path);
+  const lines = text.split("\n");
+  const place = topKeyLines(lines, "stages");
+  let listed = Array.isArray(doc.stages) ? (doc.stages as unknown[]) : undefined;
+  // The comment lines right above the list say whether this wrote it.
+  let above = place ? place[0] : 0;
+  while (above > 0 && lines[above - 1]!.startsWith("#")) above--;
+  const wrote = place !== undefined && lines.slice(above, place[0]).some((l) => l.startsWith(ROOT_STAGES_LINE));
+  if (doc.stages === undefined) {
+    const all = unionStages([content, ...theirs], blocks);
+    const include = topKeyLines(lines, "include")!;
+    if (all.length > 0) text = [...lines.slice(0, include[1]), "", ...rootStagesBlock(all, product).split("\n"), ...lines.slice(include[1])].join("\n");
+  } else if (wrote) {
+    const had = stageList(doc);
+    const all = mergeGitlabStages(had, unionStages([content, ...theirs], blocks));
+    if (all.length > had.length) text = [...lines.slice(0, place[0]), ...stagesBlock(all).split("\n"), ...lines.slice(place[1])].join("\n");
+    listed = all;
+  }
+  if (listed) {
     const ours = stageList(included).filter((s) => !GITLAB_DEFAULT_STAGES.includes(s) || jobStages(content).has(s));
-    const at = ours.map((s) => (doc.stages as unknown[]).indexOf(s));
+    const at = ours.map((s) => listed.indexOf(s));
     if (at.some((n, i) => n < 0 || (i > 0 && n < at[i - 1]!))) {
       throw new OwnJobsError(`${GITLAB_ROOT_FILE} lists its own stages, which GitLab reads in place of the included file's; add ${ours.join(", ")} to them, in that order`);
     }
   }
-  if (has) return { text: previous, how: "unchanged", kept: [] };
-  return { text: withInclude(previous, doc, path), how: "included", kept: [] };
+  return { text, how: text === previous ? "unchanged" : "included", kept: [] };
 }
 
 /** The stages the jobs of a GitLab file are in. */
