@@ -19,7 +19,8 @@ describe("the shared defaults", () => {
       ...PRODUCT_CONTRACT.flatMap((c) => (c.default && "moved" in c.default && c.default.moved ? [c.id] : [])),
       ...Object.entries(PRODUCT_CONFIG_DEFAULTS).flatMap(([key, d]) => ("moved" in d && d.moved ? [`config.${key}`] : [])),
     ];
-    expect([...MOVED_DEFAULT_IDS].sort()).toEqual(ids.sort());
+    // The lookup is said by the `using` line of the run it changed (./config-lookup.ts).
+    expect([...MOVED_DEFAULT_IDS].sort()).toEqual(ids.filter((id) => id !== "config.lookup").sort());
   });
 
   test("a default is read by its capability, and an unknown one is refused", () => {
@@ -165,10 +166,10 @@ describe("the small defaults the products share", () => {
 });
 
 describe("config.lookup", () => {
-  test("goes up to the repository's root in every product, and terragucci's repositories are told", () => {
+  test("goes up to the repository's root in every product, and config check leaves it to the run it changes", () => {
     for (const product of ["plywood", "terragucci"] as const) expect(productDefault("config.lookup", product)).toBe("repository");
-    expect(one("config.lookup", "terragucci", {})).toMatchObject({ from: "directory", to: "repository", notice: expect.stringMatching(/up to the repository's root, and prints its path; it used none, .*; pass --config to name another file$/) });
-    expect(one("config.lookup", "plywood", {})).toBeUndefined();
+    expect(olderProductDefault("config.lookup", "terragucci")).toBe("directory");
+    for (const product of ["plywood", "terragucci"] as const) expect(one("config.lookup", product, {})).toBeUndefined();
   });
 });
 

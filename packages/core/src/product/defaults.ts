@@ -7,7 +7,9 @@
  * {@link movedProductDefaults} takes a repository's config and returns one
  * notice for each default that changed what the product does there: the
  * config leaves the setting out, and it uses the feature the setting is for.
- * The product's `config check` prints them.
+ * The product's `config check` prints them. The config lookup's move depends
+ * on the directory a command runs in, so the run itself says it
+ * (`findProductConfig`, `./config-lookup`).
  *
  * ```ts
  * const when = config.locks?.when ?? productDefault<"apply" | "plan">("config.locks.when", product);
@@ -120,6 +122,9 @@ interface Move {
 /** A guard written before its settings file moved sits in the local file alone; one in the shared file is new. */
 const guardMoved = ({ guard }: Reads): boolean => (Array.isArray(guard) ? guard.includes(CLAUDE_SETTINGS_LOCAL) && !guard.includes(CLAUDE_SETTINGS_SHARED) : guard === true);
 
+/** Whether the product's drift check exited 0 on drift before `exit.drift` moved. */
+const driftPassed = ({ product }: Reads): boolean => olderProductDefault("exit.drift", product) === 0;
+
 const MOVES: readonly Move[] = [
   {
     id: "exit.drift",
@@ -128,10 +133,10 @@ const MOVES: readonly Move[] = [
   },
   {
     id: "stage.drift",
-    // terragucci's job ended in failure with agent.drift alone, on the run that opened the issue for the agent.
-    when: (r) => r.sets("drift.schedule") && (r.product !== "terragucci" || (r.sets("agent.drift") && at(r.config, "agent.drift") !== false)),
+    // A check that exited 0 on drift failed its job with agent.drift alone, on the run that opened the issue for the agent.
+    when: (r) => r.sets("drift.schedule") && (!driftPassed(r) || (r.sets("agent.drift") && at(r.config, "agent.drift") !== false)),
     says: (r) =>
-      r.product === "terragucci"
+      driftPassed(r)
         ? "with agent.drift, a drift run that opens an issue for the agent ends in {to}; it ended in {from}. The agent still starts, so an alert that waited for a failed run has to watch the issue"
         : "a scheduled drift job that finds drift ends in {to}; it ended in {from}. The job reports the drift and stays green, and the command exits 2, so an alert that waited for a failed job has to watch the report",
   },
@@ -216,11 +221,6 @@ const MOVES: readonly Move[] = [
     says: "a message names a wave as '{to}'; it said '{from}', so a filter on that text has to change",
   },
   {
-    id: "config.lookup",
-    says: "a command run in a folder with no config of its own uses the nearest one above it, up to the repository's root, and prints its path; it used none, so the same run now follows this config",
-    keep: "pass --config to name another file",
-  },
-  {
     id: "command.audit",
     when: (r) => r.sets("reports.bucket"),
     says: "audit {to} the trail and stores nothing; audit record builds the record and stores it",
@@ -247,7 +247,7 @@ function approvalRules(config: Config): Record<string, unknown>[] {
   return [config, ...environments].flatMap((c) => [...list(c.approval_rules), ...list(c.approvalRules)]);
 }
 
-/** The moves' ids, which the contract's `moved` entries are held to by a test. */
+/** The moves' ids, which the contract's `moved` entries but `config.lookup` are held to by a test. */
 export const MOVED_DEFAULT_IDS: readonly string[] = MOVES.map((m) => m.id);
 
 function reads(config: Config, product: CiProduct, options: MovedDefaultsOptions): Reads {
