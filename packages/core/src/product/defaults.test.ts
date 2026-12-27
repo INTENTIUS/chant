@@ -40,6 +40,16 @@ describe("locks.when", () => {
   });
 });
 
+describe("respond.drift", () => {
+  test("is an issue, and terragucci's repositories with a schedule and no response are told", () => {
+    expect(productDefault("config.respond.drift", "terragucci")).toBe("issue");
+    expect(one("config.respond.drift", "terragucci", DRIFT)!.notice).toBe("terragucci: drift the scheduled check finds is kept as an issue; it opened a pull-request; set respond.drift: pull-request to keep it");
+    expect(one("config.respond.drift", "terragucci", { ...DRIFT, respond: { drift: "off" } })).toBeUndefined();
+    expect(one("config.respond.drift", "terragucci", {})).toBeUndefined();
+    expect(one("config.respond.drift", "plywood", DRIFT)).toBeUndefined();
+  });
+});
+
 describe("exit.guard", () => {
   test("is 1 in every product, and a checkout with terragucci's guard is told", () => {
     for (const product of ["plywood", "terragucci"] as const) expect(productDefault("exit.guard", product)).toBe(1);

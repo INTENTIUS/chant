@@ -94,6 +94,12 @@ const MOVES: readonly Move[] = [
     when: (r) => r.forge !== "gitlab",
     says: "locks are taken at {to}, so an open pull request holds none; they were taken at {from}",
   },
+  {
+    id: "config.respond.drift",
+    key: "respond.drift",
+    when: (r) => r.sets("drift.schedule"),
+    says: "drift the scheduled check finds is kept as an {to}; it opened a {from}",
+  },
 ];
 
 /** The moves' ids, which the contract's `moved` entries are held to by a test. */

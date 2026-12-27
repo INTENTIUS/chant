@@ -18,6 +18,11 @@ describe("driftOutcome", () => {
     expect(o.fingerprint).toBe(driftRunFingerprint([{ stack: "shop/prod", records: reads[0]!.records }]));
   });
 
+  test("with no response named, drift is kept as an issue and asks for nothing more", () => {
+    const { response: _, ...rest } = perTarget;
+    expect(driftOutcome(reads, rest)).toEqual(driftOutcome(reads, { ...rest, response: { issue: true, then: "nothing" } }));
+  });
+
   test("a clean run exits 0 and clears", () => {
     const o = driftOutcome([reads[1]!], { ...perRepo });
     expect(o).toMatchObject({ status: "done", exit: 0, then: "nothing" });

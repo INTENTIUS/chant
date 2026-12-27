@@ -16,7 +16,7 @@
  * The suite holds a product to today's value and prints the entry in its
  * waiting list. Landing a ruling is one edit on the entry's line, from
  *
- *     ruling("1d", ["issue", "pull-request"], { terragucci: "pull-request", plywood: "issue" })
+ *     ruling("3", ["issue", "pull-request"], { terragucci: "pull-request", plywood: "issue" })
  * to
  *     decided("issue", { moved: { terragucci: "pull-request" }, also: ["pull-request"] })
  *
@@ -42,13 +42,12 @@ import type { ForgeKind } from "../pr-forge";
 export type CiProduct = "terragucci" | "plywood" | "sql-yodeler";
 
 /** A ruling that is not made yet. Its rows are in {@link OPEN_RULINGS}. */
-export type OpenRuling = "1a" | "1b" | "1d" | "1f" | "2" | "3";
+export type OpenRuling = "1a" | "1b" | "1f" | "2" | "3";
 
 /** The open rulings, each as the question it answers. */
 export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
   "1a": "whether an approval of a merged pull request covers one wave or the pull request; a promotion's covers one wave",
   "1b": "where an approval comes from when approval rules are set, and whether the author's counts",
-  "1d": "whether drift opens an issue or a pull request",
   "1f": "whether drift issues are per repository or per target, and how waves are ordered",
   "2": "which identity plans an ephemeral environment",
   "3": "the shared name or default for a setting the products spell or set differently",
@@ -453,7 +452,7 @@ export const PRODUCT_CONFIG_DEFAULTS: Readonly<Record<string, Ruled<unknown>>> =
   "respond.wave-refused": value("diff"),
   "respond.apply-failed": value("triage"),
   "respond.description": value("off"),
-  "respond.drift": ruling("1d", ["issue", "pull-request"], { terragucci: "pull-request", plywood: "issue" }),
+  "respond.drift": decided("issue", { moved: { terragucci: "pull-request" }, also: ["pull-request"] }),
   "ephemeral.ttl": ruling("3", ["72h", "24h"], { terragucci: "24h", plywood: "72h" }),
   "review.key_secret": value("ANTHROPIC_API_KEY"),
   "review.timeout": value(10),

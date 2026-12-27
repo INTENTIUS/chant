@@ -6,10 +6,12 @@
  * (`@intentius/chant/drift-issue`) for each issue in the plan, and sends its
  * notice through `@intentius/chant/notify`.
  *
- * The four options have no defaults, because the products differ on each:
- * whether the finding opens an issue and what else it asks for (`response`),
- * one issue for the repository or one per target (`grain`), which statuses
- * count (`statuses`), and who changed each attribute (`attribute`).
+ * `response`, whether the finding opens an issue and what else it asks for,
+ * is {@link DRIFT_RESPONSE_DEFAULT} when left out: an issue and nothing more,
+ * as `respond.drift: issue` says. The other options are the caller's to give,
+ * because the products differ on each: one issue for the repository or one
+ * per target (`grain`), which statuses count (`statuses`), and who changed
+ * each attribute (`attribute`).
  *
  * The exit is the command's own: 1 when a read failed, 2 when something
  * drifted, else 0. What colour a scheduled job takes from it is the
@@ -44,9 +46,18 @@ export type DriftFollowUp = "nothing" | "pull-request" | "apply";
 /** One issue for the whole repository, or one per target. */
 export type DriftGrain = "repository" | "target";
 
+/** Whether a finding is kept as an issue, and what the run asks for next. */
+export interface DriftResponse {
+  issue: boolean;
+  then: DriftFollowUp;
+}
+
+/** What a drift run does when `respond.drift` is unset: keep an issue. */
+export const DRIFT_RESPONSE_DEFAULT: Readonly<DriftResponse> = Object.freeze({ issue: true, then: "nothing" });
+
 export interface DriftPolicy {
-  /** Whether the finding is kept as an issue, and what the run asks for next. */
-  response: { issue: boolean; then: DriftFollowUp };
+  /** Default {@link DRIFT_RESPONSE_DEFAULT}. */
+  response?: DriftResponse;
   grain: DriftGrain;
   /** The statuses that count as drift, for the exit, the issue and the fingerprint alike. */
   statuses: readonly DriftStatus[];
@@ -101,7 +112,7 @@ function unreadOf(read: DriftRead, statuses: readonly DriftStatus[]): string | u
 
 /** What a run that read `reads` does under `policy`. See the module comment. */
 export function driftOutcome(reads: readonly DriftRead[], policy: DriftPolicy): DriftOutcome {
-  const { statuses, response } = policy;
+  const { statuses, response = DRIFT_RESPONSE_DEFAULT } = policy;
   if (statuses.length === 0) throw new Error("driftOutcome needs at least one status that counts as drift");
   const failed = reads.flatMap((r) => {
     const why = unreadOf(r, statuses);
