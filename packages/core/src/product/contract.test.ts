@@ -103,6 +103,7 @@ describe("the alias table", () => {
       "command | publish | release publish",
       "flag | rollout | --mode apply | --apply",
       "flag | rollout | --mode dry-run",
+      "config | identity.plan_role | identity.plan.<cloud>",
       "json | exit | exitCode",
     ]);
     expect(rows("plywood", plywood)).toEqual([

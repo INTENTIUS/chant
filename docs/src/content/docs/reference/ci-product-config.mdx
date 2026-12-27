@@ -266,6 +266,7 @@ In terragucci and plywood, `apply.when` is `release` where the config sets `prom
 | `respond.description` | the pull request description check | `check`, `off` | `CiResponses.description` |
 | `respond.drift` | what follows a drift the scheduled check finds | `issue`, `pull-request`, `attribute`, `up`, `off` | the scheduled drift Op's response |
 | `drift.schedule` | when the scheduled drift check runs | a five-field cron line | the scheduled drift Op's cron |
+| `drift.audit_log` | the cloud audit log the drift check reads to name who changed each attribute | a cloud, or a cloud and a region such as `aws:eu-west-1`, or a map from member globs to one | the drift attribution's audit-log read |
 | `decide.backend` | the service that answers a gate's questions | a backend name | `--decide-backend` |
 
 The keys under `respond` are chant's event names, hyphenated as `CiResponses` spells them.
@@ -319,6 +320,7 @@ The relay has two settings, a secret key and a plain name, so each has its own k
 
 | Key | Sets | Value | chant |
 |---|---|---|---|
+| `review.agent` | a model reviews each pull request and posts a note | `true` or `false` | the review agent's jobs |
 | `review.key_secret` | the secret holding the reviewing model's key | a secret or variable name | the review agent step's key variable |
 | `review.command` | the model command, prompt on stdin and answer on stdout | a command line | the review agent step's command |
 | `review.timeout` | the minutes the review command may run | a whole number | the review agent step's timeout |
@@ -334,6 +336,7 @@ The relay has two settings, a secret key and a plain name, so each has its own k
 | `agent.alert.window`, `agent.apply-failed.window`, `agent.schedule.window`, `agent.verify-failed.window` | the minutes in which one member's alerts, failed applies, failed verifies or scheduled runs join one agent run | a whole number from 1 to 1440, 15 by default | the agent's `window` |
 | `agent.alert.relay_key_secret`, `agent.apply-failed.relay_key_secret`, `agent.verify-failed.relay_key_secret` | the secret holding the relay key the alert, failed-apply and failed-verify facts are signed and checked with | a secret or variable name | the agent's `relayKeyEnv`, and the pipeline jobs' `agentFacts.relayKeyEnv` |
 | `control.repo` | the control repository told after each apply on merge | `host/owner/name` or a URL | the `<product>-applied` dispatch |
+| `control.token_env` | the secret holding the token that reaches the control repository | a secret or variable name | `tokenSecret` of `ControlSettingsInput` |
 
 ## Jobs
 
@@ -363,7 +366,7 @@ The [release catalog](/chant/reference/release-catalog/#templates-and-requests) 
 
 ## Stage words
 
-The stage and verb words a product shows people (`plan` or `preview`, `apply` or `up`, the comment commands, the status prefix) are its `CiProductWords`, passed to chant with each command; see `@intentius/chant/ci-product`. A config key never spells a stage word into its name: `identity` holds a role per stage word, as `runner` and `locks.when` hold one.
+The stage and verb words a product shows people (`plan` or `preview`, `apply` or `up`, the comment commands, the status prefix) are its `CiProductWords`, passed to chant with each command; see `@intentius/chant/ci-product`. A config key never spells a stage word into its name: `identity` holds a role per stage word and cloud (`identity.plan.<cloud>` in terragucci, `identity.preview.<cloud>` in plywood), as `runner` and `locks.when` hold one.
 
 ## Audit entry kinds
 
@@ -395,7 +398,9 @@ Where a product spelled a setting another way, it keeps reading its spelling bes
 | terragucci | `apply.branches` | `branches.<branch>` |
 | terragucci | `locks: <when>` | `locks.when` |
 | terragucci | `drift: <cron>` | `drift.schedule` |
+| terragucci | `audit_region`, a region | `drift.audit_log`, as `aws:<region>` |
 | terragucci | `oidc` | `identity` |
+| terragucci | `identity.plan_role`, `identity.apply_role` | `identity.plan.aws`, `identity.apply.aws` |
 | terragucci | `url` | `forge_url` |
 | terragucci | `notify.relay` | `notify.relay_name` |
 | plywood | `environments`, a glob to a name or `{ name, url }` | `forge_environments.<glob>` |
@@ -418,7 +423,9 @@ Where a product spelled a setting another way, it keeps reading its spelling bes
 | plywood | `notify.webhook.key` | `notify.webhook_key` |
 | plywood | `notify.on` | `notify.events` |
 | plywood | `notify.relay` | `notify.relay_key` |
+| plywood | `review`, `true` or `false` | `review.agent` |
 | plywood | `review.key_env` | `review.key_secret` |
+| plywood | `control.token_secret` | `control.token_env` |
 | plywood | `agent.key_env` | `agent.key_secret` |
 | plywood | `runners` | `runner` |
 | plywood | `image_base` | `image.base` |

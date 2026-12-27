@@ -855,7 +855,7 @@ export type ProductConfigSection =
  * The shape an alias's value has when it reads as the vocabulary key. A key
  * that one product uses with another meaning is an alias only in that shape.
  */
-export type ProductConfigAliasShape = "string" | "map" | "list-or-map" | "storage-url" | "forge-environments";
+export type ProductConfigAliasShape = "string" | "boolean" | "map" | "list-or-map" | "storage-url" | "forge-environments";
 
 /** A spelling one product accepts in place of the vocabulary's. */
 export interface ProductConfigAlias {
@@ -1725,6 +1725,16 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     aliases: [{ product: "terragucci", key: "drift", shape: "string" }],
   },
   {
+    key: "drift.audit_log",
+    concept: "the cloud audit log the drift check reads to name who changed each attribute",
+    section: "respond",
+    value: "a cloud, or a cloud and a region such as `aws:eu-west-1`, or a map from member globs to one",
+    chant: "the drift attribution's audit-log read",
+    products: ["terragucci", "plywood"],
+    // terragucci's `audit_region: eu-west-1` is `aws:eu-west-1`.
+    aliases: [{ product: "terragucci", key: "audit_region", shape: "string" }],
+  },
+  {
     key: "decide.backend",
     concept: "the service that answers a gate's questions",
     section: "respond",
@@ -1954,6 +1964,15 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
   },
   // Agents
   {
+    key: "review.agent",
+    concept: "a model reviews each pull request and posts a note",
+    section: "agents",
+    value: "`true` or `false`",
+    chant: "the review agent's jobs",
+    products: ["terragucci", "plywood"],
+    aliases: [{ product: "plywood", key: "review", shape: "boolean" }],
+  },
+  {
     key: "review.key_secret",
     concept: "the secret holding the reviewing model's key",
     section: "agents",
@@ -2077,6 +2096,15 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "host/owner/name or a URL",
     chant: "the `<product>-applied` dispatch",
     products: ["terragucci", "plywood"],
+  },
+  {
+    key: "control.token_env",
+    concept: "the secret holding the token that reaches the control repository",
+    section: "agents",
+    pattern: SECRET_NAME,
+    chant: "`tokenSecret` of `ControlSettingsInput`",
+    products: ["terragucci", "plywood"],
+    aliases: [{ product: "plywood", key: "control.token_secret" }],
   },
   {
     key: "runner",
@@ -2314,6 +2342,8 @@ function hasShape(value: unknown, shape: ProductConfigAliasShape | undefined): b
       return value !== undefined;
     case "string":
       return typeof value === "string";
+    case "boolean":
+      return typeof value === "boolean";
     case "map":
       return isMap(value);
     case "list-or-map":

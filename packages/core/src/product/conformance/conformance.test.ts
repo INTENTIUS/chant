@@ -118,6 +118,10 @@ describe("one broken part per check", () => {
     expect((await brokenIn("config", withDefault({ "apply.merge": undefined }))).join()).toContain("is not known");
   });
 
+  test("a config key's older spelling is held to the schema too", async () => {
+    expect(await brokenIn("config", fixtureProduct("terragucci", { without: ["identity.plan_role"] }))).toEqual(["config.identity roles: the config schema does not take identity.plan_role, the older spelling terragucci reads"]);
+  });
+
   test("config: apply.when is release where promotion is set and merge otherwise, and one value for both is a problem", async () => {
     for (const product of ["plywood", "terragucci"] as const) {
       const d = fixtureProduct(product);

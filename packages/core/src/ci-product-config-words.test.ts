@@ -75,6 +75,18 @@ describe("the vocabulary (#5343)", () => {
     }
   });
 
+  test("the control token, the audit log and the review agent have one key, and each product's older one is read as it", () => {
+    const check = (config: unknown, product: string) => productConfigProblems(config, { product }).map((p) => [p.level, p.path, p.key]);
+    const shared = { control: { repo: "o/control", token_env: "CONTROL" }, drift: { schedule: "0 6 * * *", audit_log: "aws:eu-west-1" }, review: { agent: true, timeout: 5 } };
+    for (const product of ["terragucci", "plywood"]) expect(check(shared, product), product).toEqual([]);
+    expect(check({ audit_region: "eu-west-1" }, "terragucci")).toEqual([["warning", "audit_region", "drift.audit_log"]]);
+    expect(check({ control: { token_secret: "CONTROL" } }, "plywood")).toEqual([["warning", "control.token_secret", "control.token_env"]]);
+    expect(check({ review: true }, "plywood")).toEqual([["warning", "review", "review.agent"]]);
+    // A map under review is the key's own, not the older switch.
+    expect(check({ review: { timeout: 5 } }, "plywood")).toEqual([]);
+    expect(check({ control: { token_secret: "A", token_env: "B" } }, "plywood")).toContainEqual(["error", "control.token_secret", "control.token_env"]);
+  });
+
   test("the canary stage has its own key, which pipelineFromConfig reads (#5327)", () => {
     const word = productConfigWord("environments.<name>.canary");
     expect(word?.section).toBe("stage");

@@ -88,7 +88,7 @@ export function fixtureProduct(product: "plywood" | "terragucci" = "plywood", op
   const listed = PRODUCT_CONFIG_WORDS.filter((w) => w.products.includes(product));
   const keys = [
     ...listed.flatMap((w) => [w.key, ...(w.aliases ?? []).flatMap((a) => (a.product === product && a.key ? [a.key] : []))]),
-    ...capabilities.flatMap((c) => (c.area === "config" && c.names ? [nameOf(c) ?? ""] : [])),
+    ...capabilities.flatMap((c) => (c.area === "config" && c.names ? [nameOf(c) ?? "", ("waiting" in c.names ? undefined : c.names.was?.[product]) ?? ""] : [])),
   ].filter((k) => k !== "" && !options.without?.includes(k));
   const support: Record<string, Support> = {
     ...Object.fromEntries(capabilities.map((c): [string, Support] => [c.id, c.area === "config" && !c.names && c.id !== "config.lookup" ? { gap: "INTENTIUS/chant#1" } : { supported: true }])),

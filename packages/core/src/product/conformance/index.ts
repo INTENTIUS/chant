@@ -228,6 +228,8 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     } else if (c.names) {
       const held = heldValue(c.names, d.product);
       if (held !== undefined && !takes(fill(held))) out.push(`${c.id}: the config schema does not take ${fill(held)}`);
+      const older = isWaiting(c.names) ? undefined : c.names.was?.[d.product];
+      if (older !== undefined && !takes(fill(older))) out.push(`${c.id}: the config schema does not take ${fill(older)}, the older spelling ${d.product} reads`);
     }
     return [...out, ...defaultProblems(c)];
   };
