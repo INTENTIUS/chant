@@ -1,0 +1,152 @@
+/**
+ * One rule for every generated job that runs a pull request's code, on
+ * GitHub, Forgejo and GitLab: the checkout keeps no token, the job asks for
+ * no `contents: write`, and no step after the checkout starts with a forge
+ * token, an OIDC request or an id token it did not ask for.
+ *
+ * `RUNS_CHANGE` names the jobs, so the file reads as the list of them. A
+ * second test finds the jobs of a pull request's own pipeline from the
+ * generated documents, and fails for one that is not on the list and does
+ * not check out the base commit first.
+ *
+ * The pull request loop's `apply` before merge is the one job outside the
+ * rule. It starts from the default branch's file on a comment or a target
+ * branch's pipeline, checks the approval and the required checks, and then
+ * applies the reviewed head in the same process that writes the ledger.
+ */
+
+import { describe, expect, test } from "vitest";
+import { FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
+import type { DriverComponent } from "@intentius/chant/components/driver";
+import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
+import type { OpWavesSpec } from "@intentius/chant/op/op-waves";
+import { parseYAML } from "@intentius/chant/yaml";
+import { generateGithubOpPipeline } from "@intentius/chant-lexicon-github/components/generate-op-pipeline";
+import { generateGithubOpWavesPipeline } from "@intentius/chant-lexicon-github/components/generate-op-waves-pipeline";
+import { generateGithubPipeline } from "@intentius/chant-lexicon-github/components/generate-pipeline";
+import { generateForgejoOpPipeline } from "@intentius/chant-lexicon-forgejo/components/generate-op-pipeline";
+import { generateForgejoOpWavesPipeline } from "@intentius/chant-lexicon-forgejo/components/generate-op-waves-pipeline";
+import { generateForgejoPipeline } from "@intentius/chant-lexicon-forgejo/components/generate-pipeline";
+import { generateGitlabOpPipeline } from "@intentius/chant-lexicon-gitlab/components/generate-op-pipeline";
+import { generateGitlabOpWavesPipeline } from "@intentius/chant-lexicon-gitlab/components/generate-op-waves-pipeline";
+import { generateGitlabPipeline } from "@intentius/chant-lexicon-gitlab/components/generate-pipeline";
+
+const FORGES = ["github", "forgejo", "gitlab"] as const;
+type Forge = (typeof FORGES)[number];
+interface Step { name?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown> }
+interface Job { if?: string; permissions?: Record<string, string>; env?: Record<string, string>; steps: Step[]; script: string[]; rules?: Array<{ if?: string }>; variables?: Record<string, unknown>; environment?: { action?: string } }
+
+const CLOUD = { aws: { role: "arn:aws:iam::111111111111:role/preview", region: "us-east-1", audience: "sts.amazonaws.com" } };
+const ESTATE: DriverComponent[] = [{ name: "net", dependsOn: [], deploy: [{ phase: "Apply", steps: [{ kind: "terraform-apply", root: "net" }] }] }];
+const LINES = { beforeScript: ["npm ci"] };
+const LOOP = { env: "prod", ...LINES, prLoop: { identity: { plan: CLOUD, apply: CLOUD }, prEnvironment: true, prEnvPlanIdentity: CLOUD, prEnvIdentity: CLOUD, applyBeforeMerge: true, checkJob: true } };
+const waves = (approval?: "pr-review"): OpWavesSpec => ({ name: "up", op: "up", plan: ["product", "plan", "{target}", "{plan}"], apply: ["product", "apply", "{target}", "{plan}"], waves: [{ name: "prod", runs: [{ target: "prod" }], setup: [{ run: "warm" }], cloud: CLOUD, ...(approval ? { approval } : {}) }] }) as unknown as OpWavesSpec;
+const RECORD = { specFile: "waves.json", ...LINES, recordPlans: { cloud: CLOUD, before: [{ name: "Probe", run: ["probe"] }] } };
+const EARLY = { specFile: "waves.json", ...LINES, beforeMerge: { merge: "manual" as const } };
+const REVIEW: ScheduledOpSpec = { name: "review", trigger: { kind: "pull_request" }, reviewAgent: true };
+const AGENT: ScheduledOpSpec = { name: "agent", agent: { on: "comment", comment: "/chant agent", maxRuns: 3, timeout: 20 } };
+const FMT: ScheduledOpSpec = { name: "fmt", commit: { on: "comment", comment: "/chant fmt", command: ["fmt"], allowed: ["infra/"], tokenEnv: "PUSH_TOKEN" } };
+
+const G = {
+  github: { loop: generateGithubPipeline, waves: generateGithubOpWavesPipeline, op: generateGithubOpPipeline },
+  forgejo: { loop: generateForgejoPipeline, waves: generateForgejoOpWavesPipeline, op: generateForgejoOpPipeline },
+  gitlab: { loop: generateGitlabPipeline, waves: generateGitlabOpWavesPipeline, op: generateGitlabOpPipeline },
+};
+
+/** Each shape's generated files, by forge. */
+const SHAPES: Record<string, (forge: Forge) => string[]> = {
+  "the pull request loop": (f) => [G[f].loop(ESTATE, LOOP).yaml],
+  "waves that record a head's plans": (f) => G[f].waves(waves("pr-review"), RECORD).files.map((x) => x.yaml),
+  "waves before merge": (f) => G[f].waves(waves(), EARLY).files.map((x) => x.yaml),
+  "a review": (f) => G[f].op([REVIEW], LINES).files.map((x) => x.yaml),
+  "an agent": (f) => G[f].op([AGENT], LINES).files.map((x) => x.yaml),
+  "a commit command": (f) => G[f].op([FMT], LINES).files.map((x) => x.yaml),
+};
+
+/** The jobs of each shape that run the change's code. */
+const RUNS_CHANGE: Record<string, readonly string[]> = {
+  "the pull request loop": ["plan", "check", "env-plan", "env-up"],
+  "waves that record a head's plans": ["record-plans"],
+  "waves before merge": ["wave-1-prod-plan", "wave-1-prod"],
+  "a review": ["review"],
+  "an agent": ["agent"],
+  "a commit command": ["fmt"],
+};
+
+type Found = { name: string; job: Job; doc: Record<string, unknown> };
+function jobsOf(forge: Forge, files: string[]): Found[] {
+  return files.flatMap((text) => {
+    const doc = parseYAML(text) as Record<string, unknown>;
+    const jobs = forge === "gitlab" ? Object.entries(doc).filter(([, v]) => Array.isArray((v as Job | null)?.script)) : Object.entries(doc.jobs as Record<string, unknown>);
+    // GitLab's record job carries the pipeline's name.
+    return jobs.map(([name, job]) => ({ name: name === "up-record-plans" ? "record-plans" : name, job: job as Job, doc }));
+  });
+}
+
+const TOKEN = /\$\{\{[^}]*(github\.token|secrets\.GITHUB_TOKEN)/;
+const holds = (env: Record<string, unknown> | undefined): string[] => Object.entries(env ?? {}).filter(([k, v]) => (FORGE_TOKEN_VARS as readonly string[]).includes(k) || TOKEN.test(String(v))).map(([k]) => k);
+const clears = (line: string | undefined): boolean => FORGE_TOKEN_VARS.every((v) => new RegExp(`unset [^\\n]*\\b${v}\\b`).test(line ?? ""));
+
+/** What is wrong with a GitHub or Forgejo job that runs the change's code. */
+function actionsProblems(forge: Forge, { job, doc }: Found): string[] {
+  const out: string[] = [];
+  const permissions = job.permissions ?? (doc.permissions as Record<string, string> | undefined);
+  // Forgejo ignores `permissions:`, so its token is held off by the steps alone.
+  if (forge === "github") for (const scope of ["contents", "pull-requests", "issues", "actions", "packages"]) if (permissions?.[scope] === "write" || permissions === undefined) out.push(`asks for ${scope}: write`);
+  out.push(...holds(job.env).map((v) => `the job's environment holds ${v}`), ...holds(doc.env as Record<string, unknown>).map((v) => `the workflow's environment holds ${v}`));
+  const checkout = job.steps.findIndex((s) => /actions\/checkout@/.test(s.uses ?? "") || s.env?.CHANT_CHECKOUT_TOKEN !== undefined);
+  if (checkout < 0) out.push("has no checkout");
+  for (const [i, step] of job.steps.entries()) {
+    const at = step.name ?? step.uses ?? step.run ?? "";
+    if (/actions\/checkout@/.test(step.uses ?? "") && step.with?.["persist-credentials"] !== false) out.push(`${at}: keeps the checkout's token`);
+    if (i <= checkout || step.run === undefined) continue;
+    // `chant agent prepare` and `chant commit prepare` read the comment with the token, at the target branch's commit.
+    if (/ prepare\b/.test(step.run)) continue;
+    if (holds(step.env).length > 0) out.push(`${at}: holds ${holds(step.env).join(", ")}`);
+    if (!clears(step.run.split("\n")[0])) out.push(`${at}: starts with the job's token variables`);
+  }
+  return out;
+}
+
+/** What is wrong with a GitLab job that runs the change's code: it has the project's variables until its script drops them. */
+function gitlabProblems({ job }: Found): string[] {
+  const out = holds(job.variables).map((v) => `its variables hold ${v}`);
+  const cleared = job.script.findIndex(clears);
+  if (cleared < 0) return [...out, "never drops the forge tokens"];
+  // An agent's and a commit command's job run in a pipeline of the target branch, at its commit: the change's tree is `run`'s alone.
+  const atTarget = job.script.some((l) => /^chant (agent|commit) prepare/.test(l));
+  const early = job.script.slice(0, cleared).filter((l) => (atTarget ? /^chant (commit|agent) run/ : /^(npm ci|warm|probe|product|chant (run|components|ci))/).test(l));
+  return [...out, ...early.map((l) => `runs \`${l}\` with the forge tokens`)];
+}
+
+const problems = (forge: Forge, found: Found): string[] => (forge === "gitlab" ? gitlabProblems(found) : actionsProblems(forge, found));
+
+describe.each(FORGES)("%s: a job that runs a pull request's code holds no token that writes", (forge) => {
+  test.each(Object.keys(SHAPES))("%s", (shape) => {
+    const jobs = jobsOf(forge, SHAPES[shape]!(forge));
+    for (const name of RUNS_CHANGE[shape]!) {
+      const found = jobs.find((j) => j.name === name);
+      expect(found, `${name} in ${jobs.map((j) => j.name).join(", ")}`).toBeDefined();
+      expect(problems(forge, found!), name).toEqual([]);
+    }
+  });
+
+  test("every other job of a pull request's own pipeline checks out the base commit first", () => {
+    const strays = Object.keys(SHAPES).flatMap((shape) =>
+      jobsOf(forge, SHAPES[shape]!(forge))
+        .filter(({ job, doc }) => (forge === "gitlab" ? (job.rules ?? []).some((r) => r.if?.includes("merge_request_event")) : Object.keys((doc.on ?? {}) as object).some((e) => e.startsWith("pull_request"))))
+        .filter(({ name, job }) => !RUNS_CHANGE[shape]!.includes(name) && !(forge !== "gitlab" && /issue_comment|'push'|'schedule'/.test(job.if ?? "")))
+        .filter(({ job }) => {
+          if (forge === "gitlab") {
+            const at = job.script.findIndex((l) => l.includes('git checkout --quiet --detach "$BASE_SHA"'));
+            return at < 0 || job.script.slice(0, at).some((l) => /^(npm|chant|product)/.test(l));
+          }
+          const checkout = job.steps.find((s) => /actions\/checkout@/.test(s.uses ?? "") || s.env?.CHANT_CHECKOUT_TOKEN !== undefined);
+          // A job that checks nothing out runs no code of the change.
+          return checkout !== undefined && !/base/.test(JSON.stringify([checkout.with ?? {}, checkout.env ?? {}]));
+        })
+        .map(({ name }) => `${shape}: ${name}`),
+    );
+    expect(strays).toEqual([]);
+  });
+});

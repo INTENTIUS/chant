@@ -613,7 +613,10 @@ Ops:
                         last wave's success, failed for a failed run (#4987).
                         --record-plans (no --wave), in a pull request's
                         pipeline: plan every wave at its head and record the
-                        digests a pr-review approval mode compares.
+                        digests a pr-review approval mode compares. With
+                        --output <dir> it writes them to files, and
+                        --op <name> --record-plans --from <dir>, in a job
+                        at the base commit, records those files.
                         --approval-status (no --wave) --forge <kind>
                         --pr <n> --head <sha> --base <sha>, or --open
                         [--branch <b>]: post <product>/approval on an open

@@ -64,8 +64,10 @@
  * requests' plan notes stale with the same token.
  *
  * A `pr-review` wave (#3684), or a `pull-request` wave (#4630), adds
- * `<name>-record-plans`, run in merge request pipelines only, which records
- * the digests the merge request's head plans.
+ * `<name>-record-plans`, run in merge request pipelines only, which plans
+ * every wave at the merge request's head with no forge token, and
+ * `<name>-record-plans-write`, which records those plans from the target
+ * branch's commit.
  *
  * `runner` (on the spec, a wave or a job group, #3914) is the job's `tags:`; a
  * GitHub runner group is a spec error here. A wave's `jobs` renders its
@@ -162,7 +164,8 @@ import {
   opWavesApprovalStatusCommand,
   opWavesPostsApprovalStatus,
   opWavesOutcomeCommand,
-  opWavesRecordPlansCommand,
+  opWavesHeadPlansCommands,
+  opWavesHeadPlansDir,
   opWavesResumeCommand,
   opWavesSummaryEnv,
   type OpWavesSpec,
@@ -173,7 +176,7 @@ import { opWaveSavedPlanDir, opWaveSplitJobLabel, opWaveSplitJobs, type OpWaveSp
 import { opWaveSplitResumeEnv } from "@intentius/chant/op/op-waves-split-resume";
 import { assertFirstWaveNeedsOutside, opWavesCommandToken, opWavesControlGroup, opWavesFirstWaveNeeds, opWavesGitlabCache, opWavesNamer, opWavesResumeGroup, type OpWavesStageRef } from "@intentius/chant/op/op-waves-names";
 import type { OpWaveEvidencePlan } from "@intentius/chant/op/op-waves-evidence-jobs";
-import { GITLAB_DROP_JOB_TOKENS, gitlabHeldIdTokens } from "@intentius/chant/ci-handover";
+import { FORGE_TOKEN_VARS, GITLAB_DROP_FORGE_TOKENS, GITLAB_DROP_JOB_TOKENS, gitlabHeldIdTokens } from "@intentius/chant/ci-handover";
 import { gitlabTradeIdTokens, gitlabTradeLines, OIDC_REQUEST_VARS, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { JOB_GUARD_ENV, jobGuardLine, jobGuardSpec, opWaveJobLabel } from "@intentius/chant/ci-job-guard";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
@@ -349,8 +352,11 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
   const variables = nonEmpty("variables", options.variables).variables;
   if (variables) entries.push(["variables", variables]);
   if (byReview) {
+    const planning = namer.claim(`${spec.name}-record-plans`);
+    const commands = opWavesHeadPlansCommands(spec, options.specFile, options.bin);
+    const loginTokens = Object.keys(plans?.idTokens ?? {});
     entries.push([
-      namer.claim(`${spec.name}-record-plans`),
+      planning,
       {
         stage: plansStage,
         image,
@@ -359,12 +365,27 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
         variables: { ...GITLAB_FULL_HISTORY, ...(plans?.variables ?? {}), ...(plansCloud ? { [TRADE_SPEC_ENV]: JSON.stringify(plansCloud) } : {}) },
         rules: [{ if: GITLAB_MERGE_REQUEST_SOURCE }],
         script: [
-          ...(plansCloud ? gitlabTradeLines(Object.keys(plans?.idTokens ?? {})) : []),
+          // The merge request's code runs here, so the forge tokens go first; the job after it records the plans.
+          ...(plansCloud ? gitlabTradeLines([...loginTokens, ...FORGE_TOKEN_VARS]) : [loginTokens.length > 0 ? GITLAB_DROP_FORGE_TOKENS : GITLAB_DROP_JOB_TOKENS]),
           ...dropControl,
           ...(options.beforeScript ?? []),
           ...(plans?.before ?? []).flatMap((st) => st.run),
-          opWavesRecordPlansCommand(options.specFile, options.bin).join(" "),
+          commands.plan.join(" "),
         ],
+        artifacts: { when: "on_success", paths: [`${opWavesHeadPlansDir(spec)}/`], expire_in: "1 week" },
+      },
+    ]);
+    // At the target branch's commit: none of the merge request's code runs beside the token that writes chant/lifecycle.
+    entries.push([
+      namer.claim(`${spec.name}-record-plans-write`),
+      {
+        stage: plansStage,
+        image,
+        ...(specTags ? { tags: specTags } : {}),
+        needs: [planning],
+        variables: { ...GITLAB_FULL_HISTORY, BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA" },
+        rules: [{ if: GITLAB_MERGE_REQUEST_SOURCE }],
+        script: ['git checkout --quiet --detach "$BASE_SHA"', ...dropControl, ...(options.beforeScript ?? []), commands.record.join(" ")],
       },
     ]);
     // #4630: a GitLab approval starts no pipeline, so a schedule of the target branch posts every open merge request's status.

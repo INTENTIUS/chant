@@ -125,7 +125,7 @@ describe("the root's workflow rules admit each included file's pipeline, with it
   });
 
   test("a merge request's own pipeline runs the plan and the waves' recorded plans", () => {
-    expect(pipeline(all, { CI_PIPELINE_SOURCE: "merge_request_event", CI_COMMIT_BRANCH: "", CHANT_AGENT_PR: "7", CHANT_AGENT_ASK: "x" })).toEqual(["plan", "pulumi-up-record-plans"]);
+    expect(pipeline(all, { CI_PIPELINE_SOURCE: "merge_request_event", CI_COMMIT_BRANCH: "", CHANT_AGENT_PR: "7", CHANT_AGENT_ASK: "x" })).toEqual(["plan", "pulumi-up-record-plans", "pulumi-up-record-plans-write"]);
   });
 
   test("the root's stages, which replace every included file's, name the stage of each job", () => {

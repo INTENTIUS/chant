@@ -103,8 +103,10 @@ export function githubCommitJobs(i: GithubCommitJobsInput): { commit: Record<str
       }
     : {
         name: "Check out the target branch's commit and the pull request's head",
-        env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN, PR_NUMBER: prNumber },
-        run: [checkoutScript(true, true), agentHeadFetchLine(i.forge, "PR_NUMBER", COMMIT_HEAD_REF)].join("\n"),
+        // A comment's run starts at the default branch. A check's starts at the pull request's merge commit, whose install
+        // and commands would run beside the push token, so both jobs check the base commit out by name.
+        env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN, PR_NUMBER: prNumber, ...(comment ? {} : { BASE_SHA: "${{ github.event.pull_request.base.sha }}" }) },
+        run: [checkoutScript(true, true, comment ? {} : { refEnv: "BASE_SHA" }), agentHeadFetchLine(i.forge, "PR_NUMBER", COMMIT_HEAD_REF)].join("\n"),
       };
   const before = i.beforeScript.map((line) => ({ run: `${drop}\n${line}` }));
   const commit: Record<string, unknown> = {

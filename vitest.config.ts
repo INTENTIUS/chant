@@ -129,6 +129,9 @@ export const UNIT_INCLUDE = [
   // chant #2915 — the smoke Dockerfiles pack every workspace dependency of
   // the tarballs they pack. Reads the Dockerfiles and package.json files only.
   "test/smoke-tarball-deps.test.ts",
+  // One rule for every generated job that runs a pull request's code: no kept
+  // checkout token, no write scope, no forge token in a step. YAML in memory only.
+  "test/change-code-jobs.test.ts",
   // chant #4328 — no job that runs a pull request's code holds a forge token
   // or the runner key, over the github, forgejo and gitlab generators at once.
   // Generates YAML in memory only.

@@ -3,10 +3,11 @@
  * a generated Op waves pipeline runs. See `../../op/op-waves-run.ts`.
  */
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { notifyOpWave } from "../../op/op-waves-notify";
-import { gitShowAtBase, parseOpWavesSpec, recordOpWaveHeadPlans, runOpWave } from "../../op/op-waves-run";
+import { gitShowAtBase, keepOpWaveHeadPlans, parseOpWavesSpec, recordOpWaveHeadPlans, runOpWave, writeOpWaveHeadPlansFiles } from "../../op/op-waves-run";
 import { activeProductWaveHook, tellProductWaveEnd } from "../../op/op-waves-after-plan";
 import type { OpWavesSpec } from "../../op/op-waves";
 import type { OpWaveHost } from "../../op/op-waves-host";
@@ -56,10 +57,11 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
   // A wave of a promoted stage, under the file the promote's deciding job wrote.
   if (args.promotion !== undefined) return (await import("./promoted-wave")).runPromotedWave(ctx);
   const specFile = args.opsSpec;
+  if (args.recordPlans && args.migrateFrom !== undefined) return runKeepPlans(ctx, args.migrateFrom);
   if (specFile && args.recordPlans) {
     try {
       const spec = parseOpWavesSpec(readFileSync(resolve(specFile), "utf-8"), `--spec ${specFile}`);
-      const plans = await recordOpWaveHeadPlans({ spec });
+      const plans = args.output ? await writeOpWaveHeadPlansFiles({ spec }, resolve(args.output)) : await recordOpWaveHeadPlans({ spec });
       if (args.json) console.log(JSON.stringify(plans, null, 2));
       else for (const w of plans.waves) console.error(`wave ${w.wave} (${w.name}) at ${plans.head.slice(0, 12)}: ${w.digest}`);
       return 0;
@@ -396,6 +398,49 @@ async function respondWave(spec: OpWavesSpec, k: number, outcome: import("../../
 }
 
 /**
+ * `chant run wave --op <name> --record-plans --from <dir>`: record the plans
+ * a `--record-plans --output <dir>` job made. This job runs at the base
+ * commit with the write token, and reads the files as data.
+ */
+async function runKeepPlans(ctx: CommandContext, dir: string): Promise<number> {
+  const { args } = ctx;
+  if (!args.op) {
+    console.error(formatError({ message: "--record-plans --from <dir> needs the spec's name: --op <name>" }));
+    return 1;
+  }
+  try {
+    const { plans, warnings } = await keepOpWaveHeadPlans({ name: args.op, dir: resolve(dir), ...(args.head ? { head: args.head } : {}) });
+    for (const w of warnings) console.error(formatWarning({ message: w }));
+    if (args.json) console.log(JSON.stringify(plans, null, 2));
+    else for (const w of plans.waves) console.error(`recorded wave ${w.wave} (${w.name}) at ${plans.head.slice(0, 12)}: ${w.digest}`);
+    return 0;
+  } catch (err) {
+    console.error(formatError({ message: err instanceof Error ? err.message : String(err) }));
+    return 1;
+  }
+}
+
+/**
+ * The spec's text at the pull request's head, read with git: the approval
+ * status job checks out the base commit, whose spec may lack a wave the
+ * change adds. Undefined when this checkout cannot get the head.
+ */
+function specAtHead(head: string, file: string): string | undefined {
+  const cwd = process.cwd();
+  const path = file.split("\\").join("/");
+  try {
+    return gitShowAtBase(head, path, cwd).text ?? undefined;
+  } catch {
+    try {
+      execFileSync("git", ["fetch", "-q", "--no-tags", "origin", head], { cwd, stdio: "ignore" });
+      return gitShowAtBase(head, path, cwd).text ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/**
  * `chant run wave --spec <file> --approval-status` (#4630): post
  * `<product>/approval` on an open pull request's head, from its recorded
  * plans and its reviews, or for a `pull-request` wave the pull request's
@@ -414,14 +459,16 @@ async function runApprovalStatus(ctx: CommandContext, specFile: string): Promise
   if (!args.forge || !(FORGE_KINDS as readonly string[]).includes(args.forge)) return fail(`--approval-status posts on a forge: --forge ${FORGE_KINDS.join("|")}`);
   let spec: OpWavesSpec;
   let forge;
+  const file = relative(process.cwd(), resolve(specFile));
+  // A full commit id only: the head reaches git as an argument.
+  const atHead = !args.open && args.head && /^[0-9a-f]{40,64}$/.test(args.head) ? specAtHead(args.head, file) : undefined;
   try {
-    spec = parseOpWavesSpec(readFileSync(resolve(specFile), "utf-8"), `--spec ${specFile}`);
+    spec = parseOpWavesSpec(atHead ?? readFileSync(resolve(specFile), "utf-8"), `--spec ${specFile}`);
     forge = forgeFromEnv(args.forge as (typeof FORGE_KINDS)[number]);
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));
   }
   const { postApprovalStatus, postOpenApprovalStatuses } = await import("../../op/approval-status");
-  const file = relative(process.cwd(), resolve(specFile));
   try {
     if (args.open) {
       const branch = args.branch ?? process.env.CI_COMMIT_BRANCH;

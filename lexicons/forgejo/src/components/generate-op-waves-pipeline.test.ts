@@ -45,7 +45,8 @@ describe("generateForgejoOpWavesPipeline", () => {
     const { files } = generateForgejoOpWavesPipeline({ ...spec, waves: spec.waves.map((w, i) => (i === spec.waves.length - 1 ? { ...w, approval: "pr-review" as const } : w)) }, { specFile: "waves.json" });
     expect(files.map((f) => f.name)).toEqual([`${spec.name}.yml`, `${spec.name}-plans.yml`]);
     expect(files[1]!.yaml).toContain("pull_request:");
-    expect(files[1]!.yaml).toContain("run: chant run wave --spec waves.json --record-plans");
+    expect(files[1]!.yaml).toContain(`chant run wave --spec waves.json --record-plans --output .chant/op-waves/${spec.name}/head-plans`);
+    expect(files[1]!.yaml).toContain(`chant run wave --op ${spec.name} --record-plans --from .chant/op-waves/${spec.name}/head-plans`);
   });
 
   test("a wave-level plan and apply, and stage hooks, render the same jobs: chant run wave runs them (#3762)", () => {

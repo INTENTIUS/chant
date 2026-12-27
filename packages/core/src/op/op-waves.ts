@@ -1018,6 +1018,29 @@ export function opWavesRecordPlansCommand(specFile: string, bin?: string): strin
   return [...opWaveBinArgv(bin), "run", "wave", "--spec", specFile, "--record-plans"];
 }
 
+/** Where a generated plans job leaves the head's plans for the job that records them. */
+export function opWavesHeadPlansDir(spec: Pick<OpWavesSpec, "name">): string {
+  return `.chant/op-waves/${spec.name}/head-plans`;
+}
+
+/** The plans record in {@link opWavesHeadPlansDir}: `--record-plans --output` writes it and `--record-plans --from` reads it. */
+export const HEAD_PLANS_FILE = "plans.json";
+
+/**
+ * The two commands of a generated plans pipeline. `plan` runs the pull
+ * request's code, in a job with no write token, and writes the head's plans
+ * to {@link opWavesHeadPlansDir}. `record` runs at the base commit, in the
+ * job after it, reads those files as data and writes `chant/lifecycle`. It
+ * takes the spec's name, since the base may not have the spec's file yet.
+ */
+export function opWavesHeadPlansCommands(spec: Pick<OpWavesSpec, "name">, specFile: string, bin?: string): { plan: string[]; record: string[] } {
+  const dir = opWavesHeadPlansDir(spec);
+  return {
+    plan: [...opWavesRecordPlansCommand(specFile, bin), "--output", dir],
+    record: [...opWaveBinArgv(bin), "run", "wave", "--op", spec.name, "--record-plans", "--from", dir],
+  };
+}
+
 /** The GitLab variable a pipeline schedule sets to `1` to post every open merge request's approval status (#4630). */
 export const OP_WAVES_APPROVAL_STATUS_VAR = "CHANT_APPROVAL_STATUS";
 

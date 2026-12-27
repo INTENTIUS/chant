@@ -67,6 +67,7 @@ describe("commit jobs on GitLab (#4722)", () => {
     expect(commit.needs).toEqual([{ job: "fmt-check", artifacts: true }]);
     expect(commit.script[0]).toContain('"${CHANT_COMMIT_FINDING:-0}" != "1"');
     expect(commit.script.join("\n")).toContain("refs/merge-requests/$CI_MERGE_REQUEST_IID/head");
-    expect(doc["fmt-check-commit-push"]).toBeDefined();
+    // Both jobs, the one with the push token above all, run the target branch's code.
+    for (const job of [commit, doc["fmt-check-commit-push"]!]) expect(job.script).toContain('git checkout --quiet --detach "$CI_MERGE_REQUEST_DIFF_BASE_SHA"');
   });
 });

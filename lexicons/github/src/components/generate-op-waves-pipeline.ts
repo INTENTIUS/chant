@@ -168,7 +168,9 @@ import {
   opWavesApprovalStatusCommand,
   opWavesPostsApprovalStatus,
   opWavesOutcomeCommand,
-  opWavesRecordPlansCommand,
+  HEAD_PLANS_FILE,
+  opWavesHeadPlansCommands,
+  opWavesHeadPlansDir,
   opWavesResumeCommand,
   type OpWavesSpec,
 } from "@intentius/chant/op/op-waves";
@@ -223,7 +225,7 @@ import { applyStatusCommand, applyStatusJobName, assertApplyStatusContext, type 
 import { PR_STALE_JOB } from "@intentius/chant/components/pr-pipeline";
 import { opWaveRunRecordFileName, opWaveSavedPlanDir, opWaveSavedPlanPath, opWaveSplitJobLabel, opWaveSplitJobs, type OpWaveSplitJob } from "@intentius/chant/op/op-waves-split";
 import { opWaveSplitResumeEnv } from "@intentius/chant/op/op-waves-split-resume";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, dropJobTokens, dropOidcRequest, handoverOutputs, packJs, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, dropJobTokens, handoverOutputs, packJs, takeOverScript } from "@intentius/chant/ci-handover";
 import {
   FOLLOW_ON_TOKEN_ENV,
   FORGE_TOKEN_VAR,
@@ -238,7 +240,7 @@ import {
   opWavesRestWave,
 } from "@intentius/chant/op/op-waves-follow-on";
 import { assertFirstWaveNeedsOutside, githubFirstWaveIf, opWavesArtifacts, opWavesCommandToken, opWavesControlGroup, opWavesDispatchInputs, opWavesResumeGroup, opWavesFirstWaveNeeds, opWavesInputsRenamed, opWavesNamer, opWavesResumeWorkflowFile, opWavesWorkflowFile, type OpWavesDispatchInput } from "@intentius/chant/op/op-waves-names";
-import { checkoutStep, concurrency, DOWNLOAD_ARTIFACT, downloadArtifactStep, keepRecordStep, runSteps } from "./ci-jobs";
+import { CHECKOUT, checkoutStep, concurrency, DOWNLOAD_ARTIFACT, downloadArtifactStep, keepRecordStep, runSteps } from "./ci-jobs";
 import { emitOpPipelineYAML, type GithubOpPipelineDoc } from "./generate-op-pipeline";
 
 /** The default image: it carries git, which the runner needs to read the base commit. */
@@ -1112,28 +1114,50 @@ function buildResumeDoc(spec: OpWavesSpec, options: OpWavesPipelineOptions, name
 
 /**
  * The pull request workflow a `pr-review` wave needs (#3684): record the
- * digests each head plans. The `approval-status` job after it (#4630) posts
+ * digests each head plans. `record-plans` runs the pull request's code, so
+ * its token reads and reaches the checkout alone; it hands the plans on as
+ * files. `record-plans-write`, at the base commit, reads those files as data
+ * and records them on `chant/lifecycle` with the write token. The
+ * `approval-status` job after it (#4630), at the base commit too, posts
  * `<product>/approval` on the head, and runs alone on each review submitted
  * or dismissed. It holds a read token that may write statuses and nothing
  * else. A `pull-request` wave gets the same workflow: the record keeps its
  * change set, and the status reads the pull request's own approval of it.
  */
 function buildPlansDoc(spec: OpWavesSpec, options: OpWavesPipelineOptions, forge: "github" | "forgejo"): GithubOpPipelineDoc {
-  const setup: Array<Record<string, unknown>> = [...(spec.waves[0]?.setup ?? []).map(setupStepDoc), ...runSteps(options.beforeScript ?? [])];
   // #4791: the product's steps before the job plans, its variables and its OIDC tokens.
   const add = options.recordPlans;
-  setup.push(...(add?.before ?? []).map(runStepDoc));
+  const cloud = add?.cloud;
   const idTokens = add?.idTokens && Object.keys(add.idTokens).length > 0 ? add.idTokens : undefined;
   const env = { ...(add?.variables ?? {}), ...idTokenAudienceEnv(idTokens) };
-  setup.push({ name: "Plan every wave at the head and record its digests", run: opWavesRecordPlansCommand(options.specFile, options.bin).join(" ") });
-  // The preview identities, traded before the checkout. The pull request's code runs in the steps after it, so each starts again without the request variables.
-  const cloud = add?.cloud;
+  const commands = opWavesHeadPlansCommands(spec, options.specFile, options.bin);
+  const dir = opWavesHeadPlansDir(spec);
+  const starting = (line: string) => (step: Record<string, unknown>) => (typeof step.run === "string" ? { ...step, run: `${line}\n${step.run}` } : step);
+  const noToken = starting(dropJobTokens("sh"));
+  // The product's own login requests the job's idTokens, unless the job traded for its identities before the checkout.
+  const requests = idTokens && !cloud ? starting(dropForgeTokens("sh")) : noToken;
+  // #4992: Forgejo's artifact upload takes the runner's token, so its files go on as the job's outputs.
+  const handover = forge === "forgejo";
   const steps: Array<Record<string, unknown>> = [
     ...(cloud ? [tradeStep(cloud)] : []),
-    checkoutStep(true),
-    ...(cloud ? setup.map((step) => (typeof step.run === "string" ? { ...step, run: `${dropOidcRequest("sh")}\n${step.run}` } : step)) : setup),
+    // The checkout step alone holds the job's token.
+    { name: "Check out the pull request", env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN }, run: checkoutScript(true, true) },
+    ...[...(spec.waves[0]?.setup ?? []).map(setupStepDoc), ...runSteps(options.beforeScript ?? [])].map(noToken),
+    ...(add?.before ?? []).map(runStepDoc).map(requests),
+    requests({ name: "Plan every wave at the head", run: commands.plan.join(" ") }),
+    handover
+      ? noToken({ name: "Hand the plans to the next job as this job's outputs", id: SPLIT_HANDOVER_STEP, run: `node -e '${packJs("forgejo", { noteFiles: [HEAD_PLANS_FILE], label: "chant" })}' "$PWD/${dir}" "\${GITHUB_OUTPUT:-/dev/null}"` })
+      : keepRecordStep("Keep the head's plans", `${spec.name}-head-plans`, `${dir}/`),
   ];
-  const statusSteps: Array<Record<string, unknown>> = [checkoutStep(true), ...runSteps(options.beforeScript ?? [])];
+  // The jobs after it run the base commit's code, so the token they hold never meets the pull request's.
+  const baseCheckout = { uses: CHECKOUT, with: { ref: "${{ github.event.pull_request.base.sha }}", "fetch-depth": 0 } };
+  const writeSteps: Array<Record<string, unknown>> = [
+    baseCheckout,
+    ...runSteps(options.beforeScript ?? []),
+    handover ? { name: "Take the head's plans from the planning job's outputs", run: takeOverScript("record-plans", dir, "forgejo") } : downloadArtifactStep("Take the head's plans", `${spec.name}-head-plans`, dir),
+    { name: "Record the head's plans", run: commands.record.join(" ") },
+  ];
+  const statusSteps: Array<Record<string, unknown>> = [baseCheckout, ...runSteps(options.beforeScript ?? [])];
   statusSteps.push({
     name: "Post the approval status on the head",
     run: opWavesApprovalStatusCommand(options.specFile, forge, options.bin).join(" "),
@@ -1150,21 +1174,29 @@ function buildPlansDoc(spec: OpWavesSpec, options: OpWavesPipelineOptions, forge
     on: { pull_request: spec.defaultBranch === true ? {} : { branches: pushBranches(spec.branches) }, pull_request_review: { types: ["submitted", "dismissed"] } },
     ...nonEmpty("env", options.variables),
     concurrency: concurrency(spec.name + "-plans-${{ github.event_name }}-${{ github.event.pull_request.number }}", true),
-    // contents: write pushes the record to chant/lifecycle.
-    permissions: { contents: "write" },
+    permissions: { contents: "read" },
     jobsDoc: {
       "record-plans": {
         if: "github.event_name == 'pull_request'",
         "runs-on": githubRunsOn(spec.runner),
         container: options.image ?? OP_WAVES_IMAGE,
-        ...(idTokens || cloud ? { permissions: { contents: "write", "id-token": "write" } } : {}),
+        permissions: { contents: "read", ...(idTokens || cloud ? { "id-token": "write" } : {}) },
         ...nonEmpty("env", env),
+        ...(handover ? { outputs: handoverOutputs(SPLIT_HANDOVER_STEP, "forgejo") } : {}),
         steps,
       },
-      "approval-status": {
+      "record-plans-write": {
         needs: ["record-plans"],
-        // On a review the record-plans job is skipped, and the status reads the plans an earlier push recorded.
-        if: "${{ always() && (needs.record-plans.result == 'success' || needs.record-plans.result == 'skipped') }}",
+        "runs-on": githubRunsOn(spec.runner),
+        container: options.image ?? OP_WAVES_IMAGE,
+        // contents: write pushes the record to chant/lifecycle.
+        permissions: { contents: "write" },
+        steps: writeSteps,
+      },
+      "approval-status": {
+        needs: ["record-plans-write"],
+        // On a review no plans are recorded, and the status reads the ones an earlier push recorded.
+        if: "${{ always() && (needs.record-plans-write.result == 'success' || github.event_name == 'pull_request_review') }}",
         "runs-on": githubRunsOn(spec.runner),
         container: options.image ?? OP_WAVES_IMAGE,
         permissions: { contents: "read", "pull-requests": "read", statuses: "write" },

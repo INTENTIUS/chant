@@ -105,7 +105,13 @@ describe("check commit jobs on GitHub (#4722)", () => {
     expect(commit.needs).toBe("fmt-check");
     expect(commit.if).toBe("always() && needs.fmt-check.outputs.finding == 'true'");
     expect(commit.steps[0]!.env).toMatchObject({ PR_NUMBER: "${{ github.event.pull_request.number }}" });
-    expect(doc.jobs["fmt-check-commit-push"]!.needs).toBe("fmt-check-commit");
+    const push = doc.jobs["fmt-check-commit-push"]!;
+    expect(push.needs).toBe("fmt-check-commit");
+    // The run starts at the pull request's merge commit; both jobs, the one with the push token above all, run the base's code.
+    for (const job of [commit, push]) {
+      expect(job.steps[0]!.env).toMatchObject({ BASE_SHA: "${{ github.event.pull_request.base.sha }}" });
+      expect(job.steps[0]!.run).toContain('want="${BASE_SHA:-$GITHUB_SHA}"');
+    }
   });
 
   test("refuse a check that is not on a pull request", () => {

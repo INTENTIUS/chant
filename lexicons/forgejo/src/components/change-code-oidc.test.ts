@@ -179,15 +179,15 @@ describe("the plans job of a pull request", () => {
     expect(asksForToken(job)).toBe(true);
     const [trade, checkout] = job.steps;
     expect(JSON.parse(trade!.env!.CHANT_CLOUD_TRADE!)).toEqual(CLOUD);
-    expect(checkout!.uses).toMatch(/actions\/checkout@/);
+    expect(checkout!.env).toHaveProperty("CHANT_CHECKOUT_TOKEN");
     expect(JSON.stringify(job)).not.toContain(APPLY.aws.role);
-    for (const command of ["warm", "warm-line", "login", "chant run"]) cannotRequest((await runStep(calls(job, command)))[command.split(" ")[0]!], true);
+    for (const command of ["warm", "warm-line", "login", "chant run"]) cannotRequest((await runStep(calls(job, command)))[command.split(" ")[0]!]);
   });
 
   test.each(FORGES)("%s: without cloud it asks for no token", (forge) => {
     const job = plansJob(forge, {});
     expect(asksForToken(job)).toBe(false);
-    expect(JSON.stringify(job)).not.toContain("CHANT_CLOUD_TRADE");
+    expect(job.steps.filter((s) => s.env?.CHANT_CLOUD_TRADE !== undefined)).toEqual([]);
   });
 });
 

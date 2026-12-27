@@ -58,6 +58,7 @@ import { dirname, isAbsolute, join, posix } from "node:path";
 import { OP_WAVE_PHASES, OP_WAVE_RUN_RECORD_FILE, opWaveRunRecordFileName, opWaveSavedPlanPath, type OpWavePhase } from "./op-waves-split";
 import { CHANT_EXIT } from "../exit-codes";
 import type { ResolvedGatePolicySource } from "../policy-source";
+import { sortedJsonReplacer } from "../sorted-json";
 import {
   decideWaveGate,
   runWaveLoop,
@@ -160,6 +161,7 @@ import {
   opWaveHooksAt,
   opWaveHookRuns,
   opWaveChecksDir,
+  HEAD_PLANS_FILE,
   opWaveOutcomeDir,
   opWavePointAt,
   opWavePointProblems,
@@ -5957,6 +5959,84 @@ export async function recordOpWaveHeadPlans(options: RecordHeadPlansOptions): Pr
   for (const doc of changeSets) await (options.storeChangeSet ?? ((d) => storeHeadChangeSet(d, cwd)))(doc);
   await (options.write ?? ((p) => writeHeadPlans(p, cwd)))(plans);
   return plans;
+}
+
+/** The change sets beside {@link HEAD_PLANS_FILE}, one array. */
+const HEAD_CHANGE_SETS_FILE = "change-sets.json";
+
+/**
+ * `chant run wave --spec <file> --record-plans --output <dir>`: plan every
+ * wave at the head as {@link recordOpWaveHeadPlans} does, and write the
+ * record and its change sets to files in place of the ledger. The job that
+ * runs a pull request's code needs no write token this way.
+ */
+export async function writeOpWaveHeadPlansFiles(options: Omit<RecordHeadPlansOptions, "write" | "storeChangeSet">, dir: string): Promise<HeadPlans> {
+  const changeSets: ChangeSetDocument[] = [];
+  return recordOpWaveHeadPlans({
+    ...options,
+    storeChangeSet: async (doc) => void changeSets.push(doc),
+    write: async (plans) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, HEAD_PLANS_FILE), `${JSON.stringify(plans, null, 2)}\n`);
+      writeFileSync(join(dir, HEAD_CHANGE_SETS_FILE), `${JSON.stringify(changeSets, sortedJsonReplacer)}\n`);
+    },
+  });
+}
+
+export interface KeepHeadPlansOptions extends Pick<RecordHeadPlansOptions, "cwd" | "write" | "storeChangeSet"> {
+  /** The spec's name, as the job's own command gives it. */
+  name: string;
+  /** The directory `--output` wrote. */
+  dir: string;
+  /** The pull request's head. Default: the CI job's environment, and there is no other default. */
+  head?: string;
+}
+
+/**
+ * `chant run wave --op <name> --record-plans --from <dir>`: record on
+ * `chant/lifecycle` the plans a job without a write token made. The files
+ * come from the pull request's code, so they are read as data: the record
+ * must be this spec's, at the head the CI event names, and a change set is
+ * stored only when the record names its digest and its content hashes to it.
+ */
+export async function keepOpWaveHeadPlans(options: KeepHeadPlansOptions): Promise<{ plans: HeadPlans; warnings: string[] }> {
+  const cwd = options.cwd ?? process.cwd();
+  const head = options.head ?? (await import("./gate-review")).pullRequestHeadFromEnv();
+  if (!head) throw new Error("--record-plans --from records a pull request's plans: this job's event names no pull request head");
+  const read = (file: string): string | null => {
+    const path = join(options.dir, file);
+    return existsSync(path) ? readFileSync(path, "utf-8") : null;
+  };
+  const text = read(HEAD_PLANS_FILE);
+  if (text === null) throw new Error(`${options.dir} has no ${HEAD_PLANS_FILE}: the job that planned the waves handed on no plans`);
+  const { parseHeadPlans } = await import("../lifecycle/wave-plans");
+  const plans = parseHeadPlans(text);
+  if (!plans) throw new Error(`${join(options.dir, HEAD_PLANS_FILE)} is not a plans record`);
+  if (plans.name !== options.name) throw new Error(`the plans are for ${JSON.stringify(plans.name)}, and this job records ${JSON.stringify(options.name)}`);
+  if (plans.head !== head) throw new Error(`the plans are for the commit ${JSON.stringify(plans.head.slice(0, 40))}, and the pull request's head is ${head}`);
+  const { parseStoredChangeSet } = await import("../lifecycle/change-set-store");
+  const handed = new Map<string, ChangeSetDocument>();
+  let docs: unknown;
+  try {
+    docs = JSON.parse(read(HEAD_CHANGE_SETS_FILE) ?? "[]");
+  } catch {
+    docs = [];
+  }
+  for (const doc of Array.isArray(docs) ? docs : []) {
+    const digest = (doc as { digest?: unknown } | null)?.digest;
+    if (typeof digest !== "string") continue;
+    const got = parseStoredChangeSet(JSON.stringify(doc), digest);
+    if (got.status === "found") handed.set(digest, got.document);
+  }
+  const warnings: string[] = [];
+  for (const wave of plans.waves) {
+    if (wave.changeSet === undefined) continue;
+    const doc = handed.get(wave.changeSet);
+    if (doc) await (options.storeChangeSet ?? ((d) => storeHeadChangeSet(d, cwd)))(doc);
+    else warnings.push(`wave ${wave.wave} (${wave.name}) names the change set ${JSON.stringify(wave.changeSet.slice(0, 80))}, which the planning job did not hand on, so its approval status stays pending`);
+  }
+  await (options.write ?? ((p) => writeHeadPlans(p, cwd)))(plans);
+  return { plans, warnings };
 }
 
 async function storeHeadChangeSet(doc: ChangeSetDocument, cwd: string): Promise<void> {

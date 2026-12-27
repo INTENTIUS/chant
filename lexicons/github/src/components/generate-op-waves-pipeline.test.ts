@@ -56,14 +56,16 @@ describe("generateGithubOpWavesPipeline", () => {
     const { files } = generateGithubOpWavesPipeline({ ...spec, waves: spec.waves.map((w, i) => (i === spec.waves.length - 1 ? { ...w, approval: "pr-review" as const } : w)) }, { specFile: "waves.json" });
     expect(files.map((f) => f.name)).toEqual([`${spec.name}.yml`, `${spec.name}-plans.yml`]);
     expect(files[1]!.yaml).toContain("pull_request:");
-    expect(files[1]!.yaml).toContain("run: chant run wave --spec waves.json --record-plans");
+    expect(files[1]!.yaml).toContain(`chant run wave --spec waves.json --record-plans --output .chant/op-waves/${spec.name}/head-plans`);
+    expect(files[1]!.yaml).toContain(`chant run wave --op ${spec.name} --record-plans --from .chant/op-waves/${spec.name}/head-plans`);
     expect(files[0]!.yaml).toMatch(/permissions:\n\s+contents: write\n\s+pull-requests: read/);
   });
 
   test("approvals.preview records the head's plans and lets the wave read the merged pull request", () => {
     const { files } = generateGithubOpWavesPipeline({ ...spec, approvals: { preview: true } }, { specFile: "waves.json" });
     expect(files.map((f) => f.name)).toEqual([`${spec.name}.yml`, `${spec.name}-plans.yml`]);
-    expect(files[1]!.yaml).toContain("run: chant run wave --spec waves.json --record-plans");
+    expect(files[1]!.yaml).toContain(`chant run wave --spec waves.json --record-plans --output .chant/op-waves/${spec.name}/head-plans`);
+    expect(files[1]!.yaml).toContain(`chant run wave --op ${spec.name} --record-plans --from .chant/op-waves/${spec.name}/head-plans`);
     expect(files[0]!.yaml).toMatch(/permissions:\n\s+contents: write\n\s+pull-requests: read/);
   });
 

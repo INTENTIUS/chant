@@ -108,7 +108,9 @@ export function gitlabCommitJobs(i: GitlabCommitJobsInput): { commit: Record<str
   const rules = comment ? [{ if: gitlabCommitRule(s) }] : i.after!.rules.map((r) => ({ ...(r as Record<string, unknown>), when: "always" }));
   if (s.jobToken) throw new Error(`commit job ${s.name}: jobToken pushes with the job's own token, which GitLab's job token cannot do; name tokenEnv`);
   if (i.onPush && comment) throw new Error(`commit job ${s.name}: onPush is for a check's commit job, not a comment's`);
-  const head = [i.onPush ? commitPushedHeadFetchLine("CI_COMMIT_SHA", COMMIT_HEAD_REF) : agentHeadFetchLine("gitlab", comment ? GITLAB_COMMIT_PR_VAR : "CI_MERGE_REQUEST_IID", COMMIT_HEAD_REF)];
+  // A merge request pipeline starts at the merge request's commit, whose setup lines would run beside the project's variables.
+  const base = comment || i.onPush ? [] : ['git checkout --quiet --detach "$CI_MERGE_REQUEST_DIFF_BASE_SHA"'];
+  const head = [i.onPush ? commitPushedHeadFetchLine("CI_COMMIT_SHA", COMMIT_HEAD_REF) : agentHeadFetchLine("gitlab", comment ? GITLAB_COMMIT_PR_VAR : "CI_MERGE_REQUEST_IID", COMMIT_HEAD_REF), ...base];
   const findingGate = comment ? [] : [`if [ "\${CHANT_COMMIT_FINDING:-0}" != "1" ]; then echo "the check found nothing, so ${s.name} does not run"; exit 0; fi`];
   const commit: Record<string, unknown> = {
     stage: i.stage,
