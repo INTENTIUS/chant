@@ -120,9 +120,11 @@ Pass `{ peerManifests: ["<path>/package.json"] }` as the second argument to comp
 
 A default may have other values a product offers, such as `plan` for `locks.when`. A product names the ones it runs in `choices`, and the suite renders the pipeline with each.
 
-### Settings where the products differ
+### Shared defaults and older spellings
 
-Some entries hold a value for each product, such as `config.lookup`: the current directory in terragucci and up to the repository root in plywood. The suite holds each product to its recorded value, prints the entry in its `waiting` list with the values allowed, and renders the pipeline again for each other value in `choices`.
+Each default in the contract is one value for every product. Where a product had another value before, `movedProductDefaults` gives the notice its repositories print. An entry whose value is still being chosen holds one for each product: the suite holds each product to its own, prints the entry in its `waiting` list with the values allowed, and renders the pipeline again for each other value in `choices`.
+
+A command finds its config file with `findProductConfig`, from `@intentius/chant/product/config-lookup`. It takes the nearest file from the current directory up to the repository root, and returns the line to print when that file is in a directory above.
 
 A name can carry the spelling a product used before. `productAliases` lists those spellings for a product, and `rewriteProductArgv` reads a command line that uses one: it returns the line under the contract's name, with a notice to print for each change. Older spellings of config keys are in the [vocabulary](/chant/reference/ci-product-config/).
 

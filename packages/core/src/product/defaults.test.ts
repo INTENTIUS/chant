@@ -162,6 +162,14 @@ describe("the small defaults the products share", () => {
   });
 });
 
+describe("config.lookup", () => {
+  test("goes up to the repository's root in every product, and terragucci's repositories are told", () => {
+    for (const product of ["plywood", "terragucci"] as const) expect(productDefault("config.lookup", product)).toBe("repository");
+    expect(one("config.lookup", "terragucci", {})).toMatchObject({ from: "directory", to: "repository", notice: expect.stringMatching(/up to the repository's root, and prints its path; it used none, .*; pass --config to name another file$/) });
+    expect(one("config.lookup", "plywood", {})).toBeUndefined();
+  });
+});
+
 describe("the audit commands", () => {
   test("audit reads and audit record writes in every product, and repositories with a reports bucket are told which one moved", () => {
     const reports = { reports: { bucket: "s3://b" } };

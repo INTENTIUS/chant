@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { PRODUCT_CONTRACT, type ProductDeclaration, type RenderedProduct } from "../contract";
+import { PRODUCT_CONTRACT, ruling, type ProductDeclaration, type RenderedProduct } from "../contract";
 import { fixtureProduct, schemaOf } from "./__fixtures__/product";
 import { checkProductConformance, helpEntries, helpExitProblems, importProblems, namesFlag, pinProblems, productCapabilities, runningChant, schemaTakesKey, type ProductCheck } from "./index";
 import { describeProductConformance } from "./vitest";
@@ -60,13 +60,21 @@ describe("the contract (#5708)", () => {
 });
 
 describe("a product that conforms", () => {
-  test.each(["plywood", "terragucci"] as const)("%s's fixture has no problems, and its open choices are listed", async (product) => {
+  test.each(["plywood", "terragucci"] as const)("%s's fixture has no problems, and no choice of the contract is open", async (product) => {
     const r = await checkProductConformance(pinned(fixtureProduct(product)));
     expect(r.problems).toEqual([]);
-    expect(r.waiting.some((l) => l.startsWith("3.9 config.lookup"))).toBe(true);
-    expect(r.waiting.some((l) => l.includes("locks.when"))).toBe(false);
-    expect(r.waiting.some((l) => l.includes("command."))).toBe(false);
+    expect(r.waiting).toEqual([]);
     expect(r.gaps.length).toBeGreaterThan(0);
+  });
+
+  test("a choice that waits on a ruling is listed, and the product is held to its value today", async () => {
+    const capabilities = productCapabilities().map((c) => (c.id === "config.lookup" ? { ...c, default: ruling("next", ["repository", "directory"], { plywood: "repository" }, "next.1") } : c));
+    const d = fixtureProduct("plywood");
+    const r = await checkProductConformance(pinned(d), { capabilities });
+    expect(r.problems).toEqual([]);
+    expect(r.waiting).toEqual([expect.stringMatching(/^next\.1 config\.lookup \(.*\): repository today, of repository, directory$/)]);
+    const moved = await checkProductConformance(pinned({ ...d, defaults: (config) => ({ ...d.defaults(config), "config.lookup": "directory" }) }), { capabilities });
+    expect(moved.problems).toEqual(["config.lookup: the default is directory; the contract records repository for plywood until ruling next.1 is made"]);
   });
 });
 
@@ -109,12 +117,12 @@ describe("one broken part per check", () => {
     expect((await brokenIn("config", fixtureProduct("plywood", { without: ["policy.rego"] }))).join()).toContain("does not take policy.rego, the older spelling plywood reads");
   });
 
-  test("config: a default that is not the contract's, and one that moved before its ruling", async () => {
+  test("config: a default that is not the contract's", async () => {
     const d = fixtureProduct();
     const withDefault = (v: Record<string, unknown>): ProductDeclaration => ({ ...d, defaults: (config) => ({ ...d.defaults(config), ...v }) });
     expect(await brokenIn("config", withDefault({ gate: "never" }))).toEqual(["config.gate: the default is never; the contract says on-destructive"]);
     expect(await brokenIn("config", withDefault({ "locks.when": "preview" }))).toEqual(["config.locks.when: the default is plan; the contract says apply"]);
-    expect(await brokenIn("config", withDefault({ "config.lookup": "directory" }))).toEqual(["config.lookup: the default is directory; the contract records repository for plywood until ruling 3.9 is made"]);
+    expect(await brokenIn("config", withDefault({ "config.lookup": "directory" }))).toEqual(["config.lookup: the default is directory; the contract says repository"]);
     expect((await brokenIn("config", withDefault({ "apply.merge": undefined }))).join()).toContain("is not known");
   });
 

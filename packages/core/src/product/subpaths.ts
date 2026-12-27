@@ -120,6 +120,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/pr-report-url",
   "@intentius/chant/pr-requires",
   "@intentius/chant/product/api",
+  "@intentius/chant/product/config-lookup",
   "@intentius/chant/product/config-normalise",
   "@intentius/chant/product/conformance",
   "@intentius/chant/product/conformance/vitest",

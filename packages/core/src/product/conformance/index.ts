@@ -509,5 +509,5 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
 function waitingLine(c: Capability, ruled: Waiting<unknown>, d: ProductDeclaration): string {
   const today = ruled.today[d.product];
   const also = (d.choices?.[c.id] ?? []).filter((v) => !isDeepStrictEqual(v, today)).map(show);
-  return `${ruled.row ?? ruled.waiting} ${c.id} (${OPEN_RULINGS[ruled.waiting]}): ${today === undefined ? "no value recorded" : `${show(today)} today`}, of ${ruled.allowed.map(show).join(", ")}${also.length ? `; also run with ${also.join(", ")}` : ""}`;
+  return `${ruled.row ?? ruled.waiting} ${c.id} (${OPEN_RULINGS[ruled.waiting] ?? c.title}): ${today === undefined ? "no value recorded" : `${show(today)} today`}, of ${ruled.allowed.map(show).join(", ")}${also.length ? `; also run with ${also.join(", ")}` : ""}`;
 }

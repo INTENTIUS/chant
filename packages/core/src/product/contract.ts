@@ -11,8 +11,9 @@
  * supported, refused with a reason, or a gap with the issue that tracks it.
  * The suite checks the declaration against the product.
  *
- * Some choices are still open. A {@link Ruled} entry then holds `waiting`:
- * the ruling, the values it may take, and the value each product has today.
+ * A choice may be open, and none is now. A {@link Ruled} entry then holds
+ * `waiting`: the ruling, one of {@link OPEN_RULINGS}, the values it may take,
+ * and the value each product has today.
  * The suite holds a product to today's value and prints the entry in its
  * waiting list. Landing a ruling is one edit on the entry's line, from
  *
@@ -41,13 +42,11 @@ import type { ForgeKind } from "../pr-forge";
 /** A product the contract records values for, as `CI_PRODUCTS` names it. */
 export type CiProduct = "terragucci" | "plywood" | "sql-yodeler";
 
-/** A ruling that is not made yet. Its rows are in {@link OPEN_RULINGS}. */
-export type OpenRuling = "3";
+/** A ruling that is not made yet, by its key in {@link OPEN_RULINGS}. */
+export type OpenRuling = string;
 
-/** The open rulings, each as the question it answers. */
-export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
-  "3": "the shared name or default for a setting the products spell or set differently",
-};
+/** The open rulings, each as the question it answers. None is open: every choice of the contract is settled. */
+export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {};
 
 /** A value per product, for the products that have one. */
 export type PerProduct<T> = Readonly<Partial<Record<CiProduct, T>>>;
@@ -414,7 +413,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "config.unit versions", area: "config", title: "the release of the engine each unit runs, by glob", names: value("version"), engineConcept: "a unit that pins the release of the binary that runs it" },
   { id: "config.identity roles", area: "config", title: "the identity of a stage, per cloud", names: ownWords({ terragucci: "identity.plan.<cloud>", plywood: "identity.preview.<cloud>" }, { terragucci: "identity.plan_role" }) },
   { id: "config.review instructions", area: "config", title: "the file the review agent reads when the config names none", names: value("review.instructions"), default: decided(".chant/review.md", { moved: { terragucci: ".terragucci/review.md" } }) },
-  { id: "config.lookup", area: "config", title: "where a command looks for the config file", default: ruling("3", ["repository", "directory"], { terragucci: "directory", plywood: "repository" }, "3.9") },
+  { id: "config.lookup", area: "config", title: "where a command looks for the config file: up to the repository's root, printing the file it uses when that is not in the current directory", default: decided("repository", { moved: { terragucci: "directory" } }) },
 
   // Words
   { id: "verb.noun", area: "verb", title: "a noun for one member and for several" },

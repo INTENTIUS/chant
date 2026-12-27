@@ -1004,6 +1004,12 @@
       "import": "./dist/product/defaults.js",
       "default": "./dist/product/defaults.js"
     },
+    "./product/config-lookup": {
+      "@intentius/chant-source": "./src/product/config-lookup.ts",
+      "types": "./dist/product/config-lookup.d.ts",
+      "import": "./dist/product/config-lookup.js",
+      "default": "./dist/product/config-lookup.js"
+    },
     "./product/query": {
       "@intentius/chant-source": "./src/product/query.ts",
       "types": "./dist/product/query.d.ts",

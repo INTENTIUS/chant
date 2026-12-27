@@ -195,6 +195,11 @@ const MOVES: readonly Move[] = [
     says: "a message names a wave as '{to}'; it said '{from}', so a filter on that text has to change",
   },
   {
+    id: "config.lookup",
+    says: "a command run in a folder with no config of its own uses the nearest one above it, up to the repository's root, and prints its path; it used none, so the same run now follows this config",
+    keep: "pass --config to name another file",
+  },
+  {
     id: "command.audit",
     when: (r) => r.sets("reports.bucket"),
     says: "audit {to} the trail and stores nothing; audit record builds the record and stores it",
