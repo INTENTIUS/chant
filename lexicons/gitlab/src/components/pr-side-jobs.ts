@@ -10,6 +10,7 @@ import { memberRepoPath } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { EVIDENCE_KEY_ENV } from "@intentius/chant/ci-evidence-jobs";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
+import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
 import { PRODUCT_ACTION_ENV } from "@intentius/chant/ci-product-words";
 import { gitlabNotNotePoll } from "./workflow-rules";
@@ -40,7 +41,8 @@ export function gitlabApplyJob(
     ...idTokens(spec),
     variables: { ...job.run.env, ...tradeVars(spec) },
     // GitLab gives every job the CI/CD variables, and the record plans the merged commit: it runs without the runner key.
-    script: [...(spec ? gitlabTradeLines() : []), ...(job.jobName === "record" ? [`unset ${[...new Set([EVIDENCE_KEY_ENV, ...(loop.evidence?.runnerKeySecret ? [loop.evidence.runnerKeySecret] : [])])].join(" ")}`] : []), ...o.script],
+    // The record and an apply before merge drop the model keys too: the second runs the merge request's code.
+    script: [...(spec ? gitlabTradeLines() : []), ...(job.jobName === "record" ? [`unset ${[...new Set([EVIDENCE_KEY_ENV, ...(loop.evidence?.runnerKeySecret ? [loop.evidence.runnerKeySecret] : [])])].join(" ")}`] : []), ...(job.jobName === "record" || loop.applyBeforeMerge ? gitlabDropModelKeys(pipelineModelKeys(loop)) : []), ...o.script],
     // The attempt record (#3543), kept under the pushed commit even when
     // the job fails, so a retry finishes the apply under the same approval.
     // The record job (#4168) applies nothing and keeps none.
@@ -149,6 +151,7 @@ export function prEnvGitlabJobs(
   // An empty plan passes the check and starts no apply. The line comes before the trade and before any of the change's code.
   const onlyApproved = (what: string): string => `if [ "$${PR_ENV_APPROVED_VAR}" != "true" ]; then echo "${what}"; exit 0; fi`;
   const planIdentity = loop.prEnvPlanIdentity;
+  const dropModelKeys = gitlabDropModelKeys(pipelineModelKeys(loop));
   return {
     jobs: {
       ...(split
@@ -160,8 +163,8 @@ export function prEnvGitlabJobs(
               resource_group: `chant-pr-env-plan-${member ? `${member.name}-` : ""}$CI_MERGE_REQUEST_IID`,
               ...idTokens(planIdentity),
               variables: { ...plan.env, ...(planIdentity ? { [TRADE_SPEC_ENV]: JSON.stringify(planIdentity) } : {}) },
-              // The merge request's code runs here, so the forge tokens go first, as in env-up.
-              script: [...(planIdentity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...prLoopSetup(image, loop.engineSetup), ...enter, ...beforeScript, ...(plan.build ?? []), plan.command],
+              // The merge request's code runs here, so the forge tokens and the model keys go first, as in env-up.
+              script: [...(planIdentity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...dropModelKeys, ...prLoopSetup(image, loop.engineSetup), ...enter, ...beforeScript, ...(plan.build ?? []), plan.command],
               artifacts,
             },
             [named(PR_ENV_CHECK_JOB)]: {
@@ -186,7 +189,7 @@ export function prEnvGitlabJobs(
         variables: { ...up.env, ...tradeVars },
         // #4295: the merge request's code runs in this job, so the job's shell drops the forge tokens first.
         // #4330: with an identity, the trade runs before that, and the same unset drops the token variables too.
-        script: [...(split ? [onlyApproved("no approved plan to apply")] : []), ...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...script(up)],
+        script: [...(split ? [onlyApproved("no approved plan to apply")] : []), ...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...dropModelKeys, ...script(up)],
         artifacts,
       },
       [named(PR_ENV_POST_JOB)]: {

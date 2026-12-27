@@ -38,10 +38,10 @@ export interface GitlabCheckJobsInput {
   /** The plan notes pipeline's rule: the signing and status jobs run there (#4914). */
   onPlanNotes: string;
   /**
-   * Variables the check job unsets with the forge tokens: the runner key's.
-   * Scoped to the `chant-evidence` environment and protected, GitLab hands
-   * it to no job of a merge request pipeline (#4914); the unset is for a
-   * project that has not scoped it yet.
+   * Variables the check job unsets with the forge tokens: the runner key's
+   * and the model keys'. Scoped to the `chant-evidence` environment and
+   * protected, GitLab hands the runner key to no job of a merge request
+   * pipeline (#4914); the unset is for a project that has not scoped it yet.
    */
   unset?: string[];
   check?: PrCheckJob & { runner?: unknown; evidenceRunner?: unknown };

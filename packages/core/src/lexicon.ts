@@ -621,6 +621,16 @@ export interface ComponentPipelineOptions {
    */
   opsFileName?: string;
   /**
+   * GitLab: the CI/CD variables that hold AI provider keys, such as a
+   * product's review and agent keys (`./ci-model-keys.ts`). GitLab hands a
+   * project's variables to every job, so each generated Op or wave job that
+   * runs a merge request's code unsets them first. A job that runs a model
+   * keeps that model's key. GitHub and Forgejo hand a secret to the step
+   * that names it, and their files are unchanged. The pull request loop
+   * takes its own (`prLoop.modelKeys`).
+   */
+  modelKeys?: readonly string[];
+  /**
    * An environment to promote to after the deploy (#2575). The component
    * generators add one job that needs every component job and runs
    * `chant components promote --from <env> --to <promoteTo>`. Each component
@@ -1214,7 +1224,7 @@ export interface OpPipelineResult {
  * of the spec file the jobs read.
  */
 export interface OpWavesPipelineOptions
-  extends Pick<ComponentPipelineOptions, "image" | "beforeScript" | "extraScript" | "variables" | "opsStage" | "opsFileName" | "runGroup" | "azureDevOps"> {
+  extends Pick<ComponentPipelineOptions, "image" | "beforeScript" | "extraScript" | "variables" | "opsStage" | "opsFileName" | "modelKeys" | "runGroup" | "azureDevOps"> {
   /** The spec's path from the repository root. Every job runs `chant run wave --spec <specFile>`. */
   specFile: string;
   /**

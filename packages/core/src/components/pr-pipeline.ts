@@ -493,6 +493,15 @@ export interface PrLoopPipelineOptions {
    */
   waveSummary?: WaveSummarySpec;
   /**
+   * GitLab: the CI/CD variables that hold AI provider keys, such as a
+   * product's review and agent keys (`../ci-model-keys.ts`). Each job that
+   * runs the merge request's code unsets them first, with the summary's key
+   * and a product's `agent` key. The apply before merge is one of those
+   * jobs, so its refused-wave note is the diff. GitHub and Forgejo hand a
+   * secret to the step that names it, and their files are unchanged.
+   */
+  modelKeys?: readonly string[];
+  /**
    * The facts the apply job records for an agent (#5357): with this set a
    * failed apply carries `CHANT_AGENT_FACTS` and the relay key (on GitHub
    * and Forgejo from the secret of its name), as a wave job does with the

@@ -25,6 +25,7 @@
  */
 
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
+import { gitlabDropModelKeys, modelKeyNames } from "@intentius/chant/ci-model-keys";
 import { gitlabTags, type CiRunner } from "@intentius/chant/ci-jobs";
 import { agentGitAuthLines, agentHeadFetchLine } from "@intentius/chant/ci-agent";
 import {
@@ -96,6 +97,8 @@ export interface GitlabCommitJobsInput {
   after?: { job: string; rules: unknown[] };
   /** For `check`: the check runs in a branch pipeline, not a merge request pipeline (#4749). */
   onPush?: boolean;
+  /** The CI/CD variables that hold AI provider keys, which the commit job drops before its command runs on the change's tree. */
+  modelKeys?: readonly string[];
 }
 
 /** The commit job and the push job. */
@@ -129,6 +132,7 @@ export function gitlabCommitJobs(i: GitlabCommitJobsInput): { commit: Record<str
       ...i.script,
       // No forge token reaches the command. A comment job's decision reads who wrote the note first; a check's needs none.
       ...(comment ? [] : [GITLAB_DROP_JOB_TOKENS]),
+      ...gitlabDropModelKeys(modelKeyNames(i.modelKeys)),
       lines.prepare,
       ...(comment ? [GITLAB_DROP_JOB_TOKENS] : []),
       lines.run,

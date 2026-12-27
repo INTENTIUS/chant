@@ -9,6 +9,10 @@
  * generated documents, and fails for one that is not on the list and does
  * not check out the base commit first.
  *
+ * On GitLab the same jobs drop the model keys the pipeline names
+ * (`modelKeys`), which GitLab hands every job as project variables. The
+ * agent's job keeps the key of the model it runs.
+ *
  * The pull request loop's `apply` before merge is the one job outside the
  * rule. It starts from the default branch's file on a comment or a target
  * branch's pipeline, checks the approval and the required checks, and then
@@ -18,6 +22,7 @@
 import { describe, expect, test } from "vitest";
 import { FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
 import type { DriverComponent } from "@intentius/chant/components/driver";
+import { productPipelineJobs } from "@intentius/chant/components/product-pipeline";
 import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
 import type { OpWavesSpec } from "@intentius/chant/op/op-waves";
 import { parseYAML } from "@intentius/chant/yaml";
@@ -30,6 +35,7 @@ import { generateForgejoPipeline } from "@intentius/chant-lexicon-forgejo/compon
 import { generateGitlabOpPipeline } from "@intentius/chant-lexicon-gitlab/components/generate-op-pipeline";
 import { generateGitlabOpWavesPipeline } from "@intentius/chant-lexicon-gitlab/components/generate-op-waves-pipeline";
 import { generateGitlabPipeline } from "@intentius/chant-lexicon-gitlab/components/generate-pipeline";
+import { generateGitlabProductPlanPipeline } from "@intentius/chant-lexicon-gitlab/components/product-plan-pipeline";
 
 const FORGES = ["github", "forgejo", "gitlab"] as const;
 type Forge = (typeof FORGES)[number];
@@ -122,6 +128,61 @@ function gitlabProblems({ job }: Found): string[] {
   return [...out, ...early.map((l) => `runs \`${l}\` with the forge tokens`)];
 }
 
+/** The CI/CD variables a product's config names for its models: the review's, the agent's, and the drift agent's. */
+const KEYS = ["REVIEW_KEY", "AGENT_KEY", "DRIFT_KEY"];
+const PRODUCT_WORDS = { product: "product", bin: "product", commands: { plan: "plan" as const, apply: "apply" as const } };
+const PLAN_VERB = { command: "product plan --out {output}", replan: true, recordOnMerge: true };
+const KEYED_WAVES = { ...EARLY, modelKeys: KEYS, waveJobs: { prod: { report: { name: "Report", run: ["product report"] } } } };
+const productPlan = (options: Record<string, unknown>): string[] => [
+  generateGitlabProductPlanPipeline("prod", { words: PRODUCT_WORDS, ...LINES, noteCommands: true, productPlan: PLAN_VERB, modelKeys: KEYS, ...options } as never).yaml,
+];
+const op = (spec: ScheduledOpSpec): string[] => generateGitlabOpPipeline([spec], { ...LINES, modelKeys: KEYS }).files.map((f) => f.yaml);
+
+/** Both products' GitLab files with model keys named: each job that runs the change's code, and the key its own model runs with. */
+const KEYED_SHAPES: Record<string, { files: () => string[]; runs: Record<string, string | undefined> }> = {
+  // plywood's pull request file.
+  "a product plan, its check, its review environment and an apply before merge": {
+    files: () => productPlan({ checkJob: true, prEnvironment: true, prEnvPlanIdentity: CLOUD, prEnvIdentity: CLOUD, applyBeforeMerge: true }),
+    runs: { plan: undefined, replan: undefined, check: undefined, "env-plan": undefined, "env-up": undefined, apply: undefined },
+  },
+  // terragucci's plan jobs.
+  "a product plan that trades": {
+    files: () => productPlan({ words: { ...PRODUCT_WORDS, commands: { plan: "plan" } }, productPlan: { ...PLAN_VERB, trade: CLOUD } }),
+    runs: { plan: undefined, replan: undefined },
+  },
+  "the pull request loop": {
+    files: () => [generateGitlabPipeline(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, words: PRODUCT_WORDS, previewComment: true, modelKeys: KEYS } }).yaml],
+    runs: { plan: undefined, "comment-preview": undefined, check: undefined, "env-plan": undefined, "env-up": undefined, apply: undefined },
+  },
+  "waves that record a head's plans": {
+    files: () => generateGitlabOpWavesPipeline(waves("pr-review"), { ...RECORD, modelKeys: KEYS }).files.map((x) => x.yaml),
+    runs: { "record-plans": undefined },
+  },
+  "waves before merge": {
+    files: () => generateGitlabOpWavesPipeline(waves(), KEYED_WAVES).files.map((x) => x.yaml),
+    runs: { "wave-1-prod-plan": undefined, "wave-1-prod": undefined },
+  },
+  "a review": { files: () => op({ ...REVIEW, reviewAgent: { keyEnv: "REVIEW_KEY" } }), runs: { review: undefined } },
+  "an agent": { files: () => op({ ...AGENT, agent: { ...AGENT.agent!, keyEnv: "AGENT_KEY" } }), runs: { agent: "AGENT_KEY" } },
+  "a commit command": { files: () => op(FMT), runs: { fmt: undefined } },
+  "an Op of a pull request": { files: () => op({ name: "lint", trigger: { kind: "pull_request" } }), runs: { lint: undefined } },
+};
+
+const dropsKeys = (line: string, keys: readonly string[]): boolean => keys.every((k) => new RegExp(`(^|; )unset [^;\\n]*\\b${k}\\b`).test(line));
+
+/** What is wrong with a GitLab job that runs the change's code beside the model keys `keys`. */
+function keyProblems(job: Job & { after_script?: string[] }, keys: readonly string[]): string[] {
+  const atTarget = job.script.some((l) => /^chant (agent|commit) prepare/.test(l));
+  const runs = atTarget ? /^chant (commit|agent) run/ : /(^|\s)(npm ci|warm|probe|product|chant (run|components|ci))\b/;
+  const out: string[] = [];
+  for (const [at, lines] of [["script", job.script], ["after_script", job.after_script ?? []]] as const) {
+    const code = lines.findIndex((l) => runs.test(l));
+    if (at === "script" && code < 0) out.push("runs none of the change's code");
+    if (code >= 0) for (const k of keys) if (!lines.slice(0, code).some((l) => dropsKeys(l, [k]))) out.push(`${at}: runs \`${lines[code]!.split("\n")[0]}\` with ${k}`);
+  }
+  return out;
+}
+
 const problems = (forge: Forge, found: Found): string[] => (forge === "gitlab" ? gitlabProblems(found) : actionsProblems(forge, found));
 
 describe.each(FORGES)("%s: a job that runs a pull request's code holds no token that writes", (forge) => {
@@ -154,6 +215,34 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
     if (forge === "github") expect(model.permissions).toEqual({});
     expect(named("review").steps.at(-1)!.env).toEqual({ CHANT_REVIEW_DIR: ".chant/review", CHANT_REVIEW_PROMPT_ONLY: "1" });
     expect(named("review-note").steps[0]!.run).toContain("needs.review-model.outputs.report_0");
+  });
+
+  // GitLab hands a project's variables to every job; the other forges hand a secret to the step that names it.
+  test.runIf(forge === "gitlab").each(Object.keys(KEYED_SHAPES))("a GitLab job drops the model keys before the change's code: %s", (shape) => {
+    const { files, runs } = KEYED_SHAPES[shape]!;
+    const jobs = jobsOf("gitlab", files());
+    for (const [name, own] of Object.entries(runs)) {
+      const found = jobs.find((j) => j.name === name);
+      expect(found, `${name} in ${jobs.map((j) => j.name).join(", ")}`).toBeDefined();
+      expect(keyProblems(found!.job, KEYS.filter((k) => k !== own)), name).toEqual([]);
+      // The one job that runs a model beside the change's tree keeps the key of that model.
+      if (own) expect(found!.job.script.some((l) => dropsKeys(l, [own])), name).toBe(false);
+    }
+  });
+
+  test.runIf(forge === "gitlab")("a pipeline drops the key its refused-wave summary names, and the jobs that write the summary at the target branch keep it", () => {
+    const summary = { respond: { "wave-refused": "summary" as const }, waveSummary: { keyEnv: "SUMMARY_KEY" } };
+    const split = jobsOf("gitlab", generateGitlabOpWavesPipeline({ ...waves(), ...summary }, EARLY).files.map((x) => x.yaml));
+    const drops = (jobs: Found[], name: string): boolean => jobs.find((j) => j.name === name)!.job.script.some((l) => dropsKeys(l, ["SUMMARY_KEY"]));
+    expect(["wave-1-prod-plan", "wave-1-prod", "wave-1-prod-gate", "wave-1-prod-record"].map((n) => drops(split, n))).toEqual([true, true, false, false]);
+    const loop = jobsOf("gitlab", [generateGitlabPipeline(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, ...summary } }).yaml]);
+    expect(RUNS_CHANGE["the pull request loop"]!.concat("apply").map((n) => drops(loop, n))).toEqual([true, true, true, true, true]);
+  });
+
+  test.runIf(forge === "gitlab")("a product's pipeline hands its waves the model keys, and a name that is no variable is refused", () => {
+    const jobs = (modelKeys: string[]) => productPipelineJobs("gitlab", "prod", { words: PRODUCT_WORDS, waves: waves(), modelKeys, agent: { keyEnv: "AGENT_KEY" } } as never);
+    expect(jobs(["REVIEW_KEY"]).waves!.pipeline.modelKeys).toEqual(["REVIEW_KEY", "AGENT_KEY"]);
+    expect(() => jobs(["KEY; curl"])).toThrow(/not a variable name/);
   });
 
   test("every other job of a pull request's own pipeline checks out the base commit first", () => {

@@ -47,6 +47,7 @@
  */
 
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
+import { gitlabDropModelKeys, modelKeyNames } from "@intentius/chant/ci-model-keys";
 import { gitlabTags, type CiRunner } from "@intentius/chant/ci-jobs";
 import {
   AGENT_DECISION_FILE,
@@ -155,6 +156,8 @@ export interface GitlabAgentJobsInput {
   alertRules?: unknown[];
   /** The agent directory from the repository root: where the drift Op's artifact put the drift. Default {@link AGENT_DIR}. */
   dir?: string;
+  /** The CI/CD variables that hold AI provider keys. The agent job drops each but its own `keyEnv` before the model runs. */
+  modelKeys?: readonly string[];
 }
 
 /** The agent job and the push job. */
@@ -196,6 +199,8 @@ export function gitlabAgentJobs(i: GitlabAgentJobsInput): { agent: Record<string
       ...relayKey,
       lines.prepare,
       ...(comment ? [GITLAB_DROP_JOB_TOKENS] : []),
+      // Nor the key of another model: this one's is the only one its job keeps.
+      ...gitlabDropModelKeys(modelKeyNames(i.modelKeys).filter((k) => k !== s.keyEnv)),
       // The model's step holds no relay key.
       ...(signed ? [["unset", AGENT_RELAY_KEY_ENV, ...(ownKeyVar ? [ownKeyVar] : [])].join(" ")] : []),
       lines.run,

@@ -75,6 +75,7 @@ import { resolveProductWords as resolveLoopWords } from "@intentius/chant/ci-pro
 import { gitlabCheckJobs, gitlabOpenEvidenceJob, withCheckStages } from "./pr-check-jobs";
 import { memberGitlabChanges, memberRepoPath, memberShellDir } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
+import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
 import { CONTROL_TOKEN_VARS, controlDispatchJob, controlNoteCheckout } from "@intentius/chant/control/dispatch";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import type {
@@ -419,6 +420,9 @@ function prLoopGitlabPipeline(
   const dropControl = loop.control
     ? [`unset ${[...new Set([...CONTROL_TOKEN_VARS, loop.control.target.tokenSecret, loop.control.target.readTokenSecret])].join(" ")}`]
     : [];
+  // The model keys reach every job the same way, so each job that runs the merge request's code drops them.
+  const modelKeys = pipelineModelKeys(loop);
+  const dropModelKeys = gitlabDropModelKeys(modelKeys);
   // #4588: `/<product> lock` and `/<product> unlock`: GitLab starts no pipeline on a note, so each runs in a
   // pipeline of the target branch started with CHANT_LOCK_PR or CHANT_UNLOCK_PR set, as the apply before merge does.
   const targetBranch = loop.branch ? JSON.stringify(loop.branch) : "$CI_DEFAULT_BRANCH";
@@ -457,7 +461,7 @@ function prLoopGitlabPipeline(
     beforeScript,
     onMergeRequest,
     onPlanNotes,
-    ...(loop.evidence?.runnerKeySecret ? { unset: [loop.evidence.runnerKeySecret] } : {}),
+    unset: [...(loop.evidence?.runnerKeySecret ? [loop.evidence.runnerKeySecret] : []), ...modelKeys],
     ...(checkOptions
       ? {
           check: prCheckJob("gitlab", {
@@ -496,7 +500,7 @@ function prLoopGitlabPipeline(
       variables: { ...plan.run.env, ...tradeVars(identity?.plan) },
       // #4295: the merge request's code runs in this job, so the job's shell drops the forge tokens first.
       // #4296: with identity, the trade runs before that, and the same unset drops the token variables too.
-      script: [...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...dropControl, ...script(plan)],
+      script: [...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...dropModelKeys, ...dropControl, ...script(plan)],
       artifacts: { when: "always", paths: [reportPath] },
     },
     // #4295, #4328: a job of the target branch's pipeline posts each open merge request's note and status from its plan job's report.
@@ -541,6 +545,7 @@ function prLoopGitlabPipeline(
             // A pipeline of the target branch holds the protected tokens, so the job drops them before it checks out the merge request's head.
             script: [
               ...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]),
+              ...dropModelKeys,
               ...dropControl,
               "unset CHANT_RUNNER_KEY",
               ...("line" in preview.head ? [preview.head.line] : []),

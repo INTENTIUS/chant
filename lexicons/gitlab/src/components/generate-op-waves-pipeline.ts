@@ -177,6 +177,7 @@ import { opWaveSplitResumeEnv } from "@intentius/chant/op/op-waves-split-resume"
 import { assertFirstWaveNeedsOutside, opWavesCommandToken, opWavesControlGroup, opWavesFirstWaveNeeds, opWavesGitlabCache, opWavesNamer, opWavesResumeGroup, type OpWavesStageRef } from "@intentius/chant/op/op-waves-names";
 import type { OpWaveEvidencePlan } from "@intentius/chant/op/op-waves-evidence-jobs";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_FORGE_TOKENS, GITLAB_DROP_JOB_TOKENS, gitlabHeldIdTokens } from "@intentius/chant/ci-handover";
+import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
 import { gitlabTradeIdTokens, gitlabTradeLines, OIDC_REQUEST_VARS, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { JOB_GUARD_ENV, jobGuardLine, jobGuardSpec, opWaveJobLabel } from "@intentius/chant/ci-job-guard";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
@@ -337,6 +338,8 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
   // #4617: the control repo's token variables, which every job but the dispatch drops first.
   const control = spec.control ? opWavesControlTarget(spec.control) : undefined;
   const dropControl = control ? [`unset ${[...new Set([...CONTROL_TOKEN_VARS, control.tokenSecret, control.readTokenSecret])].join(" ")}`] : [];
+  // The model keys reach every job too: each job that runs a merge request's code drops them with the forge tokens.
+  const dropModelKeys = gitlabDropModelKeys(pipelineModelKeys({ modelKeys: options.modelKeys, respond: spec.respond, waveSummary: spec.waveSummary }));
   if (bm) stages.push(doneStage);
   if (control) stages.push(controlStage);
   if (spec.resume) stages.push(resumeStage);
@@ -367,6 +370,7 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
         script: [
           // The merge request's code runs here, so the forge tokens go first; the job after it records the plans.
           ...(plansCloud ? gitlabTradeLines([...loginTokens, ...FORGE_TOKEN_VARS]) : [loginTokens.length > 0 ? GITLAB_DROP_FORGE_TOKENS : GITLAB_DROP_JOB_TOKENS]),
+          ...dropModelKeys,
           ...dropControl,
           ...(options.beforeScript ?? []),
           ...(plans?.before ?? []).flatMap((st) => st.run),
@@ -410,7 +414,7 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
   };
   const evidenceNeeds = split ? () => [] : opWaveEvidenceNeeds(spec, jobs.map((job) => ({ wave: job.wave, plan: evidenceOf(job) })));
   if (split) {
-    entries.push(...gitlabSplitEntries({ spec, options, product, image, timeout, inputs, renderEnv, split, setupOf, groupSetup, dropControl, waveRules, followRules, ...(restWave !== undefined ? { restWave } : {}), stageOf: stageOfWave, evidenceNamed, policyNamed, guardBranches, firstNeeds, cached }));
+    entries.push(...gitlabSplitEntries({ spec, options, product, image, timeout, inputs, renderEnv, split, setupOf, groupSetup, dropControl, dropModelKeys, waveRules, followRules, ...(restWave !== undefined ? { restWave } : {}), stageOf: stageOfWave, evidenceNamed, policyNamed, guardBranches, firstNeeds, cached }));
   }
   for (const job of split ? [] : jobs) {
     const wave = spec.waves[job.wave - 1]!;
@@ -747,6 +751,8 @@ interface GitlabSplitInput {
   setupOf: string[][];
   groupSetup: Map<string, string[]>;
   dropControl: string[];
+  /** The line that drops the model keys, for the jobs that run the change's code. The gate and record jobs keep the refused-wave summary's. */
+  dropModelKeys: string[];
   waveRules: Array<{ if: string }>;
   /** A push's follow-on pipeline's rules (#4992), which the rest wave's jobs add. */
   followRules: Array<{ if: string }>;
@@ -789,7 +795,7 @@ interface GitlabSplitInput {
  * with `CHANT_FORGE_TOKEN`.
  */
 function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, unknown]> {
-  const { spec, options, product, image, timeout, inputs, renderEnv, split, setupOf, groupSetup, dropControl, waveRules, followRules, restWave, stageOf, evidenceNamed, policyNamed, guardBranches, firstNeeds, cached } = input;
+  const { spec, options, product, image, timeout, inputs, renderEnv, split, setupOf, groupSetup, dropControl, dropModelKeys, waveRules, followRules, restWave, stageOf, evidenceNamed, policyNamed, guardBranches, firstNeeds, cached } = input;
   const evidenceOf = (job: OpWaveSplitJob) => (job.phase === "plan" && options.evidence !== undefined ? evidenceNamed(job, opWaveEvidencePlan(spec, job, { signs: true, keylessCloud: false, keyOutOfWave: true })) : undefined);
   const evidenceNeeds = opWaveEvidenceNeeds(spec, split.map((job) => ({ wave: job.wave, plan: evidenceOf(job) })));
   const specTags = gitlabTags(spec.runner);
@@ -867,7 +873,7 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
     // #5715: the wave's own id tokens wait past the setup lines, for the product's login or command after them.
     const own = Object.keys(declared ?? {}).filter((v) => !(cloud && (OIDC_REQUEST_VARS as readonly string[]).includes(v)));
     const held = gitlabHeldIdTokens(own);
-    const head = [jobGuardLine(guard),...(cloud ? gitlabTradeLines() : []), beforeMergeCheckoutScript("gitlab", product), ...followCommit, GITLAB_SCRUB_ORIGIN, ...held.hold, GITLAB_DROP_JOB_TOKENS];
+    const head = [jobGuardLine(guard),...(cloud ? gitlabTradeLines() : []), beforeMergeCheckoutScript("gitlab", product), ...followCommit, GITLAB_SCRUB_ORIGIN, ...held.hold, GITLAB_DROP_JOB_TOKENS, ...dropModelKeys];
     const variables = {
       ...GITLAB_FULL_HISTORY,
       ...timeout.env,
@@ -912,7 +918,7 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
       rules: restRules,
       ...(needs.length > 0 ? { needs } : {}),
       script: [...head, ...dropControl, ...setup, ...(options.beforeScript ?? []), ...held.give, ...(add?.before ?? []).flatMap((st) => st.run), ...(add?.prelude ?? []), job.command.join(" "), ...(options.extraScript ?? [])],
-      ...(add?.report ? { after_script: [GITLAB_DROP_JOB_TOKENS, ...(own.length > 0 ? [`unset ${own.join(" ")}`] : []), ...add.report.run] } : {}),
+      ...(add?.report ? { after_script: [GITLAB_DROP_JOB_TOKENS, ...dropModelKeys, ...(own.length > 0 ? [`unset ${own.join(" ")}`] : []), ...add.report.run] } : {}),
       allow_failure: { exit_codes: plan ? [OP_WAVE_ALLOWED_EXIT] : OP_WAVE_SPLIT_APPLY_ALLOWED_EXITS },
       artifacts: {
         ...(add?.artifact ? { name: opWaveJobArtifactName(add.artifact.name, job.jobName) } : {}),

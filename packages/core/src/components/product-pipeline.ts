@@ -41,6 +41,7 @@ import type { DriverComponent } from "./driver";
 import type { OpWavesPipelineOptions, ScheduledOpSpec } from "../lexicon";
 import type { CiRunner } from "../ci-jobs";
 import { AGENT_ALERT_SCHEDULE, resolveAgentSpec, type OpAgentSpec } from "../ci-agent";
+import { pipelineModelKeys } from "../ci-model-keys";
 import { resolveCommitSpec, type OpCommitSpec } from "../ci-commit";
 import type { CiResponses } from "../ci-respond";
 import { planEvidenceOf, productPlanContext, productPlanJobs, productPlanReachLock, type ProductPlanJob, type ProductPlanOptions, type ProductPlanReachLock } from "./product-plan";
@@ -352,7 +353,7 @@ export interface ProductPipelineJobs {
      * #5022: with them, `wavesBeforeMerge`'s `workflowFile` and
      * `dispatchInputs`, which the comment job dispatches by.
      */
-    pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames" | "noteSchedule">;
+    pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames" | "noteSchedule" | "modelKeys">;
   };
   /**
    * The comment lock and unlock jobs (#4588), under `locks: "plan"`:
@@ -802,7 +803,10 @@ function pipelineJobs(forge: ForgeKind, env: string, options: ProductPipelineOpt
     ? { ...(wavesBeforeMerge.merge ? { merge: wavesBeforeMerge.merge } : {}), ...(wavesBeforeMerge.mergeTokenSecret ? { mergeTokenSecret: wavesBeforeMerge.mergeTokenSecret } : {}), ...(wavesBeforeMerge.mergeMethod !== undefined ? { mergeMethod: wavesBeforeMerge.mergeMethod } : {}), ...(wavesBeforeMerge.environment !== undefined ? { environment: wavesBeforeMerge.environment } : {}), ...(productPlan?.reach?.gate ? { gate: productPlan.reach.gate } : {}) }
     : undefined;
   // #4987: the apply statuses after each wave, and with a product plan the stale marking beside wave 1, one --member per target.
-  const pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames" | "noteSchedule"> = {
+  // GitLab's wave jobs that run the change's code drop the model keys this pipeline names.
+  const modelKeys = forge === "gitlab" ? pipelineModelKeys(options) : [];
+  const pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames" | "noteSchedule" | "modelKeys"> = {
+    ...(modelKeys.length > 0 ? { modelKeys } : {}),
     // GitLab: the product's own note poll schedule, which starts no resume job.
     ...(out.noteCommands?.schedule ? { noteSchedule: { ...out.noteCommands.schedule } } : {}),
     ...(beforeMerge ? { beforeMerge } : {}),

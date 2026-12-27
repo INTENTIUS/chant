@@ -55,6 +55,7 @@
 
 import { assertGitlabBranch, CI_IMAGE, GITLAB_FULL_HISTORY, GITLAB_MERGE_REQUEST_SOURCE, gitlabPushRule, gitlabWavesBranches, gitlabTags } from "@intentius/chant/ci-jobs";
 import { GITLAB_DROP_JOB_TOKENS, gitlabHeldIdTokens } from "@intentius/chant/ci-handover";
+import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
 import { LOCK_REACH_ENV } from "@intentius/chant/lifecycle/reach-locks";
 import { gitlabTradeLines, OIDC_REQUEST_VARS, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { GITLAB_NOTE_COMMANDS_VAR, GITLAB_PLAN_NOTES_VAR, PR_NOTE_COMMANDS_JOB, PR_PLAN_NOTE_JOB, PR_STALE_JOB, prLoopJobStage, prLoopRunner, prLoopSetup, pullRequestCheckout, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
@@ -264,6 +265,9 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
   const controlLines = (p: ProductPlanJob): string[] => (p.control ? [p.control.script, "unset CHANT_CONTROL_READ_TOKEN"] : []);
   // #5709: a CI/CD variable reaches every job, so the plan jobs drop the control repo's tokens with the forge tokens.
   const dropControl = (p: ProductPlanJob): string[] => (p.noteControl ? [`unset ${p.noteControl.drop.join(" ")}`] : []);
+  // As every project variable does, the model keys reach the plan jobs, which run the merge request's code.
+  const modelKeys = pipelineModelKeys(options);
+  const dropModelKeys = gitlabDropModelKeys(modelKeys);
   // The lines after the checkout and before the plan verb (#4899, #4931): the product's run steps, the setup lines, the login and the probe.
   // GitLab has no actions, so a uses step is left out; the generator's cache is GitLab's.
   const middle = (p: ProductPlanJob): string[] => [
@@ -283,7 +287,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
     // The check job holds no credentials, so a fork's merge request runs it too; with forks: "skip" its hooks are not signed for (#4914).
     onMergeRequest: GITLAB_MERGE_REQUEST_SOURCE,
     onPlanNotes,
-    ...(options.evidence?.runnerKeySecret ? { unset: [options.evidence.runnerKeySecret] } : {}),
+    unset: [...(options.evidence?.runnerKeySecret ? [options.evidence.runnerKeySecret] : []), ...modelKeys],
     ...(jobs.check ? { check: jobs.check } : {}),
     ...(jobs.refGate ? { refGate: jobs.refGate } : {}),
   });
@@ -334,7 +338,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
         ...idTokens(p),
         ...(cache !== undefined ? { cache } : {}),
         // #4295: the merge request's code runs in this job, so its shell drops the forge tokens first.
-        script: [...controlLines(p), ...tradeLines(p), ...held(p).hold, GITLAB_DROP_JOB_TOKENS, ...dropControl(p), ...middle(p), ...planVerbLines(p), ...extraScript],
+        script: [...controlLines(p), ...tradeLines(p), ...held(p).hold, GITLAB_DROP_JOB_TOKENS, ...dropModelKeys, ...dropControl(p), ...middle(p), ...planVerbLines(p), ...extraScript],
         // #5004: the product's own paths and reports beside the report directory, such as the merge request widget's terraform report.
         artifacts: {
           name: p.artifact,
@@ -399,6 +403,7 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
           ...tradeLines(p),
           ...held(p).hold,
           GITLAB_DROP_JOB_TOKENS,
+          ...dropModelKeys,
           ...dropControl(p),
           "unset CHANT_RUNNER_KEY",
           pullRequestCheckout("gitlab"),

@@ -33,6 +33,7 @@
 
 import { readFileSync } from "node:fs";
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
+import { gitlabDropModelKeys, modelKeyNames } from "@intentius/chant/ci-model-keys";
 import type { OpTrigger } from "@intentius/chant/lexicon";
 import { REVIEW_PROMPT_ONLY_ENV, type ReviewModelSettings } from "@intentius/chant/op/activities/review-agent";
 
@@ -180,6 +181,8 @@ export interface GitlabReviewJobsInput {
   branches?: readonly string[];
   /** The model's key and command, which put the model in a job of its own. */
   model?: ReviewModelSettings;
+  /** The CI/CD variables that hold AI provider keys, which the review job drops with the model's own. */
+  modelKeys?: readonly string[];
 }
 
 /** The review job, the model's job when the spec names its key, and the note job of one split review. */
@@ -191,7 +194,8 @@ export function gitlabReviewJobs(i: GitlabReviewJobsInput): { review: Record<str
     variables: { ...(i.variables ?? {}), [REVIEW_DIR_ENV]: REVIEW_DIR, ...(i.model ? { [REVIEW_PROMPT_ONLY_ENV]: "1" } : {}) },
     rules: i.rules,
     // The merge request's code runs in this job, so its shell drops every token first, and the model's key.
-    script: [GITLAB_DROP_JOB_TOKENS, ...(i.model ? [`unset ${i.model.keyEnv}`] : []), ...i.script],
+    // With no `model` the review command runs in this job, so the job keeps the keys: nothing names which one the command reads.
+    script: [GITLAB_DROP_JOB_TOKENS, ...(i.model ? gitlabDropModelKeys(modelKeyNames([i.model.keyEnv], i.modelKeys)) : []), ...i.script],
     artifacts: { paths: [i.artifactDir], expire_in: REVIEW_ARTIFACT_EXPIRY },
   };
   const note = {
