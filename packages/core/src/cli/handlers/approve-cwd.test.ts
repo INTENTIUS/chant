@@ -99,6 +99,26 @@ describe("recordGateApproval with a cwd other than the process's (#4760)", () =>
     });
   });
 
+  test("a name that a waves spec or the gate ledger knows is approved with no warning, and any other name is warned about", async () => {
+    await inTwoRepos(async (target) => {
+      const said = async (op: string, gate: string): Promise<string> => {
+        const err = vi.spyOn(console, "error").mockImplementation(() => {});
+        err.mockClear();
+        expect(await recordGateApproval(op, gate, { origin: "cli", actor: "alice", plan: PLAN, cwd: target.dir })).toMatchObject({ ok: true });
+        return err.mock.calls.map((c) => String(c[0])).join("\n");
+      };
+      mkdirSync(join(target.dir, ".chant/op-waves"), { recursive: true });
+      writeFileSync(join(target.dir, ".chant/op-waves/tf-apply.spec.json"), JSON.stringify({ name: "tf-apply" }));
+      expect(await said("tf-apply", "pull-request")).not.toMatch(/was not found/);
+      await appendPendingGate(
+        { op: "migrations", gate: "wave-1", timestamp: "2026-11-07T10:00:00.000Z", expiresAt: "2999-01-01T00:00:00.000Z", planDigest: PLAN },
+        { cwd: target.dir },
+      );
+      expect(await said("migrations", "wave-1")).not.toMatch(/was not found/);
+      expect(await said("tf-aply", "pull-request")).toMatch(/Op "tf-aply" was not found/);
+    });
+  });
+
   test("with --plan and nothing pending anywhere, the record and the push still go to the cwd", async () => {
     await inTwoRepos(async (target, bystander) => {
       const outcome = await recordGateApproval("deploy", "prod", { origin: "cli", actor: "alice", plan: PLAN, cwd: target.dir });

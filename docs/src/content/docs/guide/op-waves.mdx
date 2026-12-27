@@ -184,7 +184,7 @@ With that `chant` on the `PATH`, the generated jobs run unchanged. Where chant i
 The four commands are the CLI's own code behind the same argument parser. Their flags and exit codes match `chant`'s, and so do the ledger lines they write. A gate ledger written by one is read by the other. Build the image from the same chant version the rest of the product runs; `node wave-runtime.mjs --version` prints the version the file was built from. Any other command exits 1 and says it needs the full CLI. Three things need a TypeScript loader, and the file doesn't do them:
 
 - It never evaluates `chant.config.ts`, so `--env` isn't checked against the declared `environments`.
-- `approve` can't load `*.op.ts` files, so it warns that the op was not found among them and records the resolution anyway, as it does for every wave gate.
+- `approve` can't load `*.op.ts` files, so it finds the op by its waves spec at `.chant/op-waves/<name>.spec.json` or by a gate recorded under its name. With neither, it warns that the op was not found and records the resolution anyway.
 - An approval of a gate whose `approval` block names a lexicon's policy can't load that lexicon, so `approve` refuses it, as it would in a checkout without the lexicon.
 
 The file is built by the package's `build` script, which `npm pack` runs before every publish, so it ships in the `@intentius/chant` tarball at the package's version. It needs no package or trusted-publisher record of its own.
