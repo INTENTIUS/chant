@@ -95,6 +95,22 @@ describe("start", () => {
     expect(host.started).toHaveLength(1);
   });
 
+  it("hands the host the signal, and is cancelled when the start gives up on it", async () => {
+    const { host, client, stderr } = setup();
+    const cancel = new AbortController();
+    const waits: RunMachineHost = {
+      ...host,
+      start: ({ signal }) => new Promise((_done, reject) => {
+        signal!.addEventListener("abort", () => reject(new Error("gave up waiting")));
+        setTimeout(() => cancel.abort(), 1);
+      }),
+    };
+    const handle = await client(waits).start(OP, { signal: cancel.signal });
+    expect(await handle.result()).toMatchObject({ op: "deploy", runId: handle.runId, state: "cancelled" });
+    expect(stderr.join("")).toBe("test: gave up waiting\n");
+    await expect(client({ ...host, start: async () => { throw new Error("no capacity"); } }).start(OP, {})).rejects.toThrow("no capacity");
+  });
+
   it("does not see another repository's machines", async () => {
     const { host, provider, client } = setup();
     await host.start({ run: { repo: "https://github.com/acme/other.git", op: "deploy", runId: "x", startedAt: "2026-12-01T09:00:00.000Z" }, name: "other", command: [], env: {}, secretEnv: {} });

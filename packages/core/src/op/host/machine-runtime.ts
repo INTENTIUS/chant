@@ -102,6 +102,8 @@ export interface RunMachineSpec {
   env: Record<string, string>;
   /** Environment that holds credentials. */
   secretEnv: Record<string, string>;
+  /** Aborts when the run is cancelled. A host whose start can wait for a machine gives up on it and throws. */
+  signal?: AbortSignal;
 }
 
 /** Thrown by {@link RunMachineHost.start} when the platform already has a machine of that name. */
@@ -394,10 +396,11 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
       }
 
       const run: RunIdentity = { repo: r.repo, op: op.name, runId: startOpts.runId ?? randomUUID(), startedAt: now().toISOString() };
-      if (startOpts.signal?.aborted) {
-        const cancelled: OpRunStatus = { op: op.name, runId: run.runId, state: "cancelled", startedAt: run.startedAt, endedAt: run.startedAt };
+      const cancelledHandle = (): OpRunHandle => {
+        const cancelled: OpRunStatus = { op: op.name, runId: run.runId, state: "cancelled", startedAt: run.startedAt, endedAt: now().toISOString() };
         return { op: op.name, runId: run.runId, result: async () => cancelled };
-      }
+      };
+      if (startOpts.signal?.aborted) return cancelledHandle();
 
       const script = machineEntrypointScript({
         op: op.name,
@@ -418,8 +421,13 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
           command: ["bash", "-c", script],
           env: { ...r.env, [HOSTED_RUN_ID_ENV]: run.runId },
           secretEnv: { ...r.secretEnv, ...(r.token ? { [GIT_TOKEN_ENV]: r.token } : {}) },
+          ...(startOpts.signal ? { signal: startOpts.signal } : {}),
         });
       } catch (err) {
+        if (startOpts.signal?.aborted) {
+          note(message(err));
+          return cancelledHandle();
+        }
         if (!(err instanceof RunMachineExistsError)) throw err;
         const other = (await machinesOf(r).catch(() => [])).find((m) => m.run.op === op.name);
         throw busyError(other, op.name);
