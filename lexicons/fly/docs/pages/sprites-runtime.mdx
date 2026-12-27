@@ -87,7 +87,7 @@ Ctrl-C and `chant run cancel` send the run SIGTERM. The Op has 75 seconds to end
 
 ## State between runs
 
-`state: "disk"` keeps everything. Runs start fast, and each one sees the files earlier ones wrote.
+`state: "disk"` keeps everything. Runs start fast, and each one sees the files earlier ones wrote. Set a checkpoint in a profile you use for an apply, so that each apply starts from a known disk.
 
 `state: { checkpoint: "clean" }` restores the newest checkpoint with the comment `clean` before each run. When the runtime makes the Sprite, it runs `setup` and takes that checkpoint itself. On a Sprite that already exists without one, the run is refused. Bring the Sprite to the state you want and take the checkpoint, or delete the Sprite and let the next run make it.
 
