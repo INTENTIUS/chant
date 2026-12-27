@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { GateQuorumNode, GateQuorumRule } from "../op/gate-quorum";
 import { OP_WAVE_HOOK_MOMENTS, type OpWaveHook, type OpWaveHooks } from "../op/op-waves";
+import { productApprovalSource, ruleLeavesOutAuthor } from "../product/defaults";
 import { NEXT_RELEASE } from "../release-floors";
 import type { OpEnvironment } from "../lexicon";
 import { foldPipelineSource, pipelineFindingLine, PIPELINE_MODULE } from "./fold";
@@ -106,7 +107,7 @@ export interface RiskConfig {
 function riskOf(risk: RiskConfig | undefined, where: string): NonNullable<NonNullable<PipelineGate["holds"]>["risk"]> | undefined {
   if (!risk) return undefined;
   const approveAbove = risk.approve_above ?? risk.approveAbove;
-  const rules = rulesOf(risk.approval_rules ?? risk.approvalRules);
+  const rules = rulesOf(risk.approval_rules ?? risk.approvalRules, asWritten);
   if (rules?.some((n) => "all" in n || "any" in n)) throw new Error(`${where}.approval_rules holds a group; a risk hold takes rules only`);
   const out: NonNullable<NonNullable<PipelineGate["holds"]>["risk"]> = {
     ...(approveAbove !== undefined ? { approveAbove } : {}),
@@ -259,19 +260,23 @@ function defaultsOf(input: PipelineConfigInput): PipelineDefaults | undefined {
   return defaults;
 }
 
-function rulesOf(config: ApprovalRulesConfig | undefined): GateQuorumNode[] | undefined {
+/** Whether a rule that says nothing of the author leaves them out: a rule of `approval_rules` does, a risk hold's own does not. */
+type AuthorDefault = (rule: ApprovalRuleConfig) => boolean;
+const asWritten: AuthorDefault = (r) => (r.not_author ?? r.notAuthor) === true;
+
+function rulesOf(config: ApprovalRulesConfig | undefined, notAuthor: AuthorDefault): GateQuorumNode[] | undefined {
   if (config === undefined) return undefined;
   const list = Array.isArray(config) ? config : Object.keys(config).sort().map((k) => config[k]!);
   return list.map((r): GateQuorumNode => {
     // #5354: a rule or group is named by its own `name`. A map's key stays the config's own label, so a spec written before names stays the same.
     const named = r.name !== undefined ? { name: r.name } : {};
-    if ("all" in r) return { ...named, all: rulesOf(r.all) ?? [] };
-    if ("any" in r) return { ...named, any: rulesOf(r.any) ?? [] };
+    if ("all" in r) return { ...named, all: rulesOf(r.all, notAuthor) ?? [] };
+    if ("any" in r) return { ...named, any: rulesOf(r.any, notAuthor) ?? [] };
     const rule: GateQuorumRule = {
       ...named,
       count: r.count,
       ...(r.roles ? { roles: [...r.roles] } : {}),
-      ...(r.not_author ?? r.notAuthor ? { notAuthor: true } : {}),
+      ...(notAuthor(r) ? { notAuthor: true } : {}),
       ...(r.targets ? { targets: [...r.targets] } : {}),
       ...(r.proven ? { proven: true } : {}),
     };
@@ -338,8 +343,10 @@ export function pipelineFromConfig(input: PipelineConfigInput): PipelineDeclarat
     if (!waves || waves.length === 0) throw new Error(`promotion names ${name}, and no waves were given for it`);
     const policy = env.gate ?? input.gate;
     const approvalRaw = env.approval ?? input.approval;
-    const approval = typeof approvalRaw === "object" ? approvalRaw.mode : approvalRaw;
-    const quorum = rulesOf(env.approval_rules ?? env.approvalRules ?? input.approvalRules);
+    const rules = env.approval_rules ?? env.approvalRules ?? input.approvalRules;
+    // With rules and no `approval`, the pull request's review is the approval, and a rule leaves out the author.
+    const approval = (typeof approvalRaw === "object" ? approvalRaw.mode : approvalRaw) ?? (rules && Object.keys(rules).length > 0 ? productApprovalSource(rules) : undefined);
+    const quorum = rulesOf(rules, ruleLeavesOutAuthor);
     const fallback = input.risk?.approve_above ?? input.risk?.approveAbove;
     const risk = riskOf(env.risk && (env.risk.approve_above ?? env.risk.approveAbove) === undefined && fallback !== undefined ? { ...env.risk, approveAbove: fallback } : env.risk, `environments.${name}.risk`);
     const gate: PipelineGate = { ...(policy ? { policy } : {}), ...(approval ? { approval } : {}), ...(quorum ? { quorum } : {}), ...(env.urgent ? { urgent: { role: env.urgent.role } } : {}), ...(risk ? { holds: { risk } } : {}) };

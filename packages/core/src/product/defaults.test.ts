@@ -3,7 +3,7 @@ import { PLYWOOD, TERRAGUCCI } from "../__fixtures__/product-words";
 import { resolveProductWords } from "../ci-product-words";
 import type { ForgeKind } from "../pr-forge";
 import { PRODUCT_CONFIG_DEFAULTS, PRODUCT_CONTRACT } from "./contract";
-import { MOVED_DEFAULT_IDS, movedProductDefaults, productDefault } from "./defaults";
+import { MOVED_DEFAULT_IDS, movedProductDefaults, productApprovalSource, productDefault, ruleLeavesOutAuthor } from "./defaults";
 
 const words = { plywood: resolveProductWords(PLYWOOD), terragucci: resolveProductWords(TERRAGUCCI) };
 const moved = (product: "plywood" | "terragucci", config: Record<string, unknown>, forge: ForgeKind = "github") => movedProductDefaults(config, { words: words[product], forge });
@@ -47,6 +47,30 @@ describe("respond.drift", () => {
     expect(one("config.respond.drift", "terragucci", { ...DRIFT, respond: { drift: "off" } })).toBeUndefined();
     expect(one("config.respond.drift", "terragucci", {})).toBeUndefined();
     expect(one("config.respond.drift", "plywood", DRIFT)).toBeUndefined();
+  });
+});
+
+describe("approval rules", () => {
+  const RULES = { approval_rules: [{ count: 2 }] };
+
+  test("with rules the pull request's review approves, and a rule leaves out the author unless it says otherwise", () => {
+    expect(productApprovalSource(undefined)).toBe("ledger");
+    expect(productApprovalSource([])).toBe("ledger");
+    expect(productApprovalSource([{ count: 1 }])).toBe("pr-review");
+    expect(productApprovalSource({ prod: { count: 1 } })).toBe("pr-review");
+    expect([{}, { not_author: false }, { notAuthor: false }, { not_author: true }].map(ruleLeavesOutAuthor)).toEqual([true, false, false, true]);
+  });
+
+  test("terragucci's repositories with rules are told of both, each by what its config leaves out", () => {
+    const ids = (config: Record<string, unknown>) => moved("terragucci", config).map((m) => m.id).filter((id) => id.includes("approval") && !id.includes("coverage"));
+    const [source, author] = ["stage.approval source with rules", "config.approval_rules.<rule>.not_author"];
+    expect(ids(RULES)).toEqual([source, author]);
+    expect(ids({})).toEqual([]);
+    expect(ids({ ...RULES, approval: "ledger" })).toEqual([author]);
+    expect(ids({ approval_rules: [{ count: 2, not_author: true }] })).toEqual([source]);
+    expect(ids({ environments: { prod: { approval_rules: { a: { any: [{ count: 1 }] } } } } })).toEqual([source, author]);
+    expect(one(author, "terragucci", RULES)!.notice).toContain("set not_author: false on a rule to count the author");
+    expect(moved("plywood", RULES).filter((m) => m.id === source || m.id === author)).toEqual([]);
   });
 });
 

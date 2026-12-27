@@ -36,6 +36,27 @@ export function productDefault<T>(id: string, product: CiProduct, config: Config
   return heldValue(ruledOf(id), product, config) as T | undefined;
 }
 
+/** A default that is one value in every product. */
+const shared = <T>(id: string): T => {
+  const ruled = ruledOf(id);
+  if (!("value" in ruled)) throw new Error(`${id} is not one value in every product`);
+  return ruled.value as T;
+};
+
+/**
+ * Where approvals come from when a config leaves `approval` out: the ledger,
+ * and the pull request's review where `approval_rules` has a rule. A review
+ * proves its reviewer, so a rule on roles or on the author can be met.
+ */
+export function productApprovalSource(rules: Readonly<Record<string, unknown>> | readonly unknown[] | undefined): "ledger" | "pr-review" {
+  return rules !== undefined && Object.keys(rules).length > 0 ? shared("stage.approval source with rules") : shared("config.approval");
+}
+
+/** Whether a rule of `approval_rules` leaves out the change's author: what the rule says, else yes. */
+export function ruleLeavesOutAuthor(rule: { not_author?: boolean; notAuthor?: boolean }): boolean {
+  return rule.not_author ?? rule.notAuthor ?? shared<boolean>("config.approval_rules.<rule>.not_author");
+}
+
 /** A default that changed what a product does with one repository's config. */
 export interface MovedDefault {
   /** The capability's id in the contract. */
@@ -100,7 +121,27 @@ const MOVES: readonly Move[] = [
     when: (r) => r.sets("drift.schedule"),
     says: "drift the scheduled check finds is kept as an {to}; it opened a {from}",
   },
+  {
+    id: "stage.approval source with rules",
+    key: "approval",
+    when: (r) => approvalRules(r.config).length > 0,
+    says: "with approval_rules set, an approval is the pull request's review ({to}); it was a row in the {from}, so an approval given with the approve command counts only when it is signed",
+  },
+  {
+    id: "config.approval_rules.<rule>.not_author",
+    when: (r) => approvalRules(r.config).some((rule) => rule.not_author === undefined && rule.notAuthor === undefined),
+    says: "a rule of approval_rules needs an approver who is not the change's author; the author's own approval counted before",
+    keep: "set not_author: false on a rule to count the author. Under approval: ledger the approver has to be proven, so sign approvals or set it there",
+  },
 ];
+
+/** Every rule of the config's `approval_rules`, the environments' own and those inside a group included. */
+function approvalRules(config: Config): Record<string, unknown>[] {
+  const list = (v: unknown): Record<string, unknown>[] =>
+    (Array.isArray(v) ? v : isMap(v) ? Object.values(v) : []).filter(isMap).flatMap((r) => (r.all !== undefined || r.any !== undefined ? [...list(r.all), ...list(r.any)] : [r]));
+  const environments = isMap(config.environments) ? Object.values(config.environments).filter(isMap) : [];
+  return [config, ...environments].flatMap((c) => [...list(c.approval_rules), ...list(c.approvalRules)]);
+}
 
 /** The moves' ids, which the contract's `moved` entries are held to by a test. */
 export const MOVED_DEFAULT_IDS: readonly string[] = MOVES.map((m) => m.id);
