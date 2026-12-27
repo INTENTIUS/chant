@@ -299,7 +299,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "stage.approval coverage", area: "stage", title: "the plans one approval of a promotion covers", default: value("per-wave") },
   { id: "stage.merge approval coverage", area: "stage", title: "the waves one approval of a merged pull request covers", default: decided("per-wave", { moved: { plywood: "pull-request" }, also: ["pull-request"] }) },
   { id: "stage.approval source with rules", area: "stage", title: "where an approval comes from when approval_rules is set and approval is not", default: decided("pr-review", { moved: { terragucci: "ledger" }, also: ["ledger"] }) },
-  { id: "stage.drift issue per", area: "stage", title: "the unit one drift issue covers", default: ruling("1f", ["repository", "target"], { terragucci: "repository", plywood: "target" }) },
+  { id: "stage.drift issue per", area: "stage", title: "the unit one drift issue covers", default: decided("target", { moved: { terragucci: "repository" } }) },
   { id: "stage.wave order", area: "stage", title: "the order init gives the waves", default: ruling("1f", ["dependency", "environment"], { terragucci: "dependency", plywood: "environment" }) },
 
   // Commands and flags

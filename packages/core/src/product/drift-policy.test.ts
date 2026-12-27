@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { driftIssueFingerprint, driftRunFingerprint, keepDriftIssue, type DriftIssueRecord } from "../drift-issue";
-import { driftNotice, driftOutcome, type DriftPolicy, type DriftRead } from "./drift-policy";
+import { productDefault } from "./defaults";
+import { DRIFT_GRAIN_DEFAULT, driftNotice, driftOutcome, type DriftPolicy, type DriftRead } from "./drift-policy";
 
 const rec = (member: string, address: string, status: DriftIssueRecord["status"]): DriftIssueRecord => ({ member, address, status });
 const perTarget: DriftPolicy = { response: { issue: true, then: "nothing" }, grain: "target", statuses: ["drifted", "missing"], attribute: false };
@@ -18,9 +19,10 @@ describe("driftOutcome", () => {
     expect(o.fingerprint).toBe(driftRunFingerprint([{ stack: "shop/prod", records: reads[0]!.records }]));
   });
 
-  test("with no response named, drift is kept as an issue and asks for nothing more", () => {
-    const { response: _, ...rest } = perTarget;
-    expect(driftOutcome(reads, rest)).toEqual(driftOutcome(reads, { ...rest, response: { issue: true, then: "nothing" } }));
+  test("with no response and no grain named, drift is kept as an issue per target and asks for nothing more", () => {
+    const { response: _, grain: _grain, ...rest } = perRepo;
+    expect(driftOutcome(reads, rest)).toEqual(driftOutcome(reads, { ...rest, grain: "target", response: { issue: true, then: "nothing" } }));
+    expect(DRIFT_GRAIN_DEFAULT).toBe(productDefault("stage.drift issue per", "terragucci"));
   });
 
   test("a clean run exits 0 and clears", () => {

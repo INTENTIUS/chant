@@ -124,6 +124,11 @@ const MOVES: readonly Move[] = [
     says: "drift the scheduled check finds is kept as an {to}; it opened a {from}",
   },
   {
+    id: "stage.drift issue per",
+    when: (r) => r.sets("drift.schedule") && r.value("respond.drift") !== "off",
+    says: "drift is kept as one issue per {to}, where one issue covered the whole {from}; the next run opens an issue for each that drifted and closes the old one",
+  },
+  {
     id: "stage.merge approval coverage",
     key: "apply.approval",
     // Only a merge's waves read it: a release's approval is promote.approval, and an apply before merge has one plan.

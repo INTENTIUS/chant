@@ -8,10 +8,14 @@
  *
  * `response`, whether the finding opens an issue and what else it asks for,
  * is {@link DRIFT_RESPONSE_DEFAULT} when left out: an issue and nothing more,
- * as `respond.drift: issue` says. The other options are the caller's to give,
- * because the products differ on each: one issue for the repository or one
- * per target (`grain`), which statuses count (`statuses`), and who changed
- * each attribute (`attribute`).
+ * as `respond.drift: issue` says. `grain` is {@link DRIFT_GRAIN_DEFAULT} when
+ * left out: one issue per target, so each is assigned and closed alone.
+ * Which statuses count (`statuses`) and who changed each attribute
+ * (`attribute`) are the caller's to give, because the products differ on each.
+ *
+ * A product that kept one issue for the repository closes it once, on its
+ * first run with an issue per target: `keepDriftIssue` with the repository
+ * issue's `marker` and no records.
  *
  * The exit is the command's own: 1 when a read failed, 2 when something
  * drifted, else 0. What colour a scheduled job takes from it is the
@@ -46,6 +50,9 @@ export type DriftFollowUp = "nothing" | "pull-request" | "apply";
 /** One issue for the whole repository, or one per target. */
 export type DriftGrain = "repository" | "target";
 
+/** The unit one drift issue covers: a root, a stack, a database. */
+export const DRIFT_GRAIN_DEFAULT: DriftGrain = "target";
+
 /** Whether a finding is kept as an issue, and what the run asks for next. */
 export interface DriftResponse {
   issue: boolean;
@@ -58,7 +65,8 @@ export const DRIFT_RESPONSE_DEFAULT: Readonly<DriftResponse> = Object.freeze({ i
 export interface DriftPolicy {
   /** Default {@link DRIFT_RESPONSE_DEFAULT}. */
   response?: DriftResponse;
-  grain: DriftGrain;
+  /** Default {@link DRIFT_GRAIN_DEFAULT}. */
+  grain?: DriftGrain;
   /** The statuses that count as drift, for the exit, the issue and the fingerprint alike. */
   statuses: readonly DriftStatus[];
   /** The issue's lines on who changed each attribute, for the issue's targets; `false` for none. */
@@ -112,7 +120,7 @@ function unreadOf(read: DriftRead, statuses: readonly DriftStatus[]): string | u
 
 /** What a run that read `reads` does under `policy`. See the module comment. */
 export function driftOutcome(reads: readonly DriftRead[], policy: DriftPolicy): DriftOutcome {
-  const { statuses, response = DRIFT_RESPONSE_DEFAULT } = policy;
+  const { statuses, response = DRIFT_RESPONSE_DEFAULT, grain = DRIFT_GRAIN_DEFAULT } = policy;
   if (statuses.length === 0) throw new Error("driftOutcome needs at least one status that counts as drift");
   const failed = reads.flatMap((r) => {
     const why = unreadOf(r, statuses);
@@ -139,7 +147,7 @@ export function driftOutcome(reads: readonly DriftRead[], policy: DriftPolicy): 
   // One issue over several targets names each record's target, which a record's own member may not.
   const issues = !response.issue
     ? []
-    : policy.grain === "target"
+    : grain === "target"
       ? reads.map((r) => plan([r], r.records, r.target))
       : [plan(reads, reads.filter((r) => !bad.has(r.target)).flatMap((r) => r.records.map((x) => ({ ...x, member: r.target }))))];
 

@@ -89,6 +89,16 @@ describe("approval rules", () => {
   });
 });
 
+describe("the unit of a drift issue", () => {
+  test("is the target, and terragucci's repositories that keep an issue are told", () => {
+    const id = "stage.drift issue per";
+    expect(one(id, "terragucci", DRIFT)!.notice).toContain("one issue per target");
+    expect(one(id, "terragucci", { ...DRIFT, respond: { drift: "off" } })).toBeUndefined();
+    expect(one(id, "terragucci", {})).toBeUndefined();
+    expect(one(id, "plywood", DRIFT)).toBeUndefined();
+  });
+});
+
 describe("exit.guard", () => {
   test("is 1 in every product, and a checkout with terragucci's guard is told", () => {
     for (const product of ["plywood", "terragucci"] as const) expect(productDefault("exit.guard", product)).toBe(1);
