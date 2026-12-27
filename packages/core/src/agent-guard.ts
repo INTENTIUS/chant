@@ -33,6 +33,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { CHANT_EXIT } from "./exit-codes";
 
 /** The first chant with the shared agent guard (#4770). Products feature-detect on it, or on `installAgentGuard`. */
 export const AGENT_GUARD_FLOOR = "0.124.77";
@@ -66,7 +67,7 @@ export interface AgentGuardRules {
    * (`["--mode", "apply"]`).
    */
   product?: { commands: string[][]; flagValues?: Array<[string, string]> };
-  /** The exit code a wrapper refuses with. Default 3. The hook always exits 2, Claude Code's block code. */
+  /** The exit code a wrapper refuses with. Default 1, a command that failed; 3 is a run that waits for an approval. The hook always exits 2, Claude Code's block code. */
   wrapperExit?: number;
 }
 
@@ -373,7 +374,7 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
     const v = verdict(bin, args, process.cwd());
     if (v) {
       process.stderr.write(v.message + "\\n");
-      process.exit(${config.rules.wrapperExit ?? 3});
+      process.exit(${config.rules.wrapperExit ?? CHANT_EXIT.failed});
     }
     const exe = realBinary(bin, self);
     if (!exe) {

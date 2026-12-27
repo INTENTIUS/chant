@@ -401,7 +401,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "exit.usage", area: "exit", title: "an unknown command exits 1", default: value(1) },
   { id: "exit.no arguments", area: "exit", title: "the exit code with no arguments", default: ruling("3", [0, 1], { terragucci: 1, plywood: 0 }, "3.9") },
   { id: "exit.drift", area: "exit", title: "the exit code of a scheduled run that finds drift", default: decided(2, { moved: { terragucci: 0 } }) },
-  { id: "exit.guard", area: "exit", title: "the exit code of a command the agent guard refuses", default: ruling("3", [7, 3, 1], { terragucci: 3, plywood: 1 }, "3.10") },
+  { id: "exit.guard", area: "exit", title: "the exit code of a command the agent guard refuses", default: decided(1, { moved: { terragucci: 3 } }) },
 
   // JSON output
   jsonField("command", "the command that ran"),

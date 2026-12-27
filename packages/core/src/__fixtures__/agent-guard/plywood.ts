@@ -22,6 +22,5 @@ export const PLYWOOD_GUARD: AgentGuardSpec = {
       commands: [["up"], ["resume"], ["approve"], ["override"], ["cancel"], ["move"], ["rollback"], ["action"]],
       flagValues: [["--respond", "up"]],
     },
-    wrapperExit: 1,
   },
 };

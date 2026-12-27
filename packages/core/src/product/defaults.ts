@@ -52,10 +52,12 @@ export interface MovedDefaultsOptions {
   words: Pick<CiProductWords, "product" | "stages">;
   /** The forge the repository is on. A default that never held there is no move. */
   forge?: ForgeKind;
+  /** Whether the agent guard is installed in this checkout, which no config key says. */
+  guard?: boolean;
 }
 
 /** What a move reads about the repository. */
-interface Reads {
+interface Reads extends Pick<MovedDefaultsOptions, "guard"> {
   config: Config;
   forge?: ForgeKind;
   /** Whether the config sets a vocabulary key, under any spelling the product reads. */
@@ -80,12 +82,17 @@ const MOVES: readonly Move[] = [
     when: (r) => r.sets("drift.schedule"),
     says: "a drift check that finds drift exits {to}; it exited {from}. The generated drift job reports the drift and stays green, and a script of your own that runs the check sees the code",
   },
+  {
+    id: "exit.guard",
+    when: (r) => r.guard === true,
+    says: "a command the agent guard refuses exits {to}; it exited {from}, which now says a run waits for an approval and nothing else. Install the guard again to write the new code",
+  },
 ];
 
 /** The moves' ids, which the contract's `moved` entries are held to by a test. */
 export const MOVED_DEFAULT_IDS: readonly string[] = MOVES.map((m) => m.id);
 
-function reads(config: Config, product: string, forge: ForgeKind | undefined): Reads {
+function reads(config: Config, product: string, options: MovedDefaultsOptions): Reads {
   const sets = (key: string): boolean => {
     if (at(config, key) !== undefined) return true;
     const word = PRODUCT_CONFIG_WORDS.find((w) => w.key === key);
@@ -94,7 +101,7 @@ function reads(config: Config, product: string, forge: ForgeKind | undefined): R
       return a.shape === "string" ? typeof v === "string" : v !== undefined;
     });
   };
-  return { config, ...(forge !== undefined ? { forge } : {}), sets };
+  return { config, ...(options.forge !== undefined ? { forge: options.forge } : {}), ...(options.guard !== undefined ? { guard: options.guard } : {}), sets };
 }
 
 const show = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v));
@@ -106,7 +113,7 @@ const show = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify
  */
 export function movedProductDefaults(config: Config, options: MovedDefaultsOptions): MovedDefault[] {
   const product = options.words.product as CiProduct;
-  const r = reads(config, product, options.forge);
+  const r = reads(config, product, options);
   return MOVES.flatMap((m): MovedDefault[] => {
     const ruled = ruledOf(m.id);
     if (!("value" in ruled)) return [];

@@ -29,6 +29,15 @@ describe("the shared defaults", () => {
   });
 });
 
+describe("exit.guard", () => {
+  test("is 1 in every product, and a checkout with terragucci's guard is told", () => {
+    for (const product of ["plywood", "terragucci"] as const) expect(productDefault("exit.guard", product)).toBe(1);
+    expect(movedProductDefaults({}, { words: words.terragucci, guard: true }).map((m) => [m.id, m.from, m.to])).toContainEqual(["exit.guard", 3, 1]);
+    expect(movedProductDefaults({}, { words: words.terragucci }).some((m) => m.id === "exit.guard")).toBe(false);
+    expect(movedProductDefaults({}, { words: words.plywood, guard: true }).some((m) => m.id === "exit.guard")).toBe(false);
+  });
+});
+
 describe("exit.drift", () => {
   test("is 2 in every product, and terragucci's repositories with a schedule are told", () => {
     for (const product of ["plywood", "terragucci"] as const) expect(productDefault("exit.drift", product)).toBe(2);

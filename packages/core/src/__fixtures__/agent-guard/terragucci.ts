@@ -34,6 +34,5 @@ export const TERRAGUCCI_GUARD: AgentGuardSpec = {
       commands: [["stage", "tf-apply"], ["approve"], ["override"], ["unlock-state"], ["pr-merge"]],
       flagValues: [["--mode", "apply"]],
     },
-    wrapperExit: 3,
   },
 };
