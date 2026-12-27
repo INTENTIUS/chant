@@ -32,6 +32,7 @@ import { resolveCloudIdentity, type CloudIdentityDeclaration } from "../ci-ident
 import { environmentSetJobInputs, resolveEnvironmentSet, type EnvironmentSetForge } from "../components/environment-sets";
 import { environmentSetForgeVariables } from "../op/op-waves-environment-sets";
 import { activeProductWords } from "../ci-product-words";
+import type { ReviewRead } from "../ci-review-read";
 import { opWaveBinArgv, type OpWaveJob } from "../op/op-waves";
 import { opWavesNamer } from "../op/op-waves-names";
 import { PR_STALE_JOB } from "../components/pr-pipeline";
@@ -58,6 +59,14 @@ export type PipelineGenerateOptions = Omit<OpWavesPipelineOptions, "specFile" | 
   identity?: CloudIdentityDeclaration;
   member?: string;
   releaseCut?: { ownRunJobs?: readonly string[] };
+  /**
+   * The product's config asks the review questions (`risk.questions`), so the
+   * promote and recheck jobs of each stage with `holds.risk` read the review:
+   * `pull-requests: read` on GitHub, with `actions: read` for `artifacts`, and
+   * on GitLab the reading token named here. Without it those jobs hold no
+   * token for it, and each question counts as unanswered.
+   */
+  promoteReviewRead?: ReviewRead;
   /** The shell line the promote and recheck jobs run on the release's commit before the stage's waves (`PipelinePromoteInput.afterCheckout`). */
   promoteAfterCheckout?: string;
   /** The shell that line runs in (`PipelinePromoteInput.afterCheckoutShell`). */
@@ -88,6 +97,14 @@ function promoteRunner(stage: PipelineSpec["stages"][number]): Pick<PipelineProm
   const runner = stage.waves?.[0]?.runner;
   const one = JSON.stringify(runner);
   return runner !== undefined && stage.waves!.every((w) => JSON.stringify(w.runner) === one) ? { runner } : {};
+}
+
+/** What a stage's promote reads from the forge, the review its `holds.risk` asks the questions of among it. */
+function promoteForgeReads(spec: PipelineSpec, stage: string, review: ReviewRead | undefined): PipelinePromoteStageInputs {
+  const reads = stagePromoteForgeReads(spec, stage);
+  const asks = review !== undefined && spec.defaults?.step !== undefined && stageWavesSpec(spec, stage).holds?.risk !== undefined;
+  const all = [...new Set([...reads, ...(asks ? (["pull-requests", ...(review.artifacts ? ["actions" as const] : [])] as const) : [])])];
+  return { ...(all.length > 0 ? { forgeReads: all } : {}), ...(asks ? { reviewRead: review } : {}) };
 }
 
 /** What one later stage's promote job adds: its identity and its set. */
@@ -235,7 +252,7 @@ export async function generatePipeline(spec: PipelineSpec, lexicon: string, opti
             ...promoteStageInputs(s.name, lexicon, options),
             ...hostedStageInputs(spec, s, identity, member),
             // #5677: the read scopes a review, the change's author or a drift soak needs, and the token to read with.
-            ...(stagePromoteForgeReads(spec, s.name).length > 0 ? { forgeReads: stagePromoteForgeReads(spec, s.name) } : {}),
+            ...promoteForgeReads(spec, s.name, options.promoteReviewRead),
             // #5358: the stage's agent steps run in a job of their own before the promote.
             ...(stageAgentSteps(spec, s.name).length > 0 ? { agentSteps: { keyEnvs: stageAgentKeyEnvs(spec, s.name) } } : {}),
           })),

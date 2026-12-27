@@ -362,6 +362,12 @@
       "import": "./dist/ci-product-words.js",
       "default": "./dist/ci-product-words.js"
     },
+    "./ci-review-read": {
+      "@intentius/chant-source": "./src/ci-review-read.ts",
+      "types": "./dist/ci-review-read.d.ts",
+      "import": "./dist/ci-review-read.js",
+      "default": "./dist/ci-review-read.js"
+    },
     "./ci-system": {
       "@intentius/chant-source": "./src/ci-system.ts",
       "types": "./dist/ci-system.d.ts",

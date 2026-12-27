@@ -102,6 +102,17 @@ describe.each(["github", "forgejo", "gitlab"] as const)("on %s", (forge) => {
     expect(holds(all["promote-staging"])).toEqual(["role/apply"]);
   });
 
+  test("the jobs that settle a gate read the review, the ones that start a machine or ask no question do not", async () => {
+    const review = { promoteReviewRead: { artifacts: true, ...(forge === "gitlab" ? { tokenSecret: "REVIEW_READ", author: "project_7_bot" } : {}) } };
+    const risky = spec(two, { stages: [{ name: "dev", waves: [wave("dev")], gate: { holds: { risk: {} } } }, { name: "staging", waves: [wave("staging")] }, { name: "prod", waves: two, forgeEnvironment: { name: "production" }, gate: { holds: { risk: { approveAbove: 0.3 } } } }] });
+    const all = await jobs(forge, risky, review);
+    const reading = Object.keys(all).filter((n) => /CHANT_REVIEW_TOKEN|"pull-requests":"read"|"GITHUB_TOKEN"/.test(JSON.stringify(all[n])));
+    expect(reading).toEqual(["promote-prod", "recheck-prod", "promote-prod-wave-1-eu-decide", "promote-prod-wave-2-us-decide"].filter((n) => n in all));
+    if (forge === "github") expect(all["promote-prod-wave-1-eu-decide"].permissions).toEqual({ contents: "write", "pull-requests": "read", actions: "read", "id-token": "write" });
+    if (forge === "gitlab") expect(all["promote-prod"].variables).toMatchObject({ CHANT_REVIEW_TOKEN: "$REVIEW_READ", CHANT_REVIEW_AUTHOR: "project_7_bot" });
+    expect(JSON.stringify(await jobs(forge, risky))).not.toMatch(/CHANT_REVIEW_(TOKEN|AUTHOR)|"pull-requests"/);
+  });
+
   test("a wave with no runtime in the same stage applies in the forge's job with the apply identity", async () => {
     const all = await jobs(forge, spec([wave("eu", { runtime }), wave("us")]));
     expect(holds(all["promote-prod-wave-2-us"])).toEqual(["role/apply", "stage-config", "secret:prod/api"]);

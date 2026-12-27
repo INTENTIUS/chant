@@ -1665,7 +1665,9 @@ export interface PipelinePromoteStageInputs {
    * the job asks to read these beside its `contents: write`. A GitLab job
    * reads the `CHANT_FORGE_TOKEN` CI/CD variable. Absent: no token.
    */
-  forgeReads?: Array<"pull-requests" | "issues">;
+  forgeReads?: Array<"pull-requests" | "issues" | "actions">;
+  /** What the stage's jobs that settle a gate read the pull request's review with, for the questions under `holds.risk`. Beside `forgeReads`' `pull-requests`. */
+  reviewRead?: import("./ci-review-read").ReviewRead;
   /**
    * The stage's op waves, given when one of them applies on an op runtime
    * (`runtime`). The stage's promote and recheck jobs then decide only

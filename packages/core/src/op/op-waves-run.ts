@@ -1739,9 +1739,12 @@ async function waveReviewOf(ctx: WaveContext): Promise<PolicyReview> {
     if (!kind) return none("this run is in no forge's job, so no review was read");
     const { forgeFromJobEnv } = await import("../pr-forge-job");
     const { policyReviewOf } = await import("../components/pr-policy");
-    const forge = forgeFromJobEnv(kind);
+    const { REVIEW_AUTHOR_ENV, REVIEW_TOKEN_ENV } = await import("../ci-review-read");
+    const token = process.env[REVIEW_TOKEN_ENV];
+    const forge = forgeFromJobEnv(kind, token ? { ...process.env, CHANT_FORGE_TOKEN: token } : process.env);
+    const author = process.env[REVIEW_AUTHOR_ENV];
     const named = Number((await import("./before-merge")).beforeMergeRunFromEnv().pr);
-    return await policyReviewOf(forge, Number.isInteger(named) && named > 0 ? named : await forge.pullRequestFor(head));
+    return await policyReviewOf(forge, Number.isInteger(named) && named > 0 ? named : await forge.pullRequestFor(head), author ? { author } : {});
   } catch (err) {
     return none(`the pull request's review could not be read: ${err instanceof Error ? err.message : String(err)}`);
   }

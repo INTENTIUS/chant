@@ -26,7 +26,9 @@
  *
  * A stage's `forgeReads` (#5677) changes nothing here: a job reads the merge
  * request's approvals and the drift issue with the `CHANT_FORGE_TOKEN` CI/CD
- * variable, a token with `read_api`.
+ * variable, a token with `read_api`. With `reviewRead` the jobs that settle a
+ * gate read the merge request's review with the CI/CD variable it names, as
+ * `CHANT_REVIEW_TOKEN`, and the agent steps' job drops that variable.
  *
  * A stage with `idTokens` (#5427) declares them in the promote job's
  * `id_tokens:`, beside the trade's when the stage has a `cloud`, so the
@@ -59,6 +61,7 @@ import { gitlabRecheckRule } from "./workflow-rules";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
+import { reviewReadEnv } from "@intentius/chant/ci-review-read";
 
 const STAGE_NAME = /^[a-z0-9][a-z0-9_-]*$/;
 
@@ -115,7 +118,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     resource_group: `${input.pipeline}-promote-${stage.name}`,
     // #5348: the stage's own identity and its config and secret set; #5427: the tokens its command requests itself, with or without a trade.
     ...(stage.cloud || stage.idTokens ? { id_tokens: { ...(stage.cloud ? gitlabTradeIdTokens(stage.cloud) : {}), ...(gitlabIdTokensDoc(stage.idTokens) ?? {}) } } : {}),
-    variables: { ...GITLAB_FULL_HISTORY, ...(stage.variables ?? {}), ...(stage.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(stage.cloud) } : {}), ...facts },
+    variables: { ...GITLAB_FULL_HISTORY, ...(stage.variables ?? {}), ...reviewReadEnv(stage.reviewRead, "gitlab"), ...(stage.cloud? { [TRADE_SPEC_ENV]: JSON.stringify(stage.cloud) } : {}), ...facts },
     // With agent steps, the promote runs when a step failed too, so it records why and holds.
     rules: [{ if: rule, ...(after ? { when: "always" } : {}) }],
     script: [...dropControl, ...(stage.cloud ? gitlabTradeLines() : []), ...install, ...(stage.setup ?? []), ...(after ? [after.record] : []), command],
@@ -150,7 +153,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
           // The applying jobs of one wave run side by side.
           ...(job.kind === "share" ? {} : group),
           ...tokens(job.cloud, job.idTokens),
-          variables: { ...GITLAB_FULL_HISTORY, ...job.variables, ...(job.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(job.cloud) } : {}) },
+          variables: { ...GITLAB_FULL_HISTORY, ...job.variables, ...reviewReadEnv(job.reviewRead, "gitlab"), ...(job.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(job.cloud) } : {}) },
           rules: rules(),
           script: [...dropControl, guard, ...(job.cloud ? gitlabTradeLines() : []), ...install, ...job.setup, job.command],
           artifacts: { when: "always", paths: [...(job.kind === "decide" ? [job.record!] : []), job.outcome], expire_in: "7 days" },
@@ -199,7 +202,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
               timeout: `${timeout.minutes} minutes`,
               variables: { ...GITLAB_FULL_HISTORY },
               rules: [{ if: rule(stage.name) }],
-              script: [...dropControl, LEDGER_FETCH, PLAIN_REMOTE, GITLAB_DROP_JOB_TOKENS, ...install, `${bin} pipeline agent run --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --output ${dir}`],
+              script: [...dropControl, LEDGER_FETCH, PLAIN_REMOTE, GITLAB_DROP_JOB_TOKENS, ...(stage.reviewRead?.tokenSecret ? [`unset ${stage.reviewRead.tokenSecret}`] : []), ...install, `${bin} pipeline agent run --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --output ${dir}`],
               artifacts: { when: "always", paths: [dir], expire_in: "7 days" },
             },
           ],

@@ -20,7 +20,9 @@
  * A stage with `forgeReads` (#5677), whose waves read a pull request's
  * review or author or whose soak reads the drift issue, gets the job's token
  * as `GITHUB_TOKEN` in the promote's step, and the job asks for those scopes
- * with `read`. A variable of the stage's own set of that name is kept.
+ * with `read`. A variable of the stage's own set of that name is kept. A
+ * stage with `reviewRead` also gets the review's token and author, in the
+ * jobs that settle a gate.
  *
  * With `recheck` (#5326) the workflow also runs on that schedule, and each
  * stage gets a `recheck-<stage>` job, with the same identity, set and
@@ -66,6 +68,7 @@ import { checkoutStep, concurrency, DOWNLOAD_ARTIFACT, downloadArtifactStep, job
 import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { emitOpPipelineYAML, type GithubOpPipelineDoc } from "./generate-op-pipeline";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
+import { reviewReadEnv } from "@intentius/chant/ci-review-read";
 
 /** The env var a promote job reads the release from. */
 export const PROMOTE_RELEASE_ENV = "CHANT_PROMOTE_RELEASE";
@@ -117,7 +120,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
     const idTokens = stage.idTokens;
     const oidc = cloud !== undefined || idTokens !== undefined;
     const reads = stage.forgeReads ?? [];
-    const variables = { ...(reads.length > 0 ? jobTokenEnv() : {}), ...(stage.variables ?? {}) };
+    const variables = { ...(reads.length > 0 ? jobTokenEnv() : {}), ...(stage.variables ?? {}), ...reviewReadEnv(stage.reviewRead, forge) };
     // #5358: the agent steps' answers are recorded, a failed step with its reason, before the promote reads them.
     const agent = stage.agentSteps;
     const agentJob = `agent-${stage.name}`;
@@ -234,7 +237,7 @@ function githubPromoteChain(input: PipelinePromoteInput, stage: PipelinePromoteI
 
   const waves = chain.jobs.map((job, i): [string, Record<string, unknown>] => {
     const earlier = chain.jobs.slice(0, i).filter((j) => j.kind !== "decide" && j.wave < job.wave);
-    const env = { ...(job.reads.length > 0 ? jobTokenEnv() : {}), ...job.variables, ...idTokenAudienceEnv(job.idTokens) };
+    const env = { ...(job.reads.length > 0 ? jobTokenEnv() : {}), ...job.variables, ...reviewReadEnv(job.reviewRead, "github"), ...idTokenAudienceEnv(job.idTokens) };
     if (job.environment) assertEnvironment(`${input.pipeline}/${stage.name}`, job.environment);
     return [
       job.name,

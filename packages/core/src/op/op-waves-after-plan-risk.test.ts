@@ -4,7 +4,7 @@
  * to the plan note's risk table, and never a way to approve anything.
  */
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -164,6 +164,38 @@ describe("ci.risk.questions under holds.risk", () => {
     expect(under.exitCode).toBe(0);
     expect(under.decision?.risk?.reasons.find((r) => r.id === "question.data")?.answer).toBe(0.1);
     h.done();
+  });
+
+  test("on GitLab a wave reads the answers with CHANT_REVIEW_TOKEN alone, from the note CHANT_REVIEW_AUTHOR wrote", async () => {
+    const spec = specWith("never", {});
+    const h = repo(spec);
+    const { registry } = capability("create");
+    const head = git(h.cwd, "rev-parse", "HEAD");
+    const { reviewMarker, reviewNoteBody } = await import("./activities/review-agent");
+    const note = (answer: number, username: string, id: number) => ({
+      id,
+      body: `${reviewMarker("pr-review")}\n\n${reviewNoteBody({ review: "risk: low\n", exitCode: 0, digest: "sha256:01", instructions: "base", head: "a".repeat(40), answers: { data: answer } })}`,
+      author: { username },
+    });
+    const calls: Array<{ url: string; auth: string }> = [];
+    vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, auth: JSON.stringify(init?.headers ?? {}) });
+      const body = url.includes("/notes") ? [note(0, "mallory", 1), note(0.1, "project_7_bot", 2)] : url.includes("/merge_requests") ? [{ iid: 7, state: "merged", merge_commit_sha: head, sha: head }] : {};
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    for (const name of ["GITHUB_ACTIONS", "GITEA_ACTIONS", "FORGEJO_ACTIONS", "GITHUB_TOKEN"]) vi.stubEnv(name, "");
+    for (const [name, value] of Object.entries({ GITLAB_CI: "true", CI_API_V4_URL: "https://gitlab.example/api/v4", CI_PROJECT_ID: "42", CHANT_FORGE_TOKEN: "writer", CHANT_REVIEW_TOKEN: "reader", CHANT_REVIEW_AUTHOR: "project_7_bot" })) vi.stubEnv(name, value);
+    try {
+      const got = await runOpWave({ spec, specFile: "waves.json", wave: 1, cwd: h.cwd, show: h.show, gates: memoryGateLedgerPort(), capabilities: registry, now: NOW, log: () => {} });
+      expect(got.decision?.risk?.reasons.find((r) => r.id === "question.data")?.answer).toBe(0.1);
+      expect(calls.length).toBeGreaterThan(0);
+      for (const c of calls) expect(c.auth).toContain("reader");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      h.done();
+    }
   });
 
   test("a product's riskQuestions are asked after the workspace's, at the same base, and their answers are on the record", async () => {

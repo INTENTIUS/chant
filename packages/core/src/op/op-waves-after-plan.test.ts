@@ -273,6 +273,12 @@ describe("after-plan hooks in the job's process (#4614)", () => {
     await withProductWaveHook(hook, async () => expect(activeProductWaveHook()).toBe(hook));
     expect(activeProductWaveHook()).toBeUndefined();
   });
+
+  test("a promote's waves take the hook's questions and its review", async () => {
+    const { productWaveOptions } = await import("../cli/handlers/release-checkout");
+    const hook = { riskQuestions: () => [], review: async () => ({ found: false, risk: "unknown" as const, head: null }) };
+    await withProductWaveHook(hook, async () => expect(await productWaveOptions()).toEqual({ riskQuestions: hook.riskQuestions, review: hook.review }));
+  });
 });
 
 describe("opWavePlanPath", () => {

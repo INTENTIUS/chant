@@ -40,7 +40,9 @@ export interface PromoteChainJob {
   /** Lines before the command: the read of the stage's store secrets. */
   setup: string[];
   /** The job settles a gate, so it reads the review the stage's `forgeReads` name. */
-  reads: Array<"pull-requests">;
+  reads: Array<"pull-requests" | "actions">;
+  /** The job settles a gate whose questions the pull request's review answers, so it holds what the review is read with. */
+  reviewRead?: import("../ci-review-read").ReviewRead;
   /** The decision record: a deciding job keeps it, an applying one takes it. */
   record?: string;
   /** The decide job whose record an applying job takes. */
@@ -96,7 +98,8 @@ export function promoteChain(input: PipelinePromoteInput, stage: PipelinePromote
       ...(idTokens ? { idTokens } : {}),
       variables: runtime ? { ...runtime.variables } : { ...stage.variables, ...wave.variables, ...group?.variables },
       setup: runtime ? [] : [...(stage.setup ?? [])],
-      reads: job.kind !== "share" && stage.forgeReads?.includes("pull-requests") ? ["pull-requests"] : [],
+      reads: job.kind !== "share" ? (["pull-requests", "actions"] as const).filter((scope) => stage.forgeReads?.includes(scope)) : [],
+      ...(job.kind !== "share" && stage.reviewRead ? { reviewRead: stage.reviewRead } : {}),
       ...(job.record !== undefined ? { record: job.record } : {}),
       ...(job.kind === "share" ? { decidedBy: named(job.needs[0]!) } : {}),
       outcome: job.outcome,

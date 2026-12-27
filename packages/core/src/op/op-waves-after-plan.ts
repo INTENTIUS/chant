@@ -478,6 +478,8 @@ export interface ProductWaveHook {
   hooks?: Readonly<Record<string, import("./stage-hooks").OpWaveInProcessHook>>;
   /** The questions the product's config asks under `holds.risk` (`RunOpWaveOptions.riskQuestions`). */
   riskQuestions?: import("./op-waves-run").RunOpWaveOptions["riskQuestions"];
+  /** The pull request's review, read by the product (`RunOpWaveOptions.review`): from the artifact its review run kept, say, rather than from the note. One that throws gives the questions no answer. */
+  review?: import("./op-waves-run").RunOpWaveOptions["review"];
   /**
    * Told how the job ended, once, after its record is written: the result
    * `runOpWave` gave, or the error it threw. For a job whose apply ran on a

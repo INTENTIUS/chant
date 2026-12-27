@@ -202,6 +202,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       // #4994: the spec's hooks the product serves in this process, in whichever job of a split wave runs them.
       ...(product?.hooks ? { inProcessHooks: product.hooks } : {}),
       ...(product?.riskQuestions ? { riskQuestions: product.riskQuestions } : {}),
+      ...(product?.review ? { review: product.review } : {}),
       spec,
       specFile: relative(process.cwd(), path),
       wave: args.wave,

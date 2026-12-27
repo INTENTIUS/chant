@@ -335,6 +335,8 @@ export interface PrForge {
   host: string;
   /** The URL of the run this process is part of, when the environment says. */
   runUrl?: string;
+  /** GitLab: the user the client's token acts as, whose notes are the pipeline's own. A GitHub or Forgejo job token reads no user, and posts under a name the forge fixes. */
+  tokenUser?(): Promise<string | undefined>;
   /** How #3163 names `login` on this forge. */
   principalOf(login: string): string;
   /**
@@ -1501,6 +1503,10 @@ export function gitlabForge(opts: GitlabForgeOptions): PrForge {
         if (err instanceof ForgeApiError && err.status === 400 && /cannot transition status/i.test(err.message)) return;
         throw err;
       }
+    },
+    async tokenUser() {
+      const me = await api.call("GET", "/user");
+      return isObject(me) ? str(me.username) : undefined;
     },
     async approvers(mr) {
       const approvals = await api.call("GET", `${project}/merge_requests/${mr}/approvals`);

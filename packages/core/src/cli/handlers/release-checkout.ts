@@ -24,7 +24,7 @@ export interface CheckoutRelease {
 }
 
 /** The product's in-process hooks and capabilities a stage's waves plan and apply with, as `chant run wave` takes them. */
-export async function productWaveOptions(): Promise<Pick<RunOpWaveOptions, "afterPlan" | "capabilities" | "hookExec" | "runHooks" | "inProcessHooks" | "riskQuestions">> {
+export async function productWaveOptions(): Promise<Pick<RunOpWaveOptions, "afterPlan" | "capabilities" | "hookExec" | "runHooks" | "inProcessHooks" | "riskQuestions" | "review">> {
   const { activeProductWaveHook } = await import("../../op/op-waves-after-plan");
   const product = activeProductWaveHook();
   return {
@@ -34,6 +34,7 @@ export async function productWaveOptions(): Promise<Pick<RunOpWaveOptions, "afte
     ...(product?.runHooks ? { runHooks: product.runHooks } : {}),
     ...(product?.hooks ? { inProcessHooks: product.hooks } : {}),
     ...(product?.riskQuestions ? { riskQuestions: product.riskQuestions } : {}),
+    ...(product?.review ? { review: product.review } : {}),
   };
 }
 
