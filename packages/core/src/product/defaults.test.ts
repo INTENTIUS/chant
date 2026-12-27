@@ -85,6 +85,7 @@ describe("approval rules", () => {
     expect(ids(RULES)).toEqual([source, author]);
     expect(ids({})).toEqual([]);
     expect(ids({ ...RULES, approval: "ledger" })).toEqual([author]);
+    expect(ids({ ...RULES, runtime: "prow" })).toEqual([author]);
     expect(ids({ approval_rules: [{ count: 2, not_author: true }] })).toEqual([source]);
     expect(ids({ environments: { prod: { approval_rules: { a: { any: [{ count: 1 }] } } } } })).toEqual([source, author]);
     expect(one(author, "terragucci", RULES)!.notice).toContain("set not_author: false on a rule to count the author");
@@ -96,7 +97,8 @@ describe("the unit of a drift issue", () => {
   test("is the target, and terragucci's repositories that keep an issue are told", () => {
     const id = "stage.drift issue per";
     expect(one(id, "terragucci", DRIFT)!.notice).toContain("one issue per target");
-    expect(one(id, "terragucci", { ...DRIFT, respond: { drift: "off" } })).toBeUndefined();
+    // off turns the pull request off; the check keeps its issues.
+    expect(one(id, "terragucci", { ...DRIFT, respond: { drift: "off" } })!.notice).toContain("one issue per target");
     expect(one(id, "terragucci", {})).toBeUndefined();
     expect(one(id, "plywood", DRIFT)).toBeUndefined();
   });
@@ -204,6 +206,12 @@ describe("artifact.agent guard", () => {
     expect(told("terragucci", true)).toContain(".claude/settings.local.json, on this checkout alone, and a hook there still guards it");
     expect([told("terragucci"), told("plywood", true)]).toEqual([undefined, undefined]);
   });
+
+  test("with the files that hold the hook, both notices are for one in the local file alone", () => {
+    const ids = (guard: string[]) => movedProductDefaults({}, { words: words.terragucci, guard }).map((m) => m.id).filter((id) => id.includes("guard"));
+    expect(ids([CLAUDE_SETTINGS_LOCAL])).toEqual(["exit.guard", "artifact.agent guard"]);
+    for (const files of [[], [CLAUDE_SETTINGS_SHARED], [CLAUDE_SETTINGS_SHARED, CLAUDE_SETTINGS_LOCAL]]) expect(ids(files)).toEqual([]);
+  });
 });
 
 describe("exit.drift", () => {
@@ -219,7 +227,10 @@ describe("exit.drift", () => {
     for (const product of ["plywood", "terragucci"] as const) expect(productDefault("stage.drift", product)).toBe("success");
     expect(one("stage.drift", "plywood", DRIFT)).toMatchObject({ from: "failure", to: "success", notice: "plywood: a scheduled drift job that finds drift ends in success; it ended in failure. The job reports the drift and stays green, and the command exits 2, so an alert that waited for a failed job has to watch the report" });
     expect(one("stage.drift", "plywood", {})).toBeUndefined();
-    // terragucci's job passed on drift before, too.
+    // terragucci's job passed on drift before, too, except the run that opened an issue for the agent.
     expect(one("stage.drift", "terragucci", DRIFT)).toBeUndefined();
+    expect(one("stage.drift", "terragucci", { ...DRIFT, agent: { drift: false } })).toBeUndefined();
+    expect(one("stage.drift", "terragucci", { agent: { drift: true } })).toBeUndefined();
+    expect(one("stage.drift", "terragucci", { ...DRIFT, agent: { drift: true } })!.notice).toBe("terragucci: with agent.drift, a drift run that opens an issue for the agent ends in success; it ended in failure. The agent still starts, so an alert that waited for a failed run has to watch the issue");
   });
 });

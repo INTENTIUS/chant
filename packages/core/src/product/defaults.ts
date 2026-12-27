@@ -15,6 +15,7 @@
  * ```
  */
 
+import { CLAUDE_SETTINGS_LOCAL, CLAUDE_SETTINGS_SHARED } from "../agent-guard";
 import { PRODUCT_CONFIG_WORDS, type CiProductWords } from "../ci-product-words";
 import type { ForgeKind } from "../pr-forge";
 import { heldValue, PRODUCT_CONFIG_DEFAULTS, PRODUCT_CONTRACT, type CiProduct, type Ruled } from "./contract";
@@ -84,12 +85,18 @@ export interface MovedDefaultsOptions {
   words: Pick<CiProductWords, "product" | "stages">;
   /** The forge the repository is on. A default that never held there is no move. */
   forge?: ForgeKind;
-  /** Whether the agent guard is installed in this checkout, which no config key says. */
-  guard?: boolean;
+  /**
+   * The settings files that hold the agent guard's hook in this checkout,
+   * which no config key says: `agentGuardSettings` (`@intentius/chant/agent-guard`).
+   * The guard's notices are for a hook in the local file alone. `true` says a
+   * guard is installed and leaves the file out.
+   */
+  guard?: boolean | readonly string[];
 }
 
 /** What a move reads about the repository. */
 interface Reads extends Pick<MovedDefaultsOptions, "guard"> {
+  product: CiProduct;
   config: Config;
   forge?: ForgeKind;
   /** Whether the config sets a vocabulary key, under any spelling the product reads. */
@@ -105,10 +112,13 @@ interface Move {
   /** Whether the repository uses what the default is for. Default: yes. */
   when?: (r: Reads) => boolean;
   /** What the default decides, after `<product>: `, with `{from}` and `{to}` for the values. */
-  says: string;
+  says: string | ((r: Reads) => string);
   /** What a person does to keep the old one, when it is more than setting the key. */
   keep?: string;
 }
+
+/** A guard written before its settings file moved sits in the local file alone; one in the shared file is new. */
+const guardMoved = ({ guard }: Reads): boolean => (Array.isArray(guard) ? guard.includes(CLAUDE_SETTINGS_LOCAL) && !guard.includes(CLAUDE_SETTINGS_SHARED) : guard === true);
 
 const MOVES: readonly Move[] = [
   {
@@ -118,17 +128,21 @@ const MOVES: readonly Move[] = [
   },
   {
     id: "stage.drift",
-    when: (r) => r.sets("drift.schedule"),
-    says: "a scheduled drift job that finds drift ends in {to}; it ended in {from}. The job reports the drift and stays green, and the command exits 2, so an alert that waited for a failed job has to watch the report",
+    // terragucci's job ended in failure with agent.drift alone, on the run that opened the issue for the agent.
+    when: (r) => r.sets("drift.schedule") && (r.product !== "terragucci" || (r.sets("agent.drift") && at(r.config, "agent.drift") !== false)),
+    says: (r) =>
+      r.product === "terragucci"
+        ? "with agent.drift, a drift run that opens an issue for the agent ends in {to}; it ended in {from}. The agent still starts, so an alert that waited for a failed run has to watch the issue"
+        : "a scheduled drift job that finds drift ends in {to}; it ended in {from}. The job reports the drift and stays green, and the command exits 2, so an alert that waited for a failed job has to watch the report",
   },
   {
     id: "exit.guard",
-    when: (r) => r.guard === true,
+    when: guardMoved,
     says: "a command the agent guard refuses exits {to}; it exited {from}, which now says a run waits for an approval and nothing else. Install the guard again to write the new code",
   },
   {
     id: "artifact.agent guard",
-    when: (r) => r.guard === true,
+    when: guardMoved,
     says: "the agent guard writes its hook in {to}, a file to commit; it wrote it in {from}, on this checkout alone, and a hook there still guards it",
   },
   {
@@ -146,7 +160,8 @@ const MOVES: readonly Move[] = [
   },
   {
     id: "stage.drift issue per",
-    when: (r) => r.sets("drift.schedule") && r.value("respond.drift") !== "off",
+    // respond.drift: off turns off the pull request, and the scheduled check keeps its issues either way.
+    when: (r) => r.sets("drift.schedule"),
     says: "drift is kept as one issue per {to}, where one issue covered the whole {from}; the next run opens an issue for each that drifted and closes the old one",
   },
   {
@@ -172,7 +187,8 @@ const MOVES: readonly Move[] = [
   {
     id: "stage.approval source with rules",
     key: "approval",
-    when: (r) => approvalRules(r.config).length > 0,
+    // A Prow flow's approvals come from the ledger, whatever the rules ask.
+    when: (r) => approvalRules(r.config).length > 0 && r.config.runtime !== "prow",
     says: "with approval_rules set, an approval is the pull request's review ({to}); it was a row in the {from}, so an approval given with the approve command counts only when it is signed",
   },
   {
@@ -243,7 +259,7 @@ function reads(config: Config, product: CiProduct, options: MovedDefaultsOptions
       return a.shape === "string" ? typeof v === "string" : v !== undefined;
     });
   };
-  return { config, ...(options.forge !== undefined ? { forge: options.forge } : {}), ...(options.guard !== undefined ? { guard: options.guard } : {}), sets, value: (key) => at(config, key) ?? productDefault(`${CONFIG}${key}`, product, config) };
+  return { product, config, ...(options.forge !== undefined ? { forge: options.forge } : {}), ...(options.guard !== undefined ? { guard: options.guard } : {}), sets, value: (key) => at(config, key) ?? productDefault(`${CONFIG}${key}`, product, config) };
 }
 
 const show = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v));
@@ -265,7 +281,7 @@ export function movedProductDefaults(config: Config, options: MovedDefaultsOptio
     const said = (v: unknown): string => (m.id === "config.locks.when" && (v === "plan" || v === "apply") ? options.words.stages[v] : show(v));
     const to = heldValue(ruled, product, config);
     const keep = m.keep ?? (m.key !== undefined ? `set ${m.key}: ${said(from)} to keep it` : undefined);
-    const text = `${m.says.replaceAll("{from}", said(from)).replaceAll("{to}", said(to))}${keep ? `; ${keep}` : ""}`;
+    const text = `${(typeof m.says === "string" ? m.says : m.says(r)).replaceAll("{from}", said(from)).replaceAll("{to}", said(to))}${keep ? `; ${keep}` : ""}`;
     return [{ id: m.id, ...(m.key !== undefined ? { key: m.key } : {}), from, to, notice: `${options.words.product}: ${text}` }];
   });
 }
