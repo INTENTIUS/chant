@@ -71,7 +71,7 @@
  */
 
 import { loadChantConfig, type ChantConfig } from "@intentius/chant/config";
-import type { OpConfig, OpGateResolveOptions, OpRunHandle, OpRunRecord, OpRunStartOptions, OpRunState, OpRunStatus, OpRuntimeProvider, StepRecord } from "@intentius/chant/op";
+import type { OpConfig, OpGateResolveOptions, OpRunHandle, OpRunRecord, OpRunStartOptions, OpRunState, OpRunStatus, OpRuntimeProfileOptions, OpRuntimeProvider, StepRecord } from "@intentius/chant/op";
 import { runStateOf } from "@intentius/chant/op";
 import type { GateResolutionRecord } from "@intentius/chant/lifecycle/gate-ledger";
 import type { RunEventSettleStatus } from "@intentius/chant";
@@ -825,7 +825,8 @@ export function createFountainOpRuntime(opts: FountainOpRuntimeOptions = {}): Op
       return { op: op.name, runId: conversationId, result: () => settled };
     },
 
-    async status(op: string): Promise<OpRunStatus | undefined> {
+    async status(op: string, statusOpts?: OpRuntimeProfileOptions): Promise<OpRunStatus | undefined> {
+      selectProfile(statusOpts?.profile);
       const http = await rest();
       const found = await opTurns(http, op);
       if (!found) return undefined;
@@ -849,7 +850,8 @@ export function createFountainOpRuntime(opts: FountainOpRuntimeOptions = {}): Op
       return record ? statusFromRecord(record) : statusFromTurn(op, found.conversation, latest);
     },
 
-    async log(op: string, logOpts?: { limit?: number }): Promise<OpRunRecord[]> {
+    async log(op: string, logOpts?: { limit?: number } & OpRuntimeProfileOptions): Promise<OpRunRecord[]> {
+      selectProfile(logOpts?.profile);
       const http = await rest();
       const found = await opTurns(http, op);
       if (!found?.conversation.id) return [];
@@ -864,7 +866,8 @@ export function createFountainOpRuntime(opts: FountainOpRuntimeOptions = {}): Op
       return records;
     },
 
-    async list(ops: OpConfig[]): Promise<Map<string, OpRunStatus | undefined>> {
+    async list(ops: OpConfig[], listOpts?: OpRuntimeProfileOptions): Promise<Map<string, OpRunStatus | undefined>> {
+      selectProfile(listOpts?.profile);
       const http = await rest();
       const out = new Map<string, OpRunStatus | undefined>();
       // Group by steward first: the issue's "one GET per steward, joined by op
@@ -900,7 +903,8 @@ export function createFountainOpRuntime(opts: FountainOpRuntimeOptions = {}): Op
       return out;
     },
 
-    async cancel(op: string, cancelOpts: { force: boolean }): Promise<void> {
+    async cancel(op: string, cancelOpts: { force: boolean } & OpRuntimeProfileOptions): Promise<void> {
+      selectProfile(cancelOpts.profile);
       const http = await rest();
       const found = await opTurns(http, op);
       const conversationId = found?.conversation.id;

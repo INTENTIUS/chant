@@ -524,7 +524,7 @@ A run without `--release` writes records with no `releaseDigest`, even when `HEA
 | `--params-file <path>` | JSON file of build-time parameter values (`run --components`) |
 | `--sandbox` | Execute project source in one isolated child process. Refuses an Op with a `policyGate` step |
 | `--approver <name>` | Who approved a gated change; recorded on the gate-resolution fact (`approve`, `run approve`) |
-| `-p, --profile <name>` | Named connection profile the hosting runtime targets, such as a `fountain.profiles` entry; each runtime's own default when omitted |
+| `-p, --profile <name>` | Named connection profile the hosting runtime targets, such as a `fountain.profiles` entry; each runtime's own default when omitted. `run status`, `run log`, `run list` and `run cancel` take it too, and look for a run where that profile starts one |
 | `--durable-requests` | Reserved. It would resolve the gate on the hosting runtime's own request path instead of by prompt (`run approve --on <lexicon>`). No runtime implements it: fountain's needs the request-answer path from [BinaryBourbon/fountain#1635](https://github.com/BinaryBourbon/fountain/issues/1635), which has not shipped, and the flag refuses by naming that issue |
 | `-v, --verbose` | List every resolved build parameter, and show stack traces on errors |
 

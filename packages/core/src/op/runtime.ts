@@ -16,6 +16,7 @@
  * shape from whatever it does know.
  */
 
+import type { ChantConfig } from "../config";
 import type { OpConfig } from "./types";
 import type { StepRecord, OpRunResult } from "./local-executor";
 import type { WaitingPoint } from "./steward-points";
@@ -453,6 +454,11 @@ export interface OpGateResolveOptions {
   env?: string;
 }
 
+/** The connection profile a read or a cancel goes to: `--profile`, as {@link OpRunStartOptions.profile} is for a run. */
+export interface OpRuntimeProfileOptions {
+  profile?: string;
+}
+
 /**
  * The contract a runtime implements to host Op runs.
  *
@@ -479,20 +485,27 @@ export interface OpRuntimeProvider {
    */
   readonly runsCommands?: boolean;
 
+  /**
+   * The names of the machines a profile keeps and its runs take turns on, for
+   * a cloud's trust policy. `undefined`, or no such method, when each run
+   * gets a machine named for it. No request is made.
+   */
+  machineNames?(input: { repo: string; profile?: string; config: ChantConfig }): readonly string[] | undefined;
+
   /** Start a run. Rejects with an actionable Error when it cannot. */
   start(op: OpConfig, opts: OpRunStartOptions): Promise<OpRunHandle>;
 
   /** The latest run's state, or `undefined` when this runtime has none recorded. */
-  status(op: string): Promise<OpRunStatus | undefined>;
+  status(op: string, opts?: OpRuntimeProfileOptions): Promise<OpRunStatus | undefined>;
 
   /** Run history, newest first. Empty when nothing is recorded. */
-  log(op: string, opts?: { limit?: number }): Promise<OpRunRecord[]>;
+  log(op: string, opts?: { limit?: number } & OpRuntimeProfileOptions): Promise<OpRunRecord[]>;
 
   /** Latest state for each of `ops`, keyed by op name. */
-  list(ops: OpConfig[]): Promise<Map<string, OpRunStatus | undefined>>;
+  list(ops: OpConfig[], opts?: OpRuntimeProfileOptions): Promise<Map<string, OpRunStatus | undefined>>;
 
   /** Cancel the active run. `force` is the CLI's confirmation, already checked. */
-  cancel(op: string, opts: { force: boolean }): Promise<void>;
+  cancel(op: string, opts: { force: boolean } & OpRuntimeProfileOptions): Promise<void>;
 
   /**
    * Wake a run whose gate has just been resolved. The ledger write is the

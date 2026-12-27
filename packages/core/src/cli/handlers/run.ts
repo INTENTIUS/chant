@@ -12,7 +12,7 @@ import { approveCommand, describeGateMismatch, gateIsSealed } from "../../op/gat
 import { summaryLedgerPrefix, writeGatedRunSummary, type GatedRunSummary } from "../../op/gate-summary";
 import { HOSTED_RUN_ID_ENV } from "../../op/host/scripts";
 import { createLocalOpRuntime } from "../../op/runtimes/local";
-import type { OpRuntimeProvider, OpRunRecord, OpRunStatus } from "../../op/runtime";
+import type { OpRuntimeProfileOptions, OpRuntimeProvider, OpRunRecord, OpRunStatus } from "../../op/runtime";
 import { pointAnswerCommand, renderHuman, renderJson } from "../../op/local-output";
 import { loadPlugins } from "../plugins";
 import { recordGateApproval } from "./operator";
@@ -212,6 +212,9 @@ async function resolveOpRuntime(ctx: CommandContext): Promise<OpRuntimeProvider 
   return plugin.opRuntime;
 }
 
+/** `--profile` for the runtime's reads and its cancel, which look where the run was started with it. */
+const profileOpt = (ctx: CommandContext): OpRuntimeProfileOptions | undefined => (ctx.args.profile !== undefined ? { profile: ctx.args.profile } : undefined);
+
 /** Which runtime name an invocation asked for, and where the name came from. */
 interface OpRuntimeChoice {
   /** The runtime name; `undefined` or `"local"` is the built-in runtime. */
@@ -323,7 +326,7 @@ async function runOpListOnRuntime(ctx: CommandContext): Promise<number> {
 
   let states: Map<string, OpRunStatus | undefined>;
   try {
-    states = await runtime.list([...ops.values()].map((d) => d.config));
+    states = await runtime.list([...ops.values()].map((d) => d.config), profileOpt(ctx));
   } catch (err) {
     console.error(formatError({ message: err instanceof Error ? err.message : String(err) }));
     return 1;
@@ -398,7 +401,7 @@ async function runOpStatusOnRuntime(ctx: CommandContext, name: string): Promise<
 
   let status: OpRunStatus | undefined;
   try {
-    status = await runtime.status(name);
+    status = await runtime.status(name, profileOpt(ctx));
   } catch (err) {
     console.error(formatError({ message: err instanceof Error ? err.message : String(err) }));
     return 1;
@@ -442,7 +445,7 @@ async function runOpLogOnRuntime(ctx: CommandContext, name: string): Promise<num
 
   let records;
   try {
-    records = await runtime.log(name, ctx.args.limit === undefined ? undefined : { limit: ctx.args.limit });
+    records = await runtime.log(name, ctx.args.limit === undefined ? profileOpt(ctx) : { limit: ctx.args.limit, ...profileOpt(ctx) });
   } catch (err) {
     console.error(formatError({ message: err instanceof Error ? err.message : String(err) }));
     return 1;
@@ -671,7 +674,7 @@ async function runOpCancelOnRuntime(ctx: CommandContext, name: string): Promise<
   if (!runtime) return 1;
 
   try {
-    await runtime.cancel(name, { force: true });
+    await runtime.cancel(name, { force: true, ...profileOpt(ctx) });
   } catch (err) {
     console.error(formatError({ message: err instanceof Error ? err.message : String(err) }));
     return 1;

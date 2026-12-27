@@ -205,6 +205,14 @@ describe("start", () => {
     await provider.start(OP, { profile: "prod" });
     expect(profiles).toEqual(["prod"]);
   });
+
+  it("status, list and cancel look under the profile they name", async () => {
+    const { client, profiles } = setup();
+    await client().status(OP.name, { profile: "prod" });
+    await client().list([OP], { profile: "staging" });
+    await expect(client().cancel(OP.name, { force: true, profile: "dev" })).rejects.toThrow("no machine is running");
+    expect(profiles).toEqual(["prod", "staging", "dev"]);
+  });
 });
 
 describe("a client that died", () => {

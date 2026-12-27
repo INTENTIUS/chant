@@ -305,10 +305,13 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
   const machinesOf = async (r: Resolved): Promise<RunMachine[]> =>
     (await r.host.list()).filter((m) => m.run.repo === r.repo).sort((a, b) => b.run.startedAt.localeCompare(a.run.startedAt));
 
-  const busyError = (m: RunMachine | undefined, op: string): Error =>
+  /** The flags that reach this runtime again, as a hint spells them. */
+  const onFlags = (): string => `--on ${name}${activeProfile !== undefined ? ` --profile ${activeProfile}` : ""}`;
+
+  const busyError =(m: RunMachine | undefined, op: string): Error =>
     new Error(
       `${name} runtime: ${m ? `machine ${m.id}` : "another machine"} is running op "${op}"${m ? ` (run ${m.run.runId})` : ""}. ` +
-        `One run of an op at a time: wait for it, or \`chant run cancel ${op} --on ${name} --force\`.`,
+        `One run of an op at a time: wait for it, or \`chant run cancel ${op} ${onFlags()} --force\`.`,
     );
 
   const remove = async (r: Resolved, machine: RunMachine): Promise<void> => {
@@ -474,7 +477,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
           reading.abort();
           throw new Error(
             `${name} runtime: lost touch with machine ${machine.id} (${message(err)}). Run ${run.runId} goes on without this client: ` +
-              `\`chant run status ${op.name} --on ${name}\` has its state.`,
+              `\`chant run status ${op.name} ${onFlags()}\` has its state.`,
           );
         } finally {
           startOpts.signal?.removeEventListener("abort", onAbort);
@@ -514,7 +517,8 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
       return { op: op.name, runId: run.runId, result: () => result };
     },
 
-    async status(op) {
+    async status(op, statusOpts) {
+      selectProfile(statusOpts?.profile);
       return (await states([op])).get(op);
     },
 
@@ -523,11 +527,13 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
       return logOpts?.limit !== undefined ? records.slice(0, logOpts.limit) : records;
     },
 
-    async list(ops) {
+    async list(ops, listOpts) {
+      selectProfile(listOpts?.profile);
       return ops.length === 0 ? new Map() : states(ops.map((o) => o.name));
     },
 
-    async cancel(op) {
+    async cancel(op, cancelOpts) {
+      selectProfile(cancelOpts.profile);
       const r = await resolve();
       const live = (await machinesOf(r)).find((m) => m.run.op === op && !m.exit);
       if (!live) throw new Error(`${name} runtime: no machine is running op "${op}".`);

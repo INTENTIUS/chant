@@ -564,6 +564,14 @@ describe("start", () => {
     await expect(runtime.start(OP, {})).rejects.toThrow(/no profile "prod" under fountain.profiles/);
   });
 
+  it("status, log and cancel resolve the profile they name", async () => {
+    const refusal = /no profile "prod" under fountain.profiles/;
+    const each = () => createFountainOpRuntime({ config: CONFIG, http: fakeHttp({}).http });
+    await expect(each().status(OP.name, { profile: "prod" })).rejects.toThrow(refusal);
+    await expect(each().log(OP.name, { profile: "prod" })).rejects.toThrow(refusal);
+    await expect(each().cancel(OP.name, { force: true, profile: "prod" })).rejects.toThrow(refusal);
+  });
+
   // #2192 — `chant run <op> --on fountain --profile prod` reaches here as
   // `OpRunStartOptions.profile`, and picks that profile's endpoint, token and
   // steward instead of `defaultProfile`'s.
