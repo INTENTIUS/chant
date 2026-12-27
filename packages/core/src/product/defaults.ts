@@ -116,7 +116,7 @@ interface Move {
   /** What the default decides, after `<product>: `, with `{from}` and `{to}` for the values. */
   says: string | ((r: Reads) => string);
   /** What a person does to keep the old one, when it is more than setting the key. */
-  keep?: string;
+  keep?: string | ((words: MovedDefaultsOptions["words"]) => string);
 }
 
 /** A guard written before its settings file moved sits in the local file alone; one in the shared file is new. */
@@ -181,6 +181,12 @@ const MOVES: readonly Move[] = [
     key: "ephemeral.identity",
     when: (r) => r.sets("ephemeral") && r.config.ephemeral !== false,
     says: "a pull request's environment is planned with the plan identity, and a job takes the apply identity only once a person approved that head commit with that plan ({to}); one job held it throughout ({from}). An approval of the plan's digest alone no longer counts, and an empty plan starts no apply. Write the CI files again, and give the plan identity the pull request environments' state to read",
+  },
+  {
+    id: "credential.plan before merge",
+    when: (r) => r.sets("identity") && r.value("apply.when") === "pull-request",
+    says: "the plan of an apply before merge is made with the {to} identity; it was made with the {from} identity, which a job now takes only once that commit and its plan are approved. Write the CI files again",
+    keep: ({ stages }) => `where the plan reads with a permission the ${stages.apply} role alone had, grant it to the role identity.${stages.plan} names, or name another role there`,
   },
   {
     id: "stage.merge approval coverage",
@@ -278,9 +284,9 @@ export function movedProductDefaults(config: Config, options: MovedDefaultsOptio
     const from = ruled.moved?.[product];
     if (from === undefined || (m.key !== undefined && r.sets(m.key)) || m.when?.(r) === false) return [];
     // A stage's name is said in the product's own word.
-    const said = (v: unknown): string => (m.id === "config.locks.when" && (v === "plan" || v === "apply") ? options.words.stages[v] : show(v));
+    const said = (v: unknown): string => ((m.id === "config.locks.when" || m.id === "credential.plan before merge") && (v === "plan" || v === "apply") ? options.words.stages[v] : show(v));
     const to = heldValue(ruled, product, config);
-    const keep = m.keep ?? (m.key !== undefined ? `set ${m.key}: ${said(from)} to keep it` : undefined);
+    const keep = (typeof m.keep === "function" ? m.keep(options.words) : m.keep) ?? (m.key !== undefined ? `set ${m.key}: ${said(from)} to keep it` : undefined);
     const text = `${(typeof m.says === "string" ? m.says : m.says(r)).replaceAll("{from}", said(from)).replaceAll("{to}", said(to))}${keep ? `; ${keep}` : ""}`;
     return [{ id: m.id, ...(m.key !== undefined ? { key: m.key } : {}), from, to, notice: `${options.words.product}: ${text}` }];
   });

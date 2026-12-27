@@ -132,7 +132,7 @@ export function heldValue<T>(ruled: Ruled<T>, product: CiProduct, config: Readon
 export type CapabilityArea = "stage" | "command" | "config" | "verb" | "forge" | "artifact" | "exit" | "json" | "job" | "status" | "credential";
 
 /** The jobs whose cloud credential the contract records. */
-export type CredentialJob = "plan" | "plan-note" | "apply" | "drift" | "ephemeral";
+export type CredentialJob = "plan" | "plan-note" | "apply" | "before-merge-plan" | "drift" | "ephemeral";
 
 /** The identity a job holds: the plan identity, the apply identity, none, or the plan identity until an approval and the apply identity in a job after it. */
 export type JobIdentity = "none" | "plan" | "apply" | "plan-then-apply";
@@ -220,7 +220,8 @@ export interface ProductScenario {
    * The op runtime that hosts the apply, by its lexicon's name (`fly`). Each
    * applying job then starts its run with `--on <host>`, and the product
    * gives `none` as the apply job's identity: the machine holds it. With
-   * `applyMode: "release"` the promoted stage's waves apply there.
+   * `applyMode: "release"` the promoted stage's waves apply there, and with
+   * `"before-merge"` the approved head of an open pull request does.
    */
   host?: string;
 }
@@ -317,6 +318,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "stage.release plans", area: "stage", title: "a promotion plans the stage's waves again, and stops when an approved plan moved", release: "plans", scenario: { applyMode: "release", config: STAGED } },
   { id: "stage.release targets", area: "stage", title: "each component of a release has its own target in each stage", release: "targets", scenario: { applyMode: "release", config: STAGED } },
   { id: "stage.apply on a runtime", area: "stage", title: "a merge's waves apply on an op runtime, and the forge's job holds no apply identity", scenario: { host: "fly" } },
+  { id: "stage.apply before-merge on a runtime", area: "stage", title: "an open pull request's approved head applies on an op runtime, which gets no forge token that writes", scenario: { applyMode: "before-merge", config: { apply: { when: "pull-request" } }, host: "fly" } },
   { id: "stage.promote on a runtime", area: "stage", title: "a promoted stage's waves apply on an op runtime: one job decides, one applies per share, one finishes", scenario: { applyMode: "release", config: STAGED, host: "fly" } },
   { id: "stage.approval coverage", area: "stage", title: "the plans one approval of a promotion covers", default: value("per-wave") },
   { id: "stage.merge approval coverage", area: "stage", title: "the waves one approval of a merged pull request covers", default: decided("per-wave", { moved: { plywood: "pull-request" }, also: ["pull-request"] }) },
@@ -476,6 +478,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "credential.plan", area: "credential", title: "the plan job's identity", credential: "plan", default: value("plan") },
   { id: "credential.plan note", area: "credential", title: "the note job's identity", credential: "plan-note", default: value("none") },
   { id: "credential.apply", area: "credential", title: "an apply job's identity", credential: "apply", default: value("apply") },
+  { id: "credential.plan before merge", area: "credential", title: "the identity of the job that plans an apply before merge", credential: "before-merge-plan", default: decided("plan", { moved: { terragucci: "apply", plywood: "apply" } }), scenario: { applyMode: "before-merge", config: { apply: { when: "pull-request" } } } },
   { id: "credential.drift", area: "credential", title: "the drift job's identity", credential: "drift", default: value("plan"), scenario: SCHEDULED_DRIFT },
   { id: "credential.ephemeral", area: "credential", title: "the ephemeral environment job's identity", credential: "ephemeral", default: decided("plan-then-apply", { moved: { terragucci: "apply", plywood: "apply" }, also: ["apply"] }), scenario: { config: { ephemeral: { ttl: "24h" } } } },
 ] satisfies Capability[]);

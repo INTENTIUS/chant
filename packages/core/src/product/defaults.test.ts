@@ -129,6 +129,21 @@ describe("a pull request environment's identity", () => {
   });
 });
 
+describe("the plan of an apply before merge", () => {
+  test("holds the plan identity, and both products' repositories that apply before a merge are told which role to grant", () => {
+    const id = "credential.plan before merge";
+    const EARLY = { identity: { aws: {} }, apply: { when: "pull-request" } };
+    expect(productDefault(id, "terragucci")).toBe("plan");
+    expect(one(id, "terragucci", EARLY)!.notice).toBe("terragucci: the plan of an apply before merge is made with the plan identity; it was made with the apply identity, which a job now takes only once that commit and its plan are approved. Write the CI files again; where the plan reads with a permission the apply role alone had, grant it to the role identity.plan names, or name another role there");
+    expect(one(id, "plywood", EARLY)!.notice).toContain("made with the preview identity; it was made with the up identity");
+    expect(one(id, "plywood", EARLY)!.notice).toContain("the role identity.preview names");
+    for (const product of ["terragucci", "plywood"] as const) {
+      expect(one(id, product, { identity: { aws: {} } })).toBeUndefined();
+      expect(one(id, product, { apply: { when: "pull-request" } })).toBeUndefined();
+    }
+  });
+});
+
 describe("the small defaults the products share", () => {
   test("a pull request's environment lives 24h, and plywood's repositories that set no ttl are told", () => {
     const id = "config.ephemeral.ttl";

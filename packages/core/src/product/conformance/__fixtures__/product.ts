@@ -134,7 +134,7 @@ export function fixtureProduct(product: "plywood" | "terragucci" = "plywood", op
       const status = (stage: "plan" | "apply" | "check" | "lock" | "approval"): string => productStatusContext(words, stage);
       const locks = scenario.config.locks as { when?: string } | undefined;
       const ephemeral = scenario.rulings["credential.ephemeral"] as JobIdentity | undefined;
-      const credentials: Record<CredentialJob, JobIdentity> = { plan: "plan", "plan-note": "none", apply: scenario.host ? "none" : "apply", drift: "plan", ephemeral: ephemeral ?? "plan-then-apply" };
+      const credentials: Record<CredentialJob, JobIdentity> = { plan: "plan", "plan-note": "none", apply: scenario.host ? "none" : "apply", "before-merge-plan": "plan", drift: "plan", ephemeral: ephemeral ?? "plan-then-apply" };
       const files = { github: ".github/workflows/{product}.yml", forgejo: ".forgejo/workflows/{product}.yml", gitlab: nameOf(capabilities.find((c) => c.id === "artifact.gitlab pipeline"))!, "azure-devops": "azure-pipelines.yml" };
       const r: RenderedProduct = {
         jobs: ["check", "plan", "plan-note", "replan", "replan-note", "wave-1", ...(scenario.config.drift ? ["drift"] : []), ...(scenario.applyMode === "release" ? ["promote-prod"] : [])],
