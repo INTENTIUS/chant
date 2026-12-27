@@ -48,6 +48,8 @@ export const CI_PRODUCT_COMMANDS: readonly CiProductCommand[] = ["plan", "apply"
  * describe. Both live in chant; a product's preset picks one.
  */
 export type CiProductApproval = "per-wave" | "pull-request";
+/** What one approval of a merged pull request covers in a product that names no `approval`: the contract's `stage.merge approval coverage`. */
+export const PRODUCT_APPROVAL_DEFAULT: CiProductApproval = "per-wave";
 
 /**
  * When a product's plan applies (#4601), which the note's merge sentence
@@ -275,7 +277,8 @@ export function resolveProductWords(input: CiProductWordsInput | CiProductWords 
     ...(input.op !== undefined ? { op: input.op } : {}),
     gateName: input.gateName ?? CHANT_WORDS.gateName,
     prGate: input.prGate ?? CHANT_WORDS.prGate,
-    approval: input.approval ?? CHANT_WORDS.approval,
+    // A product's approval covers one wave unless its config takes the pull request's; chant's own covers the pull request.
+    approval: input.approval ?? (own ? PRODUCT_APPROVAL_DEFAULT : CHANT_WORDS.approval),
     applyMode: input.applyMode ?? (own && (input.op !== undefined || input.approval === "per-wave") ? "on-merge" : CHANT_WORDS.applyMode),
     ...(input.bin !== undefined ? { bin: input.bin } : {}),
     adoptMarkers: input.adoptMarkers ?? [],
@@ -1434,6 +1437,15 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "apply",
     values: ["merge", "pull-request", "release"],
     chant: "`ci.workflow`; `release` is `promote.first` in `.chant/pipeline.ts` as well",
+    products: ["terragucci", "plywood"],
+  },
+  // Default: the contract's `stage.merge approval coverage`, per-wave.
+  {
+    key: "apply.approval",
+    concept: "the waves one approval of a merged pull request covers: each wave's own, or every wave whose plan the pull request's approval covers",
+    section: "apply",
+    values: ["per-wave", "pull-request"],
+    chant: "the words' `approval` (`CiProductApproval`)",
     products: ["terragucci", "plywood"],
   },
   {

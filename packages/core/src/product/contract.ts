@@ -42,11 +42,10 @@ import type { ForgeKind } from "../pr-forge";
 export type CiProduct = "terragucci" | "plywood" | "sql-yodeler";
 
 /** A ruling that is not made yet. Its rows are in {@link OPEN_RULINGS}. */
-export type OpenRuling = "1a" | "1f" | "2" | "3";
+export type OpenRuling = "1f" | "2" | "3";
 
 /** The open rulings, each as the question it answers. */
 export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
-  "1a": "whether an approval of a merged pull request covers one wave or the pull request; a promotion's covers one wave",
   "1f": "whether drift issues are per repository or per target, and how waves are ordered",
   "2": "which identity plans an ephemeral environment",
   "3": "the shared name or default for a setting the products spell or set differently",
@@ -298,7 +297,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "stage.apply on a runtime", area: "stage", title: "a merge's waves apply on an op runtime, and the forge's job holds no apply identity", scenario: { host: "fly" } },
   { id: "stage.promote on a runtime", area: "stage", title: "a promoted stage's waves apply on an op runtime: one job decides, one applies per share, one finishes", scenario: { applyMode: "release", config: STAGED, host: "fly" } },
   { id: "stage.approval coverage", area: "stage", title: "the plans one approval of a promotion covers", default: value("per-wave") },
-  { id: "stage.merge approval coverage", area: "stage", title: "the waves one approval of a merged pull request covers", default: ruling("1a", ["per-wave", "pull-request"], { terragucci: "per-wave", plywood: "pull-request", "sql-yodeler": "per-wave" }) },
+  { id: "stage.merge approval coverage", area: "stage", title: "the waves one approval of a merged pull request covers", default: decided("per-wave", { moved: { plywood: "pull-request" }, also: ["pull-request"] }) },
   { id: "stage.approval source with rules", area: "stage", title: "where an approval comes from when approval_rules is set and approval is not", default: decided("pr-review", { moved: { terragucci: "ledger" }, also: ["ledger"] }) },
   { id: "stage.drift issue per", area: "stage", title: "the unit one drift issue covers", default: ruling("1f", ["repository", "target"], { terragucci: "repository", plywood: "target" }) },
   { id: "stage.wave order", area: "stage", title: "the order init gives the waves", default: ruling("1f", ["dependency", "environment"], { terragucci: "dependency", plywood: "environment" }) },

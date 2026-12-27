@@ -219,6 +219,7 @@ The mechanism ships as `resolveEnvironmentSet` and `environmentSetJobInputs` fro
 | Key | Sets | Value | chant |
 |---|---|---|---|
 | `apply.when` | when a change applies: once it merges, before it merges, or when a release that holds it is promoted | `merge`, `pull-request`, `release` | `ci.workflow`; `release` is `promote.first` in `.chant/pipeline.ts` as well |
+| `apply.approval` | the waves one approval of a merged pull request covers: each wave's own, or every wave whose plan the pull request's approval covers | `per-wave`, `pull-request` | the words' `approval` (`CiProductApproval`) |
 | `apply.merge` | who merges a pull request that applied before merge | `manual`, `auto` | `chant build --pr-loop --merge` |
 | `apply.merge_token_env` | the variable holding the token that merges | a secret or variable name | `--merge-token-env` |
 | `apply.merge_method` | how the merge is made | `merge`, `squash`, `rebase` | `--merge-method` |

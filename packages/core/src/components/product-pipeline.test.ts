@@ -57,11 +57,13 @@ describe("the product pipeline (#4550)", () => {
     expect(pw.comments).toEqual({ plan: "/plywood preview", apply: "/plywood up" });
   });
 
-  test("the approval preset: per wave for terragucci, the pull request's digest for plywood", () => {
-    const tg = productWavesSpec(waves, TERRAGUCCI);
-    expect(tg.waves.every((w) => w.approval === undefined)).toBe(true);
-    expect(tg.approvals?.pullRequest).toBeUndefined();
-    const pw = productWavesSpec(waves, PLYWOOD);
+  test("the approval preset: per wave for each product, the pull request's digest where its words say so", () => {
+    for (const words of [TERRAGUCCI, PLYWOOD]) {
+      const each = productWavesSpec(waves, words);
+      expect(each.waves.every((w) => w.approval === undefined)).toBe(true);
+      expect(each.approvals?.pullRequest).toBeUndefined();
+    }
+    const pw = productWavesSpec(waves, { ...PLYWOOD, approval: "pull-request" });
     expect(pw.waves.every((w) => w.approval === "pull-request")).toBe(true);
     expect(pw.approvals?.pullRequest).toEqual({ gate: "up" });
   });

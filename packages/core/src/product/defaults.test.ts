@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { PLYWOOD, TERRAGUCCI } from "../__fixtures__/product-words";
-import { resolveProductWords } from "../ci-product-words";
+import { PRODUCT_APPROVAL_DEFAULT, resolveProductWords } from "../ci-product-words";
 import type { ForgeKind } from "../pr-forge";
 import { PRODUCT_CONFIG_DEFAULTS, PRODUCT_CONTRACT } from "./contract";
 import { MOVED_DEFAULT_IDS, movedProductDefaults, productApprovalSource, productDefault, ruleLeavesOutAuthor } from "./defaults";
@@ -47,6 +47,21 @@ describe("respond.drift", () => {
     expect(one("config.respond.drift", "terragucci", { ...DRIFT, respond: { drift: "off" } })).toBeUndefined();
     expect(one("config.respond.drift", "terragucci", {})).toBeUndefined();
     expect(one("config.respond.drift", "plywood", DRIFT)).toBeUndefined();
+  });
+});
+
+describe("a merge's approval", () => {
+  const id = "stage.merge approval coverage";
+  test("covers one wave in a product that names nothing, and plywood's repositories that apply on merge are told", () => {
+    expect(productDefault(id, "plywood")).toBe(PRODUCT_APPROVAL_DEFAULT);
+    expect(resolveProductWords({ product: "acme" }).approval).toBe("per-wave");
+    expect(resolveProductWords({ product: "acme", approval: "pull-request" }).approval).toBe("pull-request");
+    expect(resolveProductWords({}).approval).toBe("pull-request");
+    expect(one(id, "plywood", {})).toMatchObject({ key: "apply.approval", from: "pull-request", to: "per-wave", notice: expect.stringMatching(/; set apply.approval: pull-request to keep it$/) });
+    expect(one(id, "plywood", { apply: { approval: "pull-request" } })).toBeUndefined();
+    expect(one(id, "plywood", { apply: { when: "pull-request" } })).toBeUndefined();
+    expect(one(id, "plywood", { promotion: ["dev", "prod"] })).toBeUndefined();
+    expect(one(id, "terragucci", {})).toBeUndefined();
   });
 });
 

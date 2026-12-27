@@ -83,6 +83,8 @@ interface Reads extends Pick<MovedDefaultsOptions, "guard"> {
   forge?: ForgeKind;
   /** Whether the config sets a vocabulary key, under any spelling the product reads. */
   sets(key: string): boolean;
+  /** What a key of the contract is set to, or its default. */
+  value(key: string): unknown;
 }
 
 interface Move {
@@ -122,6 +124,13 @@ const MOVES: readonly Move[] = [
     says: "drift the scheduled check finds is kept as an {to}; it opened a {from}",
   },
   {
+    id: "stage.merge approval coverage",
+    key: "apply.approval",
+    // Only a merge's waves read it: a release's approval is promote.approval, and an apply before merge has one plan.
+    when: (r) => r.value("apply.when") === "merge",
+    says: "each wave a merge applies waits for an approval of its own plan ({to}); one approval of the pull request covered every wave ({from})",
+  },
+  {
     id: "stage.approval source with rules",
     key: "approval",
     when: (r) => approvalRules(r.config).length > 0,
@@ -146,7 +155,7 @@ function approvalRules(config: Config): Record<string, unknown>[] {
 /** The moves' ids, which the contract's `moved` entries are held to by a test. */
 export const MOVED_DEFAULT_IDS: readonly string[] = MOVES.map((m) => m.id);
 
-function reads(config: Config, product: string, options: MovedDefaultsOptions): Reads {
+function reads(config: Config, product: CiProduct, options: MovedDefaultsOptions): Reads {
   const sets = (key: string): boolean => {
     if (at(config, key) !== undefined) return true;
     const word = PRODUCT_CONFIG_WORDS.find((w) => w.key === key);
@@ -155,7 +164,7 @@ function reads(config: Config, product: string, options: MovedDefaultsOptions): 
       return a.shape === "string" ? typeof v === "string" : v !== undefined;
     });
   };
-  return { config, ...(options.forge !== undefined ? { forge: options.forge } : {}), ...(options.guard !== undefined ? { guard: options.guard } : {}), sets };
+  return { config, ...(options.forge !== undefined ? { forge: options.forge } : {}), ...(options.guard !== undefined ? { guard: options.guard } : {}), sets, value: (key) => at(config, key) ?? productDefault(`${CONFIG}${key}`, product, config) };
 }
 
 const show = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v));
