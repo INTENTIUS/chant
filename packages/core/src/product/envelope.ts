@@ -3,8 +3,13 @@
  * Its status is the exit code's name in chant's table (`chantExitName`), so
  * each code from 0 to 9 has a word.
  *
- * The products spell the object differently today, so every spelling is in
- * {@link EnvelopeNames} and none has a default.
+ * {@link PRODUCT_ENVELOPE_NAMES} is the shape every product prints. A product
+ * that printed other fields before keeps them beside it: `exit: "both"` keeps
+ * `exit`, and `results: "both"` keeps the command's fields at the top.
+ *
+ * A command whose own fields sit at the top may have a `status` or a
+ * `results` there. It keeps it, and the envelope's goes under `run`, for that
+ * command alone: `{ "status": "written", "run": { "status": "ok" }, ... }`.
  */
 
 import { CHANT_EXIT, chantExitName, type ChantExitName } from "../exit-codes";
@@ -22,9 +27,15 @@ export interface EnvelopeNames {
   exit: "exit" | "exitCode" | "both";
   /** Write `ok`, true for exit 0. */
   ok: boolean;
-  /** `nested`: the command's result under `results`. `flat`: its fields beside the envelope's. */
-  results: "nested" | "flat";
+  /** `nested`: the command's result under `results`. `flat`: its fields beside the envelope's. `both`: under `results` and beside the envelope's. */
+  results: "nested" | "flat" | "both";
 }
+
+/** The envelope every CI product prints: `schema`, `command`, `ok`, `exitCode`, `status` (`ok` for 0) and `results`. */
+export const PRODUCT_ENVELOPE_NAMES: Readonly<EnvelopeNames> = Object.freeze({ schema: true, status: "ok", exit: "exitCode", ok: true, results: "nested" });
+
+/** The envelope's fields a command may have for itself, which then go under `run`. */
+const OWN_FIELDS = ["status", "results"] as const;
 
 export interface EnvelopeOptions {
   names: EnvelopeNames;
@@ -42,8 +53,9 @@ export function envelopeStatus(code: number, done: "done" | "ok"): EnvelopeStatu
 
 /**
  * The envelope for `command`, which exits `code`. `results` is null when it
- * could not run, and an object under `results: "flat"`. Throws when a flat
- * result holds one of the envelope's own fields, which would replace it.
+ * could not run, and an object under `results: "flat"` or `"both"`. A result
+ * at the top keeps its own `status` and `results`, with the envelope's under
+ * `run`; any other field of the envelope in it throws.
  */
 export function envelope(command: string, code: number, results: unknown, options: EnvelopeOptions): Record<string, unknown> {
   const { names, error } = options;
@@ -56,9 +68,13 @@ export function envelope(command: string, code: number, results: unknown, option
     ...(names.exit !== "exit" ? { exitCode: code } : {}),
     ...(status !== undefined ? { status } : {}),
   };
-  if (names.results === "nested") out.results = results;
-  else if (results !== null && results !== undefined) {
+  if (names.results !== "flat") out.results = results;
+  if (names.results !== "nested" && results !== null && results !== undefined) {
     if (typeof results !== "object" || Array.isArray(results)) throw new Error(`${command}'s flat envelope takes an object of fields`);
+    const own = OWN_FIELDS.filter((k) => k in out && k in results);
+    const run = Object.fromEntries(own.map((k) => [k, out[k]]));
+    for (const k of own) delete out[k];
+    if (own.length > 0) out.run = run;
     const taken = Object.keys(results).filter((k) => k in out || (k === "error" && error !== undefined));
     if (taken.length > 0) throw new Error(`${command}'s result holds ${taken.join(", ")}, which the envelope sets itself`);
     Object.assign(out, results);

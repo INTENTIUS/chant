@@ -409,9 +409,9 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   jsonField("status", "chant's name for the exit code"),
   jsonField("results", "the command's own fields"),
   jsonField("error", "why the command could not run"),
-  jsonField("exit code", "the exit code", ruling("3", ["exitCode", "exit"], { terragucci: "exit", plywood: "exitCode" }, "3.8")),
-  { id: "json.ok", area: "json", title: "whether the output holds ok beside status", default: ruling("3", [true, false], { terragucci: false, plywood: true }) },
-  { id: "json.status of 0", area: "json", title: "the status of a command that worked", default: ruling("3", ["done", "ok"], { terragucci: "ok" }) },
+  jsonField("exit code", "the exit code", value("exitCode", { terragucci: "exit" })),
+  { id: "json.ok", area: "json", title: "whether the output holds ok beside status", default: value(true) },
+  { id: "json.status of 0", area: "json", title: "the status of a command that worked", default: value("ok") },
 
   // Job names
   { id: "job.plan", area: "job", title: "the plan job", names: value("plan") },

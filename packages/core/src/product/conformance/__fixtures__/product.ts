@@ -8,7 +8,8 @@
 import { fileURLToPath } from "node:url";
 import { PLYWOOD, TERRAGUCCI } from "../../../__fixtures__/product-words";
 import { PRODUCT_CONFIG_WORDS, productStatusContext, resolveProductWords, type CiProductWordsInput } from "../../../ci-product-words";
-import { CHANT_EXIT, chantExitName } from "../../../exit-codes";
+import { CHANT_EXIT } from "../../../exit-codes";
+import { envelope, PRODUCT_ENVELOPE_NAMES } from "../../envelope";
 import { fillProductName, heldValue, type Capability, type CredentialJob, type JobIdentity, type ProductDeclaration, type RenderedProduct, type Support } from "../../contract";
 import { configSupport, productCapabilities } from "../index";
 
@@ -126,8 +127,7 @@ export function fixtureProduct(product: "plywood" | "terragucci" = "plywood", op
       const noArguments = heldValue(capabilities.find((c) => c.id === "exit.no arguments")!.default!, product) as number;
       const code = options.exit?.(argv) ?? (line === "--help" ? 0 : line === "" ? noArguments : 1);
       if (line !== "config check --json") return { code, stdout: (options.help ?? ((h) => h))(help), stderr: "" };
-      const exitField = nameOf(capabilities.find((c) => c.id === "json.exit code"))!;
-      const body = { schema: 1, command: "config check", [exitField]: code, status: chantExitName(code), ...(product === "plywood" ? { ok: false } : {}), results: null, error: "no config file here" };
+      const body = envelope("config check", code, null, { names: { ...PRODUCT_ENVELOPE_NAMES, ...(product === "terragucci" ? { exit: "both" } : {}) }, error: "no config file here" });
       return { code, stdout: JSON.stringify((options.json ?? ((b) => b))(body)), stderr: "" };
     },
     render: async (forge, scenario) => {

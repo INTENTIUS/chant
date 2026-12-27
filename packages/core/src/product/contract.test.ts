@@ -98,6 +98,7 @@ describe("the alias table", () => {
       "command | publish | release publish",
       "flag | rollout | --mode apply | --apply",
       "flag | rollout | --mode dry-run",
+      "json | exit | exitCode",
     ]);
     expect(rows("plywood", plywood)).toEqual([
       "flag | config check | --file | --config",

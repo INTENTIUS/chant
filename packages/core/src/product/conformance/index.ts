@@ -293,7 +293,11 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     const said = body[field];
     const wrong = (is: unknown): string[] => [`${c.id}: config check --json says ${field} is ${show(said)}; it is ${show(is)}`];
     if (c.id === "json.exit code" && said !== code) return wrong(code);
-    if (c.id === "json.status" && code !== CHANT_EXIT.done && said !== chantExitName(code)) return wrong(chantExitName(code));
+    // A field's older spelling is still printed beside it, for a script that reads that one.
+    const older = c.names && "value" in c.names ? c.names.was?.[d.product] : undefined;
+    if (older !== undefined && !isDeepStrictEqual(body[older], said)) return [`${c.id}: config check --json does not hold ${older}, the older spelling of ${field}, with the same value`];
+    const status = code === CHANT_EXIT.done ? heldValue(capabilities.find((x) => x.id === "json.status of 0")?.default ?? { value: "ok" as unknown }, d.product) : chantExitName(code);
+    if (c.id === "json.status" && said !== status) return wrong(status);
     if (c.id === "json.command" && said !== "config check") return wrong("config check");
     return [];
   };

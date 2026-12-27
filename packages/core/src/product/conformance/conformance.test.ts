@@ -64,7 +64,7 @@ describe("a product that conforms", () => {
     const r = await checkProductConformance(pinned(fixtureProduct(product)));
     expect(r.problems).toEqual([]);
     expect(r.waiting.some((l) => l.startsWith("1c config.locks.when"))).toBe(true);
-    expect(r.waiting.some((l) => l.startsWith("3.8 json.exit code"))).toBe(true);
+    expect(r.waiting.some((l) => l.startsWith("3.5 command.audit"))).toBe(true);
     expect(r.gaps.length).toBeGreaterThan(0);
   });
 });
@@ -150,6 +150,8 @@ describe("one broken part per check", () => {
   test("json: a missing field, a status that is not the code's name, and output that is not JSON", async () => {
     expect(await brokenIn("json", fixtureProduct("plywood", { json: ({ results: _, ...b }) => b }))).toEqual(["json.results: config check --json has no results"]);
     expect(await brokenIn("json", fixtureProduct("plywood", { json: (b) => ({ ...b, status: "usage" }) }))).toEqual(["json.status: config check --json says status is usage; it is failed"]);
+    expect(await brokenIn("json", fixtureProduct("plywood", { json: ({ ok: _, ...b }) => b }))).toEqual(["json.ok: whether ok is in the output is false; the contract says true"]);
+    expect(await brokenIn("json", fixtureProduct("terragucci", { json: ({ exit: _, ...b }) => b }))).toEqual(["json.exit code: config check --json does not hold exit, the older spelling of exitCode, with the same value"]);
     expect((await brokenIn("json", fixtureProduct("plywood", { json: () => "text" }))).every((p) => p.includes("does not print a JSON object"))).toBe(true);
   });
 
