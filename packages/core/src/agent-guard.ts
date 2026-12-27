@@ -64,9 +64,12 @@ export interface AgentGuardRules {
    * The product's own commands refused anywhere inside the repo: each is the
    * leading non-flag words (`["stage", "tf-apply"]`, `["approve"]`), and
    * `flagValues` a flag with the value it is refused with, with any command
-   * (`["--mode", "apply"]`).
+   * (`["--mode", "apply"]`). `flags` is a flag refused whether or not it has
+   * a value: the flag last, after the leading words of the one command it is
+   * refused with (`["rollout", "--apply"]`), or alone for any command
+   * (`["--apply"]`).
    */
-  product?: { commands: string[][]; flagValues?: Array<[string, string]> };
+  product?: { commands: string[][]; flagValues?: Array<[string, string]>; flags?: string[][] };
   /** The exit code a wrapper refuses with. Default 1, a command that failed; 3 is a run that waits for an approval. The hook always exits 2, Claude Code's block code. */
   wrapperExit?: number;
 }
@@ -205,6 +208,13 @@ export function makeGuard(config: AgentGuardConfig, deps: AgentGuardDeps): Agent
     for (const [flag, value] of p.flagValues || []) {
       const i = args.findIndex((a) => a === flag || a.startsWith(flag + "="));
       if (i >= 0 && (args[i] === flag + "=" + value || (args[i] === flag && args[i + 1] === value))) return found(((ws[0] === undefined ? "" : ws[0] + " ") + flag + " " + value).trim());
+    }
+    for (const rule of p.flags || []) {
+      const flag = rule[rule.length - 1];
+      const command = rule.slice(0, -1);
+      if (!command.every((w, i) => ws[i] === w) || !args.some((a) => a === flag || a.startsWith(flag + "="))) continue;
+      const named = command.length ? command.join(" ") : ws[0];
+      return found((named === undefined ? "" : named + " ") + flag);
     }
     return undefined;
   }

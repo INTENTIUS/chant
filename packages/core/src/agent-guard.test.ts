@@ -169,6 +169,31 @@ describe("terragucci's guard: the hook", () => {
     expect(spawnSync(process.execPath, [g.script, "hook"], { input: "not json", encoding: "utf-8" }).status).toBe(0);
   });
 
+  it("refuses a flag that takes no value, with the one command that names it or with any", () => {
+    const { rules, words } = TERRAGUCCI_GUARD;
+    const flags = [["rollout", "--apply"], ["--force-apply"]];
+    const repo = tmp();
+    git(repo, "init", "-q");
+    const spec = { words, rules: { ...rules, product: { ...rules.product!, flags } } };
+    const hook = hookOf(installAgentGuard({ ...spec, repo, install: "local" }).script);
+    const guard = agentGuard(spec, { repo });
+    for (const [line, command] of [
+      ["terragucci rollout net --apply", "rollout --apply"],
+      ["npx terragucci rollout --apply net", "rollout --apply"],
+      ["terragucci rollout net --apply=true", "rollout --apply"],
+      ["terragucci rollout net '--apply'", "rollout --apply"],
+      ["terragucci plan --force-apply", "plan --force-apply"],
+    ] as const) {
+      expect(guard.checkCommand(line, repo), line).toMatchObject({ command });
+      expect(hook(line, repo).status, line).toBe(2);
+    }
+    // Another command's flag, a longer flag and the flag's word alone.
+    for (const line of ["terragucci plan --apply", "terragucci rollout net --apply-order x", "terragucci rollout apply", "terragucci rollout net"]) {
+      expect(guard.checkCommand(line, repo), line).toBeUndefined();
+      expect(hook(line, repo).status, line).toBe(0);
+    }
+  });
+
   it("refuses to rewrite a settings file that is not JSON, or not an object", () => {
     expect(() => withAgentGuardHook("{ nope", "x", CLAUDE_SETTINGS_LOCAL)).toThrow(/is not JSON/);
     expect(() => withAgentGuardHook("[]", "x", CLAUDE_SETTINGS_LOCAL)).toThrow(/not a JSON object/);
