@@ -104,7 +104,7 @@ import type { ControlTarget } from "../control/dispatch";
 import { CI_RESPOND_ENV, respondList, type CiResponses } from "../ci-respond";
 import { NEXT_RELEASE } from "../release-floors";
 import { opWavesAgentFactsEnv, type AgentFactsOption } from "../ci-agent-triggers";
-import { waveSummaryJobEnv, type WaveSummarySpec } from "../ci-respond-summary-env";
+import { REFUSED_WAVE_DIR, REFUSED_WAVE_DIR_ENV, waveSummaryJobEnv, type WaveSummarySpec } from "../ci-respond-summary-env";
 import type { PipelineEvidence } from "../ci-evidence-jobs";
 import type { PrCheckJobOptions } from "./pr-checks";
 import { environmentSetJobInputs, resolveEnvironmentSet, type EnvironmentSets } from "./environment-sets";
@@ -486,10 +486,13 @@ export interface PrLoopPipelineOptions {
    */
   respond?: CiResponses;
   /**
-   * The model run of `wave-refused: summary` (#5335): with that response the
-   * apply job carries these settings as `CHANT_WAVE_SUMMARY_*` and the
-   * model's key (on GitHub and Forgejo from the secret of its name). Read
-   * only with `respond["wave-refused"]: "summary"`.
+   * The model run of `wave-refused: summary` (#5335): with that response an
+   * apply on merge carries these settings as `CHANT_WAVE_SUMMARY_*` and the
+   * model's key (on GitHub and Forgejo from the secret of its name). An
+   * apply before merge runs the change's code and carries neither: the
+   * `apply-model` and `apply-summary` jobs do the summary's work
+   * (`./refused-wave-jobs.ts`). Read only with
+   * `respond["wave-refused"]: "summary"`.
    */
   waveSummary?: WaveSummarySpec;
   /**
@@ -497,7 +500,7 @@ export interface PrLoopPipelineOptions {
    * product's review and agent keys (`../ci-model-keys.ts`). Each job that
    * runs the merge request's code unsets them first, with the summary's key
    * and a product's `agent` key. The apply before merge is one of those
-   * jobs, so its refused-wave note is the diff. GitHub and Forgejo hand a
+   * jobs, so a refused wave's summary has jobs of its own. GitHub and Forgejo hand a
    * secret to the step that names it, and their files are unchanged.
    */
   modelKeys?: readonly string[];
@@ -1148,9 +1151,12 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
   const bin = options.words?.bin;
   // #4629: the apply posts a failed apply's triage and a refused one's diff as CHANT_RESPOND says.
   // #5335: with wave-refused: summary, the model's settings and key too. #5399: with agentFacts, the facts a failed apply records and the relay key.
+  // An apply before merge runs the change's code: it hands the refusal to the summary's own jobs (./refused-wave-jobs.ts) and holds no model key.
   const respondEnv = ado
     ? prLoopRespondEnv(options)
-    : { ...prLoopRespondEnv(options), ...waveSummaryJobEnv(setForge, options.respond?.["wave-refused"], options.waveSummary), ...(opWavesAgentFactsEnv(setForge, options.agentFacts) ?? {}) };
+    : early
+      ? { ...prLoopRespondEnv(options), ...(options.respond?.["wave-refused"] === "summary" ? { [REFUSED_WAVE_DIR_ENV]: REFUSED_WAVE_DIR } : {}), ...(opWavesAgentFactsEnv(setForge, options.agentFacts) ?? {}) }
+      : { ...prLoopRespondEnv(options), ...waveSummaryJobEnv(setForge, options.respond?.["wave-refused"], options.waveSummary), ...(opWavesAgentFactsEnv(setForge, options.agentFacts) ?? {}) };
   const withRespond = (job: PrLoopJob): PrLoopJob => (Object.keys(respondEnv).length > 0 ? { ...job, env: { ...job.env, ...respondEnv }, run: { ...job.run, env: { ...job.run.env, ...respondEnv } } } : job);
   return [
     {

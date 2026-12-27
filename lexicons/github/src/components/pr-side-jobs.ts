@@ -16,7 +16,8 @@ import { GITHUB_JOB_TOKEN, GITHUB_RUNNER } from "@intentius/chant/ci-jobs";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, dropOidcRequest, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { prApplyComment, PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, prApplyWaveJobName, prLoopSetup, prLoopPassedEnv, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, type PrActionJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
-import { afterEarlierWave, CACHE_RESTORE, CACHE_SAVE, CHECKOUT, checkoutStep, concurrency, runSteps, UPLOAD_ARTIFACT } from "./ci-jobs";
+import { refusedHandover, refusedWaveGithubJobs } from "./refused-wave-jobs";
+import { afterEarlierWave,CACHE_RESTORE, CACHE_SAVE, CHECKOUT, checkoutStep, concurrency, runSteps, UPLOAD_ARTIFACT } from "./ci-jobs";
 
 type PrLoop = NonNullable<GenerateGithubOptions["prLoop"]>;
 type Member = GenerateGithubOptions["member"];
@@ -64,7 +65,7 @@ export function githubApplySide(o: {
   record: PrLoopJob;
   waveJobs: PrLoopJob[];
   action?: PrActionJob;
-}): { recordJob: [string, Record<string, unknown>]; greenJobs: Array<[string, Record<string, unknown>]>; onGreen: string } {
+}): { recordJob: [string, Record<string, unknown>]; greenJobs: Array<[string, Record<string, unknown>]>; /** The jobs that summarize a refused plan (./refused-wave-jobs.ts); empty without `wave-refused: summary` before merge. */ refusedJobs: Array<[string, Record<string, unknown>]>; onGreen: string } {
   const { env, image, beforeScript, extraScript, loop, member, apply, record, waveJobs, action } = o;
   const forgejo = o.forge === "forgejo";
   const rooted = !member || member.dir === "." || member.dir === "";
@@ -153,7 +154,15 @@ export function githubApplySide(o: {
       : loop.applyBeforeMerge
         ? [["apply", { ...applyJob(apply, [], "Apply the pull request's head under its gate, once it is approved, mergeable, undiverged and green"), if: onComment }]]
         : [];
-  return { recordJob, greenJobs, onGreen };
+  // The apply before merge runs the change's code, so a refused plan's summary is two more jobs' work and the key is in one of theirs.
+  const refusedJobs = refusedWaveGithubJobs(o.forge, { env, image, beforeScript, loop, ...(member ? { member } : {}) });
+  if (refusedJobs.length > 0) {
+    const early = greenJobs[0]![1];
+    const { outputs, step } = refusedHandover(o.forge);
+    const own = early.steps as Array<Record<string, unknown>>;
+    greenJobs[0] = ["apply", { ...early, outputs, steps: [...own, ...afterTrade(identity, [step])] }];
+  }
+  return { recordJob, greenJobs, refusedJobs, onGreen };
 }
 
 /** The job that marks the open pull requests' notes stale after a push to the target branch. */

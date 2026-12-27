@@ -2955,6 +2955,35 @@ function writeWaveChangeSet(ctx: CommandContext, wave: number, doc: PrPlanSet["d
 }
 
 /**
+ * `pr-post --refused --pr <n> --env <env> --forge <kind> [--member <name>]`:
+ * the note of an apply before merge that was refused, with the summary the
+ * model's job wrote above the diff, and that run's record on
+ * chant/lifecycle. The refusal and the summary are read as data from
+ * `.chant/refused-wave` and `.chant/refused-wave-summary`
+ * (`postHandedSummary`, ../../ci-respond-handed.ts). It exits 0 whatever the
+ * model's job came to, and 1 when the note could not be posted.
+ */
+async function runComponentsPrPostRefused(ctx: CommandContext): Promise<number> {
+  const { args } = ctx;
+  if (args.pr === undefined) return fail("pr-post --refused needs the pull or merge request: --pr <n>");
+  if (!args.env) return fail("pr-post --refused needs the environment the apply was for: --env <env>");
+  if (!args.forge || !(FORGE_KINDS as readonly string[]).includes(args.forge)) return fail(`pr-post posts to a forge: --forge ${FORGE_KINDS.join("|")}`);
+  if (args.members && args.members.length > 1) return fail(`pr-post takes one --member, not ${args.members.join(", ")}`);
+  let forge: PrForge;
+  try {
+    forge = forgeFromJobEnv(args.forge as ForgeKind);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+  const { postHandedSummary } = await import("../../ci-respond-handed");
+  const member = args.members?.[0];
+  const done = await postHandedSummary(forge, { pr: args.pr, env: args.env, ...(member ? { member } : {}) });
+  if (done.warning) console.error(formatWarning({ message: done.warning }));
+  console.error(formatInfo(`pr-post --refused: ${done.posted ? "note posted" : "no note posted"}: ${done.reason}${done.recorded ? "; run recorded" : ""}`));
+  return !done.posted && done.warning ? 1 : 0;
+}
+
+/**
  * chant components pr-post --pr <n> --head <sha> --env <env> --forge <kind> [--member <name>] [--output <dir>] [--result <result>] [--not-affected <argument>] [--context <context>] (#4295, #4963, #5003)
  * chant components pr-post --open --env <env> --forge gitlab [--branch <branch>] [--member <name>] [--output <dir>] [--context <context>] [--plan-job <name>] (#4328, #5003)
  *
@@ -2969,6 +2998,7 @@ export async function runComponentsPrPost(ctx: CommandContext): Promise<number> 
   const { args } = ctx;
   if (args.stale) return runComponentsPrPostStale(ctx);
   if (args.open) return runComponentsPrPostOpen(ctx);
+  if (args.refused) return runComponentsPrPostRefused(ctx);
   if (args.pr === undefined) return fail("pr-post needs the pull or merge request: --pr <n>");
   if (!args.head || !/^[0-9a-f]{40}$/.test(args.head)) return fail("pr-post needs the full commit the plan job checked out: --head <sha>");
   if (!args.env) return fail("pr-post needs the environment the plan was for: --env <env>");

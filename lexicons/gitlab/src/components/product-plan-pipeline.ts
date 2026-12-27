@@ -76,6 +76,7 @@ import {
   type ProductPlanOptions,
 } from "@intentius/chant/components/product-plan";
 import { emitGitlabFile } from "./ci-jobs";
+import { refusedWaveGitlabJobs } from "./refused-wave-jobs";
 import { GITLAB_SCHEDULE_RULE, gitlabActionJob, gitlabActionRule, gitlabApplyJob, gitlabApplyPrRule, prEnvGitlabJobs } from "./pr-side-jobs";
 import { gitlabCheckJobs, gitlabOpenEvidenceJob, withCheckStages } from "./pr-check-jobs";
 import { opWavesPostsApprovalStatus } from "@intentius/chant/op/op-waves";
@@ -169,7 +170,10 @@ function gitlabSideEntries(
   const applySide = (job: PrLoopJob, rule: string): void =>
     add(job.jobName, rule, named(job.jobName), gitlabApplyJob(job, { env, stage: job.jobName, image, rules: [{ if: rule }], loop, ...(member ? { member } : {}), script: [...prLoopSetup(image, options.engineSetup), ...beforeScript, ...(job.checkout ?? []), ...(job.setup ?? []), ...(job.build ?? []), job.run.command] }));
   if ((early || options.productPlan.recordOnMerge) && jobs.record) applySide(jobs.record, onPush);
-  if (early) applySide(early, gitlabApplyPrRule(target));
+  if (early) {
+    applySide(early, gitlabApplyPrRule(target));
+    for (const { name, job } of refusedWaveGitlabJobs({ env, image, stage: early.jobName, rule: gitlabApplyPrRule(target), loop, ...(member ? { member } : {}), named, enter: [], beforeScript })) add(early.jobName, gitlabApplyPrRule(target), name, job);
+  }
   if (jobs.action) add(jobs.action.jobName, gitlabActionRule(target), jobs.action.jobName, gitlabActionJob(jobs.action, { env, image, beforeScript, loop, ...(member ? { member } : {}), rule: gitlabActionRule(target) }));
   if (options.prEnvironment) {
     const made = prEnvGitlabJobs(image, beforeScript, extraScript, [], loop, member, named, onMergeRequest, jobs.noteCommands?.schedule).jobs as Record<string, Record<string, unknown>>;

@@ -95,6 +95,7 @@ import { controlDispatchJob, controlNoteCheckout } from "@intentius/chant/contro
 import { checkJobOptions } from "@intentius/chant/components/pr-pipeline";
 import { planEvidenceOf } from "@intentius/chant/components/product-plan";
 import { prCheckJob, prRefGateJob } from "@intentius/chant/components/pr-checks";
+import { REFUSED_MODEL_JOB } from "@intentius/chant/components/refused-wave-jobs";
 import { githubCheckJobs } from "./pr-check-jobs";
 import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs, tradeStep as cloudTradeStep } from "./pr-side-jobs";
 import type {
@@ -296,7 +297,7 @@ function prLoopGithubDoc(
   const forgejo = loop.forge === "forgejo";
   // #4654: the action job answers its comment and a dispatch that names an action; such a dispatch starts no apply.
   const action = prActionJob(loop.forge ?? "github", loop);
-  const { recordJob, greenJobs, onGreen } = githubApplySide({
+  const { recordJob, greenJobs, refusedJobs, onGreen } =githubApplySide({
     forge: loop.forge ?? "github",
     env,
     image,
@@ -541,6 +542,7 @@ function prLoopGithubDoc(
     ...actionJobs,
     ...staleJobs,
     ...Object.fromEntries(applyJobs),
+    ...Object.fromEntries(refusedJobs),
     ...Object.fromEntries(controlJobs),
     ...(prEnv ? prEnv.jobs : {}),
   };
@@ -572,7 +574,7 @@ function prLoopGithubDoc(
     ...(rooted ? {} : { defaults: { run: { "working-directory": member!.dir } } }),
     env: { ...options.variables, CHANT_ENV: env },
     jobsDoc,
-    stages: ["plan", PR_PLAN_NOTE_JOB, ...checkNames, ...(locks ? [PR_LOCK_JOB, PR_UNLOCK_JOB] : []), ...commentLocks.map((j) => j.jobName), ...(preview ? [preview.jobName, preview.noteJobName] : []), ...(action ? [action.jobName] : []), ...(stale ? [PR_STALE_JOB] : []), ...applyNames, ...controlJobs.map(([name]) => name), ...(prEnv ? Object.keys(prEnv.jobs) : [])],
+    stages: ["plan", PR_PLAN_NOTE_JOB, ...checkNames, ...(locks ? [PR_LOCK_JOB, PR_UNLOCK_JOB] : []), ...commentLocks.map((j) => j.jobName), ...(preview ? [preview.jobName, preview.noteJobName] : []), ...(action ? [action.jobName] : []), ...(stale ? [PR_STALE_JOB] : []), ...applyNames, ...refusedJobs.map(([name]) => name), ...controlJobs.map(([name]) => name), ...(prEnv ? Object.keys(prEnv.jobs) : [])],
     jobs: [
       { jobName: "plan", component: "pull request plan", stage: "plan", needs: [] },
       { jobName: PR_PLAN_NOTE_JOB, component: "pull request plan note", stage: PR_PLAN_NOTE_JOB, needs: ["plan"] },
@@ -599,6 +601,7 @@ function prLoopGithubDoc(
         // The record runs on a push and the apply on a green commit, so only the waves need each other.
         needs: i > 1 ? [applyNames[i - 1]] : [],
       })),
+      ...refusedJobs.map(([name, job]) => ({ jobName: name, component: name === REFUSED_MODEL_JOB ? "refused plan summary" : "refused plan note", stage: name, needs: job.needs as string[] })),
       ...controlJobs.map(([name]) => ({ jobName: name, component: "control repo dispatch", stage: name, needs: [lastGreen!] })),
       ...(prEnv ? prEnv.listed : []),
     ],

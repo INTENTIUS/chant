@@ -99,7 +99,7 @@ GitLab gives a project's CI/CD variables to every job their scope covers. List t
 { "modelKeys": ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"] }
 ```
 
-An agent's job keeps the key of the model it runs. A review Op with `reviewAgent: true` runs its model in the review job, so that job keeps the keys. The apply before merge drops them too, so with `wave-refused: summary` its note is the diff.
+An agent's job keeps the key of the model it runs. A review Op with `reviewAgent: true` runs its model in the review job, so that job keeps the keys. The apply before merge drops them too. With `wave-refused: summary` it hands the refused plan to `apply-model`, which checks nothing out and gives the key to the line that runs the model, and `apply-summary` writes the note at the target branch's commit.
 
 In a job you write yourself, set the variable from a secret on the step that runs the Op.
 

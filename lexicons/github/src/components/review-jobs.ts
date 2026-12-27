@@ -94,7 +94,7 @@ export function reviewPermissions(permissions: Record<string, unknown>, setup: R
 }
 
 /** The chant release the note job installs: this lexicon's own, which releases in lockstep with `@intentius/chant`. */
-function chantVersion(): string {
+export function chantVersion(): string {
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version?: unknown };
   if (typeof pkg.version !== "string" || pkg.version === "") {
     throw new Error("the github lexicon's package.json has no version to pin the review note job's chant to");
@@ -115,8 +115,8 @@ const NOTE_SCRIPT = [
 const NOTE_DIR = '"${RUNNER_TEMP:-/tmp}/chant-review"';
 
 /** Install the pinned chant beside the review, in a directory of its own. */
-const installLines = (version: string): string[] => [
-  'dir="${RUNNER_TEMP:-/tmp}/chant-review-note"',
+export const installLines = (version: string, name = "chant-review-note"): string[] => [
+  `dir="\${RUNNER_TEMP:-/tmp}/${name}"`,
   'mkdir -p "$dir"',
   'cd "$dir"',
   "echo '{\"private\":true}' > package.json",

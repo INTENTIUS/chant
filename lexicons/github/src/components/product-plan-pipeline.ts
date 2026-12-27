@@ -413,8 +413,8 @@ function sideJobsDoc(forge: "github" | "forgejo", env: string, options: ProductP
   // #5709: the member is at the repository's root, so its name goes in the groups and the commands and no path moves.
   const member = options.member ? { member: { name: options.member, dir: "." } } : {};
   if ((early || options.productPlan.recordOnMerge) && jobs.record) {
-    const { recordJob, greenJobs } = githubApplySide({ forge, env, image, beforeScript, extraScript: [], loop, apply: early ?? jobs.record, record: jobs.record, waveJobs: [], ...member, ...(jobs.action ? { action: jobs.action } : {}) });
-    for (const [name, job] of [recordJob, ...greenJobs]) out[name] = job;
+    const { recordJob, greenJobs, refusedJobs } = githubApplySide({ forge, env, image, beforeScript, extraScript: [], loop, apply: early ?? jobs.record, record: jobs.record, waveJobs: [], ...member, ...(jobs.action ? { action: jobs.action } : {}) });
+    for (const [name, job] of [recordJob, ...greenJobs, ...refusedJobs]) out[name] = job;
   }
   if (jobs.stale) out[PR_STALE_JOB] = githubStaleJob(jobs.stale, { image, beforeScript, rooted: true });
   if (jobs.action) out[jobs.action.jobName] = githubActionJob(jobs.action, { forge, env, image, beforeScript, loop, ...member });

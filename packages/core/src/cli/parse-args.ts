@@ -20,6 +20,7 @@ import type { ParsedArgs } from "./registry";
 const BOOLEAN_FLAGS = new Set([
   "--help",
   "--open",
+  "--refused",
   "--note-commands",
   "--check-job",
   "--ref-gate-status",
@@ -1145,6 +1146,9 @@ export function parseArgs(args: string[]): ParsedArgs {
     } else if (arg === "--stale") {
       // `chant components pr-post --stale` (#4628).
       result.stale = true;
+    } else if (arg === "--refused") {
+      // `chant components pr-post --refused`: the refused wave's note, with the summary the model's job wrote.
+      result.refused = true;
     } else if (arg === "--tip") {
       // `chant components pr-post --tip <sha>` (#4628).
       const raw = args[++i];

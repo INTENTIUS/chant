@@ -1419,7 +1419,10 @@ Component release ledger + status:
                             description leaves out a destroy or a
                             replacement and posts the finding (#4629);
                             --unit-statuses posts a status per member
-                            beside the plan's own (#5709)
+                            beside the plan's own (#5709);
+                            --refused --pr <n> --env <env> --forge <kind>
+                            writes a refused apply's note with the
+                            summary the apply-model job handed on
   components pr-notes      GitLab (#4785): read the merge requests' notes,
                             and for each new comment command from a
                             Developer or above start the job that answers

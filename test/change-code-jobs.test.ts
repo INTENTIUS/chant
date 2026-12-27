@@ -13,8 +13,12 @@
  * (`modelKeys`), which GitLab hands every job as project variables. The
  * agent's job keeps the key of the model it runs.
  *
+ * With `wave-refused: summary` no job that runs the change's code holds the
+ * summary's key on any forge, the `apply` before merge included: it hands the
+ * refusal to `apply-model`, which checks nothing out.
+ *
  * The pull request loop's `apply` before merge is the one job outside the
- * rule. It starts from the default branch's file on a comment or a target
+ * token rule. It starts from the default branch's file on a comment or a target
  * branch's pipeline, checks the approval and the required checks, and then
  * applies the reviewed head in the same process that writes the ledger.
  */
@@ -29,7 +33,9 @@ import { parseYAML } from "@intentius/chant/yaml";
 import { generateGithubOpPipeline } from "@intentius/chant-lexicon-github/components/generate-op-pipeline";
 import { generateGithubOpWavesPipeline } from "@intentius/chant-lexicon-github/components/generate-op-waves-pipeline";
 import { generateGithubPipeline } from "@intentius/chant-lexicon-github/components/generate-pipeline";
-import { generateForgejoOpPipeline } from "@intentius/chant-lexicon-forgejo/components/generate-op-pipeline";
+import { generateProductPlanPipeline } from "@intentius/chant-lexicon-github/components/product-plan-pipeline";
+import { generateForgejoProductPlanPipeline } from "@intentius/chant-lexicon-forgejo/components/product-plan-pipeline";
+import { generateForgejoOpPipeline }from "@intentius/chant-lexicon-forgejo/components/generate-op-pipeline";
 import { generateForgejoOpWavesPipeline } from "@intentius/chant-lexicon-forgejo/components/generate-op-waves-pipeline";
 import { generateForgejoPipeline } from "@intentius/chant-lexicon-forgejo/components/generate-pipeline";
 import { generateGitlabOpPipeline } from "@intentius/chant-lexicon-gitlab/components/generate-op-pipeline";
@@ -59,6 +65,8 @@ const G = {
   forgejo: { loop: generateForgejoPipeline, waves: generateForgejoOpWavesPipeline, op: generateForgejoOpPipeline },
   gitlab: { loop: generateGitlabPipeline, waves: generateGitlabOpWavesPipeline, op: generateGitlabOpPipeline },
 };
+
+const PRODUCT = { github: generateProductPlanPipeline, forgejo: generateForgejoProductPlanPipeline, gitlab: generateGitlabProductPlanPipeline };
 
 /** Each shape's generated files, by forge. */
 const SHAPES: Record<string, (forge: Forge) => string[]> = {
@@ -237,6 +245,70 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
     expect(["wave-1-prod-plan", "wave-1-prod", "wave-1-prod-gate", "wave-1-prod-record"].map((n) => drops(split, n))).toEqual([true, true, false, false]);
     const loop = jobsOf("gitlab", [generateGitlabPipeline(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, ...summary } }).yaml]);
     expect(RUNS_CHANGE["the pull request loop"]!.concat("apply").map((n) => drops(loop, n))).toEqual([true, true, true, true, true]);
+  });
+
+  // `wave-refused: summary` with a model key, a daily limit and an apply before merge.
+  const SUMMARY = { respond: { "wave-refused": "summary" as const }, waveSummary: { keyEnv: "SUMMARY_KEY", command: "sum-it", maxRuns: 2, timeout: 5 } };
+  const SUMMARIZED: Record<string, { files: () => string[]; runs: readonly string[]; apply?: string }> = {
+    "the pull request loop": { files: () => [G[forge].loop(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, ...SUMMARY } }).yaml], runs: ["plan", "check", "env-plan", "env-up", "apply"], apply: "apply" },
+    "a member's pull request loop": {
+      files: () => [G[forge].loop(ESTATE, { ...LOOP, member: { name: "api", dir: "svc/api" }, prLoop: { ...LOOP.prLoop, ...SUMMARY } } as never).yaml],
+      runs: ["plan", "apply"],
+      apply: "apply",
+    },
+    // plywood's pull request file.
+    "a product plan with an apply before merge": {
+      files: () => [PRODUCT[forge]("prod", { words: PRODUCT_WORDS, ...LINES, productPlan: PLAN_VERB, checkJob: true, prEnvironment: true, applyBeforeMerge: true, ...SUMMARY } as never).yaml],
+      runs: ["plan", "check", "env-up", "apply"],
+      apply: "apply",
+    },
+    // Both products' waves.
+    "waves before merge": { files: () => G[forge].waves({ ...waves(), ...SUMMARY }, EARLY).files.map((x) => x.yaml), runs: ["wave-1-prod-plan", "wave-1-prod"] },
+    "waves that record a head's plans": { files: () => G[forge].waves({ ...waves("pr-review"), ...SUMMARY }, RECORD).files.map((x) => x.yaml), runs: ["record-plans"] },
+  };
+  test.each(Object.keys(SUMMARIZED))("no job that runs the change's code holds the refused-wave summary's key: %s", (shape) => {
+    const { files, runs, apply } = SUMMARIZED[shape]!;
+    const found = jobsOf(forge, files());
+    const jobs = new Map(found.map((j) => [forge === "gitlab" ? j.name.replace(/^api-/, "") : j.name, j]));
+    for (const name of runs) {
+      const { job, doc } = jobs.get(name) ?? ({} as Found);
+      expect(job, `${name} in ${[...jobs.keys()].join(", ")}`).toBeDefined();
+      if (forge === "gitlab") expect(keyProblems(job, ["SUMMARY_KEY"]), name).toEqual([]);
+      else expect(JSON.stringify([job, doc.env ?? {}]), name).not.toContain("secrets.SUMMARY_KEY");
+    }
+    if (!apply) return;
+    const model = jobs.get("apply-model")!.job;
+    const note = jobs.get("apply-summary")!.job;
+    const early = jobs.get("apply")!.job;
+    if (forge === "gitlab") {
+      const at = shape.startsWith("a member's") ? "svc/api/" : "";
+      const holders = found.filter(({ job }) => job.script.some((l) => /SUMMARY_KEY="\$chant_model_key"/.test(l))).map((j) => j.name.replace(/^api-/, ""));
+      expect(holders).toEqual(["apply-model"]);
+      expect(model.variables).toEqual({ GIT_STRATEGY: "none" });
+      expect(model.script[0]).toBe('chant_model_key="$SUMMARY_KEY"; unset SUMMARY_KEY');
+      expect(model.script.at(-1)).toBe('SUMMARY_KEY="$chant_model_key" node --import tsx model.mjs');
+      expect(model.script.join("\n")).toContain(`$CI_PROJECT_DIR/${at}.chant/refused-wave`);
+      expect(JSON.stringify(early)).toContain(`"${at}.chant/refused-wave"`);
+      expect(model.rules).toEqual([{ ...early.rules![0], when: "always" }]);
+      expect(note.rules).toEqual(model.rules);
+      expect(note.script.some((l) => dropsKeys(l, ["SUMMARY_KEY"]))).toBe(true);
+      expect(note.script.at(-1)).toMatch(/^(chant|product) components pr-post --refused --pr "\$PR_NUMBER" --env prod --forge gitlab/);
+      expect(note.script.join("\n")).not.toMatch(/refs\/merge-requests|checkout/);
+      return;
+    }
+    const holders = found.flatMap(({ name, job }) => job.steps.filter((s) => JSON.stringify(s.env ?? {}).includes("secrets.SUMMARY_KEY")).map((s) => `${name}: ${s.name}`));
+    expect(holders).toEqual(["apply-model: Summarize the refused plan"]);
+    expect(model.steps.some((s) => s.uses !== undefined || s.env?.CHANT_CHECKOUT_TOKEN !== undefined)).toBe(false);
+    if (forge === "github") expect(model.permissions).toEqual({ contents: "read" });
+    // The read token and the key are never in one step.
+    expect(model.steps.filter((s) => holds(s.env).length > 0).map((s) => s.name)).toEqual(["Read the ledger the summary's limits are counted from"]);
+    expect(clears(model.steps.at(-1)!.run!.split("\n")[0])).toBe(true);
+    expect(model.steps[0]!.run).toContain("needs.apply.outputs.report_0");
+    expect(early.steps.at(-1)!.run).toContain(".chant/refused-wave/refused.json");
+    // The note is written at the commit an issue_comment run is built from: the target branch's.
+    expect(note.steps.find((s) => s.uses)!.with?.ref).toBeUndefined();
+    expect(note.steps.at(-1)!.run).toMatch(/^(chant|product) components pr-post --refused --pr "\$PR_NUMBER" --env prod --forge (github|forgejo)/);
+    expect(note.steps.at(-1)!.env!.PR_NUMBER).toBe("${{ github.event.issue.number }}");
   });
 
   test.runIf(forge === "gitlab")("a product's pipeline hands its waves the model keys, and a name that is no variable is refused", () => {

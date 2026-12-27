@@ -93,7 +93,7 @@ export function assertReviewSplit(name: string, trigger: OpTrigger, findingMode:
 }
 
 /** The chant release the note job installs: this lexicon's own, which releases in lockstep with `@intentius/chant`. */
-function chantVersion(): string {
+export function chantVersion(): string {
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version?: unknown };
   if (typeof pkg.version !== "string" || pkg.version === "") {
     throw new Error("the gitlab lexicon's package.json has no version to pin the review note job's chant to");
@@ -119,8 +119,8 @@ function noteModule(op: string, job: string, artifactDir: string, branches: read
 }
 
 /** Install the pinned chant outside any checkout, in a directory of its own. */
-const installLines = (version: string): string[] => [
-  'dir="${TMPDIR:-/tmp}/chant-review-note"',
+export const installLines = (version: string, name = "chant-review-note"): string[] => [
+  `dir="\${TMPDIR:-/tmp}/${name}"`,
   'mkdir -p "$dir"',
   'cd "$dir"',
   "echo '{\"private\":true}' > package.json",

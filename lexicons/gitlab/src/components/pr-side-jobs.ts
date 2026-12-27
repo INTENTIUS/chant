@@ -5,7 +5,8 @@
  * (`./product-plan-pipeline.ts`) both render them.
  */
 import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_PLAN_NOTES_VAR, prLoopSetup, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, type PrActionJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
-import { REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
+import { REFUSED_WAVE_DIR, REFUSED_WAVE_DIR_ENV } from "@intentius/chant/ci-respond-summary-env";
+import { REPO_APPLY_GROUP }from "@intentius/chant/components/repo-lock";
 import { memberRepoPath } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { EVIDENCE_KEY_ENV } from "@intentius/chant/ci-evidence-jobs";
@@ -55,7 +56,8 @@ export function gitlabApplyJob(
             when: "always",
           },
         }),
-    artifacts: { when: "always", paths: [member ? memberRepoPath(member, PR_LOOP_REPORT_DIR) : PR_LOOP_REPORT_DIR], ...(job.wave ? { reports: { dotenv: WAVE_GREEN_DOTENV } } : {}) },
+    // An apply before merge hands a refused plan to the summary's jobs (./refused-wave-jobs.ts).
+    artifacts: { when: "always", paths: [PR_LOOP_REPORT_DIR, ...(REFUSED_WAVE_DIR_ENV in job.run.env ? [REFUSED_WAVE_DIR] : [])].map((path) => (member ? memberRepoPath(member, path) : path)),...(job.wave ? { reports: { dotenv: WAVE_GREEN_DOTENV } } : {}) },
   };
 }
 

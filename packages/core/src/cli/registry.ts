@@ -698,6 +698,8 @@ export interface ParsedArgs {
   locks?: boolean;
   /** `chant components pr-post --stale` (#4628): mark the open pull requests' notes stale after the target branch moved. */
   stale?: boolean;
+  /** `chant components pr-post --refused`: write a refused apply's note with the summary the model's job handed on. */
+  refused?: boolean;
   /** `chant components pr-post --tip <sha>` (#4628): the target branch's commit, which the note carries, or with --stale its commit now. */
   tip?: string;
   /** `chant workspace points ask <point> --inputs <file|-|json>` (#2739): the inputs, as a JSON object. */
