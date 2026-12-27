@@ -162,6 +162,22 @@ describe("the small defaults the products share", () => {
   });
 });
 
+describe("the audit commands", () => {
+  test("audit reads and audit record writes in every product, and repositories with a reports bucket are told which one moved", () => {
+    const reports = { reports: { bucket: "s3://b" } };
+    for (const product of ["plywood", "terragucci"] as const) {
+      expect([productDefault("command.audit", product), productDefault("command.audit record", product)]).toEqual(["reads", "writes"]);
+      expect(moved(product, {}).filter((m) => m.id.startsWith("command."))).toEqual([]);
+    }
+    expect(moved("terragucci", reports).filter((m) => m.id.startsWith("command.")).map((m) => [m.id, m.notice])).toEqual([
+      ["command.audit", "terragucci: audit reads the trail and stores nothing; audit record builds the record and stores it; a step that runs audit with no table still writes the record, and says so. Change it to audit record"],
+    ]);
+    expect(moved("plywood", reports).filter((m) => m.id.startsWith("command.")).map((m) => m.id)).toEqual(["command.audit record"]);
+    // plywood's older key for the bucket counts too.
+    expect(one("command.audit record", "plywood", { reports: { url: "s3://b" } })).toBeDefined();
+  });
+});
+
 describe("exit.guard", () => {
   test("is 1 in every product, and a checkout with terragucci's guard is told", () => {
     for (const product of ["plywood", "terragucci"] as const) expect(productDefault("exit.guard", product)).toBe(1);

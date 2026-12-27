@@ -68,6 +68,10 @@ These commands and flags have one name in every product, and each product still 
 | `config identities --env` | terragucci `--project` |
 | `estate --bucket` | plywood `--report-url` |
 | `query --sql "<sql>"` runs one SQL statement | `query "<sql>"` |
+| `audit record` builds the audit record and stores it in the reports bucket, and `audit record --check` compares it and writes nothing | terragucci `audit` with no table |
+| `query audit` prints the stored audit record | plywood `audit record` with `--since`, `--file` or `--json` |
+
+`audit <table>` prints a table of the audit trail and writes nothing. terragucci's `audit` used to write, so a line there that names no table right after `audit` still writes the record and prints a notice, unless it carries `--since`, `--where`, `--at`, `--stack` or `--json`. A scheduled `terragucci audit` keeps storing the record.
 
 `query <table> --where <field><op><value>` prints one table's rows, with `--since` and `--at` as [`chant ledger`](/chant/cli/ledger/) takes them. `parseProductQuery` from `@intentius/chant/product/query` reads the line, `chantQueryArgv` gives the command chant runs for it, and `readProductTable` filters a table the product keeps outside the ledger, such as one in its reports bucket.
 

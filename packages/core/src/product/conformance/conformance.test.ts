@@ -65,7 +65,7 @@ describe("a product that conforms", () => {
     expect(r.problems).toEqual([]);
     expect(r.waiting.some((l) => l.startsWith("3.9 config.lookup"))).toBe(true);
     expect(r.waiting.some((l) => l.includes("locks.when"))).toBe(false);
-    expect(r.waiting.some((l) => l.startsWith("3.5 command.audit"))).toBe(true);
+    expect(r.waiting.some((l) => l.includes("command."))).toBe(false);
     expect(r.gaps.length).toBeGreaterThan(0);
   });
 });
@@ -129,6 +129,12 @@ describe("one broken part per check", () => {
       expect(await brokenIn("config", always("merge"))).toEqual(["config.apply.when: the default where promotion is set is merge; the contract says release"]);
       expect(await brokenIn("config", always("release"))).toEqual(["config.apply.when: the default is release; the contract says merge"]);
     }
+  });
+
+  test("commands: an audit that writes, and a query that takes SQL alone", async () => {
+    const d = fixtureProduct("terragucci");
+    expect(await brokenIn("commands", { ...d, defaults: (config) => ({ ...d.defaults(config), "command.audit": "writes" }) })).toEqual(["command.audit: the default is writes; the contract says reads"]);
+    expect(await brokenIn("commands", { ...d, defaults: (config) => ({ ...d.defaults(config), "command.query": "sql" }) })).toEqual(["command.query: the default is sql; the contract says table"]);
   });
 
   test("commands: a command and a flag the help does not list", async () => {

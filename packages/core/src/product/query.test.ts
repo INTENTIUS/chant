@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { chantQueryArgv, parseProductQuery, readProductTable, type ProductQuery, type ProductTable } from "./query";
+import type { AuditLine } from "../report-store";
+import { auditRecordTable, chantQueryArgv, parseProductQuery, readProductTable, type ProductQuery, type ProductTable } from "./query";
 
 const table = (over: Partial<Extract<ProductQuery, { form: "table" }>>): Extract<ProductQuery, { form: "table" }> => ({ form: "table", table: "changes", where: [], rest: [], ...over });
 
@@ -64,6 +65,13 @@ describe("readProductTable", () => {
       rows: [{ address: "c.d", wave: 2, finished: "2026-12-20T00:00:00Z" }],
       malformed: 0,
     });
+  });
+
+  test("reads the stored audit record as the table audit", async () => {
+    const line = (id: string, kind: "approved" | "applied", at: string): AuditLine => ({ schema: "chant.audit/v1", product: "acme", id, kind, project: "shop", at, who: "alice", what: "wave-1", digest: null, result: "sealed", evidence: { source: "ledger" }, detail: { op: "up" } });
+    const audit = auditRecordTable(() => [line("1", "approved", "2026-12-01T00:00:00Z"), line("2", "applied", "2026-12-20T00:00:00Z")]);
+    const got = await readProductTable(table({ table: "audit", since: "2026-12-10", where: ["kind=applied", "detail.op=up"] }), { ...options, tables: { audit } });
+    expect(got).toMatchObject({ source: "product", table: "audit", total: 2, rows: [{ id: "2", who: "alice", source: "ledger" }] });
   });
 
   test("reads a ledger table through chant", async () => {

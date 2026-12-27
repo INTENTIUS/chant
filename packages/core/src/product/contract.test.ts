@@ -100,6 +100,7 @@ describe("the alias table", () => {
       "command | ci check | check",
       "command | unlock-state | state unlock",
       "line | query | query --sql",
+      "line | audit | audit record",
       "command | guard | guard install",
       "command | publish | release publish",
       "flag | rollout | --mode apply | --apply",
@@ -120,6 +121,7 @@ describe("the alias table", () => {
       "command | export | state export",
       "command | cancel | state unlock",
       "line | query | query --sql",
+      "line | audit record | query audit",
       "flag | query | --file | --config",
       "artifact | .gitlab-ci.yml | .gitlab/plywood.yml",
     ]);
@@ -210,6 +212,29 @@ describe("the alias table", () => {
       expect(read("query", "DELETE FROM runs").argv[1]).toBe("--sql");
       for (const line of [["query", "gates", "--where", "op=tf-apply"], ["query", "gates", "--where", "what=select me"], ["query", "--sql", sql], ["query"]]) expect(read(...line)).toEqual({ argv: line, notices: [] });
     }
+  });
+
+  test("terragucci's writing audit reads as audit record, and a line that names a table or a reader's flag stays a read", () => {
+    const tg = productAliases("terragucci", terragucci);
+    const read = (line: string) => rewriteProductArgv(line.split(" "), tg);
+    // Every flag terragucci's audit took, as a scheduled job has them. A line with none of them is ambiguous, and writes.
+    for (const flags of ["", " --check", " --config terragucci.yml", " --out dist/audit", " --link-hours 48", " --bucket s3://b", " --bucket s3://b --bucket-endpoint http://minio:9000 --bucket-prefix infra", " --link-hours=48 --since 7d"]) {
+      const got = read(`audit${flags}`);
+      expect(got.argv.join(" "), flags).toBe(`audit record${flags}`);
+      expect(got.notices, flags).toEqual(["'audit' is now 'audit record': it builds and stores the record. To print a table, name it first, such as audit approvals"]);
+    }
+    for (const line of ["audit approvals", "audit approvals --bucket s3://b", "audit --since 7d", "audit --json", "audit --where=op=tf-apply", "audit record", "audit record --check", "notify unrecorded --audit dist/audit"]) expect(read(line), line).toEqual({ argv: line.split(" "), notices: [] });
+    // Read twice, as a bin that calls itself does, it is the same line.
+    expect(rewriteProductArgv(read("audit").argv, tg)).toEqual({ argv: ["audit", "record"], notices: [] });
+  });
+
+  test("plywood's audit still reads, and an audit record line with a reader's flag reads the stored record", () => {
+    const pw = productAliases("plywood", plywood);
+    const read = (line: string) => rewriteProductArgv(line.split(" "), pw);
+    for (const line of ["audit", "audit updates --stack shop/prod", "audit --since 7d --json", "audit record", "audit record --bucket s3://b", "audit record --check --json"]) expect(read(line), line).toEqual({ argv: line.split(" "), notices: [] });
+    expect(read("audit record --since 2026-11-01")).toEqual({ argv: ["query", "audit", "--since", "2026-11-01"], notices: ["'audit record' is now 'query audit': audit record builds and stores the record"] });
+    expect(read("audit record --bucket s3://b --json").argv.join(" ")).toBe("query audit --bucket s3://b --json");
+    expect(read("audit record --file x.yml").argv.join(" ")).toBe("query audit --config x.yml");
   });
 
   test("approve review stays the approval of a stage named review", () => {

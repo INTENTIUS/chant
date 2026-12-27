@@ -195,6 +195,18 @@ const MOVES: readonly Move[] = [
     says: "a message names a wave as '{to}'; it said '{from}', so a filter on that text has to change",
   },
   {
+    id: "command.audit",
+    when: (r) => r.sets("reports.bucket"),
+    says: "audit {to} the trail and stores nothing; audit record builds the record and stores it",
+    keep: "a step that runs audit with no table still writes the record, and says so. Change it to audit record",
+  },
+  {
+    id: "command.audit record",
+    when: (r) => r.sets("reports.bucket"),
+    says: "audit record builds the audit record and stores it in the reports bucket; it printed the stored one",
+    keep: "read the stored record with query audit. A line with --since, --file or --json still reads",
+  },
+  {
     id: "exit.no arguments",
     says: "with no arguments the help is printed and the exit code is {to}; it was {from}",
     keep: "a script that wants the help calls --help, which exits 0",

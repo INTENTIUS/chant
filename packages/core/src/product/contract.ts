@@ -361,9 +361,31 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   // A table and filters, with SQL behind a flag. A statement with no flag is read as the flag's.
   ...withLines(command("query", "one table's rows, filtered, or one SQL statement over the tables", ["--where", "--since", "--at", "--sql", configFlag]), {
     default: value("table"),
-    older: { terragucci: [{ old: "query", name: "query --sql", sql: true }], plywood: [{ old: "query", name: "query --sql", sql: true }] },
+    older: {
+      terragucci: [{ old: "query", name: "query --sql", sql: true }],
+      plywood: [
+        { old: "query", name: "query --sql", sql: true },
+        // plywood's `audit record` printed the stored record. These flags are a reader's, so the line still reads.
+        { old: "audit record", name: "query audit", only: ["--since", "--file", "--json"], unless: ["--check"], says: "audit record builds and stores the record" },
+      ],
+    },
   }),
-  { id: "command.audit", area: "command", title: "the audit record", names: value("audit"), default: ruling("3", ["reads", "writes"], { terragucci: "writes", plywood: "reads" }, "3.5") },
+  ...withLines(command("audit", "print a table of the audit trail; it writes nothing", ["--since", "--where"]), { default: decided("reads", { moved: { terragucci: "writes" } }) }),
+  ...withLines(command("audit record", "build the audit record and store it in the reports bucket; --check compares it and writes nothing", ["--check", "--bucket"]), {
+    default: decided("writes", { moved: { plywood: "reads" } }),
+    older: {
+      // terragucci's `audit` wrote. A line that names no table and has no reader's flag is one of those, so a scheduled one still writes.
+      terragucci: [
+        {
+          old: "audit",
+          name: "audit record",
+          always: ["--check", "--out", "--link-hours"],
+          unless: ["--since", "--where", "--at", "--stack", "--json"],
+          says: "it builds and stores the record. To print a table, name it first, such as audit approvals",
+        },
+      ],
+    },
+  }),
   ...command("guard check", "whether a coding agent may run a command line", [], "guard"),
   // terragucci's bare `guard` writes the hook, so that is the command it stands for.
   ...command(value("guard install", { terragucci: "guard" }), "keep a coding agent from applying: the hook and the wrappers"),

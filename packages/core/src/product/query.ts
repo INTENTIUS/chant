@@ -14,6 +14,7 @@
 import { LEDGER_TABLES, readLedgerTable, type LedgerReadErrorCode, type LedgerRow } from "../lifecycle/ledger-read";
 import type { QueryLedger } from "../lifecycle/query";
 import { FilterError, matchesWhere, parseSince, parseWhere, type FilterFields } from "../read-filter";
+import type { AuditLine } from "../report-store";
 import { isSqlStatement } from "./contract";
 
 /** What a `query` line asks for. `rest` holds the flags that are the product's to read. */
@@ -79,6 +80,20 @@ export interface ProductTable {
   time?: string;
   /** Every row. Called once the filters are known to be good. */
   rows(): readonly LedgerRow[] | Promise<readonly LedgerRow[]>;
+}
+
+/**
+ * The table `audit` of `query audit`: the stored audit record, one row per
+ * line of `audit.jsonl`, as `readAuditRecord` (`../report-store`) reads it.
+ * `audit record` writes it.
+ */
+export function auditRecordTable(read: () => readonly AuditLine[] | Promise<readonly AuditLine[]>): ProductTable {
+  return {
+    fields: { id: "text", kind: "text", project: "text", environment: "text", at: "time", who: "text", what: "text", digest: "text", result: "text", source: "text", detail: "json" },
+    time: "at",
+    rows: async () =>
+      (await read()).map((l): LedgerRow => ({ id: l.id, kind: l.kind, project: l.project, environment: l.environment ?? null, at: l.at, who: l.who, what: l.what, digest: l.digest, result: l.result, source: l.evidence?.source ?? null, detail: l.detail ?? null })),
+  };
 }
 
 export interface ReadProductTableOptions {
