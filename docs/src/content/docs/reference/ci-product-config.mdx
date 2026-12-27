@@ -224,8 +224,8 @@ The mechanism ships as `resolveEnvironmentSet` and `environmentSetJobInputs` fro
 | `apply.merge_token_env` | the variable holding the token that merges | a secret or variable name | `--merge-token-env` |
 | `apply.merge_method` | how the merge is made | `merge`, `squash`, `rebase` | `--merge-method` |
 | `apply.requires` | the checks that pass before an apply | a list of check names | the pull request pipeline's required checks |
-| `apply.runtime` | the machine a merge's waves apply on, in place of the forge's runner | a map | `waves[].runtime` in the op-waves spec |
-| `apply.runtime.on` | the runtime a merge's waves apply on, by its lexicon's name, as `--on` names it | `fly`, `k8s`, `aws` | `waves[].runtime.name` |
+| `apply.runtime` | the machine an approved plan applies on, before a merge, after it or in a promotion, in place of the forge's runner | a map | `waves[].runtime` in the op-waves spec, and the pull request loop's `applyRuntime` |
+| `apply.runtime.on` | the runtime an approved plan applies on, by its lexicon's name, as `--on` names it | `fly`, `k8s`, `aws` | `waves[].runtime.name` |
 | `apply.runtime.profile` | the runtime's profile, which holds the machine's identity, image and region | a profile's name in `chant.config.ts` | `waves[].runtime.profile` |
 | `apply.runtime.secrets` | the secrets the applying jobs alone are given to start the machine | a list of secret or variable names | `waves[].runtime.variables` |
 | `apply.runtime.issuer` | the issuer of the machine's token, where the profile does not name it | an https URL | the issuer a product's `config identities` and `forge check` read for the machine |
