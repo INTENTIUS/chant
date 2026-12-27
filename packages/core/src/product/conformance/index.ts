@@ -17,8 +17,9 @@
  *   - left out: a failure.
  *
  * A choice that waits on a ruling is checked against the value the product
- * has today, and the product renders one more pipeline for each other value
- * its declaration's `choices` names.
+ * has today. For one of those, and for a settled default with other values a
+ * product may offer, the product renders one more pipeline for each other
+ * value its declaration's `choices` names.
  */
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -455,16 +456,19 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     const open = new Set<string>();
     for (const c of capabilities) {
       for (const ruled of [c.names, c.default]) {
-        if (!ruled || !isWaiting(ruled)) continue;
+        // A settled default with other values a product may offer is rendered with each one, as an open choice is.
+        const offered = ruled && !isWaiting(ruled) && "value" in ruled && ruled.also ? [ruled.value, ...ruled.also] : undefined;
+        if (!ruled || (!isWaiting(ruled) && !offered)) continue;
         const support = d.support[c.id];
         if (support && "refused" in support) continue;
-        waiting.push(waitingLine(c, ruled, d));
+        if (isWaiting(ruled)) waiting.push(waitingLine(c, ruled, d));
         if (ruled === c.default) open.add(c.id);
         if (ruled !== c.default || !d.choices?.[c.id]) continue;
-        const today = ruled.today[d.product];
+        const today = heldValue(ruled, d.product);
+        const allowed = isWaiting(ruled) ? ruled.allowed : offered!;
         for (const choice of d.choices[c.id]!) {
-          if (!ruled.allowed.some((a) => isDeepStrictEqual(a, choice))) {
-            checks.support.push(`choices names ${show(choice)} for ${c.id}; ruling ${ruled.row ?? ruled.waiting} allows ${ruled.allowed.map(show).join(", ")}`);
+          if (!allowed.some((a) => isDeepStrictEqual(a, choice))) {
+            checks.support.push(`choices names ${show(choice)} for ${c.id}; ${isWaiting(ruled) ? `ruling ${ruled.row ?? ruled.waiting}` : "the contract"} allows ${allowed.map(show).join(", ")}`);
             continue;
           }
           if (isDeepStrictEqual(choice, today)) continue;
@@ -485,7 +489,7 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
       }
     }
     for (const choice of d.choices?.[COVERAGE] ?? []) if (!PROMOTE_APPROVALS.some((a) => a === choice)) checks.support.push(`choices names ${show(choice)} for ${COVERAGE}; promote.approval is ${PROMOTE_APPROVALS.join(", ")}`);
-    for (const id of Object.keys(d.choices ?? {})) if (id !== COVERAGE && !open.has(id)) checks.support.push(`choices names ${id}, which waits on no ruling`);
+    for (const id of Object.keys(d.choices ?? {})) if (id !== COVERAGE && !open.has(id)) checks.support.push(`choices names ${id}, which has one value`);
 
     checks.imports.push(...importProblems(d.sourceDir, options.supportedSubpaths ?? SUPPORTED_PRODUCT_SUBPATHS));
     checks.pins.push(...pinProblems(d.manifests, options.peerManifests));

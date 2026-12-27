@@ -104,7 +104,7 @@ import { agentJobName, agentPushJobName, driftFoundJob, driftFoundJobName, drift
 import { commitJobName, commitPushJobName, findingRunOutputs, findingRunStep, githubCommitJobs } from "./commit-jobs";
 import { resolveCommitSpec, type CommitSettings } from "@intentius/chant/ci-commit";
 import { dropOidcRequest } from "@intentius/chant/ci-handover";
-import { assertScheduledOpCloud, scheduledOpUpdateJobName, withoutTokenRequestLine } from "@intentius/chant/scheduled-op-cloud";
+import { assertScheduledOpCloud, DRIFT_REPORTED, driftIsReported, scheduledOpUpdateJobName, withoutTokenRequestLine } from "@intentius/chant/scheduled-op-cloud";
 import { TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
 
@@ -611,6 +611,7 @@ export function buildGithubOpPipelineDocs(
       ? [...runParts, ...GATED_EXIT_FLAG, "--json"].join(" ")
       : runParts.join(" ");
 
+    const driftReported = driftIsReported(spec, words.product);
     const later: Array<Record<string, unknown>> = [...setup.map(setupStepDoc), ...runSteps(beforeScript)];
     later.push(
       gated
@@ -621,6 +622,8 @@ export function buildGithubOpPipelineDocs(
             ? findingRunStep(invocation, stepEnv, checkCommit.findings)
             : update
             ? driftFlagStep(invocation, stepEnv)
+            : driftReported
+            ? driftReportedStep(invocation, stepEnv)
             : { run: invocation, env: stepEnv },
     );
     later.push(...runSteps(extraScript));
@@ -690,7 +693,8 @@ export function buildGithubOpPipelineDocs(
                 : {}),
           steps,
         },
-        ...(driftAgent || update ? { [driftFoundJobName(jobName)]: driftFoundJob(jobName, spec.runner) } : {}),
+        // Drift that is reported leaves the run green; otherwise the found job carries the red.
+        ...((driftAgent || update) && !driftReported ? { [driftFoundJobName(jobName)]: driftFoundJob(jobName, spec.runner) } : {}),
         ...(update
           ? {
               [scheduledOpUpdateJobName(jobName)]: updateJob(jobName, update, {
@@ -831,6 +835,14 @@ function driftFlagStep(invocation: string, env: Record<string, string>): Record<
     env,
     // Forgejo publishes outputs only from a successful job (terragucci#1528): drift ends the step green and the found job carries the red.
     run: ["set +e", invocation, "code=$?", `if [ "$code" -eq ${CHANT_EXIT.drift} ]; then echo "drift=true" >>"$GITHUB_OUTPUT"; exit 0; fi`, 'exit "$code"'].join("\n"),
+  };
+}
+
+/** The Op's run step when drift is reported (`ScheduledOpSpec.driftExit`): chant's drift code ends the step green with a notice, and any other code is the step's own. */
+function driftReportedStep(invocation: string, env: Record<string, string>): Record<string, unknown> {
+  return {
+    env,
+    run: ["set +e", invocation, "code=$?", `if [ "$code" -eq ${CHANT_EXIT.drift} ]; then echo "::notice::${DRIFT_REPORTED}"; exit 0; fi`, 'exit "$code"'].join("\n"),
   };
 }
 

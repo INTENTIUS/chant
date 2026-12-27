@@ -149,8 +149,9 @@ import { TRIGGER_GUARD_RULE, triggerPipelineWarnings } from "./trigger-pipeline-
 import { gitlabAgentHeader, gitlabAgentJobs, gitlabAgentPushJobName, gitlabAlertAgentRules, gitlabFactAgentRules,gitlabDriftArtifacts, gitlabDriftRunLines } from "./agent-jobs";
 import { gitlabCommitHeader, gitlabCommitJobs, gitlabCommitPushJobName, gitlabFindingArtifacts, gitlabFindingRunLines } from "./commit-jobs";
 import { COMMIT_DIR, resolveCommitSpec } from "@intentius/chant/ci-commit";
-import { assertScheduledOpCloud, scheduledOpUpdateJobName } from "@intentius/chant/scheduled-op-cloud";
+import { assertScheduledOpCloud, driftIsReported, scheduledOpUpdateJobName } from "@intentius/chant/scheduled-op-cloud";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
+import { CHANT_EXIT } from "@intentius/chant/exit-codes";
 
 export type { GenerateGitlabOpOptions, GenerateGitlabOpResult };
 
@@ -513,6 +514,8 @@ export function generateGitlabOpPipeline(
       ...(spec.environment ? { environment: environmentDoc(spec.environment) } : {}),
       ...nonEmpty("variables", jobVariables),
       ...(spec.gitlab?.cache !== undefined ? { cache: spec.gitlab.cache } : {}),
+      // Drift that is reported shows as a warning on the job, and the pipeline passes (`ScheduledOpSpec.driftExit`).
+      ...(driftIsReported(spec, words.product) ? { allow_failure: { exit_codes: [CHANT_EXIT.drift] } } : {}),
       rules: rulesFor,
       // #4631: the trade first, before any line of the checkout's code runs, and the token variables unset by it.
       script: [...(spec.cloud ? gitlabTradeLines() : []), ...cdLine, ...setupScript, ...beforeScript, ...runLines, ...extraScript],

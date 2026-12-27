@@ -1058,6 +1058,14 @@ export interface ScheduledOpSpec {
    */
   update?: ScheduledOpUpdate;
   /**
+   * What a cron run that exits with chant's `drift` code does to its
+   * pipeline. `reported`: the finding is kept where the finding-mode keeps
+   * it, the job says so and the pipeline does not fail, with every other
+   * code failing it as before. `failed`: the code fails the pipeline.
+   * Default: `reported` for a CI product, `failed` for chant's own Ops.
+   */
+  driftExit?: "reported" | "failed";
+  /**
    * Files the Op's job keeps after its run (#4622), such as a drift report
    * for a repository with no bucket to put it in. Kept whether the run
    * passed, failed or found drift. GitHub and Forgejo upload each entry as

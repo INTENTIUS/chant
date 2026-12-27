@@ -10,6 +10,7 @@ import { REPO } from "../workspace/__fixtures__/contract-repo";
 
 const SRC = join(REPO, "packages", "core", "src");
 const MODULES = [
+  "product/defaults",
   "product/drift-policy",
   "product/envelope",
   "product/viewer",

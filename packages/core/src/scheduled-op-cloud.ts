@@ -26,6 +26,15 @@ export function scheduledOpUpdateJobName(jobName: string): string {
   return `${jobName}-update`;
 }
 
+/** The line a drift job prints when its run found drift and the pipeline does not fail for it. */
+export const DRIFT_REPORTED = "drift found and reported";
+
+/** Whether a run that exits with chant's `drift` code leaves its pipeline passing: {@link ScheduledOpSpec.driftExit}, for a cron trigger alone. */
+export function driftIsReported(spec: ScheduledOpSpec, product: string): boolean {
+  if (resolveOpTrigger(spec).kind !== "cron") return false;
+  return (spec.driftExit ?? (product === "chant" ? "failed" : "reported")) === "reported";
+}
+
 /** The shell line that drops the token request variables, which a step after the trade starts with. */
 export function dropTokenRequestLine(): string {
   return `unset ${OIDC_REQUEST_VARS.join(" ")}`;

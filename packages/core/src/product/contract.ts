@@ -39,7 +39,7 @@ import type { ForgeKind } from "../pr-forge";
 export type CiProduct = "terragucci" | "plywood" | "sql-yodeler";
 
 /** A ruling that is not made yet. Its rows are in {@link OPEN_RULINGS}. */
-export type OpenRuling = "1a" | "1b" | "1c" | "1d" | "1e" | "1f" | "2" | "3";
+export type OpenRuling = "1a" | "1b" | "1c" | "1d" | "1f" | "2" | "3";
 
 /** The open rulings, each as the question it answers. */
 export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
@@ -47,7 +47,6 @@ export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
   "1b": "where an approval comes from when approval rules are set, and whether the author's counts",
   "1c": "whether a lock is taken at plan time or at apply time",
   "1d": "whether drift opens an issue or a pull request",
-  "1e": "whether a run that finds drift exits 2",
   "1f": "whether drift issues are per repository or per target, and how waves are ordered",
   "2": "which identity plans an ephemeral environment",
   "3": "the shared name or default for a setting the products spell or set differently",
@@ -73,6 +72,10 @@ export interface Settled<T> {
   unsaid?: PerProduct<T>;
   /** A config default that another key changes. */
   where?: DefaultWhere<T>;
+  /** For a default: the one a product had before. `movedProductDefaults` (`./defaults`) says so to a repository it changes. */
+  moved?: PerProduct<T>;
+  /** For a default: the other values a product may offer, which the suite renders when `choices` names them. */
+  also?: readonly T[];
 }
 
 /** An open choice: the ruling it waits on, the values it may take and the value each product has today. */
@@ -96,6 +99,11 @@ export type Ruled<T> = Settled<T> | OwnWords<T> | Waiting<T>;
 /** A settled choice. */
 export function value<T>(v: T, was?: PerProduct<T>, unsaid?: PerProduct<T>): Settled<T> {
   return { value: v, ...(was ? { was } : {}), ...(unsaid ? { unsaid } : {}) };
+}
+
+/** A settled default: the one each product had before, and the other values a product may offer. */
+export function decided<T>(v: T, options: { moved?: PerProduct<T>; also?: readonly T[] } = {}): Settled<T> {
+  return { value: v, ...options };
 }
 
 /** A settled choice where each product says its engine's own word. */
@@ -237,8 +245,8 @@ export interface ProductDeclaration {
    */
   defaults(config: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>>;
   /**
-   * For an open choice, by capability id: the values the product can run.
-   * Default: the value it has today. `stage.approval coverage` is settled and
+   * For an open choice, or a settled default with `also`, by capability id:
+   * the values the product can run. Default: the one it is held to. `stage.approval coverage` is settled and
    * takes the bindings of `promote.approval` the product can run, each of
    * which the suite renders in release mode.
    */
@@ -392,7 +400,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "exit.help", area: "exit", title: "the help lists chant's exit codes" },
   { id: "exit.usage", area: "exit", title: "an unknown command exits 1", default: value(1) },
   { id: "exit.no arguments", area: "exit", title: "the exit code with no arguments", default: ruling("3", [0, 1], { terragucci: 1, plywood: 0 }, "3.9") },
-  { id: "exit.drift", area: "exit", title: "the exit code of a scheduled run that finds drift", default: ruling("1e", [2, 0], { terragucci: 0, plywood: 2 }) },
+  { id: "exit.drift", area: "exit", title: "the exit code of a scheduled run that finds drift", default: decided(2, { moved: { terragucci: 0 } }) },
   { id: "exit.guard", area: "exit", title: "the exit code of a command the agent guard refuses", default: ruling("3", [7, 3, 1], { terragucci: 3, plywood: 1 }, "3.10") },
 
   // JSON output
