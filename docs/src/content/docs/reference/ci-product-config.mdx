@@ -265,11 +265,13 @@ In terragucci and plywood, `apply.when` is `release` where the config sets `prom
 | `respond.apply-failed` | what follows a failed apply | `triage`, `off` | `CiResponses["apply-failed"]` |
 | `respond.description` | the pull request description check | `check`, `off` | `CiResponses.description` |
 | `respond.drift` | what follows a drift the scheduled check finds | `issue`, `pull-request`, `attribute`, `up`, `off` | the scheduled drift Op's response |
+| `respond.commit` | the comments that run a command on the pull request's head and commit its result, such as `/<product> fmt` | `true` or `false` | `respond.commit` of the product pipeline, which writes the `commits` jobs |
+| `comment_allow.commit` | who may ask for a commit by comment, beyond write access | a list of logins and `team:<org>/<team>` entries | `commentAllow.allow.commit` |
 | `drift.schedule` | when the scheduled drift check runs | a five-field cron line | the scheduled drift Op's cron |
 | `drift.audit_log` | the cloud audit log the drift check reads to name who changed each attribute | a cloud, or a cloud and a region such as `aws:eu-west-1`, or a map from member globs to one | the drift attribution's audit-log read |
 | `decide.backend` | the service that answers a gate's questions | a backend name | `--decide-backend` |
 
-The keys under `respond` are chant's event names, hyphenated as `CiResponses` spells them.
+The event keys under `respond` are chant's event names, hyphenated as `CiResponses` spells them. `respond.commit` turns on the [commit comments](/chant/guide/agent-jobs/#commit-a-commands-result), and `comment_allow.commit` narrows who may ask.
 
 ## Reports and telemetry
 
@@ -337,6 +339,7 @@ The relay has two settings, a secret key and a plain name, so each has its own k
 | `agent.alert.relay_key_secret`, `agent.apply-failed.relay_key_secret`, `agent.verify-failed.relay_key_secret` | the secret holding the relay key the alert, failed-apply and failed-verify facts are signed and checked with | a secret or variable name | the agent's `relayKeyEnv`, and the pipeline jobs' `agentFacts.relayKeyEnv` |
 | `control.repo` | the control repository told after each apply on merge | `host/owner/name` or a URL | the `<product>-applied` dispatch |
 | `control.token_env` | the secret holding the token that reaches the control repository | a secret or variable name | `tokenSecret` of `ControlSettingsInput` |
+| `control.read_token_env` | the secret holding the token the plan jobs read the control repository with | a secret or variable name | `readTokenSecret` of `ControlSettingsInput` |
 
 ## Jobs
 
@@ -426,6 +429,7 @@ Where a product spelled a setting another way, it keeps reading its spelling bes
 | plywood | `review`, `true` or `false` | `review.agent` |
 | plywood | `review.key_env` | `review.key_secret` |
 | plywood | `control.token_secret` | `control.token_env` |
+| plywood | `control.read_token_secret` | `control.read_token_env` |
 | plywood | `agent.key_env` | `agent.key_secret` |
 | plywood | `runners` | `runner` |
 | plywood | `image_base` | `image.base` |
@@ -446,6 +450,8 @@ A product reads each of these with `productDefault` from `@intentius/chant/produ
 | approval with `approval_rules` | `pr-review`, and a rule leaves out the change's author |
 | `locks.when` | the product's apply stage |
 | `respond.drift` | `issue`, one per target |
+| `respond.commit` | `false` |
+| the config file a command uses | the nearest one from the current directory up to the repository root |
 | `ephemeral.identity` | `plan-then-apply` |
 | `ephemeral.ttl` | `24h` |
 | `review.instructions` | `.chant/review.md` |

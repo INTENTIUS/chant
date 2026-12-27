@@ -26,6 +26,7 @@ import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, han
 import { githubRunsOn, GITHUB_JOB_TOKEN, githubSecret, type CiRunner } from "@intentius/chant/ci-jobs";
 import { agentGitAuthLines, agentHeadFetchLine } from "@intentius/chant/ci-agent";
 import { COMMIT_DECISION_FILE, COMMIT_DIR, COMMIT_HEAD_REF, COMMIT_OUTPUT_FILE, COMMIT_PATCH_FILE, COMMIT_RC_FILE, commitAfterLines, commitCommandLines, commitPushedHeadFetchLine, commitSettingsEnv, type CommitSettings } from "@intentius/chant/ci-commit";
+import { COMMENT_ALLOW_TOKEN_ENV } from "@intentius/chant/ci-comment-allow";
 import { agentCommentIf } from "./agent-jobs";
 
 /** The commit step's id, which the commit job's outputs come from. */
@@ -118,7 +119,7 @@ export function githubCommitJobs(i: GithubCommitJobsInput): { commit: Record<str
       checkout,
       ...i.setup,
       ...before,
-      { name: "Decide whether the command runs", env: { GITHUB_TOKEN: GITHUB_JOB_TOKEN }, run: lines.prepare },
+      { name: "Decide whether the command runs", env: { GITHUB_TOKEN: GITHUB_JOB_TOKEN, ...(comment && s.commentAllow && s.commentAllowTokenEnv ? { [COMMENT_ALLOW_TOKEN_ENV]: githubSecret(s.commentAllowTokenEnv) } : {}) }, run: lines.prepare },
       // The job's last step: no forge token, and the commit directory handed on however it ends.
       // #4724: the variables the spec's commandEnv names, from the secrets of the same name, on this step alone.
       {
@@ -135,7 +136,8 @@ export function githubCommitJobs(i: GithubCommitJobsInput): { commit: Record<str
     if: `always() && needs.${i.jobName}.result == 'success'`,
     "runs-on": githubRunsOn(i.runner),
     container: i.image,
-    permissions: { contents: "write", "pull-requests": "write", issues: "write" },
+    // With pushReadOnly the job's own token makes the checkout alone, and tokenEnv's does every write.
+    permissions: s.pushReadOnly ? { contents: "read" } : { contents: "write", "pull-requests": "write", issues: "write" },
     env: settingsEnv,
     steps: [
       checkout,

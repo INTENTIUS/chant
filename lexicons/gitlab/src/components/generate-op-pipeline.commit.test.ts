@@ -2,6 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
+import { productPipelineJobs } from "@intentius/chant/ci-product";
 import { generateGitlabOpPipeline } from "./generate-op-pipeline";
 
 type Job = { rules?: Array<{ if?: string }>; needs?: unknown; environment?: unknown; script: string[]; artifacts?: Record<string, unknown> };
@@ -26,6 +27,26 @@ describe("commit jobs on GitLab (#4722)", () => {
     expect(push.environment).toEqual({ name: "chant-fmt-push", action: "access" });
     expect(push.script.join("\n")).toContain('export CHANT_GITLAB_TOKEN="$CHANT_FORGE_TOKEN"');
     expect(yaml).toContain("scope it to environment chant-fmt-push");
+  });
+
+  test("from the product pipeline with respond.commit: the poll checks who asked, and the push token is in the push job's environment alone", () => {
+    const jobs = productPipelineJobs("gitlab", "production", {
+      words: { product: "plywood", noun: ["stack", "stacks"], commands: { preview: "plan", fmt: "commit" } },
+      commits: [{ word: "fmt", command: ["npm", "run", "format"], allowed: ["infra/"] }],
+      noteCommands: true,
+      respond: { commit: true },
+      commentAllow: { allow: { commit: ["alice"] } },
+    });
+    expect(jobs.noteCommands!.command).toMatch(/CHANT_COMMENT_ALLOW='\{"commit":\["alice"\]\}' .*--commit-job fmt/);
+    const { doc } = gen(jobs.commits![0]!.spec);
+    const [commit, push] = [doc["plywood-fmt"]!, doc["plywood-fmt-push"]!];
+    expect(commit.rules).toHaveLength(1);
+    expect(commit.rules![0]!.if).toContain("$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH");
+    // Every forge token is unset between the decision and the command, and the push token's environment is the push job's.
+    expect(commit.script.at(-2)).toMatch(/^unset .*\bCHANT_FORGE_TOKEN\b/);
+    expect(commit.environment).toBeUndefined();
+    expect(push.environment).toEqual({ name: "plywood-fmt-push", action: "access" });
+    expect(JSON.stringify([commit, push])).not.toContain("id_tokens");
   });
 
   test("mergeBase is refused on a comment job, which cannot read the target branch (#4723)", () => {

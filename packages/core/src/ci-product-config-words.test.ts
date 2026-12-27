@@ -82,9 +82,17 @@ describe("the vocabulary (#5343)", () => {
     expect(check({ audit_region: "eu-west-1" }, "terragucci")).toEqual([["warning", "audit_region", "drift.audit_log"]]);
     expect(check({ control: { token_secret: "CONTROL" } }, "plywood")).toEqual([["warning", "control.token_secret", "control.token_env"]]);
     expect(check({ review: true }, "plywood")).toEqual([["warning", "review", "review.agent"]]);
+    for (const product of ["terragucci", "plywood"]) expect(check({ control: { repo: "o/control", read_token_env: "CONTROL_READ" } }, product), product).toEqual([]);
+    expect(check({ control: { read_token_secret: "CONTROL_READ" } }, "plywood")).toEqual([["warning", "control.read_token_secret", "control.read_token_env"]]);
     // A map under review is the key's own, not the older switch.
     expect(check({ review: { timeout: 5 } }, "plywood")).toEqual([]);
     expect(check({ control: { token_secret: "A", token_env: "B" } }, "plywood")).toContainEqual(["error", "control.token_secret", "control.token_env"]);
+  });
+
+  test("the commit comment is off by default, and both products take its switch and who may ask", () => {
+    const config = { respond: { commit: true }, comment_allow: { commit: ["alice", "team:acme/release"] } };
+    for (const product of ["terragucci", "plywood"]) expect(productConfigProblems(config, { product }), product).toEqual([]);
+    expect(PRODUCT_CONFIG_DEFAULTS["respond.commit"]).toEqual({ value: false });
   });
 
   test("the canary stage has its own key, which pipelineFromConfig reads (#5327)", () => {

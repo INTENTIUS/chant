@@ -1715,6 +1715,22 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     aliases: [{ product: "plywood", value: ["none", "off"] }],
   },
   {
+    key: "respond.commit",
+    concept: "the comments that run a command on the pull request's head and commit its result, such as `/<product> fmt`",
+    section: "respond",
+    value: "`true` or `false`",
+    chant: "`respond.commit` of the product pipeline, which writes the `commits` jobs",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "comment_allow.commit",
+    concept: "who may ask for a commit by comment, beyond write access",
+    section: "respond",
+    value: "a list of logins and `team:<org>/<team>` entries",
+    chant: "`commentAllow.allow.commit`",
+    products: ["terragucci", "plywood"],
+  },
+  {
     key: "drift.schedule",
     concept: "when the scheduled drift check runs",
     section: "respond",
@@ -2105,6 +2121,15 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     chant: "`tokenSecret` of `ControlSettingsInput`",
     products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "control.token_secret" }],
+  },
+  {
+    key: "control.read_token_env",
+    concept: "the secret holding the token the plan jobs read the control repository with",
+    section: "agents",
+    pattern: SECRET_NAME,
+    chant: "`readTokenSecret` of `ControlSettingsInput`",
+    products: ["terragucci", "plywood"],
+    aliases: [{ product: "plywood", key: "control.read_token_secret" }],
   },
   {
     key: "runner",

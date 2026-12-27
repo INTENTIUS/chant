@@ -69,7 +69,7 @@ function eventOf(): unknown {
 }
 
 /** The reads that answer team membership for `comment_allow`: the pipeline's team token when it has one, else the job's own. */
-async function teamReadsFor(kind: "github" | "forgejo"): Promise<CommentAllowReads> {
+export async function teamReadsFor(kind: "github" | "forgejo"): Promise<CommentAllowReads> {
   const { forgeReadsFor } = await import("../../pr-forge-reads");
   const target = forgeTargetFromEnv(process.env, { kind });
   const token = process.env[COMMENT_ALLOW_TOKEN_ENV];

@@ -241,6 +241,45 @@ describe("the commit jobs (#4722)", () => {
     expect(() => productPipelineJobs("github", "production", { words: only(words, "plan", "commit"), commits: [{ word: "lint", command: ["tofu", "fmt"], allowed: ["infra/"] }] })).toThrow(/not a command the words map onto commit/);
   });
 
+  const fmt = { word: "fmt", command: ["tofu", "fmt"], allowed: ["infra/"], tokenEnv: "PUSH_TOKEN" };
+
+  test("respond.commit: unset renders as before, false renders no commit job, and true renders them", () => {
+    for (const forge of ["github", "forgejo", "gitlab"] as const) {
+      const base = { words: only(words, "plan", "apply", "commit"), waves, ...(forge === "gitlab" ? { noteCommands: true } : {}) };
+      const render = (o: Record<string, unknown>) => productPipelineJobs(forge, "production", { ...base, ...o } as Parameters<typeof productPipelineJobs>[2]);
+      const none = productPipelineJobs(forge, "production", { ...base, words: only(PLYWOOD, "plan", "apply") } as Parameters<typeof productPipelineJobs>[2]);
+      expect(JSON.stringify(render({ commits: [fmt], respond: { commit: false } })), forge).toBe(JSON.stringify(none));
+      expect(JSON.stringify(render({ respond: { commit: false } })), forge).toBe(JSON.stringify(none));
+      const unset = render({ commits: [fmt] });
+      expect(unset.commits![0]!.spec.commit).toEqual({ on: "comment", comment: "/plywood fmt", command: ["tofu", "fmt"], allowed: ["infra/"], tokenEnv: "PUSH_TOKEN" });
+      const on = render({ commits: [fmt], respond: { commit: true } });
+      expect(on.commits![0]!.spec.commit).toEqual({ ...unset.commits![0]!.spec.commit, ...(forge === "github" ? { pushReadOnly: true } : {}) });
+      // The switch is no event, so nothing but the commit jobs changes.
+      expect({ ...on, commits: undefined }, forge).toEqual({ ...unset, commits: undefined });
+      expect(JSON.stringify(on)).not.toContain("CHANT_RESPOND");
+      const events = render({ commits: [fmt], respond: { commit: true, "wave-refused": "off" } });
+      expect(events.waves!.spec.respond).toEqual({ "wave-refused": "off" });
+    }
+    expect(() => productPipelineJobs("github", "production", { words: only(PLYWOOD, "plan"), respond: { commit: true } })).toThrow(/there are none: give commits/);
+    expect(() => productPipelineJobs("github", "production", { words: only(PLYWOOD, "plan"), respond: { commit: "on" as never } })).toThrow(/respond.commit is true or false/);
+  });
+
+  test("comment_allow.commit reaches the commit job, and a default does once respond.commit is true", () => {
+    const spec = (forge: "github" | "forgejo" | "gitlab", o: Record<string, unknown>) =>
+      productPipelineJobs(forge, "production", { words: only(words, "plan", "commit"), commits: [fmt], ...(forge === "gitlab" ? { noteCommands: true } : {}), ...o } as Parameters<typeof productPipelineJobs>[2]);
+    const named = { allow: { commit: ["alice"] }, tokenSecret: "TEAM_TOKEN" };
+    for (const forge of ["github", "forgejo"] as const) {
+      expect(spec(forge, { commentAllow: named }).commits![0]!.spec.commit).toMatchObject({ commentAllow: { commit: ["alice"] }, commentAllowTokenEnv: "TEAM_TOKEN" });
+      expect(spec(forge, { commentAllow: { allow: { default: ["alice"] } } }).commits![0]!.spec.commit).not.toHaveProperty("commentAllow");
+      expect(spec(forge, { commentAllow: { allow: { default: ["alice"] } }, respond: { commit: true } }).commits![0]!.spec.commit).toMatchObject({ commentAllow: { default: ["alice"] } });
+      expect(spec(forge, { commentAllow: { allow: { plan: ["alice"] } }, respond: { commit: true } }).commits![0]!.spec.commit).not.toHaveProperty("commentAllow");
+    }
+    // GitLab's note poll holds the list, and starts no commit job for a person it leaves out.
+    const gl = spec("gitlab", { commentAllow: named, respond: { commit: true } });
+    expect(gl.commits![0]!.spec.commit).not.toHaveProperty("commentAllow");
+    expect(gl.noteCommands!.command).toContain(`CHANT_COMMENT_ALLOW='{"commit":["alice"]}'`);
+  });
+
   test("words that name a commit command with no commit job are refused", () => {
     expect(() => productPipelineJobs("github", "production", { words: only(words, "plan", "commit") })).toThrow(/needs a commit job/);
   });

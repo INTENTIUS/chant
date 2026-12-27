@@ -84,6 +84,8 @@ describe("decideCommentAllow", () => {
     expect(refused.ok === false && refused.reason).toContain("bob may not run `apply`");
     expect(await decideCommentAllow({ default: ["alice"] }, "agent", "bob", undefined)).toMatchObject({ ok: false });
     expect(await decideCommentAllow({ default: ["alice"], agent: ["bob"] }, "agent", "bob", undefined)).toEqual({ ok: true });
+    expect(await decideCommentAllow({ default: ["alice"] }, "commit", "bob", undefined)).toMatchObject({ ok: false });
+    expect(await decideCommentAllow({ commit: ["bob"], default: ["alice"] }, "commit", "bob", undefined)).toEqual({ ok: true });
   });
 
   test("a team is read until one holds the user; a user in none is refused", async () => {

@@ -426,7 +426,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "verb.comment unlock", area: "verb", title: "a comment that releases the locks", comment: "unlock" },
   { id: "verb.comment agent", area: "verb", title: "a comment that asks the agent", comment: "agent" },
   { id: "verb.comment action", area: "verb", title: "a comment that runs a day-2 action", comment: "action" },
-  { id: "verb.comment commit", area: "verb", title: "a comment that commits what a command writes", comment: "commit" },
+  { id: "verb.comment commit", area: "verb", title: "a comment that commits what a command writes, once respond.commit is true", comment: "commit" },
   { id: "verb.comment reject", area: "verb", title: "a comment that turns a release down", comment: "reject" },
   { id: "verb.wave label", area: "verb", title: "how a message names a wave", default: decided("wave {k} ({name}) of {spec}", { moved: { terragucci: "wave {k}" } }) },
 
@@ -499,6 +499,7 @@ export const PRODUCT_CONFIG_DEFAULTS: Readonly<Record<string, Ruled<unknown>>> =
   "respond.apply-failed": value("triage"),
   "respond.description": value("off"),
   "respond.drift": decided("issue", { moved: { terragucci: "pull-request" }, also: ["pull-request"] }),
+  "respond.commit": value(false),
   "ephemeral.ttl": decided("24h", { moved: { plywood: "72h" } }),
   "review.key_secret": value("ANTHROPIC_API_KEY"),
   "review.timeout": value(10),

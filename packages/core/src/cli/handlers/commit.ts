@@ -113,7 +113,8 @@ export async function runCommitCommandLine(ctx: CommandContext): Promise<number>
   try {
     if (action === "prepare") {
       const base = kind !== "gitlab" ? pullRequestBaseFromEnv(kind as ForgeKind) : undefined;
-      const d = await prepareCommitRun({ settings, words, dir, env: process.env, event: eventOf(), ...(kind !== "gitlab" ? { forge: forge() } : {}), ...notes, ...(base ? { pullRequestBase: base } : {}), readRuns, approval, git, now: new Date() });
+      const teams = settings.commentAllow && kind !== "gitlab" ? await (await import("./agent")).teamReadsFor(kind as "github" | "forgejo") : undefined;
+      const d = await prepareCommitRun({ settings, words, dir, env: process.env, event: eventOf(), ...(kind !== "gitlab" ? { forge: forge() } : {}), ...notes, ...(teams ? { teams } : {}), ...(base ? { pullRequestBase: base } : {}), readRuns, approval, git, now: new Date() });
       console.error(formatInfo(d.go ? `${settings.name}: runs on ${d.sha?.slice(0, 12)} for #${d.pr}` : `${settings.name}: does not run: ${d.reason}`));
       return CHANT_EXIT.done;
     }

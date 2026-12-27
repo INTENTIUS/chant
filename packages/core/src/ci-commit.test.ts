@@ -192,6 +192,34 @@ describe("settings", () => {
     expect(bad({ findings: [] })).toThrow(/findings lists/);
   });
 
+  test("who may ask round-trips through the job's variables, and the command never gets the team token", () => {
+    const s = settings({ commentAllow: { commit: ["ana", "team:acme/release"] }, commentAllowTokenEnv: "TEAM_TOKEN" });
+    expect(commitSettingsEnv(s).CHANT_COMMENT_ALLOW).toBe('{"commit":["ana","team:acme/release"]}');
+    expect(commitSettingsFromEnv(commitSettingsEnv(s), "plywood").commentAllow).toEqual(s.commentAllow);
+    // A broken list never turns the limit off.
+    expect(() => commitSettingsFromEnv({ ...commitSettingsEnv(s), CHANT_COMMENT_ALLOW: "{" }, "plywood")).toThrow(/CHANT_COMMENT_ALLOW is JSON/);
+    const bad = (spec: Partial<OpCommitSpec>) => () => settings(spec);
+    expect(bad({ commentAllow: { commit: [] } })).toThrow(/at least one entry/);
+    expect(bad({ on: "check", commentAllow: { commit: ["ana"] } })).toThrow(/for the comment trigger/);
+    expect(bad({ commentAllowTokenEnv: "TEAM_TOKEN", commandEnv: ["TEAM_TOKEN"] })).toThrow(/may not pass TEAM_TOKEN/);
+    expect(bad({ commandEnv: ["CHANT_COMMENT_ALLOW_TOKEN"] })).toThrow(/may not pass/);
+    expect(bad({ jobToken: true, pushReadOnly: true })).toThrow(/set one/);
+  });
+
+  test("a writer the list leaves out is refused before the command runs, and the reply names the list", async () => {
+    const w = world();
+    const { decision, ran, out } = await cycle(w, settings({ commentAllow: { commit: ["alice"] } }));
+    expect(decision).toMatchObject({ go: false, stop: "refused", user: "ana", reason: expect.stringMatching(/ana may not run `commit` here: it is limited to `alice`/) });
+    expect(ran.changed).toBe(false);
+    expect(out.result).toBe("refused");
+    expect(w.replies).toEqual([expect.stringMatching(/ana may not run `commit` here/)]);
+    expect(sh(["rev-parse", "refs/heads/feature"], w.r.origin).trim()).toBe(w.r.head);
+    // A listed login goes on, `default` covers commit, and a team with no reads fails closed.
+    expect((await cycle(world(), settings({ commentAllow: { commit: ["Ana"] } }))).out.result).toBe("pushed");
+    expect((await cycle(world(), settings({ commentAllow: { default: ["alice"] } }))).out.result).toBe("refused");
+    expect((await cycle(world(), settings({ commentAllow: { commit: ["team:acme/release"] } }))).decision).toMatchObject({ go: false, reason: expect.stringMatching(/so nothing runs/) });
+  });
+
   test("the comment word maps onto commit and takes nothing after it", () => {
     expect(parseProductComment(words, "/plywood fmt")).toEqual({ kind: "commit", word: "fmt" });
     expect(parseProductComment(words, "/plywood fmt now")).toEqual({ kind: "refused", reason: "`/plywood fmt` takes nothing after it" });

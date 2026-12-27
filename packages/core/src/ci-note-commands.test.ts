@@ -348,6 +348,16 @@ describe("pollNoteCommands: the jobs a command starts", () => {
     for (const o of got.outcomes) expect(o.reason).toMatch(/was edited after it was written.*write a new one/);
   });
 
+  test("the commit list decides who starts a commit job, by the note's author", async () => {
+    // A world of its own each time: the poll's reply joins the merge request's notes.
+    const asked = (): World => ({ mrs: [mr(3)], notes: { 3: [note(45, "/plywood fmt", "alice")] }, members });
+    const refused = await poll(asked(), { jobs: { commits: true }, allow: { commit: ["bo"] } });
+    expect(started()).toEqual([]);
+    expect(refused.outcomes[0]!.reason).toMatch(/alice may not run `commit` here: it is limited to `bo`/);
+    await poll(asked(), { jobs: { commits: true }, allow: { commit: ["alice"] } });
+    expect(started()).toEqual([{ CHANT_COMMIT_PR: "3", CHANT_COMMIT_NOTE: "45", CHANT_COMMIT: "fmt" }]);
+  });
+
   describe("the agent, from the command the product pipeline writes", () => {
     // A command needs its job, so the words name the agent's only where the pipeline has it.
     const words = (agent?: true) => ({ product: "plywood", noun: WORDS.noun, verbs: WORDS.verbs, commands: { lock: "lock" as const, unlock: "unlock" as const, ...(agent ? { agent: "agent" as const } : {}) } });

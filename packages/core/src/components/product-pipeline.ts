@@ -134,8 +134,15 @@ export interface ProductPipelineOptions extends Omit<PrLoopPipelineOptions, "wor
    * wave's diff and a failed apply's triage, on by default, and the
    * description check, off by default. The apply jobs carry them as
    * `CHANT_RESPOND`, the waves spec as its `respond`.
+   *
+   * `commit` is the switch for the commit comments, `respond.commit` in a
+   * product's config: `false` writes none of the `commits` jobs and drops
+   * their words from the pipeline, `true` writes them, with a push job whose
+   * own token only reads on GitHub, and with who may ask
+   * (`commentAllow.allow.commit`, else its `default`). Left out, `commits` is
+   * written as it is given.
    */
-  respond?: CiResponses;
+  respond?: CiResponses & { commit?: boolean };
   /**
    * The decide service the description check asks (#4629): a
    * `decide.backends` entry of chant.config at the target branch, and the
@@ -183,8 +190,10 @@ export interface ProductPipelineOptions extends Omit<PrLoopPipelineOptions, "wor
    */
   noteCommandsJob?: ProductNoteCommandsJobOptions;
   /**
-   * Limit `plan`, `apply`, `lock`, `unlock`, `agent` and `reject` to logins
-   * and teams (INTENTIUS/terragucci#1461, `../ci-comment-allow.ts`).
+   * Limit `plan`, `apply`, `lock`, `unlock`, `agent`, `reject` and `commit`
+   * to logins and teams (INTENTIUS/terragucci#1461, `../ci-comment-allow.ts`).
+   * A commit job carries the map when it names `commit`, or has a `default`
+   * and `respond.commit` is true.
    * The map is written into the workflow as `CHANT_COMMENT_ALLOW` in the
    * comment job, the product plan's re-plan decision and the agent's jobs, so
    * it is read from the default branch's copy of the workflow and a pull
@@ -563,7 +572,35 @@ export function productWavesSpec(spec: OpWavesSpec, wordsIn: CiProductWordsInput
  * pull request loop with the words, and the apply on merge on op waves. The
  * words are refused when a command names a job the pipeline does not have.
  */
-export function productPipelineJobs(forge: ForgeKind, env: string, options: ProductPipelineOptions): ProductPipelineJobs {
+export function productPipelineJobs(forge: ForgeKind, env: string, given: ProductPipelineOptions): ProductPipelineJobs {
+  return pipelineJobs(forge, env, withCommitSwitch(given), given.respond?.commit === true);
+}
+
+/** The options with `respond.commit` read and taken out, so the event responses are all that is left under `respond`. */
+function withCommitSwitch(options: ProductPipelineOptions): ProductPipelineOptions & { respond?: CiResponses } {
+  if (options.respond?.commit === undefined) return options as ProductPipelineOptions & { respond?: CiResponses };
+  const { commit, ...events } = options.respond;
+  const { respond: _respond, ...rest } = options;
+  const out = { ...rest, ...(Object.keys(events).length > 0 ? { respond: events } : {}) };
+  if (typeof commit !== "boolean") throw new Error(`respond.commit is true or false, not ${JSON.stringify(commit)}`);
+  if (commit) {
+    if (!options.commits?.length) throw new Error("respond.commit turns on the commit comments, and there are none: give commits, a command for each word that maps onto commit");
+    return out;
+  }
+  const { commits: _commits, ...off } = out;
+  const words = off.words;
+  return {
+    ...off,
+    words: {
+      ...words,
+      ...(words.commands ? { commands: Object.fromEntries(Object.entries(words.commands).filter(([, c]) => c !== "commit")) } : {}),
+      ...(words.aliases ? { aliases: words.aliases.filter((a) => a.command !== "commit") } : {}),
+    },
+  };
+}
+
+/** {@link productPipelineJobs}, with `respond.commit` read: `commitOn` when it is true. */
+function pipelineJobs(forge: ForgeKind, env: string, options: ProductPipelineOptions & { respond?: CiResponses }, commitOn: boolean): ProductPipelineJobs {
   if (forge === "azure-devops") assertAzureProductPipeline(options);
   const hasWaves = options.waves !== undefined || options.componentWaves !== undefined;
   assertApplyMode(options, hasWaves);
@@ -660,8 +697,12 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   }
   // #4722: each comment commit job answers its own word from a workflow of its own.
   if (options.commits?.length) {
+    // Who may ask, which the commit job's prepare step checks. On GitLab the note poll checked it before it started the job.
+    // A `default` alone reaches a commit job once respond.commit is true, so a pipeline without the switch renders as before.
+    const limited = commentAllow && forge !== "gitlab" && (commentAllow.allow.commit !== undefined || (commitOn && commentAllowList(commentAllow.allow, "commit")));
+    const allowed = limited ? { commentAllow: commentAllow.allow, ...(commentAllow.tokenSecret ? { commentAllowTokenEnv: commentAllow.tokenSecret } : {}) } : {};
     out.commits = options.commits.map((c) => {
-      const spec = productCommitSpec(words, c);
+      const spec = productCommitSpec(words, { ...c, ...allowed, ...(commitOn && forge === "github" && !c.jobToken ? { pushReadOnly: true } : {}) });
       return { comment: spec.commit!.comment!, name: spec.name, spec };
     });
   }

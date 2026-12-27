@@ -6,6 +6,7 @@
 import { describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
+import { productPipelineJobs } from "@intentius/chant/ci-product";
 import { generateGithubOpPipeline } from "./generate-op-pipeline";
 
 interface Step {
@@ -61,6 +62,30 @@ describe("comment commit jobs on GitHub (#4722)", () => {
     const prepare = commit.steps.find((s) => s.name === "Decide whether the command runs")!;
     expect(prepare.env).not.toHaveProperty("DEV_POSTGRES_READER_USER");
     for (const step of doc.jobs["chant-fmt-push"]!.steps) expect(step.env ?? {}).not.toHaveProperty("DEV_POSTGRES_READER_USER");
+  });
+
+  test("from the product pipeline with respond.commit: both jobs' own tokens only read, and who may ask is checked with the team token in the decision alone", () => {
+    const jobs = productPipelineJobs("github", "production", {
+      words: { product: "terragucci", noun: ["root", "roots"], commands: { plan: "plan", fmt: "commit" } },
+      commits: [{ word: "fmt", command: ["terraform", "fmt", "-recursive"], allowed: [], allowedFiles: ["*.tf"], tokenEnv: "PUSH_TOKEN" }],
+      respond: { commit: true },
+      commentAllow: { allow: { commit: ["alice", "team:acme/release"] }, tokenSecret: "TEAM_TOKEN" },
+    });
+    const doc = gen(jobs.commits![0]!.spec);
+    expect(doc.on).toEqual({ issue_comment: { types: ["created"] } });
+    expect(Object.keys(doc.jobs)).toEqual(["terragucci-fmt", "terragucci-fmt-push"]);
+    const commit = doc.jobs["terragucci-fmt"]!;
+    const push = doc.jobs["terragucci-fmt-push"]!;
+    expect(commit.if).toContain("author_association");
+    expect(commit.permissions).toEqual({ contents: "read", "pull-requests": "read" });
+    expect(push.permissions).toEqual({ contents: "read" });
+    expect(JSON.parse(commit.env!.CHANT_COMMENT_ALLOW!)).toEqual({ commit: ["alice", "team:acme/release"] });
+    const holds = (job: Job, secret: string) => job.steps.filter((s) => JSON.stringify(s).includes(`secrets.${secret}`)).map((s) => s.name);
+    expect(holds(commit, "TEAM_TOKEN")).toEqual(["Decide whether the command runs"]);
+    expect(holds(commit, "PUSH_TOKEN")).toEqual([]);
+    expect(holds(push, "PUSH_TOKEN")).toEqual(["Push the change to the pull request"]);
+    expect(holds(push, "TEAM_TOKEN")).toEqual([]);
+    expect(JSON.stringify(doc)).not.toContain("id-token");
   });
 
   test("refuse a spec with no push token", () => {
