@@ -129,6 +129,16 @@ describe("governingRequire", () => {
     expect(read(dir, base).from).toBe("base");
   });
 
+  test("a base commit with no files has no setting, so the checkout governs", () => {
+    const dir = mkdtempSync(join(tmpdir(), "chant-require-"));
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "commit", "-q", "--allow-empty", "-m", "start");
+    const base = git(dir, "rev-parse", "HEAD");
+    expect(read(dir, base)).toMatchObject({ from: "checkout", config: undefined, required: false });
+    writeFileSync(join(dir, "acme.yml"), "require\n");
+    expect(read(dir, base)).toMatchObject({ from: "checkout", required: true });
+  });
+
   test("a pull request may turn it on, and a base the checkout lacks throws", () => {
     const { dir, base } = repo("off");
     expect(read(dir, base).required).toBe(false);

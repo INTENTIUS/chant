@@ -12,6 +12,7 @@
  * statement; a product whose publishers keep a ledger or an OCI signature
  * gives a {@link RequirePublisher} of its own.
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { commitFiles } from "../template-request/apps";
@@ -43,6 +44,16 @@ export interface GoverningRequire<T> {
   read(path: string): string | undefined;
 }
 
+/** Whether the checkout holds the commit `name` names. */
+function hasCommit(repo: string, name: string): boolean {
+  try {
+    execFileSync("git", ["-C", repo, "cat-file", "-e", `${name}^{commit}`], { stdio: "ignore", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The config the setting is read from: the base's when it asks for signed
  * releases, else the checkout's, which may turn the check on. Throws when
@@ -57,8 +68,9 @@ export function governingRequire<T>(o: GoverningRequireOptions<T>): GoverningReq
     return undefined;
   };
   if (o.base) {
+    // A commit whose tree is empty is a base with no config, so the commit is asked for, not its files.
+    if (o.base.startsWith("-") || !hasCommit(o.repo, o.base)) throw new Error(`the setting is read at the base commit, and this checkout has no commit ${o.base}`);
     const tree = commitFiles(o.repo, o.base);
-    if (o.base.startsWith("-") || tree.list(".").length === 0) throw new Error(`the setting is read at the base commit, and this checkout has no commit ${o.base}`);
     const config = first(tree.read);
     if (config !== undefined && o.requires(config)) return { from: "base", config, required: true, read: tree.read };
   }
