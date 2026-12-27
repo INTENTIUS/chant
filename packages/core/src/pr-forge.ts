@@ -1465,6 +1465,7 @@ export function gitlabForge(opts: GitlabForgeOptions): PrForge {
     },
     addIssueComment: async (n, body) => note(await api.call("POST", `${project}/issues/${n}/notes`, { body })),
   };
+  const tokenUser = async (): Promise<string | undefined> => authorOf({ author: await api.call("GET", "/user") });
   const authorsOf = async (mr: number): Promise<string[]> => {
     const logins = new Set<string>();
     const merge = await api.call("GET", `${notes}/${mr}`);
@@ -1504,10 +1505,7 @@ export function gitlabForge(opts: GitlabForgeOptions): PrForge {
         throw err;
       }
     },
-    async tokenUser() {
-      const me = await api.call("GET", "/user");
-      return isObject(me) ? str(me.username) : undefined;
-    },
+    tokenUser,
     async approvers(mr) {
       const approvals = await api.call("GET", `${project}/merge_requests/${mr}/approvals`);
       const by = isObject(approvals) && Array.isArray(approvals.approved_by) ? approvals.approved_by : [];
@@ -1522,8 +1520,7 @@ export function gitlabForge(opts: GitlabForgeOptions): PrForge {
       const at = isObject(got) ? str(got.sha) : undefined;
       if (at !== head) return notCounted(moved(`merge request !${mr}`, head, at));
       // The token's own user approves for the pipeline, never as a reviewer.
-      const me = await api.call("GET", "/user");
-      const self = isObject(me) ? str(me.username) : undefined;
+      const self = await tokenUser();
       if (!self) return notCounted(refuse("GitLab did not say which user the job's token acts as, so no approval counts"));
       // An approval counts once it came after the latest push: the newest version of the diff, which must be of head.
       const versions = await api.call("GET", `${notes}/${mr}/versions`);

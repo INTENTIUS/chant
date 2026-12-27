@@ -118,7 +118,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     resource_group: `${input.pipeline}-promote-${stage.name}`,
     // #5348: the stage's own identity and its config and secret set; #5427: the tokens its command requests itself, with or without a trade.
     ...(stage.cloud || stage.idTokens ? { id_tokens: { ...(stage.cloud ? gitlabTradeIdTokens(stage.cloud) : {}), ...(gitlabIdTokensDoc(stage.idTokens) ?? {}) } } : {}),
-    variables: { ...GITLAB_FULL_HISTORY, ...(stage.variables ?? {}), ...reviewReadEnv(stage.reviewRead, "gitlab"), ...(stage.cloud? { [TRADE_SPEC_ENV]: JSON.stringify(stage.cloud) } : {}), ...facts },
+    variables: { ...GITLAB_FULL_HISTORY, ...(stage.variables ?? {}), ...reviewReadEnv(stage.reviewRead, "gitlab"), ...(stage.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(stage.cloud) } : {}), ...facts },
     // With agent steps, the promote runs when a step failed too, so it records why and holds.
     rules: [{ if: rule, ...(after ? { when: "always" } : {}) }],
     script: [...dropControl, ...(stage.cloud ? gitlabTradeLines() : []), ...install, ...(stage.setup ?? []), ...(after ? [after.record] : []), command],
