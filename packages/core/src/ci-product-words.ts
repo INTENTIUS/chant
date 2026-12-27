@@ -2134,6 +2134,22 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     chant: "`runRollout`'s `soak`",
     products: ["terragucci", "plywood"],
   },
+  {
+    key: "rollouts.repositories",
+    concept: "the other repositories a rollout moves a package's version in",
+    section: "delivery",
+    value: "a list of repository paths on the forge",
+    chant: "the consumers a rollout's waves are planned over",
+    products: ["plywood"],
+  },
+  {
+    key: "rollouts.canary",
+    concept: "the listed repositories whose roots move in the first wave",
+    section: "delivery",
+    value: "a list of repository paths, each one in `rollouts.repositories`",
+    chant: "the rollout's first wave",
+    products: ["plywood"],
+  },
 ] satisfies ProductConfigWord[]);
 
 /** The words for a release through the environments: the subcommands and flags a product's bin passes to `chant components`. */

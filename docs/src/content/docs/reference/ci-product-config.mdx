@@ -354,6 +354,8 @@ The [release catalog](/chant/reference/release-catalog/#templates-and-requests) 
 | `rollouts.schedule` | when a job continues each rollout in flight and starts the watched ones | a five-field cron | `continueRollouts`, on the job's schedule |
 | `rollouts.watch` | the packages a newer release of which starts a rollout, with the bumps to follow and the least age | a list of rules | `watchReleases`' subjects |
 | `rollouts.soak` | how long a rollout's wave stays applied before the next one opens, and the checks that hold it | a duration, or a map with `duration`, `checks` and `overrides` | `runRollout`'s `soak` |
+| `rollouts.repositories` | the other repositories a rollout moves a package's version in | a list of repository paths on the forge | the consumers a rollout's waves are planned over |
+| `rollouts.canary` | the listed repositories whose roots move in the first wave | a list of repository paths, each one in `rollouts.repositories` | the rollout's first wave |
 
 ## Stage words
 

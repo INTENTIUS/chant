@@ -161,6 +161,12 @@ describe("productConfigProblems", () => {
     for (const field of ["on", "profile", "secrets", "issuer", "role"]) expect(productConfigWord(`apply.runtime.${field}`), field).toBeDefined();
   });
 
+  test("rollouts.repositories and rollouts.canary are shared words, which plywood's config takes", () => {
+    const config = { rollouts: { repositories: ["acme/orders", "acme/billing"], canary: ["acme/orders"] } };
+    expect(productConfigProblems(config, { product: "plywood" })).toEqual([]);
+    for (const key of ["rollouts.repositories", "rollouts.canary"]) expect(productConfigWord(key)?.section).toBe("delivery");
+  });
+
   test("an alias set beside its key is an error", () => {
     const problems = productConfigProblems({ reports: { url: "s3://a/b", bucket: "s3://a/b" }, respond: { wave_refused: "off", "wave-refused": "off" } }, { product: "plywood" });
     expect(problems.filter((p) => p.level === "error").map((p) => p.path)).toEqual(["respond.wave_refused", "reports.url"]);
