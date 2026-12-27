@@ -2130,6 +2130,14 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     products: ["terragucci", "plywood"],
   },
   {
+    key: "templates.token_env",
+    concept: "the variable holding the forge token a request's pull request is opened with",
+    section: "delivery",
+    pattern: SECRET_NAME,
+    chant: "`templateRequestJob`'s token",
+    products: ["terragucci", "plywood"],
+  },
+  {
     key: "rollouts.schedule",
     concept: "when a job continues each rollout in flight and starts the watched ones",
     section: "delivery",
@@ -2168,6 +2176,14 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "delivery",
     value: "a list of repository paths, each one in `rollouts.repositories`",
     chant: "the rollout's first wave",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "rollouts.token_env",
+    concept: "the variable holding the forge token a rollout's pull requests are opened with",
+    section: "delivery",
+    pattern: SECRET_NAME,
+    chant: "the rollout job's token",
     products: ["terragucci", "plywood"],
   },
 ] satisfies ProductConfigWord[]);

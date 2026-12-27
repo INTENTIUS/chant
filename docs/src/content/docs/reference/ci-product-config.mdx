@@ -353,11 +353,13 @@ The [release catalog](/chant/reference/release-catalog/#templates-and-requests) 
 | `templates.registry` | the registry whose release catalog lists the templates | a URL | `readReleaseCatalog`'s registry |
 | `templates.apps` | where a requested app's root goes | a path with `{name}` in it, `apps/{name}` by default | `requestFromTemplate`'s `apps` |
 | `templates.require` | the least attestation a template's version needs before a request or an upgrade names it | `signed`, `any` | `requestFromTemplate`'s `require` |
+| `templates.token_env` | the variable holding the forge token a request's pull request is opened with | a secret or variable name | `templateRequestJob`'s token |
 | `rollouts.schedule` | when a job continues each rollout in flight and starts the watched ones | a five-field cron | `continueRollouts`, on the job's schedule |
 | `rollouts.watch` | the packages a newer release of which starts a rollout, with the bumps to follow and the least age | a list of rules | `watchReleases`' subjects |
 | `rollouts.soak` | how long a rollout's wave stays applied before the next one opens, and the checks that hold it | a duration, or a map with `duration`, `checks` and `overrides` | `runRollout`'s `soak` |
 | `rollouts.repositories` | the other repositories a rollout moves a package's version in | a list of repository paths on the forge | the consumers a rollout's waves are planned over |
 | `rollouts.canary` | the listed repositories whose roots move in the first wave | a list of repository paths, each one in `rollouts.repositories` | the rollout's first wave |
+| `rollouts.token_env` | the variable holding the forge token a rollout's pull requests are opened with | a secret or variable name | the rollout job's token |
 
 ## Stage words
 

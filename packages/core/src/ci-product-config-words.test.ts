@@ -67,6 +67,14 @@ describe("the vocabulary (#5343)", () => {
     for (const key of ["rollouts.repositories", "rollouts.canary", "risk.questions", "apply.merge_method"]) expect(productConfigWord(key)?.products, key).toEqual(expect.arrayContaining(["terragucci", "plywood"]));
   });
 
+  test("a request's and a rollout's token are secret names under their own keys", () => {
+    const check = (name: string, product: string) => productConfigProblems({ templates: { token_env: name }, rollouts: { token_env: name } }, { product }).map((p) => p.path).sort();
+    for (const product of ["terragucci", "plywood"]) {
+      expect(check("DELIVERY_TOKEN", product)).toEqual([]);
+      expect(check("not a name", product)).toEqual(["rollouts.token_env", "templates.token_env"]);
+    }
+  });
+
   test("the canary stage has its own key, which pipelineFromConfig reads (#5327)", () => {
     const word = productConfigWord("environments.<name>.canary");
     expect(word?.section).toBe("stage");
