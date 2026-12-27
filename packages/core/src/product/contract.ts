@@ -387,7 +387,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   }),
   ...command("guard check", "whether a coding agent may run a command line", [], "guard"),
   // terragucci's bare `guard` writes the hook, so that is the command it stands for.
-  ...command(value("guard install", { terragucci: "guard" }), "keep a coding agent from applying: the hook and the wrappers"),
+  ...command(value("guard install", { terragucci: "guard" }), "keep a coding agent from applying: the hook and the wrappers", [], "guard install"),
 
   // Delivery: packages other repositories use, templates, and a version moved across many roots
   ...command(value("release publish", { terragucci: "publish" }), "publish the packages the repository holds, and the catalog that lists them", ["--dry-run"], "publish"),

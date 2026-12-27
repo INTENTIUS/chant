@@ -148,6 +148,7 @@ describe("one broken part per check", () => {
   test("commands: a command and a flag the help does not list", async () => {
     expect(await brokenIn("commands", fixtureProduct("plywood", { help: (h) => h.replace(/^ {2}estate.*\n/m, "") }))).toEqual(["command.estate: the help does not list plywood estate", "command.estate bucket: the help does not list plywood estate"]);
     expect(await brokenIn("commands", fixtureProduct("plywood", { help: (h) => h.replace("--allow-skip", "--skip") }))).toEqual(["command.promote --allow-skip: the help does not list --allow-skip on plywood promote"]);
+    expect(await brokenIn("commands", fixtureProduct("plywood", { help: (h) => h.replace(/^ {2}guard install.*\n/m, "") }))).toEqual(["command.guard install: the help does not list plywood guard install"]);
   });
 
   test.each([

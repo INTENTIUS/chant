@@ -21,6 +21,15 @@ describe("the product contract's module (#5708)", () => {
   });
 });
 
+describe("a capability's id", () => {
+  test("is its area and a name, and no two share one", () => {
+    for (const c of PRODUCT_CONTRACT) expect(c.id, c.title).toMatch(new RegExp(`^${c.area}\\.\\S`));
+    const ids = PRODUCT_CONTRACT.map((c) => c.id);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    expect(PRODUCT_CONTRACT.find((c) => c.id === "command.guard install")?.names).toMatchObject({ value: "guard install" });
+  });
+});
+
 describe("delivery", () => {
   test("every product publishes, lists, requests and rolls out; what one engine forces names the concept", () => {
     const delivery = PRODUCT_CONTRACT.filter((c) => /^(command|config)\.(publish|packages|templates|request|rollout|registry|image recipe|provider|unit)/.test(c.id));
