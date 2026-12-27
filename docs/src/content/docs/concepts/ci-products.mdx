@@ -50,6 +50,8 @@ A package is one capability under each engine's own word. terragucci says `modul
 | the packages in the registry's catalog | `modules`, `modules deprecate`, `modules yank`, `modules restore`, `modules consumers` | `packages`, `packages deprecate`, `packages yank`, `packages restore`, `packages consumers` |
 | config keys | `modules.publish`, `modules.attest`, `modules.require` | `packages.publish`, `packages.attest`, `packages.require` |
 
+Every product publishes with `release publish`. In terragucci, `publish` is an older spelling of it.
+
 ### Run the suite
 
 `@intentius/chant/product/conformance/vitest` exports `describeProductConformance`. It takes the product's declaration and reports one test per group of checks. `checkProductConformance`, in `@intentius/chant/product/conformance`, returns the same result as `{ problems, waiting, gaps, checks }` for any other test runner.

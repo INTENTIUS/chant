@@ -91,6 +91,7 @@ describe("the alias table", () => {
       "command | control records retire | control retire",
       "command | control records list | control list",
       "command | reconcile | control reconcile",
+      "command | publish | release publish",
     ]);
     expect(rows("plywood", plywood)).toEqual([
       "flag | config check | --file | --config",
@@ -112,6 +113,12 @@ describe("the alias table", () => {
     expect(rewriteProductArgv(["control", "put", "--file", "x.yml"], pw).notices).toEqual([]);
     expect(rewriteProductArgv(["config", "check", "--", "--file"], pw).notices).toEqual([]);
     expect(rewriteProductArgv(["notify", "relay"], tg)).toEqual({ argv: ["notify", "relay"], notices: [] });
+  });
+
+  test("terragucci's publish reads as release publish", () => {
+    const tg = productAliases("terragucci", terragucci);
+    expect(rewriteProductArgv(["publish", "--dry-run"], tg)).toEqual({ argv: ["release", "publish", "--dry-run"], notices: ["'publish' is now 'release publish'"] });
+    for (const line of [["release", "publish"], ["release", "cut", "v1"], ["respond", "publish"], ["view", "--publish"]]) expect(rewriteProductArgv(line, tg)).toEqual({ argv: line, notices: [] });
   });
 
   test("approve review stays the approval of a stage named review", () => {

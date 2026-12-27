@@ -328,7 +328,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   ...command(ruling("3", ["guard check", "guard"], { terragucci: "guard", plywood: "guard check" }, "3.10"), "keep a coding agent from applying", [], "guard"),
 
   // Delivery: packages other repositories use, templates, and a version moved across many roots
-  ...command(ruling("3", ["publish", "release publish"], { terragucci: "publish", plywood: "release publish" }), "publish the packages the repository holds, and the catalog that lists them", ["--dry-run"], "publish"),
+  ...command(value("release publish", { terragucci: "publish" }), "publish the packages the repository holds, and the catalog that lists them", ["--dry-run"], "publish"),
   ...command(packageWords((w) => w), "the packages in the registry's catalog", ["--registry"], "packages"),
   ...command(packageWords((w) => `${w} deprecate`), "mark a version deprecated, with the reason", ["--reason", "--use"], "packages deprecate"),
   ...command(packageWords((w) => `${w} yank`), "mark a version yanked, with the reason", ["--reason", "--use"], "packages yank"),
