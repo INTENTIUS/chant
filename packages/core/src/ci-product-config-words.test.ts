@@ -57,6 +57,16 @@ describe("the vocabulary (#5343)", () => {
     expect(productConfigWord("config_sets.<set>")?.section).toBe("stage");
   });
 
+  test("terragucci and plywood both read the rollout's other repositories and canary, the review's questions and the merge's method", () => {
+    const config = {
+      rollouts: { repositories: ["acme/orders", "acme/web"], canary: ["acme/web"] },
+      risk: { questions: [{ id: "data", text: "Does it touch customer data?", weight: 0.5 }] },
+      apply: { when: "pull-request", merge: "auto", merge_method: "squash" },
+    };
+    for (const product of ["terragucci", "plywood"]) expect(productConfigProblems(config, { product }), product).toEqual([]);
+    for (const key of ["rollouts.repositories", "rollouts.canary", "risk.questions", "apply.merge_method"]) expect(productConfigWord(key)?.products, key).toEqual(expect.arrayContaining(["terragucci", "plywood"]));
+  });
+
   test("the canary stage has its own key, which pipelineFromConfig reads (#5327)", () => {
     const word = productConfigWord("environments.<name>.canary");
     expect(word?.section).toBe("stage");

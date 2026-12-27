@@ -1332,7 +1332,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a list of maps with `id`, `text`, `weight` (0 to 1) and `approve_above` (0 to 1)",
     chant: "`ci.risk.questions`",
-    products: ["plywood", "sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.risk.approval_rules",
@@ -1470,7 +1470,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "apply",
     values: ["merge", "squash", "rebase"],
     chant: "`--merge-method`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "apply.requires",
@@ -2160,7 +2160,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "delivery",
     value: "a list of repository paths on the forge",
     chant: "the consumers a rollout's waves are planned over",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "rollouts.canary",
@@ -2168,7 +2168,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "delivery",
     value: "a list of repository paths, each one in `rollouts.repositories`",
     chant: "the rollout's first wave",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
 ] satisfies ProductConfigWord[]);
 
