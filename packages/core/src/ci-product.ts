@@ -606,10 +606,22 @@ export {
  * (ruling C): what a product's bin calls for every command its verbs map
  * onto, and for the `chant ...` lines the generated jobs run through it. The
  * CLI loads on the first call, so importing this entry stays light.
+ *
+ * `cwd` is the directory the line runs in. It is the process's working
+ * directory while the line runs and is put back after, so run one line with
+ * a `cwd` at a time.
  */
-export async function runChantInProcess(argv: string[], words: CiProductWordsInput | CiProductWords, options: { mcp?: ProductMcpHook; wave?: ProductWaveHook } = {}): Promise<number> {
+export async function runChantInProcess(argv: string[], words: CiProductWordsInput | CiProductWords, options: { mcp?: ProductMcpHook; wave?: ProductWaveHook; cwd?: string } = {}): Promise<number> {
   const { runCommandInProcess } = await import("./cli/main");
-  return runCommandInProcess(argv, { words, ...(options.mcp ? { mcp: options.mcp } : {}), ...(options.wave ? { wave: options.wave } : {}) });
+  const run = (): Promise<number> => runCommandInProcess(argv, { words, ...(options.mcp ? { mcp: options.mcp } : {}), ...(options.wave ? { wave: options.wave } : {}) });
+  if (options.cwd === undefined) return run();
+  const was = process.cwd();
+  process.chdir(options.cwd);
+  try {
+    return await run();
+  } finally {
+    process.chdir(was);
+  }
 }
 
 /**
