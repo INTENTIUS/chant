@@ -122,6 +122,11 @@ const MOVES: readonly Move[] = [
     says: "a command the agent guard refuses exits {to}; it exited {from}, which now says a run waits for an approval and nothing else. Install the guard again to write the new code",
   },
   {
+    id: "artifact.agent guard",
+    when: (r) => r.guard === true,
+    says: "the agent guard writes its hook in {to}, a file to commit; it wrote it in {from}, on this checkout alone, and a hook there still guards it",
+  },
+  {
     id: "config.locks.when",
     key: "locks.when",
     // A lock is never taken at plan time on GitLab, so nothing moved there.

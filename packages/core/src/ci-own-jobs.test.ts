@@ -7,7 +7,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { isGeneratedJob, jobNames, keepOwnJobs, mergeGitlabStages, mergeOwnJobs, OWN_JOBS_LINE, OwnJobsError, readOwnJobsFile } from "./ci-own-jobs";
+import { GENERATED_MARKER } from "./discovery/source-file";
+import { parseYAMLDocument } from "./yaml";
+import { gitlabRootFile, isGeneratedJob, jobNames, keepOwnJobs, mergeGitlabStages, mergeOwnJobs, OWN_JOBS_LINE, OwnJobsError, readOwnJobsFile } from "./ci-own-jobs";
 import * as ciProduct from "./ci-product";
 
 const GITHUB = ["name: chant", "on:", "  pull_request:", "jobs:", "  plan:", "    runs-on: ubuntu-latest", "    steps:", "      - run: chant components pr-plan prod", "  plan-note:", "    runs-on: ubuntu-latest", "    steps:", "      - run: chant components pr-post prod", ""].join("\n");
@@ -116,6 +118,60 @@ describe("keepOwnJobs", () => {
     expect(isGeneratedJob('    - run: "chant components pr-plan"')).toBe(true);
     expect(isGeneratedJob("    - run: $(npm bin)/yodel plan", ["npx yodel"])).toBe(false);
     expect(isGeneratedJob("    - run: yodel plan", ["npx yodel"])).toBe(true);
+  });
+});
+
+describe("gitlabRootFile", () => {
+  const PATH = ".gitlab/plywood.yml";
+  const CONTENT = `# ${GENERATED_MARKER}\n${GITLAB}`;
+  const root = (previous?: string) => gitlabRootFile(previous, { path: PATH, content: CONTENT, product: "plywood", bins: ["npx --no-install plywood"] });
+
+  test("with no root file writes one with the include, and then leaves it", () => {
+    const first = root();
+    expect(first).toMatchObject({ how: "new", kept: [] });
+    expect(parseYAMLDocument(first.text)).toEqual({ include: [{ local: PATH }] });
+    expect(first.text).not.toContain(GENERATED_MARKER);
+    expect(root(first.text)).toEqual({ text: first.text, how: "unchanged", kept: [] });
+  });
+
+  test("a root the product generated gives its jobs to the included file, and keeps the person's", () => {
+    const old = `${CONTENT.replace("  - plan\n", "  - plan\n  - waves\n")}old-job:\n  script:\n    - npx --no-install plywood ci check\n# mine\nlint:\n  stage: late  # last\n  script: [npm run lint]\n`;
+    const moved = root(old.replace("stages:\n", "include:\n- local: waves.gitlab-ci.yml   # chant's\n\nstages:\n"));
+    expect(moved).toMatchObject({ how: "moved", kept: ["lint", "include:"] });
+    expect(moved.text).toContain("- local: waves.gitlab-ci.yml   # chant's\n");
+    expect(moved.text).toContain("lint:\n  stage: late  # last\n  script: [npm run lint]\n");
+    expect(parseYAMLDocument(moved.text)).toEqual({ include: [{ local: PATH }, { local: "waves.gitlab-ci.yml" }], stages: ["plan", "waves", "late"], lint: { stage: "late", script: ["npm run lint"] } });
+    expect(moved.notice).toBe(`plywood: the GitLab jobs are in ${PATH} now, and .gitlab-ci.yml includes it; .gitlab-ci.yml keeps your lint, include:. Commit both files`);
+    expect(root(moved.text)).toEqual({ text: moved.text, how: "unchanged", kept: [] });
+  });
+
+  test("a generated root with nothing of a person's becomes the include alone", () => {
+    expect(root(CONTENT)).toMatchObject({ text: root().text, how: "moved", kept: [] });
+    // A product's own older first line marks its file too.
+    const older = `# Written by plywood\n${GITLAB}`;
+    expect(() => root(older)).toThrow(/a job named plan, as \.gitlab\/plywood\.yml does/);
+    expect(gitlabRootFile(older, { path: PATH, content: CONTENT, product: "plywood", markers: ["Written by plywood"] }).how).toBe("moved");
+  });
+
+  test("a person's root keeps every line and gains the include, however its own is written", () => {
+    const mine = "# ours\nlint:\n  script: [npm run lint]\n";
+    expect(root(mine)).toEqual({ text: `# ours\ninclude:\n  - local: ${PATH}\n\nlint:\n  script: [npm run lint]\n`, how: "included", kept: [] });
+    expect(root(`include:\n- local: ci/a.yml # a\n${mine}`).text).toBe(`include:\n- local: ${PATH}\n- local: ci/a.yml # a\n${mine}`);
+    for (const include of ["include: ci/a.yml\n", "include: [ci/a.yml]\n", "include:\n  local: ci/a.yml\n"]) {
+      const r = root(`${include}${mine}`);
+      const doc = parseYAMLDocument(r.text) as { include: unknown[] };
+      expect(doc.include).toHaveLength(2);
+      expect(doc.include[0]).toEqual({ local: PATH });
+      expect(r.text.endsWith(mine)).toBe(true);
+    }
+    expect(root(`include: /${PATH}\n${mine}`).how).toBe("unchanged");
+  });
+
+  test("a person's root with a job of the same name, or stages without the file's, is refused with what to change", () => {
+    expect(() => root("plan:\n  script: [make plan]\n")).toThrow(/rename yours/);
+    expect(() => root("stages: [lint]\nlint:\n  stage: lint\n  script: [x]\n")).toThrow(/add plan to them/);
+    expect(root("stages: [lint, plan]\nlint:\n  stage: lint\n  script: [x]\n").how).toBe("included");
+    expect(() => root("- a\n")).toThrow(/not a map of jobs/);
   });
 });
 

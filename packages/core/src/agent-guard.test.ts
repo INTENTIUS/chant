@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { AGENT_GUARD_FLOOR, agentGuard, CLAUDE_SETTINGS_LOCAL, CLAUDE_SETTINGS_SHARED, installAgentGuard, withAgentGuardHook } from "./agent-guard";
+import { AGENT_GUARD_FLOOR, agentGuard, agentGuardSettings, CLAUDE_SETTINGS_LOCAL, CLAUDE_SETTINGS_SHARED, installAgentGuard, withAgentGuardHook } from "./agent-guard";
 import { PLYWOOD_GUARD } from "./__fixtures__/agent-guard/plywood";
 import { TERRAGUCCI_GUARD } from "./__fixtures__/agent-guard/terragucci";
 
@@ -273,6 +273,17 @@ describe("plywood's guard", () => {
     expect(run("plunge", ["destroy"], tmp()).status).toBe(1);
     expect(run("pulumi", ["preview"], repo).status).toBe(0);
     expect(run("pulumi", ["stack", "ls"], repo).ran).toBe("pulumi preview\npulumi stack ls\n");
+  });
+});
+
+describe("agentGuardSettings", () => {
+  it("names each settings file with the product's hook, the committed one first, and no other product's", () => {
+    const { repo } = terragucci();
+    expect(agentGuardSettings(repo, "terragucci")).toEqual([CLAUDE_SETTINGS_LOCAL]);
+    installAgentGuard({ ...TERRAGUCCI_GUARD, repo, install: "project" });
+    expect(agentGuardSettings(repo, "terragucci")).toEqual([CLAUDE_SETTINGS_SHARED, CLAUDE_SETTINGS_LOCAL]);
+    expect(agentGuardSettings(repo, "plywood")).toEqual([]);
+    expect(agentGuardSettings(tmp(), "terragucci")).toEqual([]);
   });
 });
 

@@ -463,6 +463,23 @@ export function withAgentGuardHook(text: string | undefined, command: string, at
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
+/** What names a product's hook in a settings file: the script `project` writes, and the one `local` does. */
+const hookMarker = (product: string, install: "local" | "project"): string => (install === "local" ? `${product}/guard/guard.mjs` : `${product}-guard.mjs`);
+
+/**
+ * The Claude Code settings files of `repo` that hold the product's hook, the
+ * shared one first. Claude Code reads both, so a hook in the local file
+ * guards the checkout too. Empty where the guard is not installed.
+ */
+export function agentGuardSettings(repo: string, product: string): string[] {
+  return ([[CLAUDE_SETTINGS_SHARED, "project"], [CLAUDE_SETTINGS_LOCAL, "local"]] as const).filter(([file]) => {
+    const path = join(repo, file);
+    if (!existsSync(path)) return false;
+    const text = readFileSync(path, "utf-8");
+    return text.includes(hookMarker(product, "local")) || text.includes(hookMarker(product, "project"));
+  }).map(([file]) => file);
+}
+
 export interface AgentGuardInstallOptions extends AgentGuardSpec {
   /** The checkout's top directory. */
   repo: string;
@@ -529,7 +546,7 @@ export function installAgentGuard(o: AgentGuardInstallOptions): AgentGuardInstal
     for (const b of Object.keys(o.rules.engines)) put(join(bin, b), agentGuardWrapper(product, b, script, node), 0o755);
     settings = CLAUDE_SETTINGS_LOCAL;
     hookCommand = `"${node}" "${script}" hook`;
-    markers = [`${product}/guard/guard.mjs`];
+    markers = [hookMarker(product, "local")];
   } else {
     const rel = `.claude/hooks/${product}-guard.mjs`;
     script = join(repo, rel);
@@ -538,7 +555,7 @@ export function installAgentGuard(o: AgentGuardInstallOptions): AgentGuardInstal
     for (const b of Object.keys(o.rules.engines)) put(join(bin, b), agentGuardWrapper(product, b, relative(bin, script)), 0o755);
     settings = CLAUDE_SETTINGS_SHARED;
     hookCommand = `node "$CLAUDE_PROJECT_DIR/${rel}" hook`;
-    markers = [`${product}-guard.mjs`];
+    markers = [hookMarker(product, "project")];
   }
 
   let hook: string | undefined;

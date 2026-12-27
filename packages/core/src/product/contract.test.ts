@@ -118,6 +118,7 @@ describe("the alias table", () => {
       "command | init --from | import",
       "command | export | state export",
       "command | cancel | state unlock",
+      "artifact | .gitlab-ci.yml | .gitlab/plywood.yml",
     ]);
   });
 

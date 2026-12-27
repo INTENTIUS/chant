@@ -388,9 +388,9 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   // Written files
   { id: "artifact.github workflow", area: "artifact", title: "the GitHub workflow", forges: ["github"], names: value(".github/workflows/{product}.yml") },
   { id: "artifact.forgejo workflow", area: "artifact", title: "the Forgejo workflow", forges: ["forgejo"], names: value(".forgejo/workflows/{product}.yml") },
-  { id: "artifact.gitlab pipeline", area: "artifact", title: "the GitLab pipeline", forges: ["gitlab"], names: ruling("3", [".gitlab/{product}.yml", ".gitlab-ci.yml"], { terragucci: ".gitlab/{product}.yml", plywood: ".gitlab-ci.yml" }) },
+  { id: "artifact.gitlab pipeline", area: "artifact", title: "the GitLab pipeline", forges: ["gitlab"], names: value(".gitlab/{product}.yml", { plywood: ".gitlab-ci.yml" }) },
   { id: "artifact.stage graph", area: "artifact", title: "the stages of a release", names: value(".chant/pipeline.ts"), scenario: { applyMode: "release", config: STAGED } },
-  { id: "artifact.agent guard", area: "artifact", title: "the settings file the agent guard writes its hook in", default: ruling("3", [".claude/settings.local.json", ".claude/settings.json"], { terragucci: ".claude/settings.local.json", plywood: ".claude/settings.json" }, "3.10") },
+  { id: "artifact.agent guard", area: "artifact", title: "the settings file the agent guard writes its hook in", default: decided(".claude/settings.json", { moved: { terragucci: ".claude/settings.local.json" } }) },
 
   // Exit codes
   { id: "exit.table", area: "exit", title: "every command exits with a code of chant's table" },

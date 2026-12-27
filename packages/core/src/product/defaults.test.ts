@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { PLYWOOD, TERRAGUCCI } from "../__fixtures__/product-words";
+import { CLAUDE_SETTINGS_LOCAL, CLAUDE_SETTINGS_SHARED } from "../agent-guard";
 import { PR_ENV_IDENTITY_DEFAULT, PR_ENV_IDENTITY_MODES } from "../ci-jobs";
 import { CHANT_NOTIFY_WAVE_TEMPLATE, PRODUCT_APPROVAL_DEFAULT, PRODUCT_CONFIG_WORDS, resolveProductWords } from "../ci-product-words";
 import type { ForgeKind } from "../pr-forge";
@@ -167,6 +168,17 @@ describe("exit.guard", () => {
     expect(movedProductDefaults({}, { words: words.terragucci, guard: true }).map((m) => [m.id, m.from, m.to])).toContainEqual(["exit.guard", 3, 1]);
     expect(movedProductDefaults({}, { words: words.terragucci }).some((m) => m.id === "exit.guard")).toBe(false);
     expect(movedProductDefaults({}, { words: words.plywood, guard: true }).some((m) => m.id === "exit.guard")).toBe(false);
+  });
+});
+
+describe("artifact.agent guard", () => {
+  test("is the committed settings file, and a checkout terragucci guards is told", () => {
+    const id = "artifact.agent guard";
+    for (const product of ["plywood", "terragucci"] as const) expect(productDefault(id, product)).toBe(CLAUDE_SETTINGS_SHARED);
+    expect(olderProductDefault(id, "terragucci")).toBe(CLAUDE_SETTINGS_LOCAL);
+    const told = (product: "plywood" | "terragucci", guard?: boolean) => movedProductDefaults({}, { words: words[product], ...(guard ? { guard } : {}) }).find((m) => m.id === id)?.notice;
+    expect(told("terragucci", true)).toContain(".claude/settings.local.json, on this checkout alone, and a hook there still guards it");
+    expect([told("terragucci"), told("plywood", true)]).toEqual([undefined, undefined]);
   });
 });
 

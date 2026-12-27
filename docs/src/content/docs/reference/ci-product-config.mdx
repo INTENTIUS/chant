@@ -436,6 +436,24 @@ Where a product spelled a setting another way, it keeps reading its spelling bes
 
 sql-yodeler keeps its CI settings under `ci` in `yodel.config.ts` (`ci.evidence`, `ci.respond`, `ci.forges`), and the keys above apply inside it.
 
+## Defaults every product shares
+
+A product reads each of these with `productDefault` from `@intentius/chant/product/defaults`, so a config that leaves the key out means the same in every product. `movedProductDefaults` lists the ones that changed for a repository's config, each with a line for the product to print and the setting that keeps the earlier value.
+
+| Setting | Default |
+|---|---|
+| `apply.approval` | `per-wave`: each wave's plan is approved on its own |
+| approval with `approval_rules` | `pr-review`, and a rule leaves out the change's author |
+| `locks.when` | the product's apply stage |
+| `respond.drift` | `issue`, one per target |
+| `ephemeral.identity` | `plan-then-apply` |
+| `ephemeral.ttl` | `24h` |
+| `review.instructions` | `.chant/review.md` |
+| a wave in a message | `wave {k} ({name}) of {spec}` |
+| exit code of a scheduled run that finds drift | 2 |
+| exit code of a command the agent guard refuses | 1 |
+| exit code with no arguments | 1 |
+
 ## Checking a config
 
 ```ts
