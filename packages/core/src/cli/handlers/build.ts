@@ -418,7 +418,8 @@ async function runGenerateComponents(ctx: CommandContext): Promise<number> {
     }
   }
   // #4330: the identity a pull request environment's jobs trade for, from a rule that names those environments.
-  let prEnvIdentity: import("../../ci-identity").CloudTradeSpec | undefined;
+  // ci.prEnvironment.identity says whether they plan with the plan identity first.
+  let prEnvIdentity: import("../../workspace/ci-cloud-identity").DeclaredPrEnvIdentity | undefined;
   if (found && args.prLoop && args.prEnv) {
     try {
       prEnvIdentity = await (await import("../../workspace/ci-cloud-identity")).declaredPrEnvCloudIdentity(resolve(args.path), plan?.member.name);
@@ -486,7 +487,7 @@ async function runGenerateComponents(ctx: CommandContext): Promise<number> {
         : {}),
       // #3183: a plan job per pull request and an apply job per merge.
       // #4292: on the branch ci.branches routes the member to, when it routes it.
-      ...(args.prLoop ? { prLoop: { ...prLoopOption(args, reportUrl, reviewRules, isolatedRunners), ...(plan?.branch ? { branch: plan.branch } : {}), ...(identity ? { identity } : {}), ...(environmentSets ? { environmentSets } : {}), ...(prEnvIdentity ? { prEnvIdentity } : {}), ...(locks ? { locks } : {}), ...(engineSetup.length > 0 ? { engineSetup } : {}), ...(lockGrain ? { lockGrain } : {}), ...(control ? { control } : {}) } } : {}),
+      ...(args.prLoop ? { prLoop: { ...prLoopOption(args, reportUrl, reviewRules, isolatedRunners), ...(plan?.branch ? { branch: plan.branch } : {}), ...(identity ? { identity } : {}), ...(environmentSets ? { environmentSets } : {}), ...(prEnvIdentity?.apply ? { prEnvIdentity: prEnvIdentity.apply } : {}), ...(prEnvIdentity?.plan && prEnvIdentity.mode !== "apply" ? { prEnvPlanIdentity: prEnvIdentity.plan } : {}), ...(prEnvIdentity?.mode ? { prEnvironmentIdentity: prEnvIdentity.mode } : {}), ...(locks ? { locks } : {}), ...(engineSetup.length > 0 ? { engineSetup } : {}), ...(lockGrain ? { lockGrain } : {}), ...(control ? { control } : {}) } } : {}),
       // #4002: the job image and the lines that install what it lacks, chant itself included.
       ...(args.image ? { image: args.image } : {}),
       ...(args.beforeScript?.length ? { beforeScript: args.beforeScript } : {}),

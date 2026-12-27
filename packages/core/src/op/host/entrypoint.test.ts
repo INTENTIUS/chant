@@ -15,7 +15,7 @@ import type { StepRecord } from "../local-executor";
 import type { OpConfig } from "../types";
 import { createMachinePerRunRuntime, type RunMachine, type RunMachineExit, type RunMachineHost } from "./machine-runtime";
 import { repositoryRunLedger } from "./repository-ledger";
-import { GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV, machineEntrypointScript, machineScriptNames, SETUP_FAILED_EXIT, STOPPED_EXIT, type MachineEntrypointOptions } from "./scripts";
+import { GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV, MACHINE_CLONE_DIR, machineEntrypointScript, machineScriptNames, SETUP_FAILED_EXIT, STOPPED_EXIT, type MachineEntrypointOptions } from "./scripts";
 
 const LEDGER = "refs/heads/chant/lifecycle";
 const RECORD_PATH = "local/runs__deploy.jsonl";
@@ -119,6 +119,25 @@ describe("machineEntrypointScript", () => {
     expect(lines[1].id).toBe("r-1");
     expect(m.out.stderr).toContain("args: run deploy --env prod --param region=us east --on local --json --progress-json");
     expect(pushedRuns().map((r) => r.id)).toEqual(["r-1"]);
+  });
+
+  it("runs a command line with its files in place of the op, and keeps its record and exit code", async () => {
+    const text = "it's {\"digest\": \"sha256:1\"}\n";
+    const command = { line: "env ROLE=wave chant run deploy --share 1", files: { ".chant/op-waves/w-1.json": text } };
+    const m = boot(entrypoint({ command }), { MODE: "fail" });
+    expect(await m.exit, m.out.stderr).toBe(1);
+    expect(m.out.stderr).toContain("args: run deploy --share 1\n");
+    expect(m.out.stderr).toContain("role: wave");
+    expect(readFileSync(join(m.home, MACHINE_CLONE_DIR, ".chant", "op-waves", "w-1.json"), "utf-8")).toBe(text);
+    expect(pushedRuns()).toMatchObject([{ id: "r-1", status: "fail" }]);
+  });
+
+  it("on SIGTERM lets a command line record the run too", async () => {
+    const m = boot(entrypoint({ command: { line: "chant run deploy" } }), { MODE: "slow" });
+    await until(() => m.out.stderr.includes("ready"));
+    m.child.kill("SIGTERM");
+    expect(await m.exit).toBe(1);
+    expect(pushedRuns()).toMatchObject([{ id: "r-1", status: "fail" }]);
   });
 
   it("puts the record on top of the ledger the repository already has", async () => {

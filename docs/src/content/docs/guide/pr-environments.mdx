@@ -67,20 +67,24 @@ On GitHub and Forgejo the workflow's `pull_request` trigger then fires on close 
 
 | Job | Runs on | Command |
 |---|---|---|
-| `env-up` | an opened, updated or reopened pull request | `chant components pr-env up --base "$BASE_SHA" --pr "$PR_NUMBER" --no-push` |
-| `env-post` | after `env-up`, from the target branch's commit | `chant components pr-env post --pr "$PR_NUMBER" --head "$HEAD_SHA" --forge <forge>` |
+| `env-plan` | an opened, updated or reopened pull request | `chant components pr-env up --base "$BASE_SHA" --pr "$PR_NUMBER" --approve-head "$HEAD_SHA" --plan-only --no-push` |
+| `env-check` | after `env-plan`, from the target branch's commit | `chant components pr-env check --pr "$PR_NUMBER" --head "$HEAD_SHA"` |
+| `env-up` | after `env-check` found an approval of that head and that plan | `chant components pr-env up --base "$BASE_SHA" --pr "$PR_NUMBER" --approve-head "$HEAD_SHA" --no-push` |
+| `env-post` | after the others, from the target branch's commit | `chant components pr-env post --pr "$PR_NUMBER" --head "$HEAD_SHA" --forge <forge>` |
 | `env-down` | a closed pull request, from the base branch's checkout | `chant components pr-env down --pr "$PR_NUMBER" --reason closed --forge <forge>` |
 | `env-sweep` | the schedule, hourly at minute 17 | `chant components pr-env sweep --forge <forge>` |
 
-`env-up` runs the pull request's code, so it holds no forge token while it does, as the plan job holds none ([#4295](https://github.com/INTENTIUS/chant/issues/4295)). Its permissions are `contents: read` (`lexicons/github/src/components/generate-pipeline.ts:492`). A checkout script alone sees the job's token, every later step starts without the token variables, and the `pr-env up` step runs last and hands its report and record on as the job's outputs (`lexicons/github/src/components/generate-pipeline.ts:485`). On GitLab the job's script drops the tokens on its first line (`lexicons/gitlab/src/components/generate-pipeline.ts:515`). `env-post` runs none of the change's code. It takes the report and record back, keeps the record on `chant/lifecycle`, and posts the note and the `chant/pr-env` status with the token.
+`env-plan` and `env-up` run the pull request's code, so they hold no forge token while they do, as the plan job holds none ([#4295](https://github.com/INTENTIUS/chant/issues/4295)). Their permissions are `contents: read`. A checkout script alone sees the job's token, every later step starts without the token variables, and the `pr-env up` step runs last and hands its report and record on as the job's outputs. On GitLab the job's script drops the tokens before it runs any of the change's code. `env-check` and `env-post` run none of the change's code. `env-check` takes the plan's report as data and holds no cloud identity. `env-post` takes the report and record back, keeps the record on `chant/lifecycle`, and posts the note and the `chant/pr-env` status with the token.
+
+On GitLab, `env-post` posts the plan, and a job named `env-record` after `env-up` keeps the record and posts how the apply ended. GitLab lets `env-up` fail without failing the pipeline, and `env-record` then fails in its place.
 
 `env-up` and `env-down` share a concurrency group per pull request, so a close waits for an apply still running. `env-down` checks out the base branch, since a closed pull request's merge ref can be gone (`lexicons/github/src/components/generate-pipeline.ts:549`).
 
-On GitLab, `env-up` starts a GitLab environment `pr-<iid>` whose stop job is `env-down`, so the environment's Stop button tears it down (`lexicons/gitlab/src/components/generate-pipeline.ts:510`). GitLab starts no pipeline when a merge request closes. Create a pipeline schedule for the project, and `env-sweep` then tears down a closed merge request's environment (`lexicons/gitlab/src/components/generate-pipeline.ts:542`).
+On GitLab, `env-up` starts a GitLab environment `pr-<iid>` whose stop job is `env-down`, so the environment's Stop button tears it down (`lexicons/gitlab/src/components/generate-pipeline.ts:510`). `env-down` checks out the target branch's commit on its first line, before it takes the cloud identity, so the teardown runs that commit's code. GitLab starts no pipeline when a merge request closes. Create a pipeline schedule for the project, and `env-sweep` then tears down a closed merge request's environment (`lexicons/gitlab/src/components/generate-pipeline.ts:542`).
 
 ### The environment's cloud identity
 
-With `ci.identity.cloud` declared, the environment's jobs take a cloud identity through the OIDC trade the plan job uses ([#4296](https://github.com/INTENTIUS/chant/issues/4296), [#4330](https://github.com/INTENTIUS/chant/issues/4330)). `env-up` applies, and it runs the pull request's code, so it gets the apply identity of a rule that names the pull request environments. A rule with no `environments` covers every environment, and it is never the one `env-up` gets (`packages/core/src/ci-identity.ts:323`). Give the pull request environments a rule of their own:
+With `ci.identity.cloud` declared, the environment's jobs take a cloud identity through the OIDC trade the plan job uses ([#4296](https://github.com/INTENTIUS/chant/issues/4296), [#4330](https://github.com/INTENTIUS/chant/issues/4330)). `env-plan` takes the plan identity and `env-up` the apply identity, both of a rule that names the pull request environments, since both jobs run the pull request's code. `env-up` starts once `env-check` found an approval. A rule with no `environments` covers every environment, and the environment's jobs never take it (`packages/core/src/ci-identity.ts:323`). Give the pull request environments a rule of their own:
 
 ```json
 "identity": { "cloud": { "aws": { "rules": [
@@ -89,13 +93,15 @@ With `ci.identity.cloud` declared, the environment's jobs take a cloud identity 
 ] } } }
 ```
 
-`chant build --pr-env` resolves it for the member, matching each rule's globs against `pr-1` (`packages/core/src/cli/handlers/build.ts:167`). On GitHub and Forgejo, `env-up` then has `id-token: write`, and its first step trades the token before the change is checked out (`lexicons/github/src/components/generate-pipeline.ts:495`). Every later step starts without the forge token and the token request variables, so the change's code can request no other token (`lexicons/github/src/components/generate-pipeline.ts:485`). On GitLab the trade is the job's first line, and the same unset drops the forge tokens (`lexicons/gitlab/src/components/generate-pipeline.ts:515`). `env-down` and `env-sweep` trade for the same identity, since a teardown deletes what `env-up` created (`lexicons/github/src/components/generate-pipeline.ts:536`). `env-post` holds no cloud identity. With no rule that names the pull request environments, the jobs request no OIDC token.
+`chant build --pr-env` resolves it for the member, matching each rule's globs against `pr-1` (`packages/core/src/cli/handlers/build.ts:167`). On GitHub and Forgejo, `env-plan` and `env-up` then have `id-token: write`, and their first step trades the token before the change is checked out. Every later step starts without the forge token and the token request variables, so the change's code can request no other token. On GitLab `env-up` reads the answer of `env-check` first and trades second, and the same unset drops the forge tokens. `env-down` and `env-sweep` trade for the apply identity, since a teardown deletes what `env-up` created. `env-check` and `env-post` hold no cloud identity. With no rule that names the pull request environments, the jobs request no OIDC token.
+
+Set `"identity": "apply"` in `ci.prEnvironment` to give the environment one job. `env-up` then plans and applies with the apply identity from its first step, and an approval names the plan's digest alone. That fits an emulator, or an account set aside for previews.
 
 There is one note per environment on the pull request. Each job keeps its report under `.chant/pr-env` as an artifact.
 
 ## Approve the environment's plan
 
-`env-up` plans the components the change reaches into `pr-<n>`. A plan with changes applies only once an approval of its digest stands under gate `pr-env`, on the pull request's op (`packages/core/src/components/pr-env-run.ts:234`). Until then the job exits 3, and the note names the command:
+`env-plan` plans the components the change reaches into `pr-<n>`. A plan with changes applies only once an approval stands under gate `pr-env`, on the pull request's op. The digest a person approves covers the head commit and the plan together. Until then `env-check` exits 3, and the note names the command:
 
 ```sh
 chant approve pr-42 pr-env --plan <digest> --approver github:<you> --sign
@@ -103,10 +109,10 @@ chant approve pr-42 pr-env --plan <digest> --approver github:<you> --sign
 
 The `ci.hooks` the other pull-request jobs run go around the plan and the apply here too, read at base (`packages/core/src/cli/handlers/pr-env.ts:199`). A failed `before-apply` hook stops the apply, and no record is kept (`packages/core/src/components/pr-env-run.ts:254`).
 
-Run the job again, or push, once it is approved. A push that moves the plan needs a new approval. An empty plan applies with no approval, by the rule ws-104 gives an empty change set (`packages/core/src/components/pr-env-run.ts:234`).
+Run `env-check` again once it is approved, and `env-up` follows it. Each push needs a new approval, since the approval names the commit. `env-up` plans again before it applies, and stops when that plan is another one. An empty plan starts no apply and needs no approval.
 
 <Aside type="caution">
-`env-up` runs the pull request's code with the credentials the job gives it. Give the job credentials that reach only what a pull request's environment may touch, such as an emulator or an account set aside for previews. With `ci.identity.cloud`, that is the identity of the `pr-*` rule. On GitHub a forked pull request's job gets no secrets, so it has nothing to apply with.
+`env-up` runs the pull request's code with the credentials the job gives it, after a person approved that commit. On a branch of the same repository, the pull request's own workflow file is the one that runs, so protect the workflow files with a required review. Give the job credentials that reach only what a pull request's environment may touch, such as an emulator or an account set aside for previews. With `ci.identity.cloud`, that is the identity of the `pr-*` rule. On GitHub a forked pull request's job gets no secrets, so it has nothing to apply with.
 </Aside>
 
 `env-up` writes the apply's record to `pr-env-record.json` under `--no-push` (`packages/core/src/cli/handlers/pr-env.ts:136`). `env-post` checks it as data before it appends the line to `_pr-envs/records.jsonl` on `chant/lifecycle` (`packages/core/src/cli/handlers/pr-env.ts:316`). The record must name this pull request's `pr-<n>`, that marker env and the template the base declares. The commit, the actor and the expiry are the post job's own, so a change cannot keep its environment past the base's TTL (`packages/core/src/components/pr-environment.ts:520`). The line names the marker the teardown will select on. An apply that failed part way is recorded too, so what did apply is torn down with the rest.
@@ -124,14 +130,15 @@ chant components pr-env down --pr 42
 
 By hand, `up` appends its record and pushes it. With `--no-push` it writes the record to `.chant/pr-env/pr-env-record.json` for `pr-env post` instead.
 
-`chant ci run` also runs the environment's jobs ([#4330](https://github.com/INTENTIUS/chant/issues/4330)). It takes `env-up`, `env-post`, `env-down` and `env-sweep` from the same job list the generators use (`packages/core/src/workspace/ci-run.ts:730`):
+`chant ci run` also runs the environment's jobs ([#4330](https://github.com/INTENTIUS/chant/issues/4330)). It takes `env-plan`, `env-up`, `env-post`, `env-down` and `env-sweep` from the same job list the generators use:
 
 ```sh
+chant ci run env-plan --base <sha> --pr 42 --forge github
 chant ci run env-up --base <sha> --pr 42 --forge github
 chant ci run env-down --pr 42 --forge github
 ```
 
-`env-up` runs with every forge token variable left out of its steps, as the plan does (`packages/core/src/workspace/ci-run.ts:754`). Its `CHANT_ENV` is `pr-<n>` (`packages/core/src/workspace/ci-run.ts:250`). Once its steps settle, the runner runs `env-post` itself in a fresh checkout of `--base` (`packages/core/src/workspace/ci-run.ts:781`). That job holds the token and takes the report `env-up` wrote. It skips that with `--local` or `--in-place`, and without a token. A standalone `ci run env-post` takes `--head <sha>` and, on GitHub and Forgejo, `--result`. Each job's report lands under `.chant/pr-env`. A secrets file can give each of the four jobs its own list (`packages/core/src/workspace/ci-secrets.ts:41`).
+`env-up` runs with every forge token variable left out of its steps, as the plan does (`packages/core/src/workspace/ci-run.ts:754`). Its `CHANT_ENV` is `pr-<n>` (`packages/core/src/workspace/ci-run.ts:250`). Once its steps settle, the runner runs `env-post` itself in a fresh checkout of `--base` (`packages/core/src/workspace/ci-run.ts:781`). That job holds the token and takes the report `env-up` wrote. It skips that with `--local` or `--in-place`, and without a token. A standalone `ci run env-post` takes `--head <sha>` and, on GitHub and Forgejo, `--result`. Each job's report lands under `.chant/pr-env`. A secrets file can give each of these jobs its own list (`packages/core/src/workspace/ci-secrets.ts:41`).
 
 ## What the teardown removes
 
@@ -205,7 +212,9 @@ A product that plans and applies with a tool chant does not run can take the gat
 | `prEnvDown({ pr, reason, adapters, ports, commit })` | The ownership check, then the lexicons' and adapters' teardown (`packages/core/src/components/pr-env-run.ts:324`). |
 | `prEnvSweep({ adapters, ports, commit })` | Runs `prEnvDown` for each environment whose TTL passed or whose pull request closed (`packages/core/src/components/pr-env-run.ts:392`). |
 
-The ports chant itself uses are in `@intentius/chant/components/pr-env-ports`. `lifecyclePrEnvPorts({ forge })` reads and appends the records on `chant/lifecycle`, decides the gate from the ledger there, and posts the forge's note and status (`packages/core/src/components/pr-env-ports.ts:53`). They load the gate, Ajv and js-yaml, so they sit apart. A product that passes its own ports bundles `pr-env-run` without them, about 32 KB (`packages/core/src/components/pr-env-run-bundle.test.ts`).
+The ports chant itself uses are in `@intentius/chant/components/pr-env-ports`. `lifecyclePrEnvPorts({ forge })` reads and appends the records on `chant/lifecycle`, decides the gate from the ledger there, and posts the forge's note and status (`packages/core/src/components/pr-env-ports.ts:53`). They load the gate, Ajv and js-yaml, so they sit apart. A product that passes its own ports bundles `pr-env-run` without them, about 44 KB (`packages/core/src/components/pr-env-run-bundle.test.ts`).
+
+A product can plan in one job and apply in another, with the approval between them. Pass `approval: "head"` to `prEnvUp` in both jobs, and `planOnly: true` in the one that plans. The approval then names the head commit as well as the plan: `prEnvHeadApprovalDigest(head, planDigest)` is the digest the note prints in its `chant approve` line, and a push asks for a new approval. The job that applies calls `prEnvHeadApproval({ pr, head, planDigest, ports })` before it checks out the change or trades for an identity. It takes `head` from the forge's event and goes on when the answer is `approved`. An empty plan has no approval, so that job answers `pending` and applies nothing.
 
 The adapter's `apply` returns `locations`, where each component's copy lives, and the record keeps them. A teardown adapter, `PrEnvTeardownAdapter`, reads them back from `live.locations` in its `owned` half and answers each candidate with the marker its copy carries.
 

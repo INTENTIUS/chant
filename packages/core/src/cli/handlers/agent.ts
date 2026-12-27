@@ -69,7 +69,7 @@ function eventOf(): unknown {
 }
 
 /** The reads that answer team membership for `comment_allow`: the pipeline's team token when it has one, else the job's own. */
-async function teamReadsFor(kind: "github" | "forgejo"): Promise<CommentAllowReads> {
+export async function teamReadsFor(kind: "github" | "forgejo"): Promise<CommentAllowReads> {
   const { forgeReadsFor } = await import("../../pr-forge-reads");
   const target = forgeTargetFromEnv(process.env, { kind });
   const token = process.env[COMMENT_ALLOW_TOKEN_ENV];
@@ -137,12 +137,14 @@ export async function runAgentCommandLine(ctx: CommandContext): Promise<number> 
   // #5329, #5357: the trigger's facts under _alerts/ on the ledger branch the checkout fetched. A schedule's fact is the run itself.
   const readFacts = async () => (await import("../../agent-facts")).readAgentFacts(settings.on);
   const signed = AGENT_SIGNED_TRIGGERS.includes(settings.on);
+  // On GitLab the author of the note that asked is read from its API, in both jobs.
+  const notes = kind === "gitlab" && settings.on === "comment" ? { notes: (await import("../../pr-forge-reads")).gitlabNoteReads() } : {};
 
   try {
     if (action === "prepare") {
       // INTENTIUS/terragucci#1461: team membership is read with the pipeline's team token when it has one, else the job's.
       const teams = settings.commentAllow && settings.on === "comment" && kind !== "gitlab" ? await teamReadsFor(kind as "github" | "forgejo") : undefined;
-      const d = await prepareAgentRun({ settings, words, dir, env: process.env, event: eventOf(), forge: settings.on === "comment" && kind !== "gitlab" ? forge() : undefined, ...(teams ? { teams } : {}), readRuns, ...(signed ? { readFacts } : {}), git, now: new Date() });
+      const d = await prepareAgentRun({ settings, words, dir, env: process.env, event: eventOf(), forge: settings.on === "comment" && kind !== "gitlab" ? forge() : undefined, ...notes, ...(teams ? { teams } : {}), readRuns, ...(signed ? { readFacts } : {}), git, now: new Date() });
       console.error(formatInfo(d.go ? `${words.product} agent: runs on ${d.sha?.slice(0, 12)}${d.pr ? ` for #${d.pr}` : ""}${d.facts ? ` for ${d.facts.length} ${settings.on} fact${d.facts.length === 1 ? "" : "s"}${d.member ? ` of ${d.member}` : ""}` : ""}` : `${words.product} agent: does not run: ${d.reason}`));
       return CHANT_EXIT.done;
     }
@@ -161,6 +163,7 @@ export async function runAgentCommandLine(ctx: CommandContext): Promise<number> 
       env: process.env,
       event: eventOf(),
       forge: forge(),
+      ...notes,
       git,
       push: ({ cwd, ref, lease }) => {
         git(["push", "-q", ...(lease ? [`--force-with-lease=${lease}`] : []), "origin", `HEAD:${ref}`], { cwd });

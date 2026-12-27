@@ -36,6 +36,14 @@ describe("forgejo pipeline promote", () => {
     expect(yaml({ ...input, runner: "big-box" })).toContain("big-box");
   });
 
+  test("a stage's own runner", () => {
+    const own = (runner: NonNullable<PipelinePromoteInput["runner"]>) => yaml({ ...input, stages: [input.stages[0]!, { ...input.stages[1]!, runner }] });
+    const doc = parseYAML(own("prod-box")) as { jobs: Record<string, { "runs-on": unknown }> };
+    expect(doc.jobs["promote-prod"]!["runs-on"]).toBe("prod-box");
+    expect(doc.jobs["promote-staging"]!["runs-on"]).not.toBe("prod-box");
+    expect(() => own({ group: "prod" })).toThrow(/stage "prod" runner is the runner group/);
+  });
+
   test("environment", () => {
     const out = yaml(input);
     expect(out).not.toContain("environment:\n");
@@ -51,7 +59,7 @@ describe("forgejo pipeline promote", () => {
     const out = yaml({ ...input, recheck: { schedule: "0 * * * *" } });
     await expect(out).toMatchFileSnapshot("./__golden__/pipeline-promote-recheck.forgejo.yml");
     expect(out).toContain("cron: '0 * * * *'");
-    expect(out).toContain("components promote --to prod --pending");
+    expect(out).toContain("components promote --to prod --pending --checkout-release");
     expect(yaml(input)).not.toContain("recheck-");
   });
 

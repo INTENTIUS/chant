@@ -55,7 +55,7 @@ A workspace has one pull-request pipeline per member and environment. Each membe
 
 ## Give targets inside a member their own identities
 
-A member can hold several targets, such as Terraform roots or the runs of an Op wave. A rule with `targets` covers only the targets its globs match ([#4332](https://github.com/INTENTIUS/chant/issues/4332)). In a target glob `*` matches within one `/` segment, `**` across segments and `?` one character, as the terraform lexicon reads unit globs (`targetGlobMatch`, `ci-identity.ts:158`). A target takes the first rule that covers its environment, its member and the target (`ruleFor`, `ci-identity.ts:217`). Put the rules with `targets` before the member's own rule, since a rule with no `targets` covers every target. A Terraform root matches a target glob by its key in `terraform.roots` or by its directory relative to the project, and the first rule either name matches wins.
+A member can hold several targets, such as Terraform roots or the runs of an Op wave. A rule with `targets` covers only the targets its globs match ([#4332](https://github.com/INTENTIUS/chant/issues/4332)). In a target glob `*` matches within one `/` segment, `**` across segments and `?` one character, as the terraform lexicon reads unit globs (`targetGlobMatch`, `ci-identity.ts:158`). A target takes the first rule that covers its environment, its member and the target (`ruleFor`, `ci-identity.ts:217`). Put the rules with `targets` before the member's own rule, since a rule with no `targets` covers every target. A Terraform root matches a target glob by its key in `terraform.roots` or by its directory relative to the project, and the first rule either name matches wins. A Pulumi stack matches as `<project>/<stack>`, with the project as `Pulumi.yaml` names it, and the pulumi lexicon starts the engine for each stack with that stack's identity.
 
 ```json
 "aws": {
@@ -80,7 +80,7 @@ const roots = ["envs/prod/net", "envs/staging/net", "shared/dns"];
 const wave = { name: "wave-1", runs: roots.map((target) => ({ target })), ...cloudIdentityWave(decl, "prod", "infra", roots) };
 ```
 
-The deciding job trades for every plan role of the wave's targets, and each group's job for its own apply roles. On GitHub and Forgejo each such job gets `id-token: write` and starts with the trade, ahead of its checkout (`lexicons/github/src/components/generate-op-waves-pipeline.ts:98`). Each later run step starts with an `unset` of the token request variables (`generate-op-waves-pipeline.ts:183`). On GitLab the job takes an `id_tokens:` entry per cloud and its script starts with the trade (`lexicons/gitlab/src/components/generate-op-waves-pipeline.ts:121`). With one group the wave keeps its one job, which trades for that group's apply roles.
+The deciding job trades for every plan role of the wave's targets, and each group's job for its own apply roles. On GitHub and Forgejo each such job gets `id-token: write` and starts with the trade, ahead of its checkout (`lexicons/github/src/components/generate-op-waves-pipeline.ts:98`). Each later run step starts with an `unset` of the token request variables (`generate-op-waves-pipeline.ts:183`). On GitLab the job takes an `id_tokens:` entry per cloud and its script starts with the trade (`lexicons/gitlab/src/components/generate-op-waves-pipeline.ts:121`). With one group the wave keeps its one job, which trades for that group's apply roles. A group of targets with no rule gets `cloud: "none"`, and its job starts with no cloud identity. Set it on any group of your own that needs none: a group that leaves `cloud` out takes the wave's.
 
 The pull-request pipeline applies a member in one job. With `--apply-on-merge` or `--apply-before-merge`, `chant build --pr-loop` refuses a member whose targets apply as more than one role in a cloud (`packages/core/src/cli/handlers/build.ts:156`). Apply such a member through Op waves; its plan and record jobs still trade for every plan role as above. A declaration whose rules set `targets` or `name` needs chant 0.124.45 or newer as its `minReader`.
 
@@ -117,11 +117,13 @@ A SQL member on Azure Database for PostgreSQL signs in with an Entra token for t
 | `plan-note` | none | the target branch's commit |
 | `record` | plan | the merged commit |
 | `apply`, `apply-wave-<k>` | apply | the newest green commit |
-| `env-up` | apply, of a rule that names `pr-*` | the pull request's code |
+| `env-plan` | plan, of a rule that names `pr-*` | the pull request's code |
+| `env-check` | none | the target branch's commit |
+| `env-up` | apply, of the same rule, once a person approved the head commit with its plan | the pull request's code |
 | `env-down`, `env-sweep` | apply, of the same rule | the base branch's commit |
-| `env-post` | none | the target branch's commit |
+| `env-post`, and `env-record` on GitLab | none | the target branch's commit |
 
-The environment jobs come with `--pr-env` ([#4330](https://github.com/INTENTIUS/chant/issues/4330)). A rule that names no `environments` is skipped for them (`packages/core/src/ci-identity.ts:323`), so a catch-all apply identity never reaches a pull request's code. See [an environment per pull request](/chant/guide/pr-environments/#the-environments-cloud-identity).
+The environment jobs come with `--pr-env` ([#4330](https://github.com/INTENTIUS/chant/issues/4330)). With `ci.prEnvironment.identity` set to `apply`, `env-up` has no `env-plan` and `env-check` before it and holds the apply identity from its first step. A rule that names no `environments` is skipped for them (`packages/core/src/ci-identity.ts:323`), so a catch-all apply identity never reaches a pull request's code. See [an environment per pull request](/chant/guide/pr-environments/#the-environments-cloud-identity).
 
 The plan, record and apply jobs get `id-token: write` on GitHub and Forgejo (`withIdToken` in `lexicons/github/src/components/generate-pipeline.ts:290`). Forgejo's dialect keeps that one permission, and gives each job that asks for it `enable-openid-connect: true`, which Forgejo 15 reads in place of `id-token: write` ([#4964](https://github.com/INTENTIUS/chant/issues/4964)): the plan, record and apply jobs, the comment preview and action jobs, and the pull request environment's jobs. Each job's first step is the trade, ahead of its checkout (`generate-pipeline.ts:293` and `:362`). On GitLab the same jobs take an `id_tokens:` entry per cloud, and the trade is the first line of the script (`lexicons/gitlab/src/components/generate-pipeline.ts:384`).
 
@@ -196,4 +198,4 @@ On every forge a pull request from the repository can change the workflow file. 
 
 ## What it does not cover
 
-The plan job still holds `CHANT_RUNNER_KEY` when the pipeline signs its runs. `chant ci run` and `chant ci serve` use the host's own credentials and trade nothing. GitHub gives a pull request from a fork no OIDC token, so its plan job fails at the trade.
+`chant ci run` and `chant ci serve` use the host's own credentials and trade nothing. GitHub gives a pull request from a fork no OIDC token, so its plan job fails at the trade.

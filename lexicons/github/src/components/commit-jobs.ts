@@ -22,10 +22,11 @@
  * run when its run exits with one of the spec's finding codes.
  */
 
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { githubRunsOn, GITHUB_JOB_TOKEN, githubSecret, type CiRunner } from "@intentius/chant/ci-jobs";
 import { agentGitAuthLines, agentHeadFetchLine } from "@intentius/chant/ci-agent";
 import { COMMIT_DECISION_FILE, COMMIT_DIR, COMMIT_HEAD_REF, COMMIT_OUTPUT_FILE, COMMIT_PATCH_FILE, COMMIT_RC_FILE, commitAfterLines, commitCommandLines, commitPushedHeadFetchLine, commitSettingsEnv, type CommitSettings } from "@intentius/chant/ci-commit";
+import { COMMENT_ALLOW_TOKEN_ENV } from "@intentius/chant/ci-comment-allow";
 import { agentCommentIf } from "./agent-jobs";
 
 /** The commit step's id, which the commit job's outputs come from. */
@@ -88,7 +89,7 @@ export interface GithubCommitJobsInput {
 export function githubCommitJobs(i: GithubCommitJobsInput): { commit: Record<string, unknown>; push: Record<string, unknown> } {
   const s = i.settings;
   const lines = commitCommandLines(i.forge, i.bin);
-  const drop = dropForgeTokens("sh");
+  const drop = dropJobTokens("sh");
   const comment = s.on === "comment";
   if (i.tokenEnv === undefined && !s.jobToken) throw new Error(`commit job ${s.name}: name tokenEnv, or set jobToken to push with the job's own token`);
   if (i.onPush && comment) throw new Error(`commit job ${s.name}: onPush is for a check's commit job, not a comment's`);
@@ -102,8 +103,10 @@ export function githubCommitJobs(i: GithubCommitJobsInput): { commit: Record<str
       }
     : {
         name: "Check out the target branch's commit and the pull request's head",
-        env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN, PR_NUMBER: prNumber },
-        run: [checkoutScript(true, true), agentHeadFetchLine(i.forge, "PR_NUMBER", COMMIT_HEAD_REF)].join("\n"),
+        // A comment's run starts at the default branch. A check's starts at the pull request's merge commit, whose install
+        // and commands would run beside the push token, so both jobs check the base commit out by name.
+        env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN, PR_NUMBER: prNumber, ...(comment ? {} : { BASE_SHA: "${{ github.event.pull_request.base.sha }}" }) },
+        run: [checkoutScript(true, true, comment ? {} : { refEnv: "BASE_SHA" }), agentHeadFetchLine(i.forge, "PR_NUMBER", COMMIT_HEAD_REF)].join("\n"),
       };
   const before = i.beforeScript.map((line) => ({ run: `${drop}\n${line}` }));
   const commit: Record<string, unknown> = {
@@ -118,7 +121,7 @@ export function githubCommitJobs(i: GithubCommitJobsInput): { commit: Record<str
       checkout,
       ...i.setup,
       ...before,
-      { name: "Decide whether the command runs", env: { GITHUB_TOKEN: GITHUB_JOB_TOKEN }, run: lines.prepare },
+      { name: "Decide whether the command runs", env: { GITHUB_TOKEN: GITHUB_JOB_TOKEN, ...(comment && s.commentAllow && s.commentAllowTokenEnv ? { [COMMENT_ALLOW_TOKEN_ENV]: githubSecret(s.commentAllowTokenEnv) } : {}) }, run: lines.prepare },
       // The job's last step: no forge token, and the commit directory handed on however it ends.
       // #4724: the variables the spec's commandEnv names, from the secrets of the same name, on this step alone.
       {
@@ -135,7 +138,8 @@ export function githubCommitJobs(i: GithubCommitJobsInput): { commit: Record<str
     if: `always() && needs.${i.jobName}.result == 'success'`,
     "runs-on": githubRunsOn(i.runner),
     container: i.image,
-    permissions: { contents: "write", "pull-requests": "write", issues: "write" },
+    // With pushReadOnly the job's own token makes the checkout alone, and tokenEnv's does every write.
+    permissions: s.pushReadOnly ? { contents: "read" } : { contents: "write", "pull-requests": "write", issues: "write" },
     env: settingsEnv,
     steps: [
       checkout,

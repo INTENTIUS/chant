@@ -6,6 +6,7 @@
 import { describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
+import { productPipelineJobs } from "@intentius/chant/ci-product";
 import { generateGithubOpPipeline } from "./generate-op-pipeline";
 
 interface Step {
@@ -63,6 +64,30 @@ describe("comment commit jobs on GitHub (#4722)", () => {
     for (const step of doc.jobs["chant-fmt-push"]!.steps) expect(step.env ?? {}).not.toHaveProperty("DEV_POSTGRES_READER_USER");
   });
 
+  test("from the product pipeline with respond.commit: both jobs' own tokens only read, and who may ask is checked with the team token in the decision alone", () => {
+    const jobs = productPipelineJobs("github", "production", {
+      words: { product: "terragucci", noun: ["root", "roots"], commands: { plan: "plan", fmt: "commit" } },
+      commits: [{ word: "fmt", command: ["terraform", "fmt", "-recursive"], allowed: [], allowedFiles: ["*.tf"], tokenEnv: "PUSH_TOKEN" }],
+      respond: { commit: true },
+      commentAllow: { allow: { commit: ["alice", "team:acme/release"] }, tokenSecret: "TEAM_TOKEN" },
+    });
+    const doc = gen(jobs.commits![0]!.spec);
+    expect(doc.on).toEqual({ issue_comment: { types: ["created"] } });
+    expect(Object.keys(doc.jobs)).toEqual(["terragucci-fmt", "terragucci-fmt-push"]);
+    const commit = doc.jobs["terragucci-fmt"]!;
+    const push = doc.jobs["terragucci-fmt-push"]!;
+    expect(commit.if).toContain("author_association");
+    expect(commit.permissions).toEqual({ contents: "read", "pull-requests": "read" });
+    expect(push.permissions).toEqual({ contents: "read" });
+    expect(JSON.parse(commit.env!.CHANT_COMMENT_ALLOW!)).toEqual({ commit: ["alice", "team:acme/release"] });
+    const holds = (job: Job, secret: string) => job.steps.filter((s) => JSON.stringify(s).includes(`secrets.${secret}`)).map((s) => s.name);
+    expect(holds(commit, "TEAM_TOKEN")).toEqual(["Decide whether the command runs"]);
+    expect(holds(commit, "PUSH_TOKEN")).toEqual([]);
+    expect(holds(push, "PUSH_TOKEN")).toEqual(["Push the change to the pull request"]);
+    expect(holds(push, "TEAM_TOKEN")).toEqual([]);
+    expect(JSON.stringify(doc)).not.toContain("id-token");
+  });
+
   test("refuse a spec with no push token", () => {
     expect(() => gen({ ...COMMENT, commit: { ...COMMENT.commit!, tokenEnv: undefined } })).toThrow(/no tokenEnv.*starts no run/);
   });
@@ -80,7 +105,13 @@ describe("check commit jobs on GitHub (#4722)", () => {
     expect(commit.needs).toBe("fmt-check");
     expect(commit.if).toBe("always() && needs.fmt-check.outputs.finding == 'true'");
     expect(commit.steps[0]!.env).toMatchObject({ PR_NUMBER: "${{ github.event.pull_request.number }}" });
-    expect(doc.jobs["fmt-check-commit-push"]!.needs).toBe("fmt-check-commit");
+    const push = doc.jobs["fmt-check-commit-push"]!;
+    expect(push.needs).toBe("fmt-check-commit");
+    // The run starts at the pull request's merge commit; both jobs, the one with the push token above all, run the base's code.
+    for (const job of [commit, push]) {
+      expect(job.steps[0]!.env).toMatchObject({ BASE_SHA: "${{ github.event.pull_request.base.sha }}" });
+      expect(job.steps[0]!.run).toContain('want="${BASE_SHA:-$GITHUB_SHA}"');
+    }
   });
 
   test("refuse a check that is not on a pull request", () => {

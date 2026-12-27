@@ -158,6 +158,31 @@ describe("discoverByDetection (unified, detectTemplate-driven)", () => {
   });
 });
 
+describe("a Pulumi project is one input: Pulumi.yaml and the stack-export.json beside it (#5712)", () => {
+  const pulumi = { name: "pulumi" };
+  const files = [
+    { path: "infra/Pulumi.yaml", content: "name: app\nruntime: nodejs\n" },
+    { path: "infra/Pulumi.dev.yaml", content: "config: {}\n" },
+    { path: "infra/stack-export.json", content: '{"version":3,"deployment":{}}' },
+    { path: "Pulumi.yaml", content: "name: root\nruntime: go\n" },
+    { path: "other/stack-export.json", content: "{}" },
+  ];
+
+  test("each project's directory, with the files the checks read", () => {
+    const found = classifyFiles(files, [pulumi], { baseDir: "/repo" });
+    expect(targets(found)).toEqual(["pulumi:.", "pulumi:infra"]);
+    const infra = found.find((i) => i.path === "infra")!;
+    expect(Object.keys(infra.files!)).toEqual(["Pulumi.yaml", "stack-export.json"]);
+    expect(infra.dir).toBe("/repo/infra");
+    expect(Object.keys(found.find((i) => i.path === ".")!.files!)).toEqual(["Pulumi.yaml"]);
+  });
+
+  test("without the pulumi plugin the files are nobody's, and the hint names the lexicon", () => {
+    expect(classifyFiles(files, [])).toEqual([]);
+    expect(unclaimedFiles(files, [], []).map((u) => `${u.path} ${u.lexicon}`)).toEqual(["infra/Pulumi.yaml pulumi", "Pulumi.yaml pulumi"]);
+  });
+});
+
 describe("lexicon hints for unclaimed files (#1623)", () => {
   test("a build file is a Dockerfile under every name docker and its neighbours accept (#5085)", () => {
     for (const name of [
@@ -179,6 +204,8 @@ describe("lexicon hints for unclaimed files (#1623)", () => {
     expect(hintLexiconForFile("app/Dockerfile", "FROM x\n")).toBe("docker");
     expect(hintLexiconForFile("charts/x/Chart.yaml", "name: x\n")).toBe("helm");
     expect(hintLexiconForFile("infra/main.tf", "resource {}\n")).toBe("terraform");
+    expect(hintLexiconForFile("site/Pulumi.yaml", "name: site\nruntime: nodejs\n")).toBe("pulumi");
+    expect(hintLexiconForFile("site/Pulumi.dev.yaml", "config: {}\n")).toBeUndefined();
     expect(hintLexiconForFile("k8s/deploy.yaml", "apiVersion: apps/v1\nkind: Deployment\n")).toBe("k8s");
     expect(hintLexiconForFile("agents/fleet.yaml", "apiVersion: fountain.dev/v1\nkind: Environment\n")).toBe("fountain");
     expect(hintLexiconForFile("gcp/bucket.yaml", "apiVersion: storage.cnrm.cloud.google.com/v1beta1\nkind: StorageBucket\n")).toBe("gcp");

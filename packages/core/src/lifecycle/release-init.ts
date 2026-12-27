@@ -26,7 +26,7 @@ import { forgeOfRemote } from "../forge-remote";
 import { parseYAML } from "../yaml";
 import { goreleaserImage, type GoreleaserImage } from "./release-init-goreleaser-images";
 import { imageArchiveBesideGoreleaser } from "./release-images";
-import { detectRegistryProjects, planRegistryTargets, type RegistryProjectFacts } from "./release-init-registries";
+import { detectRegistryProjects, planRegistryTargets, publishSecret, type RegistryProjectFacts } from "./release-init-registries";
 
 export type ReleaseInitCode =
   | "release-init-release-exists"
@@ -547,6 +547,11 @@ function releaseWorkflowFile(facts: ProjectFacts, publishesNpm: boolean, notes: 
 /** A value in the release block, as it is written to chant.config.ts. */
 type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
 
+/** Name registry tokens in `release.workflow.publishEnv`, since the cut runs the project's build and needs none of them. */
+function publishOnly(workflow: Record<string, Json>, vars: Record<string, string>): void {
+  workflow.publishEnv = { ...((workflow.publishEnv as Record<string, Json>) ?? {}), ...vars };
+}
+
 /** What `chant release init` would write and say. */
 export interface ReleaseInitPlan {
   /** The `release` block. */
@@ -731,8 +736,7 @@ export function planRelease(facts: ProjectFacts, opts: PlanOptions): ReleaseInit
       publish.push({ type: "marketplace", marketplace: "openvsx", vsix, auth: "trusted-publishing" });
       reasons.push(`marketplace targets: ${ext.name} is a VS Code extension, published to the VS Code Marketplace and Open VSX from ${vsix}`);
       notes.push(`The build must write ${vsix}, such as with vsce package -o ${vsix}, and the VS Code Marketplace target needs vsce on PATH.`);
-      // A GitLab job gets the project's CI/CD variables as they are.
-      if (forge !== "gitlab") workflow.env = { ...((workflow.env as Record<string, Json>) ?? {}), VSCE_PAT: "${{ secrets.VSCE_PAT }}" };
+      publishOnly(workflow, { VSCE_PAT: publishSecret(forge, "VSCE_PAT") });
       registry.push(`VS Code Marketplace ${ext.publisher ?? "<publisher>"}.${ext.name}: create a personal access token with Marketplace (Manage) scope and store it as the ${forge === "gitlab" ? "masked CI/CD variable" : "repository secret"} VSCE_PAT.`);
       registry.push(`Open VSX ${ext.publisher ?? "<publisher>"}.${ext.name}: create the namespace ${ext.publisher ?? "<publisher>"} once, and add ${facts.origin?.repo ?? "this repository"} with the workflow file ${workflowName} under the extension's trusted publishers at https://open-vsx.org/user-settings/trusted-publishers.`);
     }
@@ -762,7 +766,7 @@ export function planRelease(facts: ProjectFacts, opts: PlanOptions): ReleaseInit
     });
     publish.push({ type: "oci", image: g.archive, repository: g.repository, ...(g.tags.length > 0 ? { tags: g.tags } : {}), ...(g.platformTags.length > 0 ? { platformTags: g.platformTags } : {}) });
     if (g.repository.startsWith("ghcr.io/")) registry.push(`${g.repository}: the workflow pushes with the run's token, as goreleaser did.`);
-    else registry.push(`${g.repository}: set OCI_USERNAME and OCI_PASSWORD for the release workflow, as ${forge === "gitlab" ? "masked CI/CD variables" : "secrets in release.workflow.env"}, with push access to the registry.`);
+    else registry.push(`${g.repository}: set OCI_USERNAME and OCI_PASSWORD for the release workflow, as ${forge === "gitlab" ? "masked CI/CD variables" : "secrets in release.workflow.publishEnv"}, with push access to the registry.`);
     reasons.push(`release.images: ${g.dockerfile} built once at the cut as a reproducible OCI archive of ${g.platforms.join(", ") || "the default platforms"}, as ${facts.goreleaser!.file}'s ${g.keys.join(" and ")} built it, pushed to ${g.repository} by the oci target`);
     notes.push(`Remove ${g.keys.join(" and ")} from ${facts.goreleaser!.file}: chant builds and pushes the image now, and the cut's goreleaser would build it again.`);
     if (g.unread.length > 0) notes.push(`Not carried from ${facts.goreleaser!.file}'s images: ${g.unread.join("; ")}.`);
@@ -777,7 +781,7 @@ export function planRelease(facts: ProjectFacts, opts: PlanOptions): ReleaseInit
     if (repository) {
       publish.push({ type: "oci", image: facts.goreleaser ? imageArchiveBesideGoreleaser(name) : `dist/images/${name}.tar`, repository });
       if (repository.startsWith("ghcr.io/")) registry.push(`${repository}: the workflow pushes with the run's token. The first push makes the package private; make it public in the package's settings if it should be.`);
-      else registry.push(`${repository}: set OCI_USERNAME and OCI_PASSWORD for the release workflow, as ${forge === "gitlab" ? "masked CI/CD variables" : "secrets in release.workflow.env"}, with push access to the registry.`);
+      else registry.push(`${repository}: set OCI_USERNAME and OCI_PASSWORD for the release workflow, as ${forge === "gitlab" ? "masked CI/CD variables" : "secrets in release.workflow.publishEnv"}, with push access to the registry.`);
     } else notes.push(`${dockerfile} is built into release.images as ${name}, and no oci target is declared: origin names no registry chant knows. Add { type: "oci", image: "dist/images/${name}.tar", repository: "<registry>/<name>" }.`);
   }
   if (images.length > 0) {
@@ -821,7 +825,7 @@ export function planRelease(facts: ProjectFacts, opts: PlanOptions): ReleaseInit
       publish.push({ type: "helm", charts: entries.map((e) => `artifact:${e.name}`), oci: { repository } });
       reasons.push(`helm target: ${charts.length === 1 ? "the chart" : "each chart"} pushed to ${repository}/<chart>, tagged with its version, for helm install oci://${repository}/<chart>`);
       if (repository.startsWith("ghcr.io/")) registry.push(`${repository}: the workflow pushes the charts with the run's token. The first push makes each package private; make it public in the package's settings if it should be.`);
-      else registry.push(`${repository}: set OCI_USERNAME and OCI_PASSWORD for the release workflow, as ${forge === "gitlab" ? "masked CI/CD variables" : "secrets in release.workflow.env"}, with push access to the registry.`);
+      else registry.push(`${repository}: set OCI_USERNAME and OCI_PASSWORD for the release workflow, as ${forge === "gitlab" ? "masked CI/CD variables" : "secrets in release.workflow.publishEnv"}, with push access to the registry.`);
     } else notes.push(`The charts are packed into release.artifacts, and no helm target is declared: origin names no registry chant knows. Add { type: "helm", charts: [${entries.map((e) => `"artifact:${e.name}"`).join(", ")}], oci: { repository: "<registry>/<path>" } }.`);
   }
 
@@ -858,7 +862,7 @@ export function planRelease(facts: ProjectFacts, opts: PlanOptions): ReleaseInit
     if (py.version) versionFiles.push("pyproject.toml");
     else notes.push("pyproject.toml has no static version (it is dynamic, or unset), so release.version does not stamp it: the build takes the version from wherever the project sets it.");
     if (forgejo) {
-      workflow.env = { ...((workflow.env as Record<string, Json>) ?? {}), PYPI_TOKEN: "${{ secrets.PYPI_TOKEN }}" };
+      publishOnly(workflow, { PYPI_TOKEN: publishSecret(forge, "PYPI_TOKEN") });
       registry.push(`PyPI ${py.name}: create an API token for the project on pypi.org and store it as the secret PYPI_TOKEN; PyPI has no trusted publisher for this forge.`);
     } else {
       registry.push(
@@ -873,7 +877,7 @@ export function planRelease(facts: ProjectFacts, opts: PlanOptions): ReleaseInit
     if (rs.version) versionFiles.push("Cargo.toml");
     else notes.push("Cargo.toml has no [package] or [workspace.package] version at the root, so release.version does not stamp it: add the member crates' Cargo.toml files to release.version.files.");
     registry.push(
-      `crates.io ${rs.name ?? "each crate"}: ${forge === "github" ? `add a trusted publisher to ${rs.name ? "the crate" : "each crate"} on crates.io for GitHub Actions naming ${trustedRepo} and the workflow file ${workflowName}. A crate's first version can't be published that way: publish it by hand, or store a token that may publish new crates as the secret CARGO_REGISTRY_TOKEN and set CARGO_REGISTRY_TOKEN: "\${{ secrets.CARGO_REGISTRY_TOKEN }}" in release.workflow.env.` : `create an API token that may publish ${rs.name ? "the crate" : "the crates"} and store it as the ${forge === "gitlab" ? "masked CI/CD variable" : "secret"} CARGO_REGISTRY_TOKEN${forge === "gitlab" ? "." : ", and set CARGO_REGISTRY_TOKEN: \"${{ secrets.CARGO_REGISTRY_TOKEN }}\" in release.workflow.env."}`}`,
+      `crates.io ${rs.name ?? "each crate"}: ${forge === "github" ? `add a trusted publisher to ${rs.name ? "the crate" : "each crate"} on crates.io for GitHub Actions naming ${trustedRepo} and the workflow file ${workflowName}. A crate's first version can't be published that way: publish it by hand, or store a token that may publish new crates as the secret CARGO_REGISTRY_TOKEN and set CARGO_REGISTRY_TOKEN: "\${{ secrets.CARGO_REGISTRY_TOKEN }}" in release.workflow.publishEnv.` : `create an API token that may publish ${rs.name ? "the crate" : "the crates"} and store it as the ${forge === "gitlab" ? "masked CI/CD variable" : "secret"} CARGO_REGISTRY_TOKEN${forge === "gitlab" ? "." : ", and set CARGO_REGISTRY_TOKEN: \"${{ secrets.CARGO_REGISTRY_TOKEN }}\" in release.workflow.publishEnv."}`}`,
     );
   } else if (rs) notes.push(`${rs.name ?? "The crate"} is tagged and not published to crates.io: ${rs.unpublishable ? "Cargo.toml sets publish = false" : "Cargo.toml has no [package] name or [workspace]"}.`);
   // Maven, .NET and Ruby packages (#5232).
@@ -884,7 +888,7 @@ export function planRelease(facts: ProjectFacts, opts: PlanOptions): ReleaseInit
     reasons.push(...r.reasons);
     notes.push(...r.notes);
     registry.push(...r.registry);
-    if (Object.keys(r.env).length > 0) workflow.env = { ...((workflow.env as Record<string, Json>) ?? {}), ...r.env };
+    if (Object.keys(r.env).length > 0) publishOnly(workflow, r.env);
   }
   if (versionFiles.length > 0) {
     const current = (release.version as Record<string, Json> | undefined) ?? {};
@@ -1013,7 +1017,6 @@ export function planTrain(facts: ProjectFacts, opts: PlanOptions): ReleaseTrainP
   const greenReasons: string[] = [];
   const green = greenOf(facts, greenReasons, notes);
   const workflow: Record<string, Json> = { trigger: "dispatch" };
-  const addEnv = (k: string, v: string) => void (workflow.env = { ...((workflow.env as Record<string, Json>) ?? {}), [k]: v });
 
   // Member names, unique.
   const used = new Set<string>();
@@ -1105,7 +1108,7 @@ export function planTrain(facts: ProjectFacts, opts: PlanOptions): ReleaseTrainP
     else notes.push(`pyproject.toml has no static version (it is dynamic, or unset), so member ${m.name} does not stamp it: the build takes the version from wherever the project sets it.`);
     m.what.push(`${py.name} built with python -m build into its own dist and published to PyPI ${forgejo ? "with the token in PYPI_TOKEN" : "with trusted publishing"}${py.version ? ", its label stamped into the root's pyproject.toml" : ""}`);
     if (forgejo) {
-      addEnv("PYPI_TOKEN", "${{ secrets.PYPI_TOKEN }}");
+      publishOnly(workflow, { PYPI_TOKEN: publishSecret(forge, "PYPI_TOKEN") });
       registry.push(`PyPI ${py.name}: create an API token for the project on pypi.org and store it as the secret PYPI_TOKEN; PyPI has no trusted publisher for this forge.`);
     } else {
       registry.push(`PyPI ${py.name}: on pypi.org add a trusted publisher to the project's publishing settings (a pending publisher if the project does not exist yet) for ${forge === "gitlab" ? `GitLab CI/CD naming ${repo} and the top-level pipeline file .gitlab-ci.yml` : `GitHub Actions naming ${repo} and the workflow file ${workflowName}`}.${forge === "github" ? " A GitHub publisher can name an environment; leave it empty, since the workflow runs in none." : ""}`);
@@ -1119,7 +1122,7 @@ export function planTrain(facts: ProjectFacts, opts: PlanOptions): ReleaseTrainP
     else notes.push(`Cargo.toml has no [package] or [workspace.package] version at the root, so member ${m.name} does not stamp it: add the member crates' Cargo.toml files to its release.version.files.`);
     m.what.push(`${rs.name ?? "the workspace's crates"} published with cargo publish from the root's Cargo.toml${rs.version ? ", its label stamped into it" : ""}`);
     registry.push(
-      `crates.io ${rs.name ?? "each crate"}: ${forge === "github" ? `add a trusted publisher to ${rs.name ? "the crate" : "each crate"} on crates.io for GitHub Actions naming ${repo} and the workflow file ${workflowName}. A crate's first version can't be published that way: publish it by hand, or store a token that may publish new crates as the secret CARGO_REGISTRY_TOKEN and set CARGO_REGISTRY_TOKEN: "\${{ secrets.CARGO_REGISTRY_TOKEN }}" in the root's release.workflow.env.` : `create an API token that may publish ${rs.name ? "the crate" : "the crates"} and store it as the ${forge === "gitlab" ? "masked CI/CD variable" : "secret"} CARGO_REGISTRY_TOKEN${forge === "gitlab" ? "." : ", and set CARGO_REGISTRY_TOKEN: \"${{ secrets.CARGO_REGISTRY_TOKEN }}\" in the root's release.workflow.env."}`}`,
+      `crates.io ${rs.name ?? "each crate"}: ${forge === "github" ? `add a trusted publisher to ${rs.name ? "the crate" : "each crate"} on crates.io for GitHub Actions naming ${repo} and the workflow file ${workflowName}. A crate's first version can't be published that way: publish it by hand, or store a token that may publish new crates as the secret CARGO_REGISTRY_TOKEN and set CARGO_REGISTRY_TOKEN: "\${{ secrets.CARGO_REGISTRY_TOKEN }}" in the root's release.workflow.publishEnv.` : `create an API token that may publish ${rs.name ? "the crate" : "the crates"} and store it as the ${forge === "gitlab" ? "masked CI/CD variable" : "secret"} CARGO_REGISTRY_TOKEN${forge === "gitlab" ? "." : ", and set CARGO_REGISTRY_TOKEN: \"${{ secrets.CARGO_REGISTRY_TOKEN }}\" in the root's release.workflow.publishEnv."}`}`,
     );
   } else if (rs) notes.push(`${rs.name ?? "The crate"} is in no member and not published to crates.io: ${rs.unpublishable ? "Cargo.toml sets publish = false" : "Cargo.toml has no [package] name or [workspace]"}.`);
 
@@ -1141,7 +1144,7 @@ export function planTrain(facts: ProjectFacts, opts: PlanOptions): ReleaseTrainP
       push(m, "publish", { type: "oci", image: archive, repository });
       m.what.push(`the image ${image} built from ${dockerfile} and pushed to ${repository}`);
       if (repository.startsWith("ghcr.io/")) registry.push(`${repository}: the workflow pushes with the run's token. The first push makes the package private; make it public in the package's settings if it should be.`);
-      else registry.push(`${repository}: set OCI_USERNAME and OCI_PASSWORD for the release workflow, as ${forge === "gitlab" ? "masked CI/CD variables" : "secrets in the root's release.workflow.env"}, with push access to the registry.`);
+      else registry.push(`${repository}: set OCI_USERNAME and OCI_PASSWORD for the release workflow, as ${forge === "gitlab" ? "masked CI/CD variables" : "secrets in the root's release.workflow.publishEnv"}, with push access to the registry.`);
     } else {
       m.what.push(`the image ${image} built from ${dockerfile}`);
       notes.push(`${dockerfile} is built into member ${m.name}'s release.images as ${image}, and no oci target is declared: origin names no registry chant knows. Add { type: "oci", image: "${archive}", repository: "<registry>/<name>" } to its release.publish.`);
@@ -1168,7 +1171,7 @@ export function planTrain(facts: ProjectFacts, opts: PlanOptions): ReleaseTrainP
   if (charts.length > 0) {
     if (chartRepository) {
       if (chartRepository.startsWith("ghcr.io/")) registry.push(`${chartRepository}: the workflow pushes the charts with the run's token. The first push makes each package private; make it public in the package's settings if it should be.`);
-      else registry.push(`${chartRepository}: set OCI_USERNAME and OCI_PASSWORD for the release workflow, as ${forge === "gitlab" ? "masked CI/CD variables" : "secrets in the root's release.workflow.env"}, with push access to the registry.`);
+      else registry.push(`${chartRepository}: set OCI_USERNAME and OCI_PASSWORD for the release workflow, as ${forge === "gitlab" ? "masked CI/CD variables" : "secrets in the root's release.workflow.publishEnv"}, with push access to the registry.`);
     } else notes.push(`The charts are packed into their members' release.artifacts, and no helm target is declared: origin names no registry chant knows. Add { type: "helm", charts: ["artifact:<entry>"], oci: { repository: "<registry>/<path>" } } to each member's release.publish.`);
   }
 
@@ -1188,12 +1191,11 @@ export function planTrain(facts: ProjectFacts, opts: PlanOptions): ReleaseTrainP
   reasons.push(...greenReasons);
   if (adopted) workflow.file = workflowFile;
   const extensions = packages.filter((p) => p.vscode);
-  // A GitLab job gets the project's CI/CD variables as they are.
-  if (extensions.length > 0 && forge !== "gitlab") addEnv("VSCE_PAT", "${{ secrets.VSCE_PAT }}");
+  if (extensions.length > 0) publishOnly(workflow, { VSCE_PAT: publishSecret(forge, "VSCE_PAT") });
   nodeWorkflow(node, opts, workflow, reasons);
   // Keys in the order the one release writes them.
-  const { env: wfEnv, ...wfRest } = workflow;
-  release.workflow = wfEnv ? { ...wfRest, env: wfEnv } : wfRest;
+  const { publishEnv: wfEnv, ...wfRest } = workflow;
+  release.workflow = wfEnv ? { ...wfRest, publishEnv: wfEnv } : wfRest;
   reasons.push(`release.workflow: ${workflowFile}, started by hand with the levels, cuts the train from a green commit and publishes it`);
   if (adopted) reasons.push(`release.workflow.file ${workflowFile}: it runs npm publish today, so the npm trusted publishers that name it keep working; the train workflow replaces it rather than publishing from a second file`);
 

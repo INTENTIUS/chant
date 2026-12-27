@@ -15,10 +15,12 @@ A stage is an environment in promotion order: `dev`, then `staging`, then `prod`
 
 1. A pull request plans as before. When it changes the pipeline, its plan note shows the folded spec's diff.
 2. The merge applies the first stage's waves, each behind the stage's gate, read from the pipeline at the base commit.
-3. Once the first stage's last wave applied, the merge cuts a release from the applied commit with `chant release cut auto --first 0.1.0 --yes --wait-checks`, which follows the member's `release.green` setting. Under `forge-checks` the cut waits for the other push workflows still running on the merge commit, and counts the jobs of its own run that its wave depended on (the product's `firstWaveNeeds` jobs, such as its check, and the earlier waves' jobs) through `--own-run-jobs`, so a merge commit that only this run checks still gets its release. A follow-on run of a later wave, or a run that is started again for the commit, has none of those jobs, so the cut there names none and waits for a check from another workflow. The member's first merge cuts its first release at `0.1.0`, or at the version `release.first` names, and each later merge bumps the previous release.
+3. Once the first stage's last wave applied, the merge cuts a release from the applied commit with `chant release cut auto --first 0.1.0 --yes --wait-checks`, which follows the member's `release.green` setting. Under `forge-checks` the cut waits for the other push workflows still running on the merge commit, and counts the jobs of its own run that its wave depended on (the product's `firstWaveNeeds` jobs, such as its check, and the earlier waves' jobs) through `--own-run-jobs`, so a merge commit that only this run checks still gets its release. With one wave and no `firstWaveNeeds`, on GitHub and Forgejo, it counts the `stale-notes` job of the same workflow. A follow-on run of a later wave, or a run that is started again for the commit, has none of those jobs, so the cut there names none and waits for a check from another workflow. To read the checks, the wave jobs of a pipeline that cuts a release get the run's token as `GITHUB_TOKEN` on GitHub and Forgejo, and on GitHub ask for `actions: read`, `checks: read` and `statuses: read`. A wave whose variables name a forge token keeps that one. On GitLab the cut reads them with the `CHANT_FORGE_TOKEN` CI/CD variable. The member's first merge cuts its first release at `0.1.0`, or at the version `release.first` names, and each later merge bumps the previous release.
 4. Each later stage takes that release through `chant components promote --to <stage> --release <label>`, behind that stage's gate. A person runs it, or starts the generated promote job.
 
-The control repo's `<product>-applied` dispatch goes out after the first stage, the one a merge applies.
+With [`promote.first`](#apply-every-stage-from-a-release) the merge applies nothing, and the first stage takes a release as the later ones do.
+
+The control repo's `<product>-applied` dispatch goes out after the first stage: from the merge that applies it, or from its promote job under `promote.first`, with the commit the release was cut from.
 
 ## Write the declaration
 
@@ -90,7 +92,84 @@ A component run into a stage, `chant run --components all --env staging`, waits 
 
 A member whose `defaults.step` applies each stage, such as a SQL project's `sql-migrate`, and whose work is its op waves rather than `*.component.ts` files, promotes by the stage's own op waves. Once the stage's gate passes for the release, the promote writes the stage's spec to `.chant/op-waves/shop-staging.spec.json`, with a step input named `spec` pointing at that file, and runs each wave in order as `chant run wave` runs it. Each wave plans, decides its gate on its plan digest under the op `shop-staging`, and applies the plan it decided. A wave that waits exits 3 with its `chant approve` line, and the same promote carries on from there once it is approved. The gates of the waves are read from the pipeline at the tip, through `pipelineStageShow`, which an engine that checks chant's decision again passes to `readOpWavePolicy`.
 
-Such a promote takes `--release`, and the checkout must hold the commit the release was cut from. The release records it writes name the release. When a stage's run targets name its environments (`dev`, `staging`), every stage records under the pipeline's name as the component, or under `defaults.release.component`.
+Such a promote takes `--release`, and its waves apply the files of the commit the release was cut from. Run it with that commit checked out, or add `--checkout-release`: chant checks the commit out for the waves and puts the checkout back afterwards. The clone must hold that commit. The gates are read at the default branch either way. The jobs `chant pipeline generate` writes, the scheduled recheck included, pass the flag. In a project whose roots are synthesised, `--after-checkout "<command>"` runs that command on the release's commit before the waves; it runs with the job's own credentials, as the waves do. The release records it writes name the release. When a stage's run targets name its environments (`dev`, `staging`), every stage records under the pipeline's name as the component, or under `defaults.release.component`.
+
+A promote job reads the forge when a wave's `approval` is `pr-review`, when a quorum rule sets `notAuthor`, when `approvals.involved` or `approvals.preview` is set, or when a soak has a `drift` check. On GitHub and Forgejo such a job gets the run's token as `GITHUB_TOKEN`. On GitHub it asks for `pull-requests: read`, and `issues: read` for the drift check. On GitLab set the `CHANT_FORGE_TOKEN` CI/CD variable to a token with `read_api`. A `pr-review` approval counts for a stage once `chant run wave --spec <file> --record-plans` recorded that stage's plans on the pull request's head; `chant pipeline generate` renders that job for the first stage.
+
+## Apply every stage from a release
+
+In release mode a merge changes the source and a release changes the environments. The `promote` key sets it up:
+
+```typescript
+export default pipeline({
+  name: "shop",
+  defaults: { op: "shop", step },
+  promote: { through: "waves", first: true, approval: "per-wave" },
+  stages: [
+    { name: "dev", gate: { policy: "never" }, waves: [
+      { name: "net", runs: [{ target: "net/dev", release: { component: "net" } }] },
+      { name: "app", runs: [{ target: "app/dev", release: { component: "app" } }] },
+    ] },
+    { name: "prod", waves: [
+      { name: "net", runs: [{ target: "net/prod", release: { component: "net" } }] },
+      { name: "app", runs: [{ target: "app/prod", release: { component: "app" } }] },
+    ] },
+  ],
+});
+```
+
+- `through: "waves"` runs a stage's own op waves for a member that declares components too. The waves run in order, with the holds, hooks and locks they have on a merge.
+- `first: true` promotes into the first stage as well. `chant pipeline generate` then writes the promote workflow, with a job for every stage, and a release workflow whose `release-cut` job cuts the release on a merge. Promote that release to the first stage straight from its cut. With `release.cut: false` a person cuts it with [`chant release cut`](/chant/guide/release-from-workstation/).
+- `approval` names the approval that covers the plans a promotion makes.
+
+```bash
+chant release cut auto --yes
+chant components promote --to dev --release v1.4.0
+chant components promote --to prod --release v1.4.0
+```
+
+A promote with waves applies the stage as a whole, so it takes no `--component`.
+
+### The release workflow
+
+`shop-release.yml` runs on a push to the pipeline's branch, from `defaults.branches`. Its `release-cut` job checks out the full history and runs `chant release cut auto --first 0.1.0 --yes --wait-checks`, with the label, first version and command that `release` names. Under `release.green: forge-checks` it waits for the merge commit's checks from the other workflows. On GitHub the job has `contents: write` for the version tag and the ledger, and `actions: read`, `checks: read` and `statuses: read` for the checks.
+
+On GitLab the file is `shop-release.gitlab-ci.yml`, and the job is in the `.post` stage of the merge's own pipeline. GitLab starts a pipeline when it has a job in another stage, so include the file beside a job that runs on the merge. Under `forge-checks` the job counts the jobs of that pipeline a product names in `generatePipeline`'s `releaseCut.ownRunJobs`, and reads them with the `CHANT_FORGE_TOKEN` CI/CD variable, a token with `read_api`.
+
+### Approvals and moved plans
+
+A promotion plans the stage again, against the state the stage has now. `approval` sets which approval those plans are held to, `per-wave` by default:
+
+| `approval` | The approval covers | The gate |
+|---|---|---|
+| `per-wave` | one wave's plan | each wave's own, `shop-prod-wave-<k>`, as the promote reaches it |
+| `pull-request` | the plans the pull request showed | the pull request's; needs `defaults.approvals.pullRequest` |
+| `promotion` | the release, the environment and the plans of all the stage's waves | the stage's, once, before the first wave |
+
+When a plan differs from the one approved, the promote exits 4, applies nothing more, and names both digests. Read the new plans, approve them with the `chant approve` line it prints, and run the same promote again. A wave with no approval yet waits at its gate with exit 3.
+
+Each plan goes on `_gates/shop/promotions.jsonl` on `chant/lifecycle`, with the release and the stage it was made for.
+
+With `promotion`, every wave is planned before the first applies. A wave that reads an output of an earlier wave is planned against the output the stage has at that time. If the earlier wave changes that output, the later wave stops with exit 4 and its new plan needs an approval. Choose `per-wave` for a stage whose waves feed each other. `promotion` takes stages whose waves are all written in the pipeline: a `rest` wave and a wave with decision points need `per-wave`.
+
+### Targets per environment
+
+A release carries components, and each stage has its own target for each one: a Terraform root or a Pulumi stack. The two lexicons map them through one function, `releaseTargets`, in their `./release-targets` module:
+
+```typescript
+import { releaseTargetRun, wavesPerStage } from "@intentius/chant/pipeline";
+import { releaseTargets } from "@intentius/chant-lexicon-terraform/release-targets";
+
+const map = releaseTargets({ environments: ["dev", "prod"], units: ["live/dev/net", "live/prod/net"] });
+const perStage = wavesPerStage({ stages: ["dev", "prod"], waves, empty: "keep", run: releaseTargetRun(map, { moveFrom: "dev" }) });
+```
+
+| Lexicon | Component | Target in an environment |
+|---|---|---|
+| terraform | the root's path without the environment, `live-net` | the root whose path has the environment as a segment, or that `environmentOf` puts there |
+| pulumi | the project | the stack named after the environment, else the one whose name starts with it, such as `prod-east` |
+
+`targets` names a target outright, as `{ prod: { shop: "blue" } }`. `problems` lists each component with two targets in one environment, each environment with none, and each Pulumi stack or project that is left over. A product passes `targetKey` to have the problems name its own config key. `releaseTargetRun` moves the first stage's waves onto each later stage's targets and names the component on each run, so `chant components rollback` finds its record.
 
 ## Reject a release
 

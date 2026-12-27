@@ -90,6 +90,102 @@ An engine adds its parts through `sections`. Both `sections.component(component)
 
 A page of a deprecated or yanked version says so, with its reason, and links the replacement when the catalog lists it.
 
+## Writing and reading it
+
+`writeReleaseCatalog` in `@intentius/chant/lifecycle/release-catalog-write` writes the site for the components a repository publishes. It reads their release and status records from one ledger directory, `env`. The engine describes a version through `describe(dir, component, version)`, where `dir` holds the component's files at the release's commit. A version already in the catalog keeps its fields and changelog, and a second run with nothing new writes nothing. When `chant/lifecycle` cannot be read from the remote, or has diverged from it, the write is refused.
+
+`setComponentStatus` in the same module marks one version `deprecated`, `yanked` or `active` again and pushes the record. Deprecating or yanking takes a reason.
+
+`readReleaseCatalog(registry, { token, fetch, scheme })` in `@intentius/chant/lifecycle/release-catalog-read` fetches `catalog/index.json` from a host or a base URL and checks it. `token` is the value to send, or a function given the host. A registry with no catalog gives `null`. Any other failure throws `CatalogReadError`, whose `code` is `unreachable`, `token-wanted`, `token-refused`, `bad-status` or `not-a-catalog`.
+
+## Requiring signed releases
+
+`@intentius/chant/lifecycle/release-require` is the consumer's check, which a product runs before it plans anything:
+
+| Function | Does |
+|---|---|
+| `governingRequire(options)` | Reads the setting from the base commit when the base has it on, and from the checkout otherwise, so a pull request may turn the check on |
+| `catalogPublisher(options)` | Makes a publisher from a release catalog and the keys or identities trusted to sign it |
+| `requireReleases(uses, publishers)` | Checks each pinned package and gives `ok`, `refused`, `verified` and `unlisted` |
+
+A pin passes when it names one exact version that the publisher released, did not yank and signed. The signed statement is in the version's `fields.<engine>.attestation`, and it names the package, the version, the digest and the commit. A catalog or a key that cannot be read refuses the pin. Packages that no publisher lists are under `unlisted`.
+
+A publisher that keeps its signatures elsewhere, such as in a release ledger or an OCI registry, is a `RequirePublisher` with a `releases(use)` of its own.
+
+## Templates and requests
+
+A version is a template when its engine fields hold a `template`, the parsed `template.yml` of its release. `@intentius/chant/template-request` reads them:
+
+| Function | Gives |
+|---|---|
+| `listTemplates(catalog, engine, require)` | Each template with the active versions a request may name, and the newest one's form fields |
+| `findTemplateApps(tree, apps, engine)` | The apps under a path pattern such as `apps/{name}` that were made from a template |
+| `templateAppRows(apps, engine, catalog)` | Each app and add-on with its version, its upgrade and whether its version is yanked |
+| `requestFromTemplate(options)` | One pull request that adds an app, or an add-on to an app |
+
+`requestFromTemplate` checks the request against the catalog and the template's inputs. The engine then renders the files, and one commit on the default branch is pushed to `request/<template>/<app>` without force. A refusal has a `code` and pushes nothing. With `dryRun` it lists the branch and the files. A second call for the same names returns the open pull request with `existing: true`. Each request leaves a line in `_gates/template-requests.jsonl` on `chant/lifecycle`, under `_members/<member>/` when `repo` is in a workspace member. `ledgerPrefix` names the place instead: `""` is the file at the branch's root, whichever member asks.
+
+`repositoryFiles` gives files outside the app's directory that the same pull request writes, such as a product's config with the new root in it. It gets the default branch's files with the request's own over them, and the pull request's body names each file it writes.
+
+An engine is a `TemplateEngine`: it reads an app's root and renders the files.
+
+- `terraformTemplates()` in `@intentius/chant-lexicon-terraform/template` writes a root whose `module "app"` calls the template. An add-on is one more module call, in `addon-<name>.tf`.
+- `pulumiTemplates({ stacks })` in `@intentius/chant-lexicon-pulumi/template` writes a YAML project whose resource `app` is the template's component, with the package pinned under `packages:`. An add-on is one more resource in the same `Pulumi.yaml`. The catalog's `fields.pulumi.type` is the component's type, such as `bucket:index:Bucket`.
+
+A sensitive input is never in a request. Terraform's root declares a sensitive variable for it, and the Pulumi project a secret config key.
+
+## Rollouts
+
+`@intentius/chant/rollout` moves one package's version across many roots, one pull request per wave. `runRollout(options)` takes at most one step per run, so a job runs it on a schedule or after a merge:
+
+1. The engine reads every root on the default branch. A root is at the old version, at the new one, at another, or refused because it names a range.
+2. The canary roots form wave 1. The other roots follow in dependency order. A root on a yanked version moves right after the canaries.
+3. The next wave opens once every pull request of the last one merged, its roots applied, and its soak is up. A closed pull request or a failed apply stops the rollout.
+
+The dry run is the default and opens nothing. `rolloutExit` gives 0 for a step taken or a complete rollout, 1 for a stopped one, and 3 while it waits.
+
+| Function | Does |
+|---|---|
+| `openRolloutCheckout(repo, forge)` | Checks the default branch out in a directory of its own, and pushes a wave's branch |
+| `rolloutForge(target)` | Reads and opens the waves' pull requests |
+| `continueRollouts(forges, run)` | Finds every rollout in flight by its pull requests and runs each one more step |
+| `watchReleases(options)` | Starts a rollout for a package with a newer release, with an open Renovate or Dependabot pull request as the canary |
+
+`soak` takes the same words as a [stage's soak](/chant/guide/soak/). A person with write access ends a wave's soak with the comment `/<product> skip-soak`, which the gate ledger records.
+
+An engine is a `PinEngine` with `find`, `edit` and, where a lock file goes with the pin, `relock`. `pulumiPins()` in `@intentius/chant-lexicon-pulumi/pin` reads exact pins in these files:
+
+| File | Lock file it updates |
+|---|---|
+| `package.json` | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` or `bun.lock` |
+| `requirements.txt`, `pyproject.toml` | `uv.lock` or `poetry.lock` |
+| `go.mod` | `go.sum` |
+| `Pulumi.yaml`, under `packages:` | None |
+
+The lock file is updated by the project's own package manager, with install scripts off.
+
+## The request and rollout jobs
+
+Each forge's lexicon renders the two jobs from its `components/delivery-jobs` module, with the settings in `@intentius/chant/ci-delivery-jobs`:
+
+| Forge | Request | Rollout |
+|---|---|---|
+| GitHub | `generateGithubRequest` | `generateGithubRollout` |
+| Forgejo | `generateForgejoRequest` | `generateForgejoRollout` |
+| GitLab | `generateGitlabRequest` | `generateGitlabRollout` |
+
+The request job starts by hand or from a form, with the template, the version, the name, the inputs as JSON, the app for an add-on, and the person the client says asked. The rollout job continues every rollout on `schedule`. Started by hand with a package, it starts that package's rollout. A rollout that waits (exit 3) passes.
+
+Both run from the default branch and hold no cloud identity. The product's command alone gets the forge token, and git sends it to the forge's own host. The install lines in `beforeScript` run without it. `tokenEnv` names a secret to use for the token. GitHub and Forgejo start no workflow for a pull request that a job's own token opened, so without `tokenEnv` the pull request gets no plan. `secrets` names more secrets the command reads.
+
+| Forge | The job's own token may, without `tokenEnv` | With `tokenEnv` |
+|---|---|---|
+| GitHub, request | Write contents and pull requests | Read contents |
+| GitHub, rollout | Write contents and pull requests, read checks and statuses, and read issues with `driftSoak` | Read contents |
+| Forgejo | Do what Forgejo gives every job token | The same; the command uses the secret |
+
+On GitLab the token is a project access token in a CI/CD variable, `GITLAB_TOKEN` unless `tokenEnv` names another. Scope it to the environments `<product>-request` and `<product>-rollout`, which the jobs name. The root file includes the two files, and `includedFiles` admits their pipelines. The rollout's schedule sets `CHANT_SCHEDULED_OP` to `<product>-rollout`, or the variable and value in `gitlabSchedule`.
+
 ## Terraform modules
 
 The terraform lexicon fills the `terraform` key ([#4598](https://github.com/INTENTIUS/chant/issues/4598)). `moduleDocs(dir, { parser, terraformDocs })` in `lexicons/terraform/src/registry/docs.ts` reads a module directory with chant's HCL parse, `.tf` and `.tf.json` alike. The result holds the module's README and its `examples/` directories. Each input keeps what its `variable` block declares. A sensitive input never carries its default. The outputs and the `required_providers` entries come from the same parse.

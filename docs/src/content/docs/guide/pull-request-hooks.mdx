@@ -111,6 +111,10 @@ The jobs read `ci.hooks` from the declaration at the base the change is measured
 
 When the base has no declaration, no hook runs. When the declaration at base cannot be read and the checkout names hooks, the job refuses to start (`packages/core/src/components/pr-hooks.ts:81`).
 
+## Hooks on the waves
+
+A wave job runs the hooks in its waves spec. A product built on chant copies `ci.hooks` into the spec with `withDeclarationHooks`, so a wave runs the hooks its pull request ran ([CI products](/chant/concepts/ci-products/)).
+
 ## A hook that fails
 
 With `onFailure: "fail"`, the default, a failure ends the stage as follows.

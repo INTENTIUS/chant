@@ -26,7 +26,7 @@ import { createHash } from "node:crypto";
 import { sortedJsonReplacer } from "../utils";
 import { approveCommand, evaluateGate, gitGateLedgerPort, type GateLedgerPort } from "../op/gate";
 import type { GateApprovalSource } from "../op/op-waves";
-import { quorumRulesFor, samePrincipal, trustQuorumJudge, type GateQuorumRule } from "../op/gate-quorum";
+import { quorumRulesFor, samePerson, trustQuorumJudge, type GateQuorumNode } from "../op/gate-quorum";
 import { appliedGatePath, finishedApply, parseAppliedGateFile, type AppliedGateLine, type AppliedGateRecord, type FinishedGateRecord } from "./gate-applied";
 import { readGateLedger, type GateResolutionRecord, type PendingGateRecord } from "./gate-ledger";
 import { pushLifecycleReport, readBlobBySha, readBlobFromPath, readPathSha, RefCASConflictError, requireLifecycleLedger, writeBlobToPath, type LedgerLocation } from "./git";
@@ -53,8 +53,8 @@ export const OP_WAVE_HOLD_RECORD_FLOOR = "0.124.55";
 /** Which approvals count for a request: the block op waves read at base. */
 export interface GatedRequestRules {
   mode: GateApprovalSource;
-  /** Approval rules; a rule counts when its `targets` match the request's subject. */
-  quorum?: GateQuorumRule[];
+  /** Approval rules and groups of them; a rule counts when its `targets` match the request's subject. */
+  quorum?: GateQuorumNode[];
 }
 
 export interface RequestGateInput {
@@ -153,7 +153,7 @@ export async function requestGate(input: RequestGateInput): Promise<RequestGateR
   const trust = needsTrust ? review.trustPolicyAt(cwd, base) : undefined;
   const requester = {
     requirement: { gate, class: null },
-    refuses: (r: GateResolutionRecord) => (samePrincipal(r.resolvedBy, request.by) ? `${r.resolvedBy} made the request, and a requester's own approval does not count` : null),
+    refuses: (r: GateResolutionRecord) => (samePerson(r.resolvedBy, request.by) ? `${r.resolvedBy} made the request, and a requester's own approval does not count` : null),
   };
   const sealed = rules.mode === "sealed" && trust ? review.sealedApprovalRule(gate, trust) : null;
   const port: GateLedgerPort = {

@@ -17,6 +17,7 @@ import { forgejoWorkflowDoc } from "./ci-jobs";
 /** Render a pipeline's promote jobs as one Forgejo Actions workflow, `<pipeline>-promote.yml`. */
 export function generateForgejoPipelinePromote(input: PipelinePromoteInput, dialectOptions: ForgejoDialectOptions = {}): Array<{ name: string; yaml: string }> {
   assertRunnerLabels(`Pipeline "${input.pipeline}" promote`, "runner", input.runner, "Forgejo");
+  for (const s of input.stages) assertRunnerLabels(`Pipeline "${input.pipeline}" promote`, `stage "${s.name}" runner`, s.runner, "Forgejo");
   const built = buildGithubPromoteDoc(input, { forge: "forgejo" });
   const dropped = input.stages.filter((s) => s.environment).map((s) => `${s.name} -> ${s.environment!.name}`);
   const header =

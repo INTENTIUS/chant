@@ -14,7 +14,7 @@
 
 import { readDeclaration, WorkspaceReadError } from "../workspace/declaration";
 import { locateWorkspace } from "../workspace/which-chant";
-import { graphDependents, scoreChangeRisk, type ChangeRisk, type ChangeRiskSettings } from "../change-risk";
+import { graphDependents, scoreChangeRisk, type ChangeRisk, type ChangeRiskFacts, type ChangeRiskSettings } from "../change-risk";
 import { mapChangeSetToGraph } from "../change-set-graph";
 import type { ChangeSetDocument } from "../change-set";
 import type { GraphIdReader } from "../lifecycle/gate-change-set";
@@ -66,19 +66,22 @@ export async function prRiskDependents(doc: ChangeSetDocument, cwd: string, read
   }
 }
 
+/** A pull request's review as the score reads it: its level and answers, or why there is none. */
+export function reviewRiskFact(review: PolicyReview): NonNullable<ChangeRiskFacts["review"]> {
+  return {
+    risk: review.risk,
+    ...(review.answers ? { answers: review.answers } : {}),
+    ...(review.found ? {} : { unknownBecause: review.reason ?? "no review was found" }),
+  };
+}
+
 /** Score a planned change set under `ci.risk` at base. Undefined when the base sets none. */
 export function scorePrSet(
   read: PrLoopRisk,
   facts: { doc: ChangeSetDocument; env: string; review?: PolicyReview; migrations?: readonly PrMigrationFile[]; dependents?: readonly string[] },
 ): ChangeRisk | undefined {
   if (!read.settings) return undefined;
-  const review = facts.review
-    ? {
-        risk: facts.review.risk,
-        ...(facts.review.answers ? { answers: facts.review.answers } : {}),
-        ...(facts.review.found ? {} : { unknownBecause: facts.review.reason ?? "no review was found" }),
-      }
-    : undefined;
+  const review = facts.review ? reviewRiskFact(facts.review) : undefined;
   return scoreChangeRisk(
     {
       changeSet: facts.doc,

@@ -6,6 +6,7 @@
 import { describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
+import { withProductWords } from "@intentius/chant/ci-product-words";
 import { generateGithubOpPipeline } from "./generate-op-pipeline";
 
 interface Step { id?: string; name?: string; uses?: string; run?: string; env?: Record<string, string> }
@@ -64,6 +65,25 @@ describe("an update on drift (#4631)", () => {
     expect(found.if).toBe("needs.plywood-drift-dev.outputs.drift == 'true'");
     expect(found["runs-on"]).toBe("ubuntu-latest");
     expect(found.steps.at(-1)!.run).toMatch(/exit 2$/);
+  });
+
+  test("with driftExit: reported the run stays green on drift alone, with and without an update", () => {
+    const d = gen({ ...spec, driftExit: "reported" });
+    expect(Object.keys(d.jobs)).toEqual(["plywood-drift-dev", "plywood-drift-dev-update"]);
+    const run = gen({ ...DRIFT, driftExit: "reported" }).jobs["plywood-drift-dev"]!.steps.at(-1)!.run!;
+    expect(run).toContain('if [ "$code" -eq 2 ]; then echo "::notice::drift found and reported"; exit 0; fi');
+    expect(run.trim().endsWith('exit "$code"')).toBe(true);
+    // A pull request's check is not a scheduled read: drift there fails it.
+    expect(gen({ ...DRIFT, trigger: { kind: "pull_request" }, driftExit: "reported" }).jobs["plywood-drift-dev"]!.steps.at(-1)!.run).not.toContain("exit 0");
+  });
+
+  test("a product's scheduled drift job is reported by default, chant's own Op fails its run", async () => {
+    const last = (spec: ScheduledOpSpec) => gen(spec).jobs["plywood-drift-dev"]!.steps.at(-1)!.run!;
+    await withProductWords({ product: "plywood" }, async () => {
+      expect(last(DRIFT)).toContain("drift found and reported");
+      expect(last({ ...DRIFT, driftExit: "failed" })).not.toContain("drift found and reported");
+    });
+    expect(last(DRIFT)).not.toContain("drift found and reported");
   });
 
   test("an update-less Op has no found job", () => {

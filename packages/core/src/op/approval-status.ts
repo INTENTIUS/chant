@@ -43,7 +43,8 @@ import type { GateResolutionRecord } from "../lifecycle/gate-ledger";
 import type { HeadPlans } from "../lifecycle/wave-plans";
 import type { PrApproverFilter, PrForge } from "../pr-forge";
 import type { OpWaveGatePolicy, OpWavesSpec } from "./op-waves";
-import type { OpWaveShowAtBase } from "./op-waves-run";
+import type { TrustPolicy } from "../workspace/trust/policy";
+import type { OpWaveBaseRules, OpWaveShowAtBase } from "./op-waves-run";
 
 /** What the status says. */
 export interface ApprovalStatus {
@@ -59,7 +60,7 @@ export interface ApprovalStatusInput {
   spec: OpWavesSpec;
   /** The spec's path, which the policy is read from at `base`. */
   specFile: string;
-  forge: Pick<PrForge, "prApproved" | "kind">;
+  forge: Pick<PrForge, "prApproved" | "kind"> & Partial<Pick<PrForge, "authors">>;
   pr: number;
   /** The pull request's head commit. */
   head: string;
@@ -76,6 +77,10 @@ export interface ApprovalStatusInput {
   readResolutions?: (op: string) => Promise<GateResolutionRecord[]>;
   /** A stored change set by digest, for a `pull-request` wave. Default: `_change-sets/` on `chant/lifecycle` at `cwd`. */
   changeSets?: (digest: string) => Promise<ChangeSetDocument | undefined>;
+  /** For a `pull-request` wave with quorum rules or `involved.exclude` at base: the trust policy at base, the commits after it, and a login's principal. Default: git at `cwd`, and the job's forge. */
+  trust?: (base: string) => TrustPolicy;
+  commits?: (base: string, head: string) => { sha: string; message: string }[];
+  principal?: (login: string) => string;
 }
 
 /** Whether `policy` holds a wave with these facts. A record with no facts reads as changing, so it holds under `always`. */
@@ -124,9 +129,10 @@ export async function approvalStatusOf(input: ApprovalStatusInput): Promise<Appr
   const byPullRequest = holding.filter((r) => r.rules.approval === "pull-request");
   if (byPullRequest.length > 0) {
     const read = pullRequestApprovalReader(input, cwd);
+    const judged = await approvalJudge(input, cwd, byPullRequest.map((r) => r.rules));
     for (const { k, rules } of byPullRequest) {
-      const got = await read(rules.pullRequestGate, factsOf(k)?.changeSet);
-      if (got.approvedBy) approvers.add(got.approvedBy);
+      const got = await read(rules.pullRequestGate, factsOf(k)?.changeSet, (records, members) => judged(rules, records, members));
+      if (got.approvedBy) for (const a of got.approvedBy) approvers.add(a);
       else unmet.push(`wave ${k}: ${got.reason}`);
     }
   }
@@ -134,6 +140,50 @@ export async function approvalStatusOf(input: ApprovalStatusInput): Promise<Appr
   if (unmet.length > 0) return { state: "pending", description: cut(`${which} wait: ${unmet.join("; ")}`), waits, approvers: [] };
   const by = [...approvers];
   return { state: "success", description: cut(`${which} approved at ${short(input.head)} by ${by.join(", ")}`), waits, approvers: by };
+}
+
+type Judged = { approvedBy: string[] } | { reason: string };
+type PullRequestRules = Pick<OpWaveBaseRules, "quorum" | "involved" | "pullRequestGate">;
+
+/**
+ * Who counts among the approvals that cover a wave: under the quorum rules
+ * at base and `approvals.involved.exclude`, the people the merged wave would
+ * count (`settleQuorumGate`, ./op-waves-run.ts), and with neither the newest.
+ * The author comes from the forge and the `Requested-by:` trailers from the
+ * commits after base, both read only when a rule needs them.
+ */
+async function approvalJudge(input: ApprovalStatusInput, cwd: string, all: readonly PullRequestRules[]): Promise<(rules: PullRequestRules, records: GateResolutionRecord[], members: string[]) => Judged> {
+  const newest = (records: GateResolutionRecord[]): Judged => ({ approvedBy: [records[0]!.resolvedBy] });
+  if (!all.some((r) => r.quorum?.length || r.involved?.exclude)) return (_rules, records) => newest(records);
+  const quorum = await import("./gate-quorum");
+  const { tallyGateApprovals } = await import("./gate");
+  const review = await import("./gate-review");
+  const { gitCommitsBetween } = await import("./op-waves-run");
+  const principal = input.principal ?? review.forgePrincipalFromEnv();
+  const trust = (input.trust ?? ((base) => review.trustPolicyAt(cwd, base)))(input.base);
+  const logins = (await input.forge.authors?.(input.pr).catch(() => undefined)) ?? [];
+  const authors = logins.length > 0 ? logins.map(principal) : undefined;
+  const commits = (input.commits ?? gitCommitsBetween(cwd))(input.base, input.head);
+  return (rules, records, members) => {
+    const takes = quorum.quorumRulesFor(rules.quorum ?? [], members);
+    const nodes = takes.length > 0 ? takes : rules.involved?.exclude ? [{ count: 1 }] : [];
+    if (nodes.length === 0) return newest(records);
+    const involved = [
+      ...quorum.changeInvolvement({ ...(rules.involved ? { commits } : {}), ...(rules.involved?.agents ? { agents: rules.involved.agents.map(principal) } : {}), principal }),
+      ...(authors ?? []).map((who) => ({ who, why: `${who} wrote the change` })),
+    ];
+    const judge = quorum.trustQuorumJudge({
+      signers: trust,
+      roles: trust.roles,
+      ...(authors ? { authors } : {}),
+      ...(involved.length > 0 ? { involved } : {}),
+      ...(rules.involved?.exclude ? { excludeInvolved: true } : {}),
+    });
+    const tally = tallyGateApprovals(records, rules.pullRequestGate ?? "", new Date(0).toISOString(), undefined, { quorum: nodes, mode: "log-only" }, undefined, judge);
+    if (rules.involved?.exclude && !authors) return { reason: "the change's author is not known, and approvals.involved.exclude leaves the author out" };
+    if (tally.met) return { approvedBy: tally.counted.map((r) => r.resolvedBy) };
+    return { reason: takes.length > 0 ? (tally.rules ?? []).filter((p) => !p.met).map(quorum.quorumRuleLine).join("; ") : "the approval is by someone behind the change" };
+  };
 }
 
 const wavesLabel = (ks: readonly number[]): string => `wave${ks.length === 1 ? "" : "s"} ${ks.join(", ")}`;
@@ -153,7 +203,7 @@ function pullRequestApprovalReader(input: ApprovalStatusInput, cwd: string) {
       const ops = [...new Set([`pr-${input.pr}`, input.spec.name])];
       return (await Promise.all(ops.map((op) => resolutionsOf(op)))).flat();
     })());
-  return async (gate: string | undefined, digest: string | undefined): Promise<{ approvedBy?: string; reason: string }> => {
+  return async (gate: string | undefined, digest: string | undefined, judge: (records: GateResolutionRecord[], members: string[]) => Judged): Promise<{ approvedBy?: string[]; reason: string }> => {
     if (!gate) return { reason: "the spec at base names no approvals.pullRequest.gate" };
     if (!digest) return { reason: `the plans of ${short(input.head)} carry no change set to check the pull request's approval against` };
     const fresh = await changeSetOf(digest).catch(() => undefined);
@@ -162,6 +212,7 @@ function pullRequestApprovalReader(input: ApprovalStatusInput, cwd: string) {
     if (approvals.length === 0) return { reason: `the pull request's gate ${gate} has no approval` };
     const { planCoveredBy } = await import("../components/pr-run");
     let reason = `no approval at ${gate} covers its plans`;
+    const covering: GateResolutionRecord[] = [];
     for (const r of approvals) {
       const approvedDigest = (r.changeSet ?? r.planDigest)!;
       const approved = approvedDigest === fresh.digest ? fresh : await changeSetOf(approvedDigest).catch(() => undefined);
@@ -170,10 +221,12 @@ function pullRequestApprovalReader(input: ApprovalStatusInput, cwd: string) {
         continue;
       }
       const why = fresh.members.map((m) => planCoveredBy(approved, fresh, m.member)).find((w) => w !== undefined);
-      if (why === undefined) return { approvedBy: r.resolvedBy, reason: "" };
-      reason = why;
+      if (why === undefined) covering.push(r);
+      else reason = why;
     }
-    return { reason };
+    if (covering.length === 0) return { reason };
+    const judged = judge(covering, fresh.members.map((m) => m.member));
+    return "approvedBy" in judged ? { approvedBy: judged.approvedBy, reason: "" } : judged;
   };
 }
 

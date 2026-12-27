@@ -25,7 +25,7 @@ Anything else is refused with a finding: EVL001 or EVL003 for an expression outs
 | `name` | the pipeline's name: lowercase letters, digits, `-`, `_`. Stage gates and skips are recorded under it |
 | `stages` | the stages in promotion order, first to last; at least one |
 | `defaults` | op-waves settings every stage shares: `op`, `step` or `plan` and `apply`, `runner`, `notify`, `respond`, `evidence`, `approvals` without `quorum`, `hooks`, `holds`, `point` |
-| `release` | `{ cut, label, bin, first }`: the merge cuts a release once the first stage applied. `cut` defaults to `true`, `label` to `auto`, `bin` to `["chant"]`. `first` is the version an `auto` cut takes when the member has no release in its ledger or its version tags, so a repository's first merge cuts its first release; it defaults to `0.1.0` |
+| `release` | `{ cut, label, bin, first }`: the merge cuts a release once the first stage applied. `cut` defaults to `true`, `label` to `auto`, `bin` to `["chant"]`. A cut run where `bin` is not installed compiles with chant itself. For `["npx", "--no-install", "<name>"]` that is a name found neither in `node_modules/.bin` nor on the `PATH`. `first` is the version an `auto` cut takes when the member has no release in its ledger or its version tags, so a repository's first merge cuts its first release; it defaults to `0.1.0` |
 | `control` | the control repo told once the first stage applied, as an op-waves spec's `control` |
 
 ## Stage
@@ -49,9 +49,11 @@ Anything else is refused with a finding: EVL001 or EVL003 for an expression outs
 | `after` | the stages a release applies in before this one opens for it. Absent, the stage before it in `stages`. The first stage takes none, and a cycle among stages fails the build with the stages named |
 | `queue` | `"replace"`: the stage takes one release at a time. A newer release waiting replaces an older one, and a release in the stage finishes before the next enters. Absent, each promote goes through on its own |
 | `soak` | `{ duration, checks, overrides }`: checks that must keep passing for `duration` after the stage's last apply before a release is promoted into the stages after it. A promote during the soak exits 3 with the time left. A wave takes a `soak` too, which holds the wave after it. See [Soak](/chant/guide/soak/). Absent, nothing soaks |
-| `onVerifyFail` | `"hold"` or `"rollback"`. With `"rollback"`, a failed verify after a promote into the stage, or a failed check of its soak, requests the rollback to the stage's previous release, which waits at gate `<stage>-rollback` for a person. See [Roll back](/chant/ci/roll-back/#when-a-verify-or-soak-fails). `chant build` refuses it on a stage that applies a `sql-migrate` step or a step that changes something through a kind without `releaseInputs`. Default `"hold"` |
+| `onVerifyFail` | `"hold"` or `"rollback"`. With `"rollback"`, a failed verify after a promote into the stage, a run that failed on an op runtime in that promote, or a failed check of its soak, requests the rollback to the stage's previous release, which waits at gate `<stage>-rollback` for a person. See [Roll back](/chant/ci/roll-back/#when-a-verify-or-soak-fails). `chant build` refuses it on a stage that applies a `sql-migrate` step or a step that changes something through a kind without `releaseInputs`. Default `"hold"` |
 
-The pipeline itself also takes `recheck`: `{ schedule }`, a five-field cron line. With it, `chant pipeline generate` renders a `recheck-<stage>` job per later stage that runs `components promote --to <stage> --pending` on that schedule, which promotes again the release a soak holds. Absent, no scheduled job is rendered.
+The pipeline itself also takes `recheck`: `{ schedule }`, a five-field cron line. With it, `chant pipeline generate` renders a `recheck-<stage>` job per later stage that runs `components promote --to <stage> --pending --checkout-release` on that schedule, which promotes again the release a soak holds. On GitLab a pipeline schedule that names no other job runs them. The note poll, the plan notes, the approval statuses, the review notes and a scheduled Op each have a schedule that sets a variable of their own, so a token set on that schedule reaches its own job alone. A schedule that sets a product's own schedule variable, such as `TERRAGUCCI_SCHEDULE`, starts that product's job and no recheck. Absent, no scheduled job is rendered.
+
+A stage's promote and recheck jobs run on the `runner` its waves name when every wave names the same one, and on `defaults.runner` otherwise.
 
 ## Approval rule groups
 
@@ -116,9 +118,12 @@ A member with a `defaults.step` and its work in op waves, with `*.component.ts` 
 | `--digest`, `--plan-only`, `--wave-gate` or `--resume` | exit 1 |
 | the stage promoted from has no record of the release or of the commit it was cut from | exit 1 |
 | the stage's gate passes | the promote writes `stageRunSpec` to `.chant/op-waves/<pipeline>-<stage>.spec.json` (a step input `spec` names that file) and runs each wave in order as `chant run wave` does, with no stand-down |
-| a wave's gate | read from the pipeline at the tip through `pipelineStageShow`; the gate is decided on the wave's plan digest under op `<pipeline>-<stage>`, and a wave that waits exits 3 with its `chant approve` line |
+| a wave's gate | read from the pipeline at the tip through `pipelineStageShow`; the gate is decided on the wave's plan digest under op `<pipeline>-<stage>`, and a wave that waits exits 3 with its `chant approve` line. A wave whose plan moved since its approval exits 4 |
 | the checkout lacks the release's commit | exit 1, before any wave plans |
+| the checkout is at another commit than the release's | exit 1, before any wave plans; with `--checkout-release` the waves run on the release's commit, and the checkout goes back afterwards |
 | a wave ends with another exit | the promote ends with it, and runs no wave after it |
+| a wave of the stage has [`runtime`](/chant/guide/op-waves/#a-promoted-stage) | exit 1 unless `--decide` is given; with it, the promote writes the promotion file the stage's wave jobs run under, and applies nothing |
+| `--finish` | reads how those jobs ended, writes the stage log, publishes the stage's artifacts and exits with the promotion's result; exit 0 when no release entered the stage |
 
 Its release records name the release (`releaseDigest`) with the step's plan digest (`digestKind: "plan"`). `@intentius/chant/pipeline` exports `runStageWaves`, `stageRunSpec`, `pipelineStageShow`, `stageReleaseItems` and `PROMOTE_STAGE_WAVES_FLOOR`. An engine that checks chant's wave decision again reads a stage's gate with `readOpWavePolicy(specFile, wave, base, cwd, pipelineStageShow())`.
 
@@ -188,7 +193,7 @@ A hold, a freeze window, a pause and a rejection refuse an urgent promote as the
 |---|---|
 | `chant build` | folds the file and writes `.chant/pipeline.json`; a finding fails the build |
 | `chant pipeline spec [--stage <stage> [--own-run-jobs <name,...>]] [--at <commit>]` | prints the folded spec, or one stage's op-waves spec; `--own-run-jobs` gives the jobs its release cut counts, which `pipeline generate` writes into the wave jobs' render command |
-| `chant pipeline generate <github\|gitlab\|forgejo> [--output <dir>]` | writes the first stage's waves workflow and the `<pipeline>-promote` workflow |
+| `chant pipeline generate <github\|gitlab\|forgejo> [--output <dir>]` | writes the first stage's waves workflow and the `<pipeline>-promote` workflow. With `promote.first` the `<pipeline>-release` workflow, which cuts the release on a merge, takes the place of the waves workflow |
 | `chant pipeline artifacts publish --stage <stage> [--release <ref>] [--dry-run] [--json]` | publishes the stage's artifacts for the release named, else the release cut from `HEAD`, reading `publish` from the pipeline on the default branch |
 | `chant pipeline artifacts read --stage <stage> [--release <ref>] [--name <artifact>] [--from <dir>] [--json]` | prints a stage's artifacts for the release named, else the one in `CHANT_CONTROL_RELEASE`, else the release it last published for. `--name` prints one value; `--from` reads another repository's `chant/lifecycle` |
 | `chant pipeline release-of <commit>` | prints the digest of the release cut from a commit, or exits 1 |

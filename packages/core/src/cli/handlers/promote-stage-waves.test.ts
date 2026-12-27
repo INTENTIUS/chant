@@ -17,12 +17,12 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createTestDir } from "@intentius/chant-test-utils";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CapabilityRegistry, type DeployContext } from "../../components/capability";
 import type { ParsedArgs } from "../registry";
 import { appendReleaseRecord, readReleaseLedger } from "../../lifecycle/release-ledger";
-import { appendGateResolution, readGateLedger } from "../../lifecycle/gate-ledger";
+import { appendGateResolution, appendPendingGate, readGateLedger } from "../../lifecycle/gate-ledger";
 import { resetGateOrigin } from "../../lifecycle/gate-origin";
 
 const V1 = `sha256:${"1".repeat(64)}`;
@@ -31,6 +31,8 @@ const DEV_PLAN = `sha256:${"d".repeat(64)}`;
 const cut = { commit: "" };
 /** What the fake engine applied: the environment and the spec file it was handed. */
 const applied: Array<{ environment: string; spec: unknown }> = [];
+/** The checkout each apply ran on: its commit, and whether it held the file merged after the cut. */
+const heads: Array<{ commit: string; later: boolean }> = [];
 
 const planDigestOf = (env: string) => `sha256:${Buffer.from(env).toString("hex").padEnd(64, "0").slice(0, 64)}`;
 
@@ -56,6 +58,7 @@ vi.mock("../../components/fan-out-support", () => ({
         const decided = ctx.plans?.[input.environment] as { wavePlan?: string; spec?: string } | undefined;
         if (!decided?.wavePlan || !decided.spec) throw new Error(`sql-migrate: ${input.environment} applies only the plan an op wave decided, planned with spec`);
         applied.push({ environment: input.environment, spec: input.spec });
+        heads.push({ commit: git(process.cwd(), "rev-parse", "HEAD"), later: existsSync("later.txt") });
         return { environment: input.environment, summary: "Applied: 1" };
       },
     } as never);
@@ -96,6 +99,7 @@ export default pipeline({
     { name: "dev", waves: [{ name: "dev", runs: [{ target: "dev" }] }], gate: { policy: "never" } },
     { name: "staging", waves: [{ name: "staging", runs: [{ target: "staging" }], gate: "never" }] },
     { name: "prod", waves: [{ name: "prod", runs: [{ target: "prod" }], gate: "always" }], gate: { policy: "never" } },
+    { name: "late", waves: [{ name: "late", runs: [{ target: "late" }], gate: "never" }], gate: { policy: "never" } },
   ],
 });
 `;
@@ -184,5 +188,92 @@ describe("a promote by a stage's op waves, for a member with no components", () 
     expect(await runComponentsPromote(ctx("prod", "run-7"))).toBe(0);
     expect(applied).toEqual([{ environment: "prod", spec: ".chant/op-waves/yodel-apply-prod.spec.json" }]);
     expect((await readReleaseLedger("prod", { cwd: dir })).records).toEqual([expect.objectContaining({ component: "yodel-apply", releaseDigest: V1 })]);
+  });
+
+  // The scheduled recheck and a promote job start at the default branch's tip, which can be past the release's commit.
+  test("a checkout past the release's commit is refused, and applies nothing", async () => {
+    listen();
+    applied.length = 0;
+    writeFileSync(join(dir, "later.txt"), "merged after the cut\n");
+    git(dir, "add", "later.txt");
+    git(dir, "commit", "-q", "-m", "later");
+    expect(await runComponentsPromote(ctx("staging", "run-8"))).toBe(1);
+    expect(said.join("\n")).toContain("--checkout-release");
+    expect(applied).toEqual([]);
+  });
+
+  test("--checkout-release applies the release's commit, then puts the branch back", async () => {
+    listen();
+    heads.length = 0;
+    const tip = git(dir, "rev-parse", "HEAD");
+    expect(await runComponentsPromote(ctx("staging", "run-9", { checkoutRelease: true }))).toBe(0);
+    expect(heads).toEqual([{ commit: cut.commit, later: false }]);
+    expect(git(dir, "rev-parse", "HEAD")).toBe(tip);
+    expect(git(dir, "symbolic-ref", "--short", "HEAD")).toBe("main");
+  });
+
+  // The release is known only from the ledger, so no step before the promote could check it out.
+  test("the scheduled recheck applies the commit of the release the soak held", async () => {
+    listen();
+    heads.length = 0;
+    const now = Date.now();
+    await appendPendingGate(
+      { op: "yodel-apply", gate: "prod-soak", timestamp: new Date(now).toISOString(), expiresAt: new Date(now + 86_400_000).toISOString(), releaseDigest: V1, soak: { stage: "prod", to: "late", clockStart: null, due: null, holds: ["soaking"] } },
+      { cwd: dir },
+    );
+    expect(await runComponentsPromote(ctx("late", "run-late-1", { release: undefined, pendingPromotion: true }))).toBe(1);
+    expect(heads).toEqual([]);
+    // A project whose roots are synthesised passes the command that writes them, which runs on that commit too.
+    const seen = join(dir, ".git", "recheck.txt");
+    expect(await runComponentsPromote(ctx("late", "run-late-2", { release: undefined, pendingPromotion: true, checkoutRelease: true, afterCheckout: `git rev-parse HEAD > '${seen}'` }))).toBe(0);
+    expect(readFileSync(seen, "utf-8")).toBe(`${cut.commit}\n`);
+    expect(heads).toEqual([{ commit: cut.commit, later: false }]);
+  });
+
+  // A project whose roots are synthesised: the waves plan files that only a command run on the release's commit writes.
+  test("--after-checkout runs on the release's commit before the waves", async () => {
+    listen();
+    heads.length = 0;
+    const seen = join(dir, ".git", "seen.txt");
+    const line = `git rev-parse HEAD > '${seen}'; test -e later.txt && echo later >> '${seen}' || true`;
+    expect(await runComponentsPromote(ctx("staging", "run-ac-1", { checkoutRelease: true, afterCheckout: line }))).toBe(0);
+    expect(readFileSync(seen, "utf-8")).toBe(`${cut.commit}\n`);
+    expect(heads).toEqual([{ commit: cut.commit, later: false }]);
+    expect(git(dir, "symbolic-ref", "--short", "HEAD")).toBe("main");
+    // A line that needs bash names it, and a pipe's failure fails it there.
+    expect(await runComponentsPromote(ctx("staging", "run-ac-5", { checkoutRelease: true, afterCheckout: `[[ -n "$BASH_VERSION" ]] && echo bash > '${seen}'`, afterCheckoutShell: "bash" }))).toBe(0);
+    expect(readFileSync(seen, "utf-8")).toBe("bash\n");
+    expect(await runComponentsPromote(ctx("staging", "run-ac-6", { checkoutRelease: true, afterCheckout: "false | true", afterCheckoutShell: "bash" }))).toBe(1);
+  });
+
+  test("an --after-checkout command that fails applies nothing and puts the branch back", async () => {
+    listen();
+    applied.length = 0;
+    expect(await runComponentsPromote(ctx("staging", "run-ac-3", { checkoutRelease: true, afterCheckout: "exit 7" }))).toBe(1);
+    expect(said.join("\n")).toContain("--after-checkout ended with exit 7");
+    expect(applied).toEqual([]);
+    expect(git(dir, "symbolic-ref", "--short", "HEAD")).toBe("main");
+    expect(await runComponentsPromote(ctx("staging", "run-ac-4", { afterCheckout: "true" }))).toBe(1);
+    expect(said.join("\n")).toContain("it needs --checkout-release");
+    expect(applied).toEqual([]);
+  });
+
+  test("--checkout-release still reads the waves' gates at the default branch", async () => {
+    listen();
+    applied.length = 0;
+    writeFileSync(join(dir, ".chant", "pipeline.ts"), PIPELINE.replace('runs: [{ target: "staging" }], gate: "never"', 'runs: [{ target: "staging" }], gate: "always"'));
+    git(dir, "commit", "-q", "-m", "gate staging's wave", "--", ".chant/pipeline.ts");
+    expect(await runComponentsPromote(ctx("staging", "run-10", { checkoutRelease: true }))).toBe(3);
+    expect(applied).toEqual([]);
+    expect(git(dir, "symbolic-ref", "--short", "HEAD")).toBe("main");
+  });
+
+  test("a checkout git cannot move is refused, and applies nothing", async () => {
+    listen();
+    applied.length = 0;
+    writeFileSync(join(dir, ".chant", "pipeline.ts"), `${PIPELINE}// edited here\n`);
+    expect(await runComponentsPromote(ctx("staging", "run-11", { checkoutRelease: true }))).toBe(1);
+    expect(said.join("\n")).toContain("could not be put on");
+    expect(applied).toEqual([]);
   });
 });

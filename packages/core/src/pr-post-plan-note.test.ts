@@ -8,10 +8,11 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { postOpenPlanReports, postPlanReport } from "./pr-post";
 import { prNoteMarker } from "./pr-loop";
-import { planNoteHandoff, PR_PLAN_NOTE_FILE, renderPlanNote, type PrPlanNote } from "./pr-plan-note";
+import { configureOtlp, resetOtlp } from "./otlp";
+import { planBodyHandoff, planNoteHandoff, PR_PLAN_NOTE_FILE, renderPlanNote, type PrPlanNote } from "./pr-plan-note";
 import { withProductWords, assertProductWords } from "./ci-product-words";
 import type { ForgeStatus, PrForge } from "./pr-forge";
 import { TERRAGUCCI, TERRAGUCCI_NOTE } from "./__fixtures__/product-words";
@@ -188,6 +189,40 @@ describe("pr-post keeps the product's marker and adds the note job's notices (#4
     const overdue = async () => [{ op: "tf-drift", cron: "0 * * * *", since: "2026-11-01T00:00:00Z", message: "Op `tf-drift` is overdue: it last ran 2026-11-01." }];
     await withProductWords(TERRAGUCCI, () => postPlanReport({ forge, dir: handoffDir(planNoteHandoff(own, at)), pr: 7, head: HEAD, env: "default", noteWords: TERRAGUCCI_NOTE, overdue }));
     expect(notes[0]!.body).not.toContain("it last ran 2026-11-01");
+  });
+
+  describe("the plan's trace", () => {
+    const TRACE = "0af7651916cd43dd8448eb211c80319c";
+    const TEMPLATE = "https://tempo.example/explore(1)?id={trace_id}";
+    const LINK = `[Trace](https://tempo.example/explore%281%29?id=${TRACE})`;
+    const posted = async (doc: unknown, traceUrl?: string): Promise<string> => {
+      const { forge, notes } = fakeForge();
+      const r = await withProductWords(TERRAGUCCI, () => postPlanReport({ forge, dir: handoffDir(doc), pr: 7, head: HEAD, env: "default", noteWords: TERRAGUCCI_NOTE, ...(traceUrl ? { traceUrl } : {}) }));
+      expect(r).toMatchObject({ noted: true, warnings: [] });
+      return notes[0]!.body;
+    };
+    afterEach(() => resetOtlp());
+
+    test("is linked with the note job's own template, which it keeps with no exporter configured", async () => {
+      const traced = planNoteHandoff(NOTE, { ...at, trace: TRACE });
+      expect(await posted(traced, TEMPLATE)).toContain(LINK);
+      configureOtlp({ prefix: "terragucci", env: {}, traceUrl: TEMPLATE });
+      expect(await posted(traced)).toContain(LINK);
+      expect(await posted(planBodyHandoff("The tenants are unchanged.", { ...at, head: HEAD, trace: TRACE }))).toContain(`The tenants are unchanged.\n\n${LINK}\n`);
+    });
+
+    test("changes nothing without a template or without a trace", async () => {
+      const plain = await posted(planNoteHandoff(NOTE, at));
+      expect(await posted(planNoteHandoff(NOTE, { ...at, trace: TRACE }))).toBe(plain);
+      expect(await posted(planNoteHandoff(NOTE, at), TEMPLATE)).toBe(plain);
+    });
+
+    test("an id that is not 32 hex characters links nothing: the plan job runs the change's code", async () => {
+      const plain = await posted(planNoteHandoff(NOTE, at));
+      for (const trace of ["x) [click](https://evil.example", TRACE.toUpperCase(), "0".repeat(32), `${TRACE}/..`, 7]) {
+        expect(await posted({ ...planNoteHandoff(NOTE, at), trace }, TEMPLATE)).toBe(plain);
+      }
+    });
   });
 
   test("the notices come from the file CHANT_PLAN_NOTE_NOTICES names", async () => {

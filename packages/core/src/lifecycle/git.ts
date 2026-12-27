@@ -584,7 +584,7 @@ export async function appendLedgerLine(
   filename: string,
   recordJson: string,
   commitMessage: string,
-  opts?: { cwd?: string },
+  opts?: LedgerLocation,
 ): Promise<string> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= WRITE_BLOB_RETRY_ATTEMPTS; attempt++) {

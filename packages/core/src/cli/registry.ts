@@ -185,6 +185,12 @@ export interface ParsedArgs {
   urgent?: boolean;
   /** `chant components promote --to <stage> --pending` (#5326): run again the promotion into the stage that a soak holds, as its pending fact names it. */
   pendingPromotion?: boolean;
+  /** `chant components promote --checkout-release`: put this checkout on the commit the release was cut from while the stage's waves plan and apply, then back. */
+  checkoutRelease?: boolean;
+  /** `chant components promote --checkout-release --after-checkout <command>`: a shell line run on the release's commit before the stage's waves, such as one that synthesises the files they plan. */
+  afterCheckout?: string;
+  /** `--after-checkout-shell bash`: the shell `--after-checkout`'s line runs in, with `-e`, and `-o pipefail` in bash. Default `sh`. */
+  afterCheckoutShell?: "sh" | "bash";
   /** `chant components rollback <stage> --requested` (#5328): carry out the rollback the stage requested when its verify or soak failed, once its gate passes. */
   rollbackRequested?: boolean;
   /** `chant release publish --allow-unsigned` (#4049): publish a release with no signature that verifies, with a warning. Never overrides identity.gates.release. */
@@ -352,13 +358,17 @@ export interface ParsedArgs {
   waveGate?: string;
   /** `chant components fan-out --wave <n>` (#3049) — run wave `n` of a `--wave-gate` fan-out and no other. Also `chant run wave --wave <k>` (#3679). */
   wave?: number;
-  /** `chant run wave --decide` (#3679) — plan a wide wave and decide its gate, applying nothing. */
+  /** `chant run wave --decide` (#3679) — plan a wide wave and decide its gate, applying nothing. Also `chant components promote --decide`: make the promote's decisions and write the promotion file its wave jobs run under. */
   decide?: boolean;
+  /** `chant components promote --to <stage> --finish`: after the wave jobs of a decided promotion, write the stage log and publish its artifacts. */
+  finish?: boolean;
+  /** `chant run wave --promotion <file>`: run the wave of a promoted stage under the file its deciding job wrote. */
+  promotion?: string;
   /** `chant run wave --policy-only` (#4926) — plan the wave and run its policy hold, applying nothing: the wave job's policy step. */
   policyOnly?: boolean;
   /** `chant run wave --render-spec` (#4982) — run the command `CHANT_WAVES_SPEC_COMMAND` names to print the spec at base, and run the wave on it. */
   renderSpec?: boolean;
-  /** `chant run wave --record-plans` (#3684) — plan every wave at a pull request's head and record the digests for a `pr-review` gate. */
+  /** `chant run wave --record-plans` (#3684) — plan every wave at a pull request's head and record the digests for a `pr-review` gate. With `--output <dir>` it writes them to files; `--op <name> --record-plans --from <dir>` records such files. */
   recordPlans?: boolean;
   /** `chant run wave --approval-status` (#4630) — post `<product>/approval` on an open pull request's head under `pr-review` or `pull-request`. */
   approvalStatus?: boolean;
@@ -479,7 +489,7 @@ export interface ParsedArgs {
    * approved plans of the merges between or a gate of its own.
    */
   green?: boolean;
-  /** `chant build --pr-loop --pr-env` (#4298) — add the env-up, env-down and env-sweep jobs of a pull request's environment. */
+  /** `chant build --pr-loop --pr-env` (#4298) — add the env-plan, env-check, env-up, env-post, env-down and env-sweep jobs of a pull request's environment. */
   prEnv?: boolean;
   /**
    * `chant components pr-apply --before-merge` (#4301, ws-106): apply an open
@@ -522,6 +532,12 @@ export interface ParsedArgs {
   previewComment?: boolean;
   /** `chant build --pr-loop --action-job` (#4654): a job answers `/<product> <action word> <member> <action>` and a dispatch with the two inputs by running the product's action verb. */
   actionJob?: boolean;
+  /** `chant components pr-notes --forge gitlab --agent-job`: the pipeline has the agent's jobs, so an agent note starts them as its author. */
+  agentJob?: boolean;
+  /** `chant components pr-notes --forge gitlab --commit-job <word>[=<pattern>]`: the words of the pipeline's commit jobs, each with the pattern of its argument when it takes one. */
+  commitJobs?: string[];
+  /** `chant components pr-notes --requester` (#5709): print who asked for the action a GitLab action job runs. */
+  requester?: boolean;
   /** `chant build --pr-loop --pr-build` (#4088) — build and lint before pr-plan and pr-apply. */
   prBuild?: boolean;
   /** `chant build --pr-loop --pr-runner <stage>=<label>[,<label>...]` (#4625), repeatable: a stage's runner, plan, apply or default. */
@@ -662,6 +678,8 @@ export interface ParsedArgs {
   evidenceIdentity?: string;
   /** `chant build --pr-loop --evidence-audience <aud>` (#4935, #4869): the keyless signing token's audience. */
   evidenceAudience?: string;
+  /** `chant components pr-post --unit-statuses` (#5709): a status per member of the report beside the plan's one. */
+  unitStatuses?: boolean;
   /** `chant components pr-post --record-run <plan job>` (#4899): keep the product plan job's run record on chant/lifecycle. */
   recordRun?: string;
   /** `chant components pr-post --not-affected <argument>` (#4963): the argument a re-plan was narrowed to, which gets a "not affected" reply when the change reaches nothing. */
@@ -680,6 +698,8 @@ export interface ParsedArgs {
   locks?: boolean;
   /** `chant components pr-post --stale` (#4628): mark the open pull requests' notes stale after the target branch moved. */
   stale?: boolean;
+  /** `chant components pr-post --refused`: write a refused apply's note with the summary the model's job handed on. */
+  refused?: boolean;
   /** `chant components pr-post --tip <sha>` (#4628): the target branch's commit, which the note carries, or with --stale its commit now. */
   tip?: string;
   /** `chant workspace points ask <point> --inputs <file|-|json>` (#2739): the inputs, as a JSON object. */
@@ -963,6 +983,8 @@ export interface ParsedArgs {
   deployUnchanged?: boolean;
   /** `chant components promote --release <label|digest> --plan-only` (#4037): plan the release's change set for `--to`, store it and print it, and deploy nothing. `chant workspace train promote --gate` asks each member for it before any member deploys. */
   planOnly?: boolean;
+  /** `chant components pr-env up --approve-head <sha>`: the head commit an approval of gate `pr-env` names with the plan. */
+  approveHead?: string;
   /** `chant workspace train promote <env> <train> --continue` (#5119): advance the promote in flight of a train of repo members from the answers the control repo recorded, and start nothing new. */
   continueTrain?: boolean;
   /** `chant release cut --build <command>` (#4026): the shell command run in the member's directory before each environment's templates are read, with `CHANT_ENV` set to the environment. */

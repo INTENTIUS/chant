@@ -107,11 +107,14 @@ export async function runCommitCommandLine(ctx: CommandContext): Promise<number>
   const readRuns = async () => (await readRunLedger(settings.env, settings.name)).records;
   const forge = (): PrForge => forgeFromEnv(kind as ForgeKind);
   const approval = ledgerHeadApproval(words);
+  // On GitLab the author of the note that asked is read from its API, in both jobs.
+  const notes = kind === "gitlab" && settings.on === "comment" ? { notes: (await import("../../pr-forge-reads")).gitlabNoteReads() } : {};
 
   try {
     if (action === "prepare") {
       const base = kind !== "gitlab" ? pullRequestBaseFromEnv(kind as ForgeKind) : undefined;
-      const d = await prepareCommitRun({ settings, words, dir, env: process.env, event: eventOf(), ...(kind !== "gitlab" ? { forge: forge() } : {}), ...(base ? { pullRequestBase: base } : {}), readRuns, approval, git, now: new Date() });
+      const teams = settings.commentAllow && kind !== "gitlab" ? await (await import("./agent")).teamReadsFor(kind as "github" | "forgejo") : undefined;
+      const d = await prepareCommitRun({ settings, words, dir, env: process.env, event: eventOf(), ...(kind !== "gitlab" ? { forge: forge() } : {}), ...notes, ...(teams ? { teams } : {}), ...(base ? { pullRequestBase: base } : {}), readRuns, approval, git, now: new Date() });
       console.error(formatInfo(d.go ? `${settings.name}: runs on ${d.sha?.slice(0, 12)} for #${d.pr}` : `${settings.name}: does not run: ${d.reason}`));
       return CHANT_EXIT.done;
     }
@@ -132,6 +135,7 @@ export async function runCommitCommandLine(ctx: CommandContext): Promise<number>
       env: process.env,
       event: eventOf(),
       forge: forge(),
+      ...notes,
       git,
       push: ({ cwd, ref }) => {
         git(["push", "-q", "origin", `HEAD:${ref}`], { cwd });

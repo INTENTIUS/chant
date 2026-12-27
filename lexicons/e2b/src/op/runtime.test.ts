@@ -292,7 +292,14 @@ describe("profiles", () => {
 
   it("refuses a profile name that is not declared", async () => {
     const { provider } = runtime(fakeSandboxes(), { config });
-    await expect(provider.start(OP, { profile: "staging" })).rejects.toThrow(/no profile "staging" under e2b.profiles/);
+    const refusal = /no profile "staging" under e2b.profiles/;
+    await expect(provider.start(OP, { profile: "staging" })).rejects.toThrow(refusal);
+    // The reads and the cancel resolve the profile they name too.
+    const each = () => runtime(fakeSandboxes(), { config }).provider;
+    await expect(each().status(OP.name, { profile: "staging" })).rejects.toThrow(refusal);
+    await expect(each().log(OP.name, { profile: "staging" })).rejects.toThrow(refusal);
+    await expect(each().list([OP], { profile: "staging" })).rejects.toThrow(refusal);
+    await expect(each().cancel(OP.name, { force: true, profile: "staging" })).rejects.toThrow(refusal);
   });
 
   it("refuses a declared git token variable that is not set", async () => {

@@ -14,7 +14,7 @@ import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
 import { generateGitlabPipeline } from "./generate-pipeline";
 import { gitlabPlanJobName, greenCheckout, PR_LOOP_SETUP, prLoopJobs } from "@intentius/chant/components/pr-pipeline";
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 
 const ESTATE: DriverComponent[] = [
   { name: "net", dependsOn: [], deploy: [{ phase: "Apply", steps: [{ kind: "terraform-apply", root: "net" }] }] },
@@ -58,7 +58,7 @@ describe("the GitLab merge-request pipeline", () => {
     expect(doc.plan.variables).toEqual({ BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA", PR_NUMBER: "$CI_MERGE_REQUEST_IID" });
     // #4295: the merge request's code runs here, so the script drops the forge tokens first.
     expect(doc.plan.script).toEqual([
-      GITLAB_DROP_FORGE_TOKENS,
+      GITLAB_DROP_JOB_TOKENS,
       ...PR_LOOP_SETUP,'chant ci run plan --in-place --no-push --base "$BASE_SHA" --pr "$PR_NUMBER" --env prod --gate pr-apply --forge gitlab']);
     expect(doc.record.rules).toEqual([{ if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH' }]);
     expect(doc.record.variables).toEqual({ BASE_SHA: "$CI_COMMIT_BEFORE_SHA" });
@@ -70,7 +70,11 @@ describe("the GitLab merge-request pipeline", () => {
     expect(doc.apply.needs).toBeUndefined();
     // #4156: ci run builds pr-apply (with no --require-review since #4168), and GitLab hands CHANT_RUNNER_KEY to the job as a CI/CD variable when it has one.
     expect(doc.apply.script.at(-1)).toBe("chant ci run apply --in-place --env prod --gate pr-apply --forge gitlab");
-    expect(result.yaml).not.toContain("CHANT_RUNNER_KEY");
+    // The record plans the merged commit and starts without the key; no other job names it.
+    expect(doc.record.script[0]).toBe("unset CHANT_RUNNER_KEY");
+    expect(result.yaml.match(/CHANT_RUNNER_KEY/g)).toHaveLength(1);
+    const signed = parseYAML(generateGitlabPipeline(ESTATE, { env: "prod", prLoop: { evidence: { runnerKeySecret: "RUNNER_PEM" } } }).yaml) as { record: Job };
+    expect(signed.record.script[0]).toBe("unset CHANT_RUNNER_KEY RUNNER_PEM");
     expect(doc.apply.resource_group).toBe("chant-apply-prod");
     expect(doc.variables.GIT_DEPTH).toBe("0");
     expect(doc.apply.artifacts).toEqual({ when: "always", paths: [".chant/pr"] });
@@ -234,7 +238,7 @@ describe("the GitLab plan job holds no forge token while the merge request's cod
 
   test("the plan's script drops the tokens first, and every later line runs without them", () => {
     const plan = doc.plan!;
-    expect(plan.script[0]).toBe(GITLAB_DROP_FORGE_TOKENS);
+    expect(plan.script[0]).toBe(GITLAB_DROP_JOB_TOKENS);
     // GitLab runs the script in one shell: each line after the first, run there with the tokens set, sees none of them.
     const SECRET = "glpat-handover-4295";
     const tokens = { GITLAB_TOKEN: SECRET, CHANT_FORGE_TOKEN: SECRET, CHANT_GITLAB_TOKEN: SECRET, CI_JOB_TOKEN: SECRET };

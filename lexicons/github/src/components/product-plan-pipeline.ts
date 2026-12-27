@@ -58,8 +58,8 @@
 
 import { CI_IMAGE, GITHUB_JOB_TOKEN, githubRunsOn } from "@intentius/chant/ci-jobs";
 import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_FORGE_ENV, COMMENT_ALLOW_TOKEN_ENV } from "@intentius/chant/ci-comment-allow";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
-import { PR_LOCK_JOB, PR_UNLOCK_JOB, prLockCommand, prLoopSetup, prUnlockCommand } from "@intentius/chant/components/pr-pipeline";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
+import { PR_LOCK_JOB, PR_UNLOCK_JOB, PR_ENV_SWEEP_CRON, PR_STALE_JOB, PREVIEW_COMMENT_ENV, prLockCommand, prLoopJobStage, prLoopRunner, prLoopSetup, prUnlockCommand } from "@intentius/chant/components/pr-pipeline";
 import { productPipelineJobs, type ProductPipelineJobs, type ProductPipelineOptions } from "@intentius/chant/components/product-pipeline";
 import {
   PENDING_JS,
@@ -70,15 +70,17 @@ import {
   productPlanContext,
   productPlanReportDir,
   productPlanWorkflowFile,
+  productPlanWorkflowName,
   REPLAN_DECIDE_JS,
   replanDecideJs,
   SAME_REPOSITORY_IF,
   type ProductPlanJob,
   type ProductPlanOptions,
 } from "@intentius/chant/components/product-plan";
-import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
+import { TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
 import { CHECKOUT, emitWorkflowYAML, runSteps, UPLOAD_ARTIFACT, type GithubWorkflowDoc } from "./ci-jobs";
 import { githubCheckJobs } from "./pr-check-jobs";
+import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs } from "./pr-side-jobs";
 
 /** What {@link generateProductPlanPipeline} takes: the product pipeline's options with `productPlan`, and how the jobs are set up. */
 export interface ProductPlanPipelineOptions extends ProductPipelineOptions {
@@ -114,19 +116,21 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   const plan = options.productPlan;
   const branch = options.branch ?? "main";
   const fork = plan.forks === "skip" ? ` && ${SAME_REPOSITORY_IF}` : "";
-  // #4963: after a trade, every later step also starts without the variables a token is requested with.
-  // #5021: so does every step of a job that logs in or requests a token, bar the login's own steps, and the plan step
-  // bar a product's own idTokens, which its plan verb asks the forge for.
-  const requests = (p: ProductPlanJob): boolean => p.trade !== undefined || p.login !== undefined || p.idTokens !== undefined;
-  const dropOf = (p: ProductPlanJob, keep = false): string => (requests(p) && !keep ? dropForgeTokens("sh", OIDC_REQUEST_VARS) : dropForgeTokens("sh"));
+  // #5715: every step after the checkout starts without the forge tokens and the variables an OIDC token is requested with.
+  // #5021: the login's own steps keep the request variables, and so does the plan step with a product's own idTokens, which
+  // its plan verb asks the forge for.
+  const dropOf = (keep = false): string => (keep ? dropForgeTokens("sh") : dropJobTokens("sh"));
   // #4946: with `locks: "plan"` a closed pull request starts the unlock job alone.
   const locks = (jobs.locks?.length ?? 0) > 0;
-  const notClosed = locks ? " && github.event.action != 'closed'" : "";
+  // #5709: so does an environment's teardown.
+  const prEnv = options.prEnvironment === true;
+  const closes = locks || prEnv;
+  const notClosed = closes ? " && github.event.action != 'closed'" : "";
   const setup = [...prLoopSetup(image, options.engineSetup), ...beforeScript];
   const targets = plans.flatMap((p) => (p.target ? [p.target] : []));
   // The steps between the checkout and the plan step (#4899, #4931): the control read, the product's steps, the setup lines, the login and the probe.
   const middle = (p: ProductPlanJob, env: Record<string, string>, cond?: string): Record<string, unknown>[] => {
-    const drop = dropOf(p);
+    const drop = dropOf();
     return [
       ...(p.control ? [{ ...(cond ? { if: cond } : {}), name: p.control.stepName, env: p.control.env, run: p.control.script }] : []),
       ...(p.setup ?? []).map((s) =>
@@ -136,14 +140,14 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
       ),
       ...setup.map((line) => ({ ...(cond ? { if: cond } : {}), run: `${drop}\n${line}` })),
       // The login alone asks the forge for the token.
-      ...(p.login ?? []).map((st) => ({ ...(cond ? { if: cond } : {}), name: st.name, run: `${dropOf(p, true)}\n${st.run.join("\n")}` })),
+      ...(p.login ?? []).map((st) => ({ ...(cond ? { if: cond } : {}), name: st.name, run: `${dropOf(true)}\n${st.run.join("\n")}` })),
       ...(p.writeProbe ? [{ ...(cond ? { if: cond } : {}), name: "This job cannot write", env, run: `${drop}\n${p.writeProbe}` }] : []),
     ];
   };
   // #5003: each job's report directory and status context, the product's or chant's.
   const dirOf = productPlanReportDir;
   const contextOf = (p: ProductPlanJob): string => productPlanContext(p, jobs.words);
-  const planRun = (p: ProductPlanJob, before: string[] = []): string => [dropOf(p, p.ownIdTokens === true), ...handoverTrap(dirOf(p), forge), ...before, ...planVerbLines(p), ...extraScript].join("\n");
+  const planRun = (p: ProductPlanJob, before: string[] = []): string => [dropOf(p.ownIdTokens === true), ...handoverTrap(dirOf(p), forge), ...before, ...planVerbLines(p), ...extraScript].join("\n");
   // #4963: the trade, before the checkout, for the plan identities' own credentials; the later steps hold no OIDC token.
   const tradeStep = (p: ProductPlanJob, cond?: string): Record<string, unknown>[] =>
     p.trade ? [{ ...(cond ? { if: cond } : {}), name: "Trade the job's OIDC token for the plan identities", env: { [TRADE_SPEC_ENV]: JSON.stringify(p.trade) }, run: tradeLine("$GITHUB_ENV", "github-env") }] : [];
@@ -176,6 +180,8 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   const noteBefore = (p: ProductPlanJob, post: Record<string, string>): Record<string, unknown>[] => (p.noteSteps?.before.length ? [{ name: "The product's lines before the note", if: "always()", env: noteEnv(p, post), run: [notices, ...p.noteSteps.before].join("\n") }] : []);
   const noteAfter = (p: ProductPlanJob, post: Record<string, string>): Record<string, unknown>[] => (p.noteSteps?.after.length ? [{ name: "The product's lines after the note", if: "always()", env: noteEnv(p, post), run: p.noteSteps.after.join("\n") }] : []);
   const postRun = (p: ProductPlanJob, command: string): string => (p.noteSteps?.before.length ? `${notices}\n${command}` : command);
+  // #5709: the control repo's ledger for the note's cross-stack edges, in the note job, which runs none of the change's code.
+  const noteControl = (p: ProductPlanJob): Record<string, unknown>[] => (p.noteControl ? [{ name: p.noteControl.stepName, if: "always()", env: p.noteControl.env, run: p.noteControl.script }] : []);
   const jobsDoc: Record<string, unknown> = {};
   for (const p of plans) {
     jobsDoc[p.jobName] = {
@@ -224,6 +230,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
         ...(p.evidence ? [{ name: "Sign the plan and policy evidence", if: "always()", env: p.evidence.env, run: p.evidence.lines.join("\n") }] : []),
         { name: "Keep the plan report", if: "always()", uses: UPLOAD_ARTIFACT, with: { name: p.artifact, path: dirOf(p), "if-no-files-found": "ignore", "include-hidden-files": true } },
         ...noteBefore(p, p.post.env),
+        ...noteControl(p),
         { name: `Post the plan note and ${contextOf(p)}`, if: "always()", env: p.post.env, run: postRun(p, p.post.command) },
         ...noteAfter(p, p.post.env),
       ],
@@ -246,7 +253,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
       ...(github ? ["contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'), github.event.comment.author_association)"] : []),
     ].join(" && ");
     // The plan step reads the pull request, its base and the comment's argument from the decision, never the event.
-    const replanEnv = { ...p.env, ...(p.record?.env ?? {}), BASE_SHA: "${{ steps.decide.outputs.base }}", PR_NUMBER: "${{ steps.decide.outputs.pr }}", [PLAN_ARGUMENT_ENV]: "${{ steps.decide.outputs.argument }}" };
+    const replanEnv = { ...p.env, ...(p.record?.env ?? {}), BASE_SHA: "${{ steps.decide.outputs.base }}", PR_NUMBER: "${{ steps.decide.outputs.pr }}", [PLAN_ARGUMENT_ENV]: "${{ steps.decide.outputs.argument }}", ...(r.flags ? { [PREVIEW_COMMENT_ENV]: "${{ github.event.comment.body }}" } : {}) };
     jobsDoc[r.jobName] = {
       // #4963: a dispatch that names a pull request re-plans it as the comment does.
       if: r.dispatch ? `(${commentIf}) || ${REPLAN_DISPATCH_IF}` : commentIf,
@@ -278,7 +285,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
             // INTENTIUS/terragucci#1461: the pipeline's list for the plan comment, read from this workflow on the default branch.
             ...(r.allow ? { [COMMENT_ALLOW_ENV]: JSON.stringify(r.allow.list), [COMMENT_ALLOW_FORGE_ENV]: forge, ...(r.allow.tokenSecret ? { [COMMENT_ALLOW_TOKEN_ENV]: `\${{ secrets.${r.allow.tokenSecret} }}` } : {}) } : {}),
           },
-          run: `(cd / && node -e '${r.dispatch || r.reply || r.allow ? replanDecideJs({ dispatch: Boolean(r.dispatch), reply: Boolean(r.reply), allow: Boolean(r.allow) }) : REPLAN_DECIDE_JS}')`,
+          run: `(cd / && node -e '${r.dispatch || r.reply || r.allow || r.flags ? replanDecideJs({ dispatch: Boolean(r.dispatch), reply: Boolean(r.reply), allow: Boolean(r.allow), flags: Boolean(r.flags) }) : REPLAN_DECIDE_JS}')`,
         },
         ...pendingStep(p, "${{ steps.decide.outputs.head }}", go),
         // #4963: the previous note's marker and the trade, before the head is checked out.
@@ -292,7 +299,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
           run: [checkoutScript(true, true, { refEnv: REPLAN_REF_ENV }), `echo "${REPLAN_HEAD_OUTPUT}=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"`].join("\n"),
         },
         ...middle(p, replanEnv, go),
-        { if: go, name: p.target ? `Plan ${p.target} again` : "Plan the pull request again", id: PLAN_STEP_ID, env: replanEnv, run: planRun(p) },
+        { if: go, name: p.target ? `Plan ${p.target} again` : "Plan the pull request again", id: PLAN_STEP_ID, env: replanEnv, run: planRun(r.command !== undefined ? { ...p, command: r.command } : p) },
       ],
     };
     jobsDoc[r.noteJobName] = {
@@ -308,6 +315,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
         { name: "Take the plan report from the re-plan job", run: takeOverScript(r.jobName, dirOf(p), forge) },
         { name: "Keep the plan report", if: "always()", uses: UPLOAD_ARTIFACT, with: { name: r.artifact, path: dirOf(p), "if-no-files-found": "ignore", "include-hidden-files": true } },
         ...noteBefore(p, r.post.env),
+        ...noteControl(p),
         { name: `Post the plan note and ${contextOf(p)}`, if: "always()", env: r.post.env, run: postRun(p, r.post.command) },
         ...noteAfter(p, r.post.env),
       ],
@@ -333,18 +341,30 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   });
   if (jobs.comment && checkDoc[jobs.comment.jobName] !== undefined) throw new Error(`commentJob.jobName ${JSON.stringify(jobs.comment.jobName)} is the name of another job of the workflow`);
   Object.assign(jobsDoc, checkDoc);
-  const name = plan.workflow ?? `chant-pr-${env}`;
+  // #5709: the jobs the pull request loop has beside its plan, rendered as it renders them.
+  const side = sideJobsDoc(forge, env, options, jobs, image, beforeScript, extraScript, fork);
+  for (const [key, job] of Object.entries(side)) {
+    if (jobsDoc[key] !== undefined) throw new Error(`the ${key} job's name is another job's of the workflow`);
+    jobsDoc[key] = job;
+  }
+  const pushes = side.record !== undefined || side[PR_STALE_JOB] !== undefined;
+  const action = jobs.action;
+  const name = plan.workflow ?? productPlanWorkflowName(env, options.member);
   // #4963: a dispatch re-plans the pull request its pr input names, the argument from the input the re-plan names.
   const dispatch = replans.find((p) => p.replan!.dispatch)?.replan!.dispatch;
   // #4946: the comment job and the comment lock jobs start on a comment too.
-  const comments = replans.length > 0 || jobs.comment !== undefined || locks;
+  const comments = replans.length > 0 || jobs.comment !== undefined || locks || action !== undefined || jobs.applyBeforeMerge !== undefined;
   // #4899: one run per pull request; a comment's run is in a group of its own comment, so it never cancels a plan.
   // #4963: a dispatch's run is in a group of its own run.
-  const groupKey = !comments
-    ? "github.event.pull_request.number"
-    : dispatch
-      ? "github.event.pull_request.number || github.event.comment.id && format('comment-{0}', github.event.comment.id) || format('dispatch-{0}', github.run_id)"
-      : "github.event.pull_request.number || format('comment-{0}', github.event.comment.id)";
+  // #5709: a run that is no pull request's, a push's or a schedule's too, is in a group of its own.
+  const other = pushes || prEnv || action !== undefined;
+  const groupKey = other
+    ? "github.event.pull_request.number || github.event.comment.id && format('comment-{0}', github.event.comment.id) || format('run-{0}', github.run_id)"
+    : !comments
+      ? "github.event.pull_request.number"
+      : dispatch
+        ? "github.event.pull_request.number || github.event.comment.id && format('comment-{0}', github.event.comment.id) || format('dispatch-{0}', github.run_id)"
+        : "github.event.pull_request.number || format('comment-{0}', github.event.comment.id)";
   const concurrency = plan.concurrency
     ? {
         group: `${plan.concurrency.group ?? name}-\${{ ${groupKey} }}`,
@@ -356,14 +376,17 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
     name,
     on: {
       // #4946: with locks the pull_request trigger fires on close too, for the unlock job, and the plan skips that event.
-      pull_request: { branches: [branch], ...(locks ? { types: ["opened", "synchronize", "reopened", "closed"] } : {}) },
+      pull_request: { branches: [branch], ...(closes ? { types: ["opened", "synchronize", "reopened", "closed"] } : {}) },
+      ...(pushes ? { push: { branches: [branch] } } : {}),
+      ...(prEnv ? { schedule: [{ cron: PR_ENV_SWEEP_CRON }] } : {}),
       ...(comments ? { issue_comment: { types: ["created"] } } : {}),
-      ...(dispatch
+      ...(dispatch || action
         ? {
             workflow_dispatch: {
               inputs: {
-                pr: { description: "The number of a pull request to plan again", required: false, type: "string" },
-                [dispatch.argument]: { description: targets.length > 0 ? `One target of it to plan again: ${targets.join(", ")}` : "The one word the plan command takes after it, to plan part of it again", required: false, type: "string" },
+                ...(action ? actionDispatchInputs(action, jobs.words) : {}),
+                ...(dispatch ? { pr: { description: "The number of a pull request to plan again", required: false, type: "string" },
+                [dispatch.argument]: { description: targets.length > 0 ? `One target of it to plan again: ${targets.join(", ")}` : "The one word the plan command takes after it, to plan part of it again", required: false, type: "string" } } : {}),
               },
             },
           }
@@ -373,7 +396,31 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
     ...(concurrency ? { concurrency } : {}),
     jobsDoc,
   };
-  return { doc, jobs, path: productPlanWorkflowFile(forge, env, plan) };
+  return { doc, jobs, path: productPlanWorkflowFile(forge, env, plan, options.member) };
+}
+
+/**
+ * The jobs beside the plan that the pull request loop has too (#5709),
+ * GitHub-shaped for both forges, from the renderers it uses
+ * (`./pr-side-jobs.ts`): the apply before merge and the record, the stale
+ * notes when no waves workflow marks them, the action job and the pull
+ * request environment's jobs. Each runs on its stage's runner.
+ */
+function sideJobsDoc(forge: "github" | "forgejo", env: string, options: ProductPlanPipelineOptions, jobs: ProductPipelineJobs, image: string, beforeScript: string[], extraScript: string[], fork: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const loop = { ...options, words: jobs.words, forge };
+  const early = jobs.applyBeforeMerge;
+  // #5709: the member is at the repository's root, so its name goes in the groups and the commands and no path moves.
+  const member = options.member ? { member: { name: options.member, dir: "." } } : {};
+  if ((early || options.productPlan.recordOnMerge) && jobs.record) {
+    const { recordJob, greenJobs, refusedJobs } = githubApplySide({ forge, env, image, beforeScript, extraScript: [], loop, apply: early ?? jobs.record, record: jobs.record, waveJobs: [], ...member, ...(jobs.action ? { action: jobs.action } : {}) });
+    for (const [name, job] of [recordJob, ...greenJobs, ...refusedJobs]) out[name] = job;
+  }
+  if (jobs.stale) out[PR_STALE_JOB] = githubStaleJob(jobs.stale, { image, beforeScript, rooted: true });
+  if (jobs.action) out[jobs.action.jobName] = githubActionJob(jobs.action, { forge, env, image, beforeScript, loop, ...member });
+  if (options.prEnvironment) Object.assign(out, prEnvGithubJobs(forge, image, beforeScript, extraScript, loop, member.member, fork).jobs);
+  for (const [name, job] of Object.entries(out)) out[name] = { ...(job as Record<string, unknown>), "runs-on": githubRunsOn(prLoopRunner(options, prLoopJobStage(name))) };
+  return out;
 }
 
 /**

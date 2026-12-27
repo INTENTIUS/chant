@@ -21,6 +21,7 @@ import { encodeStrict, xmlText } from "../object-store/common";
 import type { ForgeFetch } from "../pr-forge";
 import type { ForgeCheckContract, JobToken } from "./contract";
 import { ReadOnlyError } from "./read-only";
+import { federatedCredential, gcpCondition, issuerKey, sameCredential, type FederatedCredential } from "./trust-policy";
 import { SCOPES, unique, type CheckRow, type CheckStatus, type ForgeCheckDeps } from "./types";
 
 // ── AWS ──────────────────────────────────────────────────────────────────────
@@ -61,42 +62,8 @@ export interface TrustJob {
   aud: string;
 }
 
-/** The issuer as AWS names its OIDC provider and condition keys: the URL without its scheme. */
-export const issuerKey = (issuer: string): string => issuer.replace(/^https?:\/\//, "").replace(/\/+$/, "");
-
 /** The trust job a token and audience make. */
 export const trustJob = (token: JobToken, aud: string): TrustJob => ({ provider: issuerKey(token.issuer), sub: token.subject, like: token.pattern, aud });
-
-/** The partition and account of an IAM role ARN; placeholders when `arn` is not one. */
-function arnParts(arn: string | undefined): { partition: string; account: string } {
-  const m = arn?.match(/^arn:([^:]+):iam::(\d{12}):/);
-  return m ? { partition: m[1]!, account: m[2]! } : { partition: "aws", account: "<account-id>" };
-}
-
-/**
- * An IAM role's trust policy for the jobs that take it, as a JSON string: a
- * statement per job, AssumeRoleWithWebIdentity from the forge's OIDC
- * provider in the role's account when the token's `aud` and `sub` are that
- * job's (StringLike for a subject pattern). AWS reads no other claim of a
- * GitLab token.
- */
-export function awsTrustPolicy(jobs: readonly { token: JobToken; audience: string }[], role?: string): string {
-  const { partition, account } = arnParts(role);
-  const seen = new Set<string>();
-  const statements: unknown[] = [];
-  for (const { token, audience } of jobs) {
-    const key = issuerKey(token.issuer);
-    const condition: Record<string, Record<string, string>> = token.pattern
-      ? { StringEquals: { [`${key}:aud`]: audience }, StringLike: { [`${key}:sub`]: token.subject } }
-      : { StringEquals: { [`${key}:aud`]: audience, [`${key}:sub`]: token.subject } };
-    const statement = { Effect: "Allow", Principal: { Federated: `arn:${partition}:iam::${account}:oidc-provider/${key}` }, Action: "sts:AssumeRoleWithWebIdentity", Condition: condition };
-    const id = JSON.stringify(statement);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    statements.push(statement);
-  }
-  return JSON.stringify({ Version: "2012-10-17", Statement: statements });
-}
 
 const asList = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const providerOf = (federated: string): string => (federated === "*" ? "*" : (federated.split(":oidc-provider/")[1] ?? federated));
@@ -283,25 +250,6 @@ export async function awsRows(c: ForgeCheckContract, fetch: ForgeFetch, deps: Fo
 
 // ── GCP ──────────────────────────────────────────────────────────────────────
 
-const cel = (s: string): string => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
-
-/**
- * A Workload Identity Federation provider's attribute condition (CEL over
- * `assertion`, the token's claims) for the jobs that take it: each job's
- * subject, or the subject's prefix for a pattern, and on GitLab its
- * environment, which must be protected, on a protected ref. Several jobs
- * are joined with ||.
- */
-export function gcpCondition(tokens: readonly JobToken[]): string {
-  const one = (token: JobToken): string => {
-    const sub = token.pattern ? `assertion.sub.startsWith(${cel(token.subject.replace(/\*$/, ""))})` : `assertion.sub == ${cel(token.subject)}`;
-    const env = token.claims.environment;
-    return env === undefined ? sub : `${sub} && assertion.environment == ${cel(env)} && assertion.environment_protected == 'true' && assertion.ref_protected == 'true'`;
-  };
-  const each = unique(tokens.map(one));
-  return each.length === 1 ? each[0]! : each.map((c) => `(${c})`).join(" || ");
-}
-
 /** A CEL expression in disjunctive normal form: each term a set of conjuncts, compared as text without spaces outside quotes. Undefined past `limit` terms. */
 export function celTerms(expr: string, limit = 256): string[][] | undefined {
   const norm = (s: string): string => {
@@ -450,21 +398,7 @@ export async function gcpRows(c: ForgeCheckContract, fetch: ForgeFetch, deps: Fo
 /** The variable holding a Microsoft Graph access token. */
 export const AZURE_GRAPH_TOKEN_ENV = "AZURE_GRAPH_TOKEN";
 
-export interface FederatedCredential {
-  issuer: string;
-  subject: string | null;
-  expression: string | null;
-  audiences: string[];
-}
-
 const credentialText = (x: FederatedCredential): string => `issuer ${x.issuer} ${x.subject !== null ? `subject ${x.subject}` : `claims ${x.expression}`} aud ${x.audiences.join(", ")}`;
-const sameCredential = (a: FederatedCredential, b: FederatedCredential): boolean =>
-  a.issuer === b.issuer && a.subject === b.subject && a.expression === b.expression && [...a.audiences].sort().join("\n") === [...b.audiences].sort().join("\n");
-
-/** The federated credential a job's token needs: its subject, or for a pattern an Entra flexible credential's expression. */
-export function federatedCredential(token: JobToken, audience: string): FederatedCredential {
-  return { issuer: token.issuer, subject: token.pattern ? null : token.subject, expression: token.pattern ? `claims['sub'] matches ${cel(token.subject)}` : null, audiences: [audience] };
-}
 
 export async function azureRows(c: ForgeCheckContract, fetch: ForgeFetch, deps: ForgeCheckDeps): Promise<CheckRow[]> {
   const apps = new Map<string, FederatedCredential[]>();

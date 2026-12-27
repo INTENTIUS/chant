@@ -49,14 +49,14 @@ describe("a stage gate's rule groups", () => {
       name: "shop",
       promotion: ["dev", "prod"],
       waves: { dev: wave("dev"), prod: wave("prod") },
-      environments: { prod: { approval_rules: [{ name: "release", any: [{ name: "two-approvers", count: 2, proven: true }, { name: "release-manager", count: 1, roles: ["release-manager"] }] }], hold: { reason: "billing", description: "check the invoice run" } } },
+      environments: { prod: { approval_rules: [{ name: "release", any: [{ name: "two-approvers", count: 2, proven: true, not_author: false }, { name: "release-manager", count: 1, roles: ["release-manager"], not_author: false }] }], hold: { reason: "billing", description: "check the invoice run" } } },
     };
     const d = pipelineFromConfig(config);
     expect(d.stages[1]!.gate?.quorum).toEqual(RELEASE_RULES);
     expect(d.stages[1]!.hold).toEqual({ reason: "billing", description: "check the invoice run" });
     // A map of rules keeps its keys as the config's labels, so the folded spec is the one written before #5354.
     const before = pipelineFromConfig({ ...config, environments: { prod: { approval_rules: { two: { count: 2 } } } } });
-    expect(before.stages[1]!.gate?.quorum).toEqual([{ count: 2 }]);
+    expect(before.stages[1]!.gate).toEqual({ approval: "pr-review", quorum: [{ count: 2, notAuthor: true }] });
     expect(pipelineSource(d, { product: "terragucci", config: "terragucci.yml", command: "terragucci ci" })).toContain('"any"');
   });
 });

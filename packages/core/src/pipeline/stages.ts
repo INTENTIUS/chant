@@ -147,7 +147,8 @@ function stageReleaseNames(spec: PipelineSpec, stage: PipelineStage): OpWavesSpe
 /**
  * The op-waves spec stage `name` runs: its waves under its gate. The first
  * stage also carries the release cut and the control dispatch, since it is
- * the stage a merge applies. A canary wave with no soak of its own takes
+ * the stage a merge applies; with `promote.first` a promote applies it, and
+ * it carries no release cut. A canary wave with no soak of its own takes
  * the stage's (#5327). A stage whose step's targets name environments
  * records its releases under the pipeline's component (#5427).
  * `ownRunJobs` are the jobs the first stage's release cut counts
@@ -173,9 +174,12 @@ export function stageWavesSpec(spec: PipelineSpec, name: string, options: { ownR
       // #5327: a canary wave that declares no soak takes the stage's, so a product's waves.canary needs no key of its own.
       ...(w.canary && w.soak === undefined && stage.soak !== undefined ? { soak: structuredClone(stage.soak) } : {}),
     };
-    const cut = first && k === stage.waves.length - 1 ? releaseCutHook(spec, options.ownRunJobs) : undefined;
+    // #5677: with promote.first a promote applies the first stage too, of a release that is cut already.
+    const cut = first && spec.promote?.first !== true && k === stage.waves.length - 1 ? releaseCutHook(spec, options.ownRunJobs) : undefined;
     const publish = cut ? artifactsPublishHook(spec, stage.name) : undefined;
-    if (cut) wave.hooks = joinHooks(wave.hooks, { after: { apply: publish ? [cut, publish] : [cut] } });
+    if (publish && wave.runtime) throw new Error(`stage "${stage.name}" publishes artifacts, and its last wave "${wave.name}" applies on the ${wave.runtime.name} runtime: the artifacts are read with the apply identity after the release is cut, and the machine that holds it is gone by then. Drop the stage's publish or the wave's runtime.`);
+    // The cut asks the forge for the commit's checks, so with a runtime it runs on the forge's job, which has the token.
+    if (cut) wave.hooks = joinHooks(wave.hooks, { after: { apply: publish ? [cut, publish] : [wave.runtime ? { ...cut, runsOn: "forge" } : cut] } });
     return wave;
   });
   const approvals = gate.quorum !== undefined ? { ...defaults.approvals, quorum: gate.quorum } : defaults.approvals;
@@ -199,6 +203,27 @@ export function stageWavesSpec(spec: PipelineSpec, name: string, options: { ownR
   };
   assertOpWavesSpec(out);
   return out;
+}
+
+/**
+ * What a promote into `stage` reads from the forge (#5677), as GitHub's
+ * permission scopes. `pull-requests`: a wave approved by a pull request's
+ * review, a rule with `notAuthor` or `approvals.involved`, which name the
+ * change's author, and `approvals.preview`. `issues`: a soak's `drift` check,
+ * which reads the open drift issue; a promote reads the soaks of the stages
+ * before its own, so one anywhere in the pipeline counts.
+ */
+export function stagePromoteForgeReads(spec: PipelineSpec, stage: string): Array<"pull-requests" | "issues"> {
+  const reads: Array<"pull-requests" | "issues"> = [];
+  if (spec.defaults?.step !== undefined) {
+    const { approvals, holds, waves } = stageWavesSpec(spec, stage);
+    // A rule sits in a list, in all/any groups and in a hold's quorum, so it is looked for as written.
+    const asksAuthor = JSON.stringify([approvals ?? null, holds ?? null]).includes('"notAuthor":true');
+    if (asksAuthor || approvals?.preview === true || approvals?.involved !== undefined || waves.some((w) => w.approval === "pr-review")) reads.push("pull-requests");
+  }
+  const soaks = spec.stages.flatMap((s) => [s.soak, ...s.waves.map((w) => w.soak)]);
+  if (soaks.some((s) => s !== undefined && JSON.stringify(s).includes('"kind":"drift"'))) reads.push("issues");
+  return reads;
 }
 
 /** Why a stage refuses promotion now, and until when. */

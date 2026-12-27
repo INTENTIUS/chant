@@ -6,7 +6,7 @@
 import { describe, test, expect } from "vitest";
 import { withTestDir } from "@intentius/chant-test-utils";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { REPO } from "../workspace/__fixtures__/contract-repo";
 import { CapabilityRegistry, type DeployContext } from "./capability";
@@ -305,6 +305,62 @@ fs.writeFileSync(process.env.CHANT_RELEASE_COMPILE_RESULT, JSON.stringify({ env,
   test("a member with no pipeline compiles through chant", async () => {
     await withTestDir(async (dir) => {
       expect(releaseChildCommand(dir, ["chant-own"])).toEqual({ command: ["chant-own"] });
+    });
+  });
+
+  describe("a release.bin run by npx --no-install", () => {
+    const BIN = "chant-npx-bin-probe";
+
+    /** A directory with a stand-in npx, first on the PATH, that records that it ran and then runs the product's bin. */
+    async function compiled(dir: string, o: { bin?: string[]; path?: string[] } = {}): Promise<{ npx: boolean; own: boolean }> {
+      const own = fakeBin(dir, "own");
+      const product = fakeBin(dir, "product");
+      const npxDir = join(dir, "npx-dir");
+      mkdirSync(npxDir, { recursive: true });
+      writeFileSync(join(npxDir, "npx"), `#!/bin/sh\necho ran > '${join(dir, "npx.ran")}'\nwhile [ "$1" != "${BIN}" ]; do shift; done; shift\nexec '${process.execPath}' '${join(dir, "product.cjs")}' "$@"\n`, { mode: 0o755 });
+      const member = join(dir, "packages", "shop");
+      mkdirSync(member, { recursive: true });
+      pipelineFile(member, `release: { bin: ${JSON.stringify(o.bin ?? ["npx", "--no-install", BIN])} },`);
+      const was = process.env.PATH;
+      process.env.PATH = [npxDir, ...(o.path ?? []), was].join(delimiter);
+      try {
+        const target = await spawnTargetCompiler({ projectDir: member }, releaseChildCommand(member, own.command)).compile("staging");
+        expect(target.env).toBe("staging");
+      } finally {
+        process.env.PATH = was;
+      }
+      if (existsSync(join(dir, "npx.ran"))) expect(product.seen()).toEqual(["release", "compile", "--env", "staging", "--json"]);
+      return { npx: existsSync(join(dir, "npx.ran")), own: existsSync(join(dir, "own.argv.json")) };
+    }
+    const install = (at: string): void => {
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, BIN), "#!/bin/sh\n", { mode: 0o755 });
+    };
+
+    test("runs it when node_modules/.bin holds the bin, above the member too", async () => {
+      await withTestDir(async (dir) => {
+        install(join(dir, "node_modules", ".bin"));
+        expect(await compiled(dir)).toEqual({ npx: true, own: false });
+      });
+    });
+
+    test("runs it when the bin is installed globally, on the PATH alone", async () => {
+      await withTestDir(async (dir) => {
+        install(join(dir, "global", "bin"));
+        expect(await compiled(dir, { path: [join(dir, "global", "bin")] })).toEqual({ npx: true, own: false });
+      });
+    });
+
+    test("falls back to chant when the bin is in neither place, and npx never starts", async () => {
+      await withTestDir(async (dir) => {
+        expect(await compiled(dir)).toEqual({ npx: false, own: true });
+      });
+    });
+
+    test("a npx command with a flag chant does not read is left to npx", async () => {
+      await withTestDir(async (dir) => {
+        expect(await compiled(dir, { bin: ["npx", "--no-install", "--quiet", BIN] })).toEqual({ npx: true, own: false });
+      });
     });
   });
 

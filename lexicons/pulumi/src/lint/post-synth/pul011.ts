@@ -9,30 +9,30 @@
  */
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { PULUMI_EXPORT_FILE } from "../../member-report";
-import { entityOf, finding, memberExport } from "./member-read-helpers";
+import { entityOf, finding, memberExports } from "./member-read-helpers";
 
 export const pul011: PostSynthCheck = {
   id: "PUL011",
   description: "Two resources in the pulumi member's stack export share a URN and neither is pending deletion",
 
-  check(_ctx: PostSynthContext): PostSynthDiagnostic[] {
-    const exp = memberExport();
-    if (!exp) return [];
-    const count = new Map<string, number>();
-    for (const r of exp.resources) {
-      if (r.delete === true) continue;
-      count.set(r.urn, (count.get(r.urn) ?? 0) + 1);
-    }
-    return [...count]
-      .filter(([, n]) => n > 1)
-      .map(([urn, n]) =>
-        finding(
-          "PUL011",
-          "warning",
-          `${PULUMI_EXPORT_FILE} holds ${n} live entries for ${urn}; the graph keeps one. ` +
-            `Replace the file with a fresh \`pulumi stack export\`.`,
-          entityOf(exp.read, urn),
-        ),
-      );
+  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
+    return memberExports(ctx).flatMap((exp) => {
+      const count = new Map<string, number>();
+      for (const r of exp.resources) {
+        if (r.delete === true) continue;
+        count.set(r.urn, (count.get(r.urn) ?? 0) + 1);
+      }
+      return [...count]
+        .filter(([, n]) => n > 1)
+        .map(([urn, n]) =>
+          finding(
+            "PUL011",
+            "warning",
+            `${PULUMI_EXPORT_FILE} holds ${n} live entries for ${urn}; the graph keeps one. ` +
+              `Replace the file with a fresh \`pulumi stack export\`.`,
+            entityOf(exp.read, urn),
+          ),
+        );
+    });
   },
 };

@@ -391,7 +391,7 @@ export { PLAN_SUBJECT_LIMIT, planSubjectProblem, sinceLastLine, subjectChanges, 
  * The first chant whose product plan keeps a product's own names (#5003): `workflowFile` (the generators' `path`), `jobNames` (the plan, note, re-plan and re-plan note jobs, with `{target}`), `statusContext` (which `pr-post --context`, the pending step, the stale job and the apply before merge use) and `reportDir` (`{output}`, the hand-off, the artifact's path and `pr-post --output`), and whose `pr-post --open` finds a plan job of the product's name (`--plan-job`).
  */
 export const PRODUCT_PLAN_NAMES_FLOOR = "0.124.91";
-export { productPlanContext, productPlanReportDir, productPlanWorkflowFile } from "./components/product-plan";
+export { productPlanContext, productPlanReportDir, productPlanWorkflowFile, productPlanWorkflowName } from "./components/product-plan";
 
 /**
  * The first chant whose GitLab product plan job keeps a product's own artifacts beside the report directory (#5004): `productPlan.artifacts: { paths, reports }`, as `artifacts:paths` and `artifacts:reports`, such as terragucci's `terraform` report for the merge request's widget, with `{target}` and `{output}` filled. GitHub and Forgejo refuse it.
@@ -541,6 +541,10 @@ export {
   ownJobsProblems,
   ownJobsYAML,
   readOwnJobsFile,
+  GITLAB_ROOT_FILE,
+  gitlabRootFile,
+  type GitlabRoot,
+  type GitlabRootOptions,
   type KeepOwnJobsOptions,
   type MergeOwnJobsOptions,
   type OwnJobsForge,
@@ -606,10 +610,22 @@ export {
  * (ruling C): what a product's bin calls for every command its verbs map
  * onto, and for the `chant ...` lines the generated jobs run through it. The
  * CLI loads on the first call, so importing this entry stays light.
+ *
+ * `cwd` is the directory the line runs in. It is the process's working
+ * directory while the line runs and is put back after, so run one line with
+ * a `cwd` at a time.
  */
-export async function runChantInProcess(argv: string[], words: CiProductWordsInput | CiProductWords, options: { mcp?: ProductMcpHook; wave?: ProductWaveHook } = {}): Promise<number> {
+export async function runChantInProcess(argv: string[], words: CiProductWordsInput | CiProductWords, options: { mcp?: ProductMcpHook; wave?: ProductWaveHook; cwd?: string } = {}): Promise<number> {
   const { runCommandInProcess } = await import("./cli/main");
-  return runCommandInProcess(argv, { words, ...(options.mcp ? { mcp: options.mcp } : {}), ...(options.wave ? { wave: options.wave } : {}) });
+  const run = (): Promise<number> => runCommandInProcess(argv, { words, ...(options.mcp ? { mcp: options.mcp } : {}), ...(options.wave ? { wave: options.wave } : {}) });
+  if (options.cwd === undefined) return run();
+  const was = process.cwd();
+  process.chdir(options.cwd);
+  try {
+    return await run();
+  } finally {
+    process.chdir(was);
+  }
 }
 
 /**
@@ -664,6 +680,7 @@ export {
   agentGuardWrapper,
   CLAUDE_SETTINGS_LOCAL,
   CLAUDE_SETTINGS_SHARED,
+  agentGuardSettings,
   installAgentGuard,
   withAgentGuardHook,
   type AgentGuard,
@@ -685,7 +702,7 @@ export {
 export { OP_WAVE_AFTER_PLAN_FLOOR } from "./op/runtime";
 /** The first chant whose after-plan hooks get the wave's change risk as `risk` (#5422), the shape `input.risk` has. */
 export { OP_WAVE_AFTER_PLAN_RISK_FLOOR } from "./op/op-waves-after-plan";
-export type { OpWaveAfterPlanHook, OpWaveAfterPlanResult, OpWaveAfterPlanRun, OpWaveAfterPlanWave, ProductWaveHook } from "./op/op-waves-after-plan";
+export type { OpWaveAfterPlanHook, OpWaveAfterPlanResult, OpWaveAfterPlanRun, OpWaveAfterPlanWave, ProductWaveEnd, ProductWaveHook } from "./op/op-waves-after-plan";
 
 /**
  * The standing pending gates waiting on a plan digest, with the pull request
@@ -742,6 +759,7 @@ export {
   configureOtlp,
   OTLP_EXPORTER_FLOOR,
   RunEventTrace,
+  traceLink,
   type CapabilityTraceFacts,
   type CapabilityTraceSpan,
   type OtlpExporter,

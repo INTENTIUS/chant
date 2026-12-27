@@ -43,7 +43,7 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export type CiSecretsJob = CiJobName | "release";
 
 /** The jobs a secrets file can give a list of its own: the pull-request jobs, a pull request environment's (#4330), and a served release's publish (#5462). */
-const JOBS: readonly CiSecretsJob[] = ["plan", "apply", "env-up", "env-post", "env-down", "env-sweep", "release"];
+const JOBS: readonly CiSecretsJob[] = ["plan", "apply", "env-plan", "env-up", "env-post", "env-down", "env-sweep", "release"];
 
 /** The secrets file, read. */
 export interface CiSecrets {

@@ -9,23 +9,23 @@
  */
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { PULUMI_EXPORT_FILE } from "../../member-report";
-import { entityOf, finding, flagged, memberExport } from "./member-read-helpers";
+import { entityOf, finding, flagged, memberExports } from "./member-read-helpers";
 
 export const pul005: PostSynthCheck = {
   id: "PUL005",
   description: "The pulumi member's stack export holds resources deleted ahead of a replacement that never finished (pendingReplacement: true)",
 
-  check(_ctx: PostSynthContext): PostSynthDiagnostic[] {
-    const exp = memberExport();
-    if (!exp) return [];
-    return flagged(exp.resources, "pendingReplacement").map((r) =>
-      finding(
-        "PUL005",
-        "warning",
-        `${PULUMI_EXPORT_FILE} holds ${r.urn} marked pendingReplacement: true: it was deleted for a replacement that was never created, ` +
-          `so its node may stand for nothing in the cloud. Run \`pulumi up\` to finish the replacement, then export again.`,
-        entityOf(exp.read, r.urn),
-      ),
-    );
+  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
+    return memberExports(ctx).flatMap((exp) => {
+      return flagged(exp.resources, "pendingReplacement").map((r) =>
+        finding(
+          "PUL005",
+          "warning",
+          `${PULUMI_EXPORT_FILE} holds ${r.urn} marked pendingReplacement: true: it was deleted for a replacement that was never created, ` +
+            `so its node may stand for nothing in the cloud. Run \`pulumi up\` to finish the replacement, then export again.`,
+          entityOf(exp.read, r.urn),
+        ),
+      );
+    });
   },
 };

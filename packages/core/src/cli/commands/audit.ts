@@ -273,7 +273,7 @@ function renderNoLexicons(target: string, unclaimed: UnclaimedFile[], paths: Rea
       lines.push(`  ${u.path}  ->  ${u.lexicon}`);
     }
   } else {
-    lines.push("", "No file under the target looked like CI, Kubernetes, Helm, Docker, CloudFormation, ARM, Config Connector, fountain, or Terraform either.");
+    lines.push("", "No file under the target looked like CI, Kubernetes, Helm, Docker, CloudFormation, ARM, Config Connector, fountain, Terraform, or Pulumi either.");
   }
   lines.push("", "Run it with the lexicons those files need:");
   const lexicons = wanted.length > 0 ? wanted : [...AUDIT_LEXICONS];

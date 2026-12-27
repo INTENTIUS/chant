@@ -41,11 +41,12 @@ import type { DriverComponent } from "./driver";
 import type { OpWavesPipelineOptions, ScheduledOpSpec } from "../lexicon";
 import type { CiRunner } from "../ci-jobs";
 import { AGENT_ALERT_SCHEDULE, resolveAgentSpec, type OpAgentSpec } from "../ci-agent";
+import { pipelineModelKeys } from "../ci-model-keys";
 import { resolveCommitSpec, type OpCommitSpec } from "../ci-commit";
 import type { CiResponses } from "../ci-respond";
 import { planEvidenceOf, productPlanContext, productPlanJobs, productPlanReachLock, type ProductPlanJob, type ProductPlanOptions, type ProductPlanReachLock } from "./product-plan";
 import { gitlabOpenEvidenceDir, type PipelineEvidence } from "../ci-evidence-jobs";
-import { prCheckJob, prRefGateJob, type PrCheckJob, type PrRefGateJob } from "./pr-checks";
+import { PR_CHECK_REPORT_DIR, prCheckJob, prRefGateJob, type PrCheckJob, type PrRefGateJob } from "./pr-checks";
 import { COMMENT_JOBS_ENV, PR_COMMENT_JOB, type CommentJobs } from "../ci-comment-commands";
 import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_TOKEN_ENV, commentAllowCovers, commentAllowList, commentAllowProblems, type CommentAllow } from "../ci-comment-allow";
 import { GITHUB_JOB_TOKEN, githubSecret } from "../ci-jobs";
@@ -67,7 +68,23 @@ export function productWavesSpecFile(name: string): string {
 /** What {@link productPipelineJobs} takes: the pull request loop's options, the words, and the waves the merge applies. */
 export interface ProductPipelineOptions extends Omit<PrLoopPipelineOptions, "words" | "waveGate" | "applyOnMerge"> {
   words: CiProductWordsInput | CiProductWords;
-  /** The workspace member the pipeline is for. */
+  /**
+   * When the pipeline applies (#5677). Absent: the jobs say, `on-merge` with
+   * waves, `before-merge` with `applyBeforeMerge`, else `release`.
+   * `release` with waves: a merge records the plan (the record job comes
+   * back beside the waves), nothing here starts the waves, and `waves` is
+   * the spec and the jobs a release runs. The note says a release applies,
+   * and an apply comment has no job. A mode the pipeline has no job for is
+   * refused.
+   */
+  applyMode?: CiProductApplyMode;
+  /**
+   * The workspace member the pipeline is for. A product plan's is a member
+   * at the repository's root (#5709): its note, status, signed checks,
+   * review stack and the jobs beside the plan are recorded under the
+   * member's name, with the job names and concurrency groups the pull
+   * request loop gives that member.
+   */
   member?: string;
   /**
    * The waves the apply on merge runs, as the product's config maps onto
@@ -118,8 +135,15 @@ export interface ProductPipelineOptions extends Omit<PrLoopPipelineOptions, "wor
    * wave's diff and a failed apply's triage, on by default, and the
    * description check, off by default. The apply jobs carry them as
    * `CHANT_RESPOND`, the waves spec as its `respond`.
+   *
+   * `commit` is the switch for the commit comments, `respond.commit` in a
+   * product's config: `false` writes none of the `commits` jobs and drops
+   * their words from the pipeline, `true` writes them, with a push job whose
+   * own token only reads on GitHub, and with who may ask
+   * (`commentAllow.allow.commit`, else its `default`). Left out, `commits` is
+   * written as it is given.
    */
-  respond?: CiResponses;
+  respond?: CiResponses & { commit?: boolean };
   /**
    * The decide service the description check asks (#4629): a
    * `decide.backends` entry of chant.config at the target branch, and the
@@ -167,17 +191,22 @@ export interface ProductPipelineOptions extends Omit<PrLoopPipelineOptions, "wor
    */
   noteCommandsJob?: ProductNoteCommandsJobOptions;
   /**
-   * Limit `plan`, `apply`, `lock`, `unlock` and `agent` to logins and teams
-   * on GitHub and Forgejo (INTENTIUS/terragucci#1461, `../ci-comment-allow.ts`).
+   * Limit `plan`, `apply`, `lock`, `unlock`, `agent`, `reject` and `commit`
+   * to logins and teams (INTENTIUS/terragucci#1461, `../ci-comment-allow.ts`).
+   * A commit job carries the map when it names `commit`, or has a `default`
+   * and `respond.commit` is true.
    * The map is written into the workflow as `CHANT_COMMENT_ALLOW` in the
    * comment job, the product plan's re-plan decision and the agent's jobs, so
    * it is read from the default branch's copy of the workflow and a pull
    * request cannot add its author. It limits the commands those jobs run:
    * the comment job replies to a commenter the list leaves out, the re-plan
    * replies when it has `replan.reply` and else stays silent, and the agent's
-   * push job answers its refusal. Refused on GitLab, and when a list covers a command that
+   * push job answers its refusal. Refused when a list covers a command that
    * a job without the check answers: the apply before merge
    * (`applyBeforeMerge`) and chant's comment lock jobs (`locks: "plan"`).
+   * On GitLab the note poll (`noteCommands`, required) checks every command
+   * against the note's author before it starts anything, and a team is a
+   * group's path, `team:<group>/<subgroup>`.
    */
   commentAllow?: ProductCommentAllow;
   /**
@@ -224,6 +253,8 @@ export interface ProductWavesBeforeMerge {
   merge?: "auto" | "manual";
   /** The merge token's secret or CI/CD variable, with `merge: "auto"` (needed on Forgejo and GitLab). */
   mergeTokenSecret?: string;
+  /** How `merge: "auto"` merges (`apply.merge_method`): `merge`, `squash` or `rebase`. Default the forge's own. */
+  mergeMethod?: OpWavesBeforeMerge["mergeMethod"];
   /** The forge environment the merge job runs in, which the merge token is scoped to (#5037; GitHub and GitLab). `waves.pipeline` carries it as the generator's `beforeMerge.environment`. */
   environment?: string;
   /** Paths a change may not touch to apply before merge; one ending in `/` is a directory. Default the forge's workflow directory and `.chant/op-waves/`. */
@@ -246,9 +277,9 @@ export interface ProductWavesBeforeMerge {
 
 /** The comment limits the pipeline writes into its jobs (INTENTIUS/terragucci#1461): {@link ProductPipelineOptions.commentAllow}, with the secret team membership is read with. */
 export interface ProductCommentAllow {
-  /** Command to logins and `team:<org>/<team>` entries, and `default` for the five commands it does not name. */
+  /** Command to logins and `team:<org>/<team>` entries, and `default` for the commands it does not name. */
   allow: CommentAllow;
-  /** The secret that holds a token that can read the teams' members (GitHub: `read:org`, or Members: read; Forgejo: `read:organization`). Default: the job's own token, which GitHub's cannot do. */
+  /** The secret that holds a token that can read the teams' members (GitHub: `read:org`, or Members: read; Forgejo: `read:organization`; GitLab: `read_api`, on a token that can see the group). Default: the job's own token, which GitHub's cannot do. */
   tokenSecret?: string;
 }
 
@@ -322,7 +353,7 @@ export interface ProductPipelineJobs {
      * #5022: with them, `wavesBeforeMerge`'s `workflowFile` and
      * `dispatchInputs`, which the comment job dispatches by.
      */
-    pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames">;
+    pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames" | "noteSchedule" | "modelKeys">;
   };
   /**
    * The comment lock and unlock jobs (#4588), under `locks: "plan"`:
@@ -542,10 +573,42 @@ export function productWavesSpec(spec: OpWavesSpec, wordsIn: CiProductWordsInput
  * pull request loop with the words, and the apply on merge on op waves. The
  * words are refused when a command names a job the pipeline does not have.
  */
-export function productPipelineJobs(forge: ForgeKind, env: string, options: ProductPipelineOptions): ProductPipelineJobs {
+export function productPipelineJobs(forge: ForgeKind, env: string, given: ProductPipelineOptions): ProductPipelineJobs {
+  return pipelineJobs(forge, env, withCommitSwitch(given), given.respond?.commit === true);
+}
+
+/** The options with `respond.commit` read and taken out, so the event responses are all that is left under `respond`. */
+function withCommitSwitch(options: ProductPipelineOptions): ProductPipelineOptions & { respond?: CiResponses } {
+  if (options.respond?.commit === undefined) return options as ProductPipelineOptions & { respond?: CiResponses };
+  const { commit, ...events } = options.respond;
+  const { respond: _respond, ...rest } = options;
+  const out = { ...rest, ...(Object.keys(events).length > 0 ? { respond: events } : {}) };
+  if (typeof commit !== "boolean") throw new Error(`respond.commit is true or false, not ${JSON.stringify(commit)}`);
+  if (commit) {
+    if (!options.commits?.length) throw new Error("respond.commit turns on the commit comments, and there are none: give commits, a command for each word that maps onto commit");
+    return out;
+  }
+  const { commits: _commits, ...off } = out;
+  const words = off.words;
+  return {
+    ...off,
+    words: {
+      ...words,
+      ...(words.commands ? { commands: Object.fromEntries(Object.entries(words.commands).filter(([, c]) => c !== "commit")) } : {}),
+      ...(words.aliases ? { aliases: words.aliases.filter((a) => a.command !== "commit") } : {}),
+    },
+  };
+}
+
+/** {@link productPipelineJobs}, with `respond.commit` read: `commitOn` when it is true. */
+function pipelineJobs(forge: ForgeKind, env: string, options: ProductPipelineOptions & { respond?: CiResponses }, commitOn: boolean): ProductPipelineJobs {
   if (forge === "azure-devops") assertAzureProductPipeline(options);
+  const hasWaves = options.waves !== undefined || options.componentWaves !== undefined;
+  assertApplyMode(options, hasWaves);
+  // #5677: under release mode the waves run from a release, so no job of this pipeline answers a merge or an apply comment with them.
+  const wavesOnMerge = hasWaves && options.applyMode !== "release";
   const jobs: CiProductCommand[] = ["plan"];
-  if (options.applyBeforeMerge || options.waves || options.componentWaves) jobs.push("apply");
+  if (options.applyBeforeMerge || wavesOnMerge) jobs.push("apply");
   // #5061: the waves before merge with the reach line lock and unlock on a comment, in the comment job or the note poll.
   if (options.locks === "plan" || (options.wavesBeforeMerge && options.productPlan?.reach)) jobs.push("lock", "unlock");
   if (options.agent) jobs.push("agent");
@@ -554,18 +617,19 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   if (options.actions || options.actionJob) jobs.push("action");
   // #4601: the note's merge sentence follows the jobs built here: waves on merge, an apply before merge, else a record for a release.
   // Words that ask for before-merge keep it when the pipeline has that job beside its waves.
-  const built: CiProductApplyMode = options.waves || options.componentWaves ? "on-merge" : options.applyBeforeMerge ? "before-merge" : "release";
-  const applyMode: CiProductApplyMode = options.words.applyMode === "before-merge" && options.applyBeforeMerge ? "before-merge" : built;
+  const built: CiProductApplyMode = wavesOnMerge ? "on-merge" : options.applyBeforeMerge ? "before-merge" : "release";
+  const applyMode: CiProductApplyMode = options.applyMode ?? (options.words.applyMode === "before-merge" && options.applyBeforeMerge ? "before-merge" : built);
   // #4946: the comment job answers every command but a commit word (the commit job's) with a reply, so the words may name any.
   const answered: CiProductCommand[] = options.commentJob ? [...new Set<CiProductCommand>([...jobs, ...CI_PRODUCT_COMMANDS.filter((c) => c !== "commit")])] : jobs;
   const words = assertProductWords({ ...options.words, applyMode }, { jobs: answered });
-  const { waves: given, wavesSpecFile, member, agent: _agent, commits: _commits, actions: _actions, componentWaves, productPlan, evidence, commentJob: _commentJob, commentAllow, wavesBeforeMerge, applyStatus: _applyStatus, wavesJobNames, noteCommandsJob, ...loop } = options;
+  const { waves: given, wavesSpecFile, member, agent: _agent, commits: _commits, actions: _actions, componentWaves, productPlan, evidence, applyMode: _applyMode, commentJob: _commentJob, commentAllow, wavesBeforeMerge, applyStatus: _applyStatus, wavesJobNames, noteCommandsJob, ...loop } = options;
   if (commentAllow) commentAllowRefusals(forge, commentAllow, options);
   if (options.applyStatus && !given && !componentWaves) throw new Error("applyStatus posts the waves' apply statuses, and there are none: give waves (or componentWaves)");
   const { respond } = options;
   // #4629: the pull request loop puts the responses on the apply and note jobs, as `chant build --pr-loop --respond` does.
   const prLoop: PrLoopPipelineOptions = { ...loop, words, gate: options.gate ?? words.prGate };
-  const [plan, apply, record] = prLoopJobs(forge, env, prLoop, member);
+  // The record and the apply sign their run records with the runner key `evidence` names, as the pull request loop's do.
+  const [plan, apply, record] = prLoopJobs(forge, env, { ...prLoop, ...(evidence && forge !== "azure-devops" ? { evidence } : {}) }, member);
   // #4625: the jobs with no stage of their own run on the default runner.
   const runnerOfDefault = prLoopRunner(options, "default");
   const defaultRunner: { runner?: CiRunner } = runnerOfDefault !== undefined ? { runner: runnerOfDefault } : {};
@@ -587,20 +651,22 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
     comments,
     ...(options.applyBeforeMerge ? { applyBeforeMerge: apply! } : {}),
     // #4799: the product's plan verb, a plan job and a note job per target.
-    ...(productPlan ? { productPlan: productPlanJobs(forge, env, { ...prLoop, plan: withReplanAllow(productPlan, commentAllow) }, words, evidence) } : {}),
+    ...(productPlan ? { productPlan: productPlanJobs(forge, env, { ...prLoop, plan: withReplanAllow(productPlan, commentAllow) }, words, evidence, member) } : {}),
   };
   // #4935: the check job runs the change's code on the plan runner; the signing and the status run on the default one.
   // #4964: with the product's own services, variables, lines and report directory.
   const checkOptions = checkJobOptions(options.checkJob);
   if (checkOptions) {
     const planRunner = prLoopRunner(options, "plan");
-    out.check = { ...prCheckJob(forge, { ...checkOptions, ...(words.bin ? { bin: words.bin } : {}), ...(evidence ? { evidence } : {}), ...(productPlan?.forks === "skip" ? { noForks: true } : {}) }), ...(planRunner !== undefined ? { runner: planRunner } : {}), ...(runnerOfDefault !== undefined ? { evidenceRunner: runnerOfDefault } : {}) };
+    out.check = { ...prCheckJob(forge, { ...checkOptions, ...(words.bin ? { bin: words.bin } : {}), ...(evidence ? { evidence } : {}), ...(productPlan && member ? { member: { name: member, reportPath: checkOptions.dir ?? PR_CHECK_REPORT_DIR } } : {}), ...(productPlan?.forks === "skip" ? { noForks: true } : {}) }), ...(planRunner !== undefined ? { runner: planRunner } : {}), ...(runnerOfDefault !== undefined ? { evidenceRunner: runnerOfDefault } : {}) };
   }
-  if (options.refGateStatus) out.refGate = { ...prRefGateJob(forge, { ...(words.bin ? { bin: words.bin } : {}), ...(options.branch ? { branch: options.branch } : {}) }), ...defaultRunner };
+  if (options.refGateStatus) out.refGate = { ...prRefGateJob(forge, { ...(words.bin ? { bin: words.bin } : {}), ...(productPlan && member ? { member } : {}), ...(options.branch ? { branch: options.branch } : {}) }), ...defaultRunner };
   const locks = prCommentLockJobs(forge, { locks: options.locks, words });
   if (locks.length > 0) out.locks = locks.map((job) => ({ ...job, ...defaultRunner }));
   // #4979: the product plan's reach says what the lock job locks.
   // #5061: with the waves before merge the reach line is the comment job's (the note poll's), so it needs no locks: "plan".
+  if (productPlan?.recordOnMerge && wavesOnMerge) throw new Error("the product plan's recordOnMerge records a merge that applies nothing, and the waves apply on merge; drop recordOnMerge");
+  if (productPlan?.mergeWorkflow && wavesOnMerge) throw new Error("the product plan's mergeWorkflow is for a merge workflow rendered elsewhere, and these waves run on the merge; drop mergeWorkflow or the waves");
   const reachLock = productPlan ? productPlanReachLock(forge, { ...prLoop, plan: productPlan, ...(wavesBeforeMerge ? { beforeMerge: true } : {}) }, words) : undefined;
   if (reachLock) out.reachLock = reachLock;
   const action = prActionJob(forge, prLoop);
@@ -611,13 +677,13 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   const planStale = productPlan
     ? prStaleJob(forge, env, { ...prLoop, ...(productPlan.replan ? { previewComment: true } : {}) }, productPlan.targets?.map((t) => t.name) ?? member, planContexts)
     : undefined;
-  if (planStale && !options.waves && !options.componentWaves) throw new Error("staleNotes with the product plan marks the notes from the waves workflow's push run, beside wave 1, and there are no waves: give waves (or componentWaves), or drop staleNotes");
-  const stale = productPlan ? undefined : prStaleJob(forge, env, prLoop, member);
+  // #5709: with no waves on merge there is no push run beside wave 1, so the plan's own workflow marks them on a push.
+  const stale = productPlan ? (wavesOnMerge || productPlan.mergeWorkflow ? undefined : planStale) : prStaleJob(forge, env, prLoop, member);
   if (stale) out.stale = { ...stale, ...defaultRunner };
   // #4785: GitLab's comment commands, polled from the notes; waves on merge are retried by an apply on a merged merge request.
   // #4899: the product plan's comment re-plan runs in the preview's pipeline, so the poll starts it as it starts a preview.
-  const notes = prNoteCommandsJob(forge, { ...prLoop, ...(options.waves || options.componentWaves ? { applyOnMerge: true } : {}), ...(productPlan?.replan ? { previewComment: true } : {}) });
-  if (notes) out.noteCommands = { ...notes, ...defaultRunner, ...noteCommandsNames(forge, noteCommandsJob) };
+  const notes = prNoteCommandsJob(forge, { ...prLoop, ...(wavesOnMerge ? { applyOnMerge: true } : {}), ...(productPlan?.replan ? { previewComment: true } : {}), ...(options.agent && comments.agent && forge === "gitlab" ? { agentJob: true } : {}), ...(options.commits?.length && forge === "gitlab" ? { commitJobs: options.commits.map((c) => ({ word: c.word, ...(c.commentArg ? { pattern: c.commentArg.pattern } : {}) })) } : {}) });
+  if (notes) out.noteCommands = { ...notes, ...(commentAllow ? { command: `${noteAllowPrefix(commentAllow)} ${notes.command}` } : {}), ...defaultRunner, ...noteCommandsNames(forge, noteCommandsJob) };
   else if (noteCommandsJob !== undefined) throw new Error(forge === "gitlab" ? "noteCommandsJob names the note poll, and there is none: set noteCommands" : `noteCommandsJob names GitLab's note poll; on ${forge} the comment job (commentJob) answers comments`);
   const preview = prCommentPreviewJob(forge, env, prLoop, member);
   if (preview) out.preview = { ...preview, ...(defaultRunner.runner !== undefined ? { noteRunner: defaultRunner.runner } : {}) };
@@ -625,15 +691,19 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   const agentComment = options.agent ? comments.agent : undefined;
   if (options.agent && agentComment) {
     const agentOptions = options.agent === true ? {} : options.agent;
-    // INTENTIUS/terragucci#1461: the pipeline's list for the agent command, which the agent's prepare step checks.
-    const allowed = commentAllow && commentAllowList(commentAllow.allow, "agent") ? { commentAllow: commentAllow.allow, ...(commentAllow.tokenSecret ? { commentAllowTokenEnv: commentAllow.tokenSecret } : {}) } : {};
+    // INTENTIUS/terragucci#1461: the pipeline's list for the agent command, which the agent's prepare step checks. On GitLab the note poll checked it before it started the agent's pipeline.
+    const allowed = commentAllow && forge !== "gitlab" && commentAllowList(commentAllow.allow, "agent") ? { commentAllow: commentAllow.allow, ...(commentAllow.tokenSecret ? { commentAllowTokenEnv: commentAllow.tokenSecret } : {}) } : {};
     const spec = productAgentSpec(words, agentComment, { ...agentOptions, ...allowed });
     out.agent = { comment: agentComment, name: spec.name, spec };
   }
   // #4722: each comment commit job answers its own word from a workflow of its own.
   if (options.commits?.length) {
+    // Who may ask, which the commit job's prepare step checks. On GitLab the note poll checked it before it started the job.
+    // A `default` alone reaches a commit job once respond.commit is true, so a pipeline without the switch renders as before.
+    const limited = commentAllow && forge !== "gitlab" && (commentAllow.allow.commit !== undefined || (commitOn && commentAllowList(commentAllow.allow, "commit")));
+    const allowed = limited ? { commentAllow: commentAllow.allow, ...(commentAllow.tokenSecret ? { commentAllowTokenEnv: commentAllow.tokenSecret } : {}) } : {};
     out.commits = options.commits.map((c) => {
-      const spec = productCommitSpec(words, c);
+      const spec = productCommitSpec(words, { ...c, ...allowed, ...(commitOn && forge === "github" && !c.jobToken ? { pushReadOnly: true } : {}) });
       return { comment: spec.commit!.comment!, name: spec.name, spec };
     });
   }
@@ -665,7 +735,7 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
     };
   }
   // #4984: GitLab's note poll writes a wave stop for a merged merge request, and decides the waves before merge.
-  if (out.noteCommands && spec && wavesOp) {
+  if (out.noteCommands && spec && wavesOp && wavesOnMerge) {
     out.noteCommands = {
       ...out.noteCommands,
       env: {
@@ -708,12 +778,13 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
       ...(planTargets?.length ? { targets: planTargets } : {}),
       ...(productPlan?.replan && productPlan.forks === "skip" ? { skipForks: true } : {}),
       ...(options.applyBeforeMerge ? { applyBeforeMerge: true } : {}),
-      ...(given || componentWaves ? { applyOnMerge: true } : {}),
+      ...(wavesOnMerge ? { applyOnMerge: true } : {}),
       // #4979: the waves' op (the name productWavesSpec gives them) and count, so a wave-<n> stops a re-run after wave n.
-      ...(spec ? { waves: { op: words.op ?? spec.name, count: spec.waves.length } } : {}),
+      ...(spec && wavesOnMerge ? { waves: { op: words.op ?? spec.name, count: spec.waves.length } } : {}),
       ...(bmJobs ? { wavesBeforeMerge: bmJobs } : {}),
       // #4979: the product plan's re-plan takes no flags, so the comment job answers a plan comment that carries them.
-      ...(productPlan?.replan ? { noPlanFlags: true } : {}),
+      // #5709: unless it does (replan.flags), when the comment reaches it as it is.
+      ...(productPlan?.replan && !(typeof productPlan.replan === "object" && productPlan.replan.flags) ? { noPlanFlags: true } : {}),
       ...(locks.length > 0 ? { locks: true } : {}),
       ...(out.agent ? { agent: true } : {}),
       ...(out.commits ? { commits: true } : {}),
@@ -729,10 +800,15 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
   if (!named || !specFile || !namedWaveJobs) return { ...out, record: record! };
   // #4984: what the generator's before-merge mode takes: the merge after the last wave and the lock file it releases.
   const beforeMerge: OpWavesBeforeMerge | undefined = wavesBeforeMerge
-    ? { ...(wavesBeforeMerge.merge ? { merge: wavesBeforeMerge.merge } : {}), ...(wavesBeforeMerge.mergeTokenSecret ? { mergeTokenSecret: wavesBeforeMerge.mergeTokenSecret } : {}), ...(wavesBeforeMerge.environment !== undefined ? { environment: wavesBeforeMerge.environment } : {}), ...(productPlan?.reach?.gate ? { gate: productPlan.reach.gate } : {}) }
+    ? { ...(wavesBeforeMerge.merge ? { merge: wavesBeforeMerge.merge } : {}), ...(wavesBeforeMerge.mergeTokenSecret ? { mergeTokenSecret: wavesBeforeMerge.mergeTokenSecret } : {}), ...(wavesBeforeMerge.mergeMethod !== undefined ? { mergeMethod: wavesBeforeMerge.mergeMethod } : {}), ...(wavesBeforeMerge.environment !== undefined ? { environment: wavesBeforeMerge.environment } : {}), ...(productPlan?.reach?.gate ? { gate: productPlan.reach.gate } : {}) }
     : undefined;
   // #4987: the apply statuses after each wave, and with a product plan the stale marking beside wave 1, one --member per target.
-  const pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames"> = {
+  // GitLab's wave jobs that run the change's code drop the model keys this pipeline names.
+  const modelKeys = forge === "gitlab" ? pipelineModelKeys(options) : [];
+  const pipeline: Pick<OpWavesPipelineOptions, "beforeMerge" | "applyStatus" | "staleNotes" | "workflowFile" | "dispatchInputs" | "jobNames" | "noteSchedule" | "modelKeys"> = {
+    ...(modelKeys.length > 0 ? { modelKeys } : {}),
+    // GitLab: the product's own note poll schedule, which starts no resume job.
+    ...(out.noteCommands?.schedule ? { noteSchedule: { ...out.noteCommands.schedule } } : {}),
     ...(beforeMerge ? { beforeMerge } : {}),
     // #5027: the same job names the comment job's re-run looks for.
     ...(wavesJobNames ? { jobNames: wavesJobNames } : {}),
@@ -740,9 +816,21 @@ export function productPipelineJobs(forge: ForgeKind, env: string, options: Prod
     ...(wavesBeforeMerge?.workflowFile ? { workflowFile: wavesBeforeMerge.workflowFile } : {}),
     ...(wavesBeforeMerge?.dispatchInputs ? { dispatchInputs: { ...wavesBeforeMerge.dispatchInputs } } : {}),
     ...(options.applyStatus ? { applyStatus: { context: productStatusContext(words, "apply", member) } } : {}),
-    ...(planStale ? { staleNotes: planStale } : {}),
+    ...(planStale && wavesOnMerge ? { staleNotes: planStale } : {}),
   };
-  return { ...out, waves: { spec: named, specFile, jobs: namedWaveJobs, ...(beforeMerge ? { beforeMerge } : {}), pipeline } };
+  // #5677: under release mode the merge records, and the waves come back for the workflow a release starts.
+  return { ...out, ...(wavesOnMerge ? {} : { record: record! }), waves: { spec: named, specFile, jobs: namedWaveJobs, ...(beforeMerge ? { beforeMerge } : {}), pipeline } };
+}
+
+/** Refuse an `applyMode` (#5677) the pipeline's jobs cannot keep. */
+function assertApplyMode(options: ProductPipelineOptions, hasWaves: boolean): void {
+  const mode = options.applyMode;
+  if (mode === undefined) return;
+  if (mode === "on-merge" && !hasWaves) throw new Error('applyMode "on-merge" runs the waves on a merge, and there are none: give waves (or componentWaves)');
+  if (mode === "before-merge" && !options.applyBeforeMerge && !options.wavesBeforeMerge) throw new Error('applyMode "before-merge" applies an open pull request, and no job does: give applyBeforeMerge or wavesBeforeMerge');
+  if (mode !== "release") return;
+  if (options.applyBeforeMerge || options.wavesBeforeMerge) throw new Error(`applyMode "release" applies from a release, so it takes no ${options.applyBeforeMerge ? "applyBeforeMerge" : "wavesBeforeMerge"}`);
+  if (options.applyStatus) throw new Error('applyStatus says on the merged commit how its waves went, and under applyMode "release" a merge runs none; drop applyStatus');
 }
 
 /**
@@ -949,12 +1037,25 @@ function withReplanAllow(plan: ProductPlanOptions, allow: ProductCommentAllow | 
   return { ...plan, replan: { ...replan, commentAllow: allow.allow, ...(allow.tokenSecret ? { commentAllowTokenSecret: allow.tokenSecret } : {}) } };
 }
 
-/** What `commentAllow` is refused for: a forge it does not cover, a bad map, a secret name, and a command a job without the check answers. */
-function commentAllowRefusals(forge: ForgeKind, given: ProductCommentAllow, options: Pick<ProductPipelineOptions, "applyBeforeMerge" | "locks">): void {
-  if (forge === "gitlab") throw new Error("commentAllow limits the comment jobs of GitHub and Forgejo; GitLab's note poll is the product's own to limit");
+/**
+ * The comment limits before GitLab's note poll's command. They are on the
+ * command line because a job's `variables:` give way to a variable of the
+ * same name that a pipeline is started with. A list's entries hold no quote.
+ */
+function noteAllowPrefix(allow: ProductCommentAllow): string {
+  return [`${COMMENT_ALLOW_ENV}='${JSON.stringify(allow.allow)}'`, ...(allow.tokenSecret ? [`${COMMENT_ALLOW_TOKEN_ENV}="$${allow.tokenSecret}"`] : [])].join(" ");
+}
+
+/** What `commentAllow` is refused for: a bad map, a secret name, a GitLab pipeline with no note poll, and a command a job without the check answers. */
+function commentAllowRefusals(forge: ForgeKind, given: ProductCommentAllow, options: Pick<ProductPipelineOptions, "applyBeforeMerge" | "locks" | "noteCommands">): void {
   const problems = commentAllowProblems(given.allow, "commentAllow.allow");
   if (given.tokenSecret !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(given.tokenSecret)) problems.push("commentAllow.tokenSecret is a secret's name");
   if (problems.length > 0) throw new Error(problems.join("; "));
+  if (forge === "gitlab") {
+    // The poll starts every job a note asks for, the apply before merge and the lock jobs included, so it checks each command.
+    if (!options.noteCommands) throw new Error("commentAllow on GitLab is checked by the note poll, and there is none: set noteCommands");
+    return;
+  }
   const covered = commentAllowCovers(given.allow);
   if (covered.includes("apply") && options.applyBeforeMerge) throw new Error("commentAllow lists who may apply, and the apply before merge (applyBeforeMerge) checks write access alone; use wavesBeforeMerge, whose apply the comment job decides");
   if ((covered.includes("lock") || covered.includes("unlock")) && options.locks === "plan") throw new Error("commentAllow lists who may lock or unlock, and the comment lock jobs of locks: \"plan\" check write access alone; name the commands that are not theirs (plan, apply, agent), or use wavesBeforeMerge with the reach line, whose lock the comment job answers");

@@ -263,9 +263,9 @@ A run record is unsigned by default, and an unsigned record counts. To verify wh
    ```
 
    Merge that commit through review. A record is checked against `.chant/trust.json` at the commit the job runs.
-2. Store the contents of `runner.pem` on the forge as `CHANT_RUNNER_KEY`, then delete the file. On GitHub and Forgejo it is a repository secret, which the generated jobs pass to `chant ci run`. On GitLab it is a CI/CD variable, which GitLab gives every job. Mark it protected, so only the job on the target branch gets it. GitLab can't mask a value that spans lines.
+2. Store the contents of `runner.pem` on the forge as `CHANT_RUNNER_KEY`, then delete the file. On GitHub and Forgejo it is a repository secret. Generate the pipeline with `--evidence-runner-key-secret CHANT_RUNNER_KEY`, and the record and apply jobs pass it to `chant ci run`. On GitLab it is a CI/CD variable, which GitLab gives every job. Mark it protected, so only jobs on the target branch get it. The apply job signs with it, and the record job unsets it. GitLab can't mask a value that spans lines.
 
-Without the secret, or with a key `.chant/trust.json` does not list, the job runs as before and its record is unsigned, with no warning. `chant ci run` withholds the key from the command's environment. The plan job still runs the pull request's code with the key in its own job, so on GitHub a pull request from a fork gets no secret, and a signed plan record says only that a job holding the key ran.
+Without the flag or the secret, or with a key `.chant/trust.json` does not list, the job runs and its record is unsigned, with no warning. `chant ci run` withholds the key from the command's environment. The plan job runs the pull request's code and never gets the key, so its record is unsigned.
 
 To require signatures, set [`ci.green.signedSince`](/chant/cli/ci/#signed-tags). An unsigned run on that commit or after it then doesn't count, and `chant ci run` warns when it leaves a run unsigned.
 

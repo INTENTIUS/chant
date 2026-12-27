@@ -19,7 +19,7 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
-import { dropForgeTokens, FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
+import { dropJobTokens, FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
 import { OIDC_REQUEST_VARS, resolveCloudIdentity, TRADE_SPEC_ENV, tradeIdentities, type PipelineCloudIdentity } from "@intentius/chant/ci-identity";
 import { emulatedCredentials, EMULATED_JWT_PREFIX, EMULATED_REQUEST_TOKEN, startOidcEmulator, type OidcEmulator } from "@intentius/chant/__fixtures__/oidc-emulator";
 import { generateGithubPipeline } from "./generate-pipeline";
@@ -90,7 +90,7 @@ describe("the generated jobs' cloud identities (#4296)", () => {
   });
 
   test("every step after the checkout starts by dropping the forge tokens and the OIDC request variables", () => {
-    for (const step of plan.steps.slice(2)) expect(step.run!.split("\n")[0]).toBe(dropForgeTokens("sh", OIDC_REQUEST_VARS));
+    for (const step of plan.steps.slice(2)) expect(step.run!.split("\n")[0]).toBe(dropJobTokens("sh"));
   });
 
   test("the record job trades for the plan identity and the apply job for the apply identity, each before its checkout", () => {
@@ -126,7 +126,7 @@ describe("the generated jobs' cloud identities (#4296)", () => {
       expect(job.permissions?.["id-token"]).toBeUndefined();
       expect(job.steps.some((s) => TRADE_NAME.test(s.name ?? ""))).toBe(false);
     }
-    expect(plain.jobs.plan!.steps[1]!.run!.split("\n")[0]).toBe(dropForgeTokens("sh"));
+    expect(plain.jobs.plan!.steps[1]!.run!.split("\n")[0]).toBe(dropJobTokens("sh"));
   });
 });
 

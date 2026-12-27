@@ -31,7 +31,7 @@ import { checkGateSignature, gateSealPayload, gateSealVersion, WEBAUTHN_SEAL_KIN
 import { gateBindingProblem, gateStatement, readExternalSignature, type GateStatement } from "../../lifecycle/gate-statement";
 import type { GateApprovalSeal } from "../../lifecycle/gate-ledger";
 import type { TrustPolicy } from "../../workspace/trust/policy";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { formatError, formatWarning, formatSuccess, formatInfo } from "../format";
 import type { CommandContext } from "../registry";
@@ -454,11 +454,9 @@ async function approveGate(
   // so there is no `*.op.ts` to find and nothing is wrong when none is there.
   // #3949: a gate that lists this one as an alias, after an Op was restructured.
   const successor = aliasingGate([...ops.values()].map((o) => o.config), opName, gate);
-  if (!successor && !ops.has(opName) && opName !== FAN_OUT_GATE_OP && opName !== WORKSPACE_UPGRADE_GATE_OP && opName !== WORKSPACE_EXIT_GATE_OP && opName !== WORKSPACE_PROMOTE_GATE_OP && opName !== OVERRIDE_GATE_OP && opName !== RELEASE_GATE_OP) {
-    console.error(formatWarning({
-      message: `Op "${opName}" was not found among discovered *.op.ts declarations — recording the resolution anyway`,
-    }));
-  }
+  // A waves spec (`.chant/op-waves/<name>.spec.json`) records its gates under its own name, with no `*.op.ts`; the ledger below names any other spec's.
+  const undeclared = !successor && !ops.has(opName) && ![FAN_OUT_GATE_OP, WORKSPACE_UPGRADE_GATE_OP, WORKSPACE_EXIT_GATE_OP, WORKSPACE_PROMOTE_GATE_OP, OVERRIDE_GATE_OP, RELEASE_GATE_OP].includes(opName)
+    && !existsSync(resolvePath(cwd, ".chant/op-waves", `${opName}.spec.json`));
 
   // Read the branch before appending to it (#2303 finding 2). Without this,
   // an approve in a clone that never fetched `chant/lifecycle` builds its
@@ -519,6 +517,11 @@ async function approveGate(
   // without it, the newest standing fact decides, and the success line below
   // names the environment it chose.
   const ledgerBefore = await readGateLedger(opName, ...at);
+  if (undeclared && ledgerBefore.pending.length === 0) {
+    console.error(formatWarning({
+      message: `Op "${opName}" was not found among discovered *.op.ts declarations, waves specs or waiting gates — recording the resolution anyway`,
+    }));
+  }
   const pendingFor = (all: PendingGateRecord[]): PendingGateRecord[] => {
     const bound = all.some((p) => p.gate === gate && p.environment !== undefined);
     return bound && opts.environment !== undefined ? all.filter((p) => p.environment === opts.environment) : all;

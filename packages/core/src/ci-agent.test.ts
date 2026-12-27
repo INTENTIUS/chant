@@ -39,6 +39,9 @@ import { assertProductWords } from "./ci-product-words";
 import { PLYWOOD } from "./__fixtures__/product-words";
 import type { OpRunRecord, OpRunRecordInput } from "./op/runtime";
 import type { PullRequest, PullRequestHead } from "./pr-forge";
+import type { PullRequestNote } from "./pr-forge-reads";
+import type { NoteReads } from "./ci-note-requester";
+import { changeInvolvement, involvedWhy } from "./op/gate-quorum";
 
 const words = assertProductWords({ ...PLYWOOD, commands: { ...PLYWOOD.commands, agent: "agent" as const } });
 const HEAD = "a".repeat(40);
@@ -287,7 +290,7 @@ describe("agent run", () => {
 });
 
 describe("agent land", () => {
-  function landed(o: { settings?: AgentSettings; decision?: Record<string, unknown>; rc?: string; git?: AgentGit; open?: PullRequest; runs?: OpRunRecord[]; env?: Record<string, string> } = {}) {
+  function landed(o: { settings?: AgentSettings; decision?: Record<string, unknown>; rc?: string; git?: AgentGit; open?: PullRequest; runs?: OpRunRecord[]; env?: Record<string, string>; notes?: NoteReads } = {}) {
     const d = dir();
     const settings = o.settings ?? commentSettings();
     writeFileSync(join(d, AGENT_DECISION_FILE), JSON.stringify({ version: 1, name: settings.name, on: settings.on, go: true, sha: HEAD, pr: 7, started: NOW.toISOString(), ...(o.decision ?? {}) }));
@@ -314,6 +317,7 @@ describe("agent land", () => {
         openPullRequest: async (spec) => (opened.push(spec), { number: 9, url: "http://forge/pulls/9", title: spec.title, body: spec.body, head: spec.head }),
         editPullRequest: async (pr, change) => (edited.push({ pr, change }), undefined),
       },
+      ...(o.notes ? { notes: o.notes } : {}),
       git: o.git ?? fakeGit(),
       push: ({ ref, lease }) => void pushes.push({ ref, ...(lease ? { lease } : {}) }),
       readRuns: async () => o.runs ?? [],
@@ -330,6 +334,65 @@ describe("agent land", () => {
     expect(replies[0]).toMatch(/^plywood: pushed `[0-9a-f]{8}` to `feat` for ana/);
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({ op: "plywood-agent", env: "local", status: "ok", outcomes: { agent: { result: "pushed", requestedBy: "ana", pr: 7 } } });
+  });
+
+  describe("who asked, in a pipeline the GitLab note poll started", () => {
+    const at = "2026-10-27T11:50:00Z";
+    const env = { GITLAB_CI: "true", CI_PIPELINE_SOURCE: "api", CHANT_AGENT_PR: "7", CHANT_AGENT_NOTE: "41", CHANT_AGENT_ASK: "add a tag", GITLAB_USER_LOGIN: "plywood-bot" };
+    const written = (over: Partial<PullRequestNote> = {}): NoteReads => () => ({ pullRequestNotes: async () => [{ id: 41, body: "/plywood agent add a tag", system: false, author: "ana", created: at, updated: at, ...over }] });
+    const prepared = (e: Record<string, string>, notes: NoteReads | undefined, settings = commentSettings(), d = dir()) => prepareAgentRun({ settings, words, dir: d, env: e, ...(notes ? { notes } : {}), readRuns: async () => [], git: fakeGit(), now: NOW });
+
+    test("both jobs take the note's author, whose own approval of the change does not count, and never the token's owner", async () => {
+      expect(await prepared(env, written())).toMatchObject({ go: true, user: "ana", pr: 7 });
+      const plain = fakeGit();
+      let message = "";
+      const git: AgentGit = (args, opts) => {
+        if (args.includes("commit")) message = opts?.input ?? "";
+        return plain(args, opts);
+      };
+      const { out, records } = await landed({ env, notes: written(), git });
+      expect(out).toMatchObject({ result: "pushed", requestedBy: "ana" });
+      expect(records[0]).toMatchObject({ outcomes: { agent: { requestedBy: "ana" } } });
+      const involved = changeInvolvement({ commits: [{ sha: HEAD, message }], principal: (login) => `gitlab:${login}` });
+      expect(involvedWhy(involved, "gitlab:ana")).toMatch(/ana asked for/);
+      expect(involvedWhy(involved, "gitlab:plywood-bot")).toBeUndefined();
+    });
+
+    test("the list is judged against the note's author", async () => {
+      expect(await prepared(env, written(), commentSettings({ commentAllow: { agent: ["ana"] } }))).toMatchObject({ go: true });
+      const other = await prepared(env, written({ author: "ben" }), commentSettings({ commentAllow: { agent: ["ana", "plywood-bot"] } }));
+      expect(other).toMatchObject({ go: false, reason: expect.stringMatching(/ben may not run `agent`/) });
+    });
+
+    test("the ask is the note's text, not the pipeline's variable, and text that names someone else is part of the ask", async () => {
+      const d = dir();
+      expect(await prepared({ ...env, CHANT_AGENT_ASK: "drop the database" }, written({ body: "/plywood agent add a tag for bob" }), commentSettings(), d)).toMatchObject({ go: true, user: "ana" });
+      const prompt = readFileSync(join(d, AGENT_PROMPT_FILE), "utf8");
+      expect(prompt).toContain("add a tag for bob");
+      expect(prompt).not.toContain("drop the database");
+    });
+
+    test("anything GitLab does not show is refused in both jobs, and nothing is pushed", async () => {
+      const { CHANT_AGENT_NOTE: _, ...noNote } = env;
+      const cases: Array<[Record<string, string>, NoteReads | undefined, RegExp]> = [
+        [env, written({ body: "looks good" }), /does not ask for the agent run/],
+        [env, written({ updated: "2026-10-27T11:55:00Z" }), /was edited/],
+        [env, written({ id: 42 }), /has no note 41/],
+        [env, undefined, /cannot read the merge request's notes/],
+        [noNote, written(), /CHANT_AGENT_NOTE, and this one names none/],
+      ];
+      for (const [e, notes, why] of cases) {
+        expect(await prepared(e, notes)).toMatchObject({ go: false, stop: "refused", reason: expect.stringMatching(why) });
+        const { out, pushes } = await landed({ env: e, ...(notes ? { notes } : {}) });
+        expect(out).toMatchObject({ result: "refused", reason: expect.stringMatching(why) });
+        expect(pushes).toEqual([]);
+      }
+    });
+
+    test("a person who starts the pipeline from the form is who asked", async () => {
+      const { CHANT_AGENT_NOTE: _, ...form } = env;
+      expect(await prepared({ ...form, CI_PIPELINE_SOURCE: "web", GITLAB_USER_LOGIN: "carol" }, undefined)).toMatchObject({ go: true, user: "carol" });
+    });
   });
 
   test("refuses a guarded path, a moved head, a failed agent and a run over the limit, and records each", async () => {

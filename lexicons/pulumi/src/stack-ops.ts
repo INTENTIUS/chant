@@ -470,8 +470,8 @@ async function diyRootOf(dir: string, env: Record<string, string | undefined>, p
   const root = isAbsolute(m[1]!) ? m[1]! : resolve(dir, m[1]!);
   let name = project;
   if (!name) {
-    const { pulumiYamlName } = await import("./lint/post-synth/member-read-helpers");
-    name = pulumiYamlName(dir);
+    const [{ pulumiProjectName }, fs, path] = await Promise.all([import("./member-read"), import("node:fs"), import("node:path")]);
+    name = pulumiProjectName({ fs, path }, dir);
   }
   return { root, backend: backend!.url, ...(name ? { project: name } : {}) };
 }

@@ -39,10 +39,9 @@ export default {
       // tokenEnv), and the doctor's trusted-publisher check would stop the train
       // for it before that fallback is reached.
       doctor: false,
-      env: {
-        CHANT_RELEASE_GATE: "1",
-        NPM_TOKEN: "${{ secrets.NPM_TOKEN }}",
-      },
+      env: { CHANT_RELEASE_GATE: "1" },
+      // The cut packs the packages and needs no registry token.
+      publishEnv: { NPM_TOKEN: "${{ secrets.NPM_TOKEN }}" },
     },
   },
 } satisfies ChantConfig;

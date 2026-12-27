@@ -29,6 +29,16 @@
       "types": "./dist/op/activity-contracts.d.ts",
       "default": "./dist/op/activity-contracts.js"
     },
+    "./pin": {
+      "@intentius/chant-source": "./src/pin/index.ts",
+      "types": "./dist/pin/index.d.ts",
+      "default": "./dist/pin/index.js"
+    },
+    "./template": {
+      "@intentius/chant-source": "./src/template/index.ts",
+      "types": "./dist/template/index.d.ts",
+      "default": "./dist/template/index.js"
+    },
     "./browser": {
       "@intentius/chant-source": "./src/browser.ts",
       "types": "./dist/browser.d.ts",

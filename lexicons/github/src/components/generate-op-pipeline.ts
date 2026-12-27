@@ -97,13 +97,15 @@ import type {
   ScheduledOpSpec,
 } from "@intentius/chant/lexicon";
 import { checkoutStep, concurrency, emitWorkflowYAML, jobTokenEnv, onTrigger, opConcurrencyGroup, runSteps, UPLOAD_ARTIFACT } from "./ci-jobs";
-import { assertReviewSplit, reviewJobs, reviewNoteJobName } from "./review-jobs";
+import { reviewModelSettings } from "@intentius/chant/op/activities/review-agent";
+import { assertReviewSplit, reviewJobs, reviewModelJobName, reviewNoteJobName, reviewPermissions } from "./review-jobs";
 import { AGENT_ALERT_SCHEDULE, isFactTrigger, resolveAgentSpec, type OpAgentSpec } from "@intentius/chant/ci-agent";
 import { activeProductWords } from "@intentius/chant/ci-product-words";
 import { agentJobName, agentPushJobName, driftFoundJob, driftFoundJobName, driftRunOutputs, driftRunStep, githubAgentJobs } from "./agent-jobs";
 import { commitJobName, commitPushJobName, findingRunOutputs, findingRunStep, githubCommitJobs } from "./commit-jobs";
 import { resolveCommitSpec, type CommitSettings } from "@intentius/chant/ci-commit";
-import { assertScheduledOpCloud, scheduledOpUpdateJobName, withoutTokenRequestLine } from "@intentius/chant/scheduled-op-cloud";
+import { dropOidcRequest } from "@intentius/chant/ci-handover";
+import { assertScheduledOpCloud, DRIFT_REPORTED, driftIsReported, scheduledOpUpdateJobName, withoutTokenRequestLine } from "@intentius/chant/scheduled-op-cloud";
 import { TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
 
@@ -464,7 +466,7 @@ export function buildGithubOpPipelineDocs(
   for (const spec of ops) {
     // #4622: what the Op's job keeps after its run. A split review and a comment agent have no single job to keep it from.
     const artifacts = scheduledOpArtifacts(spec);
-    if (artifacts.length > 0 && (spec.reviewAgent === true || spec.agent?.on === "comment")) {
+    if (artifacts.length > 0 && (spec.reviewAgent || spec.agent?.on === "comment")) {
       throw new Error(`Scheduled Op "${spec.name}" sets artifacts, which a reviewAgent split or a comment agent does not keep; put them on a cron, push or pull_request Op.`);
     }
     // #4631: the job's cloud identities and the update on drift, checked before anything renders.
@@ -581,7 +583,8 @@ export function buildGithubOpPipelineDocs(
     // A live-resolution read (rate limits) always benefits from a token;
     // creating an issue/PR additionally needs `gh` CLI's own token variable.
     // A split review (#4326) runs the change's code beside a model: no step of that job holds a forge token.
-    const split = spec.reviewAgent === true;
+    const split = Boolean(spec.reviewAgent);
+    const reviewModel = reviewModelSettings(spec.name, spec.reviewAgent);
     if (split) assertReviewSplit(spec.name, trigger, findingMode, spec.permissions);
     // #4616: a drift agent follows the Op's job, which hands its output on and says whether it found drift.
     const driftAgent = spec.agent?.on === "drift" ? resolveAgentSpec(spec.name, spec.agent, words.product) : undefined;
@@ -610,6 +613,7 @@ export function buildGithubOpPipelineDocs(
       ? [...runParts, ...GATED_EXIT_FLAG, "--json"].join(" ")
       : runParts.join(" ");
 
+    const driftReported = driftIsReported(spec, words.product);
     const later: Array<Record<string, unknown>> = [...setup.map(setupStepDoc), ...runSteps(beforeScript)];
     later.push(
       gated
@@ -620,12 +624,14 @@ export function buildGithubOpPipelineDocs(
             ? findingRunStep(invocation, stepEnv, checkCommit.findings)
             : update
             ? driftFlagStep(invocation, stepEnv)
+            : driftReported
+            ? driftReportedStep(invocation, stepEnv)
             : { run: invocation, env: stepEnv },
     );
     later.push(...runSteps(extraScript));
     later.push(...artifacts.map((a) => uploadArtifactStep(a, options.member)));
     // #4631: the trade before the checkout, and every step after it without the token request variables.
-    const steps: Array<Record<string, unknown>> = cloud ? [tradeStep(cloud), checkoutStep(), ...later.map(withoutTokenRequest)] : [checkoutStep(), ...later];
+    const steps: Array<Record<string, unknown>> = cloud ? [tradeStep(cloud), checkoutStep(), ...later.map(trigger.kind === "pull_request" ? restartedWithoutTokenRequest : withoutTokenRequest)] : [checkoutStep(), ...later];
 
     const review = split
       ? reviewJobs({
@@ -638,6 +644,7 @@ export function buildGithubOpPipelineDocs(
           extraScript,
           ...(spec.variables ? { variables: spec.variables } : {}),
           ...(options.member ? { member: options.member } : {}),
+          ...(reviewModel ? { model: reviewModel } : {}),
         })
       : undefined;
 
@@ -654,7 +661,7 @@ export function buildGithubOpPipelineDocs(
       // One run at a time per Op — a slow audit must not overlap its own next
       // scheduled trigger. A push Op's `build` (#4169) widens the group.
       concurrency: concurrency(opConcurrencyGroup(jobName, trigger)),
-      permissions: workflowPermissions,
+      permissions: split ? reviewPermissions(workflowPermissions, setup) : workflowPermissions,
       jobsDoc: {
         [jobName]: {
           "runs-on": githubRunsOn(spec.runner),
@@ -689,7 +696,8 @@ export function buildGithubOpPipelineDocs(
                 : {}),
           steps,
         },
-        ...(driftAgent || update ? { [driftFoundJobName(jobName)]: driftFoundJob(jobName, spec.runner) } : {}),
+        // Drift that is reported leaves the run green; otherwise the found job carries the red.
+        ...((driftAgent || update) && !driftReported ? { [driftFoundJobName(jobName)]: driftFoundJob(jobName, spec.runner) } : {}),
         ...(update
           ? {
               [scheduledOpUpdateJobName(jobName)]: updateJob(jobName, update, {
@@ -738,8 +746,13 @@ export function buildGithubOpPipelineDocs(
     // A split review (#4326): the Op's job is the review job, and the note job rides beside it.
     if (review) {
       const runsOn = spec.runner !== undefined ? { "runs-on": githubRunsOn(spec.runner) } : {};
-      doc.jobsDoc = { [jobName]: { ...review.review, ...runsOn, ...(spec.environment ? { environment: environmentDoc(spec.environment) } : {}) } };
-      doc.reviewNoteDoc = { [reviewNoteJobName(jobName)]: { ...review.note, ...runsOn } };
+      const environment = spec.environment ? { environment: environmentDoc(spec.environment) } : {};
+      doc.jobsDoc = { [jobName]: { ...review.review, ...runsOn, ...environment } };
+      doc.reviewNoteDoc = {
+        // The environment may hold the model's key, so the model's job names it too.
+        ...(review.model ? { [reviewModelJobName(jobName)]: { ...review.model, ...runsOn, ...environment } } : {}),
+        [reviewNoteJobName(jobName)]: { ...review.note, ...runsOn },
+      };
     }
 
     files.push({ name: `${spec.name}.yml`, doc });
@@ -833,9 +846,22 @@ function driftFlagStep(invocation: string, env: Record<string, string>): Record<
   };
 }
 
+/** The Op's run step when drift is reported (`ScheduledOpSpec.driftExit`): chant's drift code ends the step green with a notice, and any other code is the step's own. */
+function driftReportedStep(invocation: string, env: Record<string, string>): Record<string, unknown> {
+  return {
+    env,
+    run: ["set +e", invocation, "code=$?", `if [ "$code" -eq ${CHANT_EXIT.drift} ]; then echo "::notice::${DRIFT_REPORTED}"; exit 0; fi`, 'exit "$code"'].join("\n"),
+  };
+}
+
 /** The trade step (#4631), as an op wave job's (#4332): the job's OIDC token for `cloud`, written to GITHUB_ENV. */
 function tradeStep(cloud: CloudTradeSpec): Record<string, unknown> {
   return { name: "Trade the job's OIDC token for its cloud identities", env: { [TRADE_SPEC_ENV]: JSON.stringify(cloud) }, run: tradeLine("$GITHUB_ENV", "github-env") };
+}
+
+/** {@link withoutTokenRequest} for a pull request's Op, which runs the change's code (#5715): the shell starts again, so the variables are not in its first environment either. */
+function restartedWithoutTokenRequest(step: Record<string, unknown>): Record<string, unknown> {
+  return typeof step.run === "string" ? { ...step, run: `${dropOidcRequest("sh")}\n${step.run}` } : step;
 }
 
 /** A run step after the trade, with the token request variables unset first. A `uses:` step is left as it is. */

@@ -36,6 +36,15 @@ describe("gitlab pipeline promote", () => {
     expect(yaml({ ...input, runner: "big-box" })).toContain("big-box");
   });
 
+  test("a stage's own runner, for its promote and its recheck", () => {
+    const own = (runner: NonNullable<PipelinePromoteInput["runner"]>) => yaml({ ...input, runner: "shared", recheck: { schedule: "0 * * * *" }, stages: [input.stages[0]!, { ...input.stages[1]!, runner }] });
+    const doc = parseYAML(own(["self-hosted", "prod"])) as Record<string, { tags?: string[] }>;
+    expect(doc["promote-staging"]!.tags).toEqual(["shared"]);
+    expect(doc["promote-prod"]!.tags).toEqual(["self-hosted", "prod"]);
+    expect(doc["recheck-prod"]!.tags).toEqual(["self-hosted", "prod"]);
+    expect(() => own({ group: "prod" })).toThrow(/stage "prod" runner is the runner group/);
+  });
+
   test("environment", () => {
     const out = yaml(input);
     expect(out).toContain("environment:");
@@ -51,9 +60,39 @@ describe("gitlab pipeline promote", () => {
     const out = yaml({ ...input, recheck: { schedule: "0 * * * *" } });
     await expect(out).toMatchFileSnapshot("./__golden__/pipeline-promote-recheck.gitlab.yml");
     expect(out).toContain("recheck-staging:");
-    expect(out).toContain('$CI_PIPELINE_SOURCE == "schedule"');
-    expect(out).toContain("components promote --to prod --pending");
+    expect(out.split(`- if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1" && $CHANT_PLAN_NOTES != "1" && $CHANT_APPROVAL_STATUS != "1" && $CHANT_REVIEW_NOTES != "1" && $CHANT_SCHEDULED_OP == null'`)).toHaveLength(input.stages.length + 1);
+    expect(out).toContain("components promote --to prod --pending --checkout-release");
     expect(yaml(input)).not.toContain("recheck-");
+  });
+
+  test("the note poll's schedule, whose variables may hold a team token, starts no recheck job, and a product names its own", () => {
+    const out = yaml({ ...input, recheck: { schedule: "0 * * * *" }, noteSchedule: { variable: "TERRAGUCCI_SCHEDULE", value: "comments" } });
+    const scheduled = out.split("\n").filter((l) => l.includes('"schedule"') && l.includes("if:"));
+    expect(scheduled).toHaveLength(input.stages.length);
+    // The product names every scheduled job of its own with the variable (resume, rollouts, ephemeral), so none of their schedules starts a recheck.
+    for (const line of scheduled) {
+      expect(line).toContain("&& $TERRAGUCCI_SCHEDULE == null");
+      expect(line).not.toContain("$TERRAGUCCI_SCHEDULE !=");
+      expect(line).toContain('&& $CHANT_PLAN_NOTES != "1"');
+    }
+    expect(() => yaml({ ...input, noteSchedule: { variable: "A B", value: "1" } })).toThrow(/note poll's schedule/);
+  });
+
+  test("recheckSchedule: the recheck jobs run on that one schedule alone", () => {
+    const at = { ...input, recheck: { schedule: "0 * * * *" }, noteSchedule: { variable: "TERRAGUCCI_SCHEDULE", value: "comments" } };
+    const doc = parseYAML(yaml({ ...at, recheckSchedule: { variable: "TERRAGUCCI_SCHEDULE", value: "recheck" } })) as Record<string, { rules: Array<{ if: string }> }>;
+    for (const name of ["recheck-staging", "recheck-prod"]) expect(doc[name]!.rules, name).toEqual([{ if: '$CI_PIPELINE_SOURCE == "schedule" && $TERRAGUCCI_SCHEDULE == "recheck"' }]);
+    expect(() => yaml({ ...at, recheckSchedule: { variable: "A B", value: "1" } })).toThrow(/recheck's schedule/);
+  });
+
+  test("afterCheckout: each promote and recheck job runs the line on the release's commit; without it the file is as before", () => {
+    const recheck = { schedule: "0 * * * *" };
+    const out = yaml({ ...input, recheck, afterCheckout: "npm ci && npx cdktf synth --output 'out dir'" });
+    const flag = `--after-checkout 'npm ci && npx cdktf synth --output '\\''out dir'\\'''`;
+    expect(out.split("--after-checkout").length - 1).toBe(input.stages.length * 2);
+    expect(out).toContain(`--pending --checkout-release ${flag}`);
+    expect(out.replaceAll(` ${flag}`, "")).toBe(yaml({ ...input, recheck }));
+    expect(() => yaml({ ...input, afterCheckout: "a\nb" })).toThrow(/one shell line/);
   });
 
   test("the plugin exposes it", () => {

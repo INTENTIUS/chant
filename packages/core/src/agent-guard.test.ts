@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { AGENT_GUARD_FLOOR, agentGuard, CLAUDE_SETTINGS_LOCAL, CLAUDE_SETTINGS_SHARED, installAgentGuard, withAgentGuardHook } from "./agent-guard";
+import { AGENT_GUARD_FLOOR, agentGuard, agentGuardSettings, CLAUDE_SETTINGS_LOCAL, CLAUDE_SETTINGS_SHARED, installAgentGuard, withAgentGuardHook } from "./agent-guard";
 import { PLYWOOD_GUARD } from "./__fixtures__/agent-guard/plywood";
 import { TERRAGUCCI_GUARD } from "./__fixtures__/agent-guard/terragucci";
 
@@ -77,7 +77,7 @@ describe("terragucci's guard: the wrappers", () => {
     const root = join(repo, "envs/prod/app");
     for (const args of [["apply"], ["destroy"], ["apply", "-auto-approve"], ["plan", "-auto-approve"], ["import", "aws_s3_bucket.b", "b"], ["state", "rm", "aws_s3_bucket.b"], ["state", "mv", "a", "b"], ["state", "push", "x.tfstate"]]) {
       const r = run("tofu", args, root);
-      expect(r.status, args.join(" ")).toBe(3);
+      expect(r.status, args.join(" ")).toBe(1);
       expect(r.stderr).toContain("terragucci guard: tofu");
       expect(r.stderr).toContain("in envs/prod/app, a root of this repo's pipeline");
       expect(r.stderr).toContain("the propose tool of terragucci mcp --propose");
@@ -169,6 +169,31 @@ describe("terragucci's guard: the hook", () => {
     expect(spawnSync(process.execPath, [g.script, "hook"], { input: "not json", encoding: "utf-8" }).status).toBe(0);
   });
 
+  it("refuses a flag that takes no value, with the one command that names it or with any", () => {
+    const { rules, words } = TERRAGUCCI_GUARD;
+    const flags = [["rollout", "--apply"], ["--force-apply"]];
+    const repo = tmp();
+    git(repo, "init", "-q");
+    const spec = { words, rules: { ...rules, product: { ...rules.product!, flags } } };
+    const hook = hookOf(installAgentGuard({ ...spec, repo, install: "local" }).script);
+    const guard = agentGuard(spec, { repo });
+    for (const [line, command] of [
+      ["terragucci rollout net --apply", "rollout --apply"],
+      ["npx terragucci rollout --apply net", "rollout --apply"],
+      ["terragucci rollout net --apply=true", "rollout --apply"],
+      ["terragucci rollout net '--apply'", "rollout --apply"],
+      ["terragucci plan --force-apply", "plan --force-apply"],
+    ] as const) {
+      expect(guard.checkCommand(line, repo), line).toMatchObject({ command });
+      expect(hook(line, repo).status, line).toBe(2);
+    }
+    // Another command's flag, a longer flag and the flag's word alone.
+    for (const line of ["terragucci plan --apply", "terragucci rollout net --apply-order x", "terragucci rollout apply", "terragucci rollout net"]) {
+      expect(guard.checkCommand(line, repo), line).toBeUndefined();
+      expect(hook(line, repo).status, line).toBe(0);
+    }
+  });
+
   it("refuses to rewrite a settings file that is not JSON, or not an object", () => {
     expect(() => withAgentGuardHook("{ nope", "x", CLAUDE_SETTINGS_LOCAL)).toThrow(/is not JSON/);
     expect(() => withAgentGuardHook("[]", "x", CLAUDE_SETTINGS_LOCAL)).toThrow(/not a JSON object/);
@@ -248,6 +273,17 @@ describe("plywood's guard", () => {
     expect(run("plunge", ["destroy"], tmp()).status).toBe(1);
     expect(run("pulumi", ["preview"], repo).status).toBe(0);
     expect(run("pulumi", ["stack", "ls"], repo).ran).toBe("pulumi preview\npulumi stack ls\n");
+  });
+});
+
+describe("agentGuardSettings", () => {
+  it("names each settings file with the product's hook, the committed one first, and no other product's", () => {
+    const { repo } = terragucci();
+    expect(agentGuardSettings(repo, "terragucci")).toEqual([CLAUDE_SETTINGS_LOCAL]);
+    installAgentGuard({ ...TERRAGUCCI_GUARD, repo, install: "project" });
+    expect(agentGuardSettings(repo, "terragucci")).toEqual([CLAUDE_SETTINGS_SHARED, CLAUDE_SETTINGS_LOCAL]);
+    expect(agentGuardSettings(repo, "plywood")).toEqual([]);
+    expect(agentGuardSettings(tmp(), "terragucci")).toEqual([]);
   });
 });
 

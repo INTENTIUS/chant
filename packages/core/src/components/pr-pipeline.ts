@@ -69,8 +69,8 @@
  * Each generated job runs its command through `chant ci run plan|apply
  * --in-place` (#4156, `PrLoopJob.run`), so a forge job writes the same run
  * record the chant runner does: Op `pr-plan` or `pr-apply`, signed with
- * the runner key a forge secret puts in `CHANT_RUNNER_KEY`, and naming the
- * forge's run as its `runOrigin`. `ci run` runs `command` in the job's own
+ * the runner key when `evidence.runnerKeySecret` names the secret that puts
+ * it in `CHANT_RUNNER_KEY`, and naming the forge's run as its `runOrigin`. `ci run` runs `command` in the job's own
  * checkout with the job's environment, less the key. The plan passes
  * `--no-push`, so it still writes nothing to the remote `chant/lifecycle`.
  * The plan job gets no `CHANT_RUNNER_KEY` (#4328): it runs the pull request's
@@ -85,10 +85,11 @@
  * that one of its units reaches selects that unit.
  */
 
+import { PLAN_JOB_NAMES, PREVIEW_JOB_NAMES } from "./plan-job-names";
 import type { ForgeKind } from "../pr-forge";
 import { PR_APPLY_GATE } from "../pr-loop";
 import { parseRequiresList } from "../pr-requires";
-import { CI_IMAGE, GITHUB_JOB_TOKEN, githubSecret, PR_ENV_REPORT_DIR, type CiRunner } from "../ci-jobs";
+import { CI_IMAGE, GITHUB_JOB_TOKEN, githubSecret, PR_ENV_IDENTITY_DEFAULT, PR_ENV_IDENTITY_MODES, PR_ENV_REPORT_DIR, type CiRunner, type PrEnvIdentityMode } from "../ci-jobs";
 import { FORGE_TOKEN_VARS, withoutForgeTokens } from "../ci-handover";
 import { OIDC_REQUEST_VARS } from "../ci-identity";
 import { parallelismProblem } from "../parallelism";
@@ -103,7 +104,7 @@ import type { ControlTarget } from "../control/dispatch";
 import { CI_RESPOND_ENV, respondList, type CiResponses } from "../ci-respond";
 import { NEXT_RELEASE } from "../release-floors";
 import { opWavesAgentFactsEnv, type AgentFactsOption } from "../ci-agent-triggers";
-import { waveSummaryJobEnv, type WaveSummarySpec } from "../ci-respond-summary-env";
+import { REFUSED_WAVE_DIR, REFUSED_WAVE_DIR_ENV, waveSummaryJobEnv, type WaveSummarySpec } from "../ci-respond-summary-env";
 import type { PipelineEvidence } from "../ci-evidence-jobs";
 import type { PrCheckJobOptions } from "./pr-checks";
 import { environmentSetJobInputs, resolveEnvironmentSet, type EnvironmentSets } from "./environment-sets";
@@ -302,6 +303,33 @@ export interface PrLoopPipelineOptions {
    */
   prEnvironment?: boolean;
   /**
+   * The environment jobs' own command lines (#5709), for a product that
+   * plans and applies its environments with a verb of its own, written on
+   * `prEnvUp`, `prEnvDown` and `prEnvSweep` (./pr-env-run.ts) with the
+   * product's adapter. Each is one shell line in place of the job's `chant
+   * components pr-env` line, and reads the same variables ({@link
+   * PrEnvJob.command}). `{output}` is the report directory. `up` runs the
+   * change's code with no forge token, so it hands its report and record on
+   * in that directory, as `pr-env up --no-push` does. Absent: chant's.
+   *
+   * With `prEnvironmentIdentity: "plan-then-apply"` a product that gives
+   * `up` gives `plan` too, `prEnvUp` with `planOnly`, and both take the
+   * approval of `$HEAD_SHA` (`approval: "head"`). `check` runs
+   * `prEnvCheck` on the plan's report and writes `<PR_ENV_APPROVED_VAR>=true`
+   * or `=false` to `PR_ENV_APPROVED_FILE`. chant's `check` reads
+   * `pr-env-plan.json` in the report directory.
+   */
+  prEnvironmentCommands?: PrEnvCommands;
+  /**
+   * When the environment's jobs take the apply identity
+   * (`ci.prEnvironment.identity`). Default `plan-then-apply`: `env-plan` runs
+   * the change's code with the plan identity, `env-check` asks whether a
+   * person approved that head commit with that plan, and `env-up` starts,
+   * with the apply identity, only then. `apply`: `env-up` alone, which takes
+   * the apply identity before the approval is read.
+   */
+  prEnvironmentIdentity?: PrEnvIdentityMode;
+  /**
    * `ci.locks: plan` (#4293, #4327): a `lock` job after the plan that runs
    * `chant lock --from-report`, and an `unlock` job when the pull request
    * closes that runs `chant unlock`. Both check out the target branch's
@@ -326,6 +354,8 @@ export interface PrLoopPipelineOptions {
    * Absent: they request no OIDC token.
    */
   prEnvIdentity?: CloudTradeSpec;
+  /** The plan identity of the same rule, which env-plan trades for. Absent: env-plan requests no OIDC token. */
+  prEnvPlanIdentity?: CloudTradeSpec;
   /**
    * The product's words (#4550, `@intentius/chant/ci-product`): the comment
    * a job answers, and with `bin` the command every job runs in place of
@@ -356,6 +386,15 @@ export interface PrLoopPipelineOptions {
    * Default false.
    */
   previewComment?: boolean;
+  /**
+   * The names of the comment preview's two jobs (#5709), with
+   * `previewComment`: `comment-preview` (the default) keeps
+   * `comment-preview` and `comment-preview-note`, which a repository's
+   * branch protection may already ask for; `replan` names them `replan` and
+   * `replan-note`, the names the product plan gives the same jobs
+   * (./plan-job-names.ts).
+   */
+  previewJobNames?: "comment-preview" | "replan";
   /**
    * The action job (#4654): `/<product> <action word> <member> <action>` on
    * an issue or pull request, or a dispatch of the workflow with the two
@@ -447,12 +486,24 @@ export interface PrLoopPipelineOptions {
    */
   respond?: CiResponses;
   /**
-   * The model run of `wave-refused: summary` (#5335): with that response the
-   * apply job carries these settings as `CHANT_WAVE_SUMMARY_*` and the
-   * model's key (on GitHub and Forgejo from the secret of its name). Read
-   * only with `respond["wave-refused"]: "summary"`.
+   * The model run of `wave-refused: summary` (#5335): with that response an
+   * apply on merge carries these settings as `CHANT_WAVE_SUMMARY_*` and the
+   * model's key (on GitHub and Forgejo from the secret of its name). An
+   * apply before merge runs the change's code and carries neither: the
+   * `apply-model` and `apply-summary` jobs do the summary's work
+   * (`./refused-wave-jobs.ts`). Read only with
+   * `respond["wave-refused"]: "summary"`.
    */
   waveSummary?: WaveSummarySpec;
+  /**
+   * GitLab: the CI/CD variables that hold AI provider keys, such as a
+   * product's review and agent keys (`../ci-model-keys.ts`). Each job that
+   * runs the merge request's code unsets them first, with the summary's key
+   * and a product's `agent` key. The apply before merge is one of those
+   * jobs, so a refused wave's summary has jobs of its own. GitHub and Forgejo hand a
+   * secret to the step that names it, and their files are unchanged.
+   */
+  modelKeys?: readonly string[];
   /**
    * The facts the apply job records for an agent (#5357): with this set a
    * failed apply carries `CHANT_AGENT_FACTS` and the relay key (on GitHub
@@ -547,7 +598,7 @@ export function prLoopRunner(options: Pick<PrLoopPipelineOptions, "runners">, st
 export function prLoopJobStage(name: string, member?: string): PrLoopRunnerStage {
   const bare = member && name.startsWith(`${member}-`) ? name.slice(member.length + 1) : name;
   // #4935: the check job runs the change's code, as the plan does.
-  if (bare === "plan" || bare === PR_COMMENT_PREVIEW_JOB || bare === "check") return "plan";
+  if (bare === PLAN_JOB_NAMES.plan || bare === PR_COMMENT_PREVIEW_JOB || bare === PLAN_JOB_NAMES.replan || bare === "check" || bare === PR_ENV_PLAN_JOB) return "plan";
   if (bare === "apply" || bare === "record" || bare === PR_ACTION_JOB || /^apply-wave-\d+$/.test(bare) || bare === "env-up" || bare === "env-down" || bare === "env-sweep") return "apply";
   return "default";
 }
@@ -660,6 +711,10 @@ export function prCommentLockJobs(forge: ForgeKind, options: Pick<PrLoopPipeline
 
 /** The job answering the action comment and the action dispatch (#4654). */
 export const PR_ACTION_JOB = "action";
+/** The merge request whose note asked for an action (#5709), beside {@link PRODUCT_ACTION_ENV}'s member and action. */
+export const GITLAB_ACTION_PR_VAR = "CHANT_ACTION_PR";
+/** The id of the note that asked for an action (#5709): the action job reads the note from GitLab again, and its author is the requester. */
+export const GITLAB_ACTION_NOTE_VAR = "CHANT_ACTION_NOTE";
 
 /** The action job's settings (#4654). */
 export interface PrActionJobOptions {
@@ -698,14 +753,26 @@ const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
  * action once an approval counts. The comment and the inputs reach the verb
  * as variables ({@link PRODUCT_ACTION_ENV}), never as shell text.
  *
- * Undefined without `actionJob`. Throws on GitLab, which starts no pipeline
- * on a note; for words that name no `action` command or no `bin`, since
+ * GitLab starts no pipeline on a note (#5709), so there the job runs in a
+ * pipeline of the target branch started with the member and the action in
+ * {@link PRODUCT_ACTION_ENV}'s variables: by the note poll (`noteCommands`),
+ * which read them from the note and checked its author's role, or by a
+ * person from the pipeline form. Those variables are the inputs, so
+ * `inputs` names nothing there. The poll's token starts the pipeline, so
+ * `GITLAB_USER_LOGIN` names the token's owner. The job's first line asks
+ * GitLab who wrote the note ({@link GITLAB_ACTION_NOTE_VAR}, `chant
+ * components pr-notes --requester`) and puts that login in its place, so
+ * the note's author is the requester, whose own approval never counts. The
+ * job stops when GitLab does not name the author.
+ *
+ * Undefined without `actionJob`. Throws on Azure DevOps; for words that name
+ * no `action` command or no `bin`, since
  * chant has no action verb of its own; and for input names that are not
  * plain names or are the same.
  */
 export function prActionJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "actionJob" | "words"> = {}): PrActionJob | undefined {
   if (!options.actionJob) return undefined;
-  if (forge === "gitlab" || forge === "azure-devops") throw new Error(`the action job runs on GitHub and Forgejo, whose workflows start on a comment and on a dispatch with inputs; on ${forge === "gitlab" ? "GitLab" : "Azure DevOps"}, run the product's action verb from a pipeline of its own`);
+  if (forge === "azure-devops") throw new Error("the action job runs on GitHub, Forgejo and GitLab; on Azure DevOps, run the product's action verb from a pipeline of its own");
   const words = resolveProductWords(options.words);
   const typed = commandWord(words, "action");
   if (typed === undefined) throw new Error(`--action-job answers /${words.product} <action command>, and the words name no action command; name one in the words' commands, or drop --action-job`);
@@ -717,6 +784,22 @@ export function prActionJob(forge: ForgeKind, options: Pick<PrLoopPipelineOption
   }
   if (inputs.member === inputs.action) throw new Error(`the action job's two inputs need two names, and both are ${inputs.action}`);
   const command = withProductBin(["chant", typed, PRODUCT_ACTION_EVENT_FLAG].join(" "), words.bin);
+  if (forge === "gitlab") {
+    return {
+      jobName: PR_ACTION_JOB,
+      comment: `/${words.product} ${typed}`,
+      inputs: { member: PRODUCT_ACTION_ENV.member, action: PRODUCT_ACTION_ENV.action },
+      command,
+      // The runner's shell stops at a failed line, so the exit is taken in one.
+      script: [
+        `CHANT_ACTION_BY="$(${withProductBin("chant components pr-notes --forge gitlab --requester", words.bin)})" || exit 1`,
+        `export GITLAB_USER_LOGIN="$CHANT_ACTION_BY"; unset GITHUB_ACTOR GITHUB_TRIGGERING_ACTOR`,
+        `if [ -n "\${${GITLAB_ACTION_PR_VAR}:-}" ]; then export PR_NUMBER="$${GITLAB_ACTION_PR_VAR}"; fi`,
+        `code=0; ${command} || code="$?"; if [ "$code" -eq ${CHANT_EXIT.waiting} ]; then echo "The action waits for an approval."; exit 0; fi; exit "$code"`,
+      ].join("\n"),
+      env: {},
+    };
+  }
   return {
     jobName: PR_ACTION_JOB,
     comment: `/${words.product} ${typed}`,
@@ -734,9 +817,9 @@ export function prActionJob(forge: ForgeKind, options: Pick<PrLoopPipelineOption
 }
 
 /** The job answering `/<product> <plan word>` (#4620). */
-export const PR_COMMENT_PREVIEW_JOB = "comment-preview";
+export const PR_COMMENT_PREVIEW_JOB = PREVIEW_JOB_NAMES.replan;
 /** The job that posts the comment preview's note and status (#4620). */
-export const PR_COMMENT_PREVIEW_NOTE_JOB = "comment-preview-note";
+export const PR_COMMENT_PREVIEW_NOTE_JOB = PREVIEW_JOB_NAMES.replanNote;
 /** The job that polls GitLab's merge request notes for comment commands (#4785). */
 export const PR_NOTE_COMMANDS_JOB = "note-commands";
 /** The variable a schedule (or a person) starts a pipeline of the target branch with to run the note-commands job (#4785). */
@@ -748,9 +831,11 @@ export const GITLAB_NOTE_COMMANDS_VAR = "CHANT_NOTE_COMMANDS";
  * starts. Azure Pipelines (#5350) starts no run on a pull request comment
  * either, so it polls with `--forge azure-devops`. Undefined without
  * `noteCommands`; refused on GitHub and Forgejo, which start a workflow on
- * a comment.
+ * a comment. `agentJob` is the product pipeline's `agent` on GitLab: the poll
+ * starts its jobs with the note's id, whose author is the requester.
+ * `commitJobs` is its `commits`, each word with the pattern of its argument.
  */
-export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "noteCommands" | "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "waveGate" | "locks" | "branch" | "words"> = {}): { command: string } | undefined {
+export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipelineOptions, "noteCommands" | "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "waveGate" | "locks" | "actionJob" | "branch" | "words"> & { agentJob?: boolean; commitJobs?: ReadonlyArray<{ word: string; pattern?: string }> } = {}): { command: string } | undefined {
   if (!options.noteCommands) return undefined;
   if (forge !== "gitlab" && forge !== "azure-devops") throw new Error(`--note-commands polls the merge request notes of GitLab and the pull request threads of Azure DevOps, and ${forge} starts a workflow on a comment; drop --note-commands`);
   const words = resolveProductWords(options.words);
@@ -761,6 +846,9 @@ export function prNoteCommandsJob(forge: ForgeKind, options: Pick<PrLoopPipeline
     ...(options.applyBeforeMerge ? ["--apply-before-merge"] : []),
     ...(options.applyOnMerge || options.waveGate ? ["--apply-on-merge"] : []),
     ...(options.locks === "plan" ? ["--locks"] : []),
+    ...(options.actionJob ? ["--action-job"] : []),
+    ...(options.agentJob ? ["--agent-job"] : []),
+    ...(options.commitJobs ?? []).flatMap((c) => ["--commit-job", c.pattern === undefined ? c.word : `'${`${c.word}=${c.pattern}`.replace(/'/g, `'\\''`)}'`]),
   ].join(" ");
   return { command: withProductBin(command, words.bin) };
 }
@@ -774,8 +862,10 @@ export const PREVIEW_HEAD_OUTPUT = "head";
 
 /** The comment preview's two jobs (#4620): the plan at the pull request's head, and the post after it. */
 export interface PrCommentPreviewJob {
-  jobName: typeof PR_COMMENT_PREVIEW_JOB;
-  noteJobName: typeof PR_COMMENT_PREVIEW_NOTE_JOB;
+  /** {@link PR_COMMENT_PREVIEW_JOB}, or `replan` with `previewJobNames: "replan"`. */
+  jobName: string;
+  /** {@link PR_COMMENT_PREVIEW_NOTE_JOB}, or `replan-note`. */
+  noteJobName: string;
   /** The comment it answers, `/<product> <plan word>`. */
   comment: string;
   /**
@@ -849,10 +939,11 @@ export function prCommentPreviewJob(forge: ForgeKind, env: string, options: PrLo
     ].join(" "),
     words.bin,
   );
+  const names = options.previewJobNames === "replan" ? PLAN_JOB_NAMES : PREVIEW_JOB_NAMES;
   const tipEnv: Record<string, string> = options.staleNotes ? { TIP_SHA: github ? "${{ github.sha }}" : "$CI_COMMIT_SHA" } : {};
   return {
-    jobName: PR_COMMENT_PREVIEW_JOB,
-    noteJobName: PR_COMMENT_PREVIEW_NOTE_JOB,
+    jobName: names.replan,
+    noteJobName: names.replanNote,
     comment,
     plan: { ...plan!, env: fromComment(plan!.env), run: { ...plan!.run, env: fromComment(plan!.run.env) } },
     base,
@@ -862,8 +953,8 @@ export function prCommentPreviewJob(forge: ForgeKind, env: string, options: PrLo
           command: postCommand,
           env: {
             PR_NUMBER: prNumber,
-            HEAD_SHA: `\${{ needs.${PR_COMMENT_PREVIEW_JOB}.outputs.${PREVIEW_HEAD_OUTPUT} }}`,
-            PLAN_RESULT: `\${{ needs.${PR_COMMENT_PREVIEW_JOB}.result }}`,
+            HEAD_SHA: `\${{ needs.${names.replan}.outputs.${PREVIEW_HEAD_OUTPUT} }}`,
+            PLAN_RESULT: `\${{ needs.${names.replan}.result }}`,
             ...tipEnv,
             GITHUB_TOKEN: GITHUB_JOB_TOKEN,
           },
@@ -912,11 +1003,11 @@ export interface PrLoopJob {
    * What the generated job runs in place of `command` (#4156): `chant ci run
    * <job> --in-place` with the same environment, gate, forge, events and
    * report URL, which runs `command` and records the run. `env` is the
-   * job's `env` and, on GitHub and Forgejo, `CHANT_RUNNER_KEY` from the
-   * repository secret of that name, except for the plan, which runs the
-   * pull request's code (#4328). GitLab hands its CI/CD variables to a job
-   * itself, so there the key is a protected variable, which a merge request
-   * pipeline never gets.
+   * job's `env` and, on GitHub and Forgejo with `evidence.runnerKeySecret`,
+   * `CHANT_RUNNER_KEY` from the secret it names, except for the plan, which
+   * runs the pull request's code (#4328). GitLab hands its CI/CD variables
+   * to a job itself, so there the key is a protected variable, which a merge
+   * request pipeline never gets, and the record job unsets it.
    */
   run: { command: string; env: Record<string, string> };
   /** Where the job runs (#4625), from the loop's `runners`: the plan's or the apply's, else `default`. Absent: the forge's default. */
@@ -1003,7 +1094,9 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
     ...(options.reportUrl ? ["--report-url", JSON.stringify(options.reportUrl)] : []),
   ];
   // #5350: an Azure Pipelines secret variable reaches a step only mapped in by name.
-  const runEnv = (env: Record<string, string>): Record<string, string> => (github ? { ...env, [RUNNER_KEY_ENV]: `\${{ secrets.${RUNNER_KEY_ENV} }}` } : ado ? { ...env, [RUNNER_KEY_ENV]: azureMacro(RUNNER_KEY_ENV), SYSTEM_ACCESSTOKEN: "$(System.AccessToken)" } : env);
+  // The key reaches the record and the applies only when the pipeline signs with one, from the secret it names.
+  const keySecret = options.evidence?.runnerKeySecret;
+  const runEnv = (env: Record<string, string>): Record<string, string> => (github ? (keySecret ? { ...env, [RUNNER_KEY_ENV]: `\${{ secrets.${keySecret} }}` } : env) : ado ? { ...env, [RUNNER_KEY_ENV]: azureMacro(RUNNER_KEY_ENV), SYSTEM_ACCESSTOKEN: "$(System.AccessToken)" } : env);
   // #4295: the plan runs the pull request's code, so it gets no forge token. It writes the note and the
   // status into its report (--no-status), and the plan-note job posts them (prLoopPostJob).
   // #5348: the plan's variables carry the set's config and record, never its secrets.
@@ -1058,9 +1151,12 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
   const bin = options.words?.bin;
   // #4629: the apply posts a failed apply's triage and a refused one's diff as CHANT_RESPOND says.
   // #5335: with wave-refused: summary, the model's settings and key too. #5399: with agentFacts, the facts a failed apply records and the relay key.
+  // An apply before merge runs the change's code: it hands the refusal to the summary's own jobs (./refused-wave-jobs.ts) and holds no model key.
   const respondEnv = ado
     ? prLoopRespondEnv(options)
-    : { ...prLoopRespondEnv(options), ...waveSummaryJobEnv(setForge, options.respond?.["wave-refused"], options.waveSummary), ...(opWavesAgentFactsEnv(setForge, options.agentFacts) ?? {}) };
+    : early
+      ? { ...prLoopRespondEnv(options), ...(options.respond?.["wave-refused"] === "summary" ? { [REFUSED_WAVE_DIR_ENV]: REFUSED_WAVE_DIR } : {}), ...(opWavesAgentFactsEnv(setForge, options.agentFacts) ?? {}) }
+      : { ...prLoopRespondEnv(options), ...waveSummaryJobEnv(setForge, options.respond?.["wave-refused"], options.waveSummary), ...(opWavesAgentFactsEnv(setForge, options.agentFacts) ?? {}) };
   const withRespond = (job: PrLoopJob): PrLoopJob => (Object.keys(respondEnv).length > 0 ? { ...job, env: { ...job.env, ...respondEnv }, run: { ...job.run, env: { ...job.run.env, ...respondEnv } } } : job);
   return [
     {
@@ -1089,7 +1185,7 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
 }
 
 /** The name of the job that posts the plan's note and status (#4295). */
-export const PR_PLAN_NOTE_JOB = "plan-note";
+export const PR_PLAN_NOTE_JOB = PLAN_JOB_NAMES.note;
 
 /**
  * The plan-note job's command and the values it reads (#4295). On GitHub
@@ -1435,15 +1531,15 @@ export function azureBaseFallback(branch?: string): string {
   return pushBaseFallback(JSON.stringify(branch ?? "main"), "$BUILD_SOURCEVERSION");
 }
 
-export { PR_ENV_REPORT_DIR } from "../ci-jobs";
+export { PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_IDENTITY_DEFAULT, PR_ENV_IDENTITY_MODES, PR_ENV_REPORT_DIR, type PrEnvIdentityMode } from "../ci-jobs";
 
 /** The cron the generated `env-sweep` job runs on (#4298): hourly, at a minute off the hour. */
 export const PR_ENV_SWEEP_CRON = "17 * * * *";
 
 /** One job of a pull request's environment (#4298): its command and the forge values it reads. */
 export interface PrEnvJob {
-  jobName: "env-up" | "env-post" | "env-down" | "env-sweep";
-  /** The command line. `env-up` reads `$BASE_SHA` and `$PR_NUMBER`, `env-down` `$PR_NUMBER`. */
+  jobName: "env-plan" | "env-check" | "env-up" | "env-post" | "env-down" | "env-sweep";
+  /** The command line. `env-plan` and `env-up` read `$BASE_SHA`, `$PR_NUMBER` and `$HEAD_SHA`, `env-down` `$PR_NUMBER`. */
   command: string;
   /** Values the command reads, as the forge spells them. `CHANT_ENV` is the pull request's environment. */
   env: Record<string, string>;
@@ -1453,14 +1549,33 @@ export interface PrEnvJob {
 
 /** The name of the job that keeps an environment's record and posts its note (#4298, #4295). */
 export const PR_ENV_POST_JOB = "env-post";
+/** The job that plans an environment with the plan identity, and the one that asks whether its plan is approved. */
+export const PR_ENV_PLAN_JOB = "env-plan";
+export const PR_ENV_CHECK_JOB = "env-check";
+
+/** A product's own command lines for a pull request environment's jobs. */
+export interface PrEnvCommands {
+  plan?: string;
+  check?: string;
+  up?: string;
+  post?: string;
+  down?: string;
+  sweep?: string;
+}
 
 /**
  * The jobs of a pull request's environment (#4298), when `prEnvironment` is
  * on, in this order:
  *
- * - `env-up` runs `chant components pr-env up --no-push`. It runs the
- *   change's code, so it gets no forge token (#4295): it passes no
- *   `--forge`, and it hands its report and its record on.
+ * - `env-plan` runs `pr-env up --plan-only`: the change's code, with the
+ *   plan identity. It hands its report on.
+ * - `env-check` runs `pr-env check` at the target branch's commit with no
+ *   cloud identity: it answers whether a person approved that head commit
+ *   with that plan, and exits 3 while none has.
+ * - `env-up` runs `chant components pr-env up --no-push`, once `env-check`
+ *   answered yes. It runs the change's code, so it gets no forge token
+ *   (#4295): it passes no `--forge`, and it hands its report and its record
+ *   on.
  * - `env-post` runs `pr-env post` in a fresh job at the target branch's
  *   commit, with the token: it keeps the record on chant/lifecycle and posts
  *   the note and the `chant/pr-env` status. On GitHub and Forgejo it reads
@@ -1468,6 +1583,9 @@ export const PR_ENV_POST_JOB = "env-post";
  * - `env-down` runs `pr-env down --reason closed`, and `env-sweep` runs
  *   `pr-env sweep`. Neither builds the change's code: a teardown reads the
  *   markers off the live resources.
+ *
+ * With `prEnvironmentIdentity: "apply"` there is no `env-plan` and no
+ * `env-check`, and `env-up` waits on an approval of the plan's digest.
  *
  * Each writes its report under {@link PR_ENV_REPORT_DIR}.
  */
@@ -1480,20 +1598,39 @@ export function prEnvJobs(forge: ForgeKind, options: PrLoopPipelineOptions = {},
   const prNumber = github ? "${{ github.event.pull_request.number }}" : "$CI_MERGE_REQUEST_IID";
   const prEnv = { CHANT_ENV: `pr-${prNumber}` };
   const buildLines = prLoopBuildLines('"$CHANT_ENV"', options);
-  return [
-    {
-      jobName: "env-up",
-      // #4295: no --forge and no token; the record stays in the report directory for env-post.
-      command: ["chant", "components", "pr-env", "up", "--base", '"$BASE_SHA"', "--pr", '"$PR_NUMBER"', ...out, "--no-push"].join(" "),
-      env: { BASE_SHA: github ? "${{ github.event.pull_request.base.sha }}" : "$CI_MERGE_REQUEST_DIFF_BASE_SHA", PR_NUMBER: prNumber, ...prEnv },
-      ...(buildLines.length > 0 ? { build: buildLines } : {}),
-    },
+  // #5709: the product's own verbs, each one line.
+  const own = options.prEnvironmentCommands ?? {};
+  for (const [verb, line] of Object.entries(own)) {
+    if (!["plan", "check", "up", "post", "down", "sweep"].includes(verb)) throw new Error(`prEnvironmentCommands gives plan, check, up, post, down and sweep, not ${verb}`);
+    if (typeof line !== "string" || line.trim() === "" || /[\r\n]/.test(line)) throw new Error(`prEnvironmentCommands.${verb} is one shell line`);
+  }
+  const mode = options.prEnvironmentIdentity ?? PR_ENV_IDENTITY_DEFAULT;
+  if (!PR_ENV_IDENTITY_MODES.includes(mode)) throw new Error(`prEnvironmentIdentity is ${PR_ENV_IDENTITY_MODES.join(" or ")}, not ${JSON.stringify(mode)}`);
+  const split = mode === "plan-then-apply";
+  if (split && own.up !== undefined && own.plan === undefined) throw new Error('prEnvironmentCommands gives up and no plan, and the environment is planned before its approval and applied after it: give plan, or set prEnvironmentIdentity to "apply"');
+  const headSha = github ? "${{ github.event.pull_request.head.sha }}" : "$CI_COMMIT_SHA";
+  // #4295: no --forge and no token; the record stays in the report directory for env-post.
+  const up = (planOnly: boolean): string => ["chant", "components", "pr-env", "up", "--base", '"$BASE_SHA"', "--pr", '"$PR_NUMBER"', ...(split ? ["--approve-head", '"$HEAD_SHA"'] : []), ...(planOnly ? ["--plan-only"] : []), ...out, "--no-push"].join(" ");
+  const upEnv = { BASE_SHA: github ? "${{ github.event.pull_request.base.sha }}" : "$CI_MERGE_REQUEST_DIFF_BASE_SHA", PR_NUMBER: prNumber, ...(split ? { HEAD_SHA: headSha } : {}), ...prEnv };
+  const build = buildLines.length > 0 ? { build: buildLines } : {};
+  const jobs: PrEnvJob[] = [
+    ...(split
+      ? [
+          { jobName: PR_ENV_PLAN_JOB, command: up(true), env: upEnv, ...build } as const,
+          {
+            jobName: PR_ENV_CHECK_JOB,
+            command: ["chant", "components", "pr-env", "check", "--pr", '"$PR_NUMBER"', "--head", '"$HEAD_SHA"', ...out].join(" "),
+            env: { PR_NUMBER: prNumber, HEAD_SHA: headSha, ...(github ? {} : { BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA" }) },
+          } as const,
+        ]
+      : []),
+    { jobName: "env-up", command: up(false), env: upEnv, ...build },
     {
       jobName: PR_ENV_POST_JOB,
       command: ["chant", "components", "pr-env", "post", "--pr", '"$PR_NUMBER"', "--head", '"$HEAD_SHA"', ...common, ...(github ? ["--result", '"$UP_RESULT"'] : [])].join(" "),
       env: github
-        ? { PR_NUMBER: prNumber, HEAD_SHA: "${{ github.event.pull_request.head.sha }}", UP_RESULT: "${{ needs.env-up.result }}", ...token }
-        : { PR_NUMBER: prNumber, HEAD_SHA: "$CI_COMMIT_SHA", BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA" },
+        ? { PR_NUMBER: prNumber, HEAD_SHA: headSha, UP_RESULT: "${{ needs.env-up.result }}", ...token }
+        : { PR_NUMBER: prNumber, HEAD_SHA: headSha, BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA" },
     },
     {
       jobName: "env-down",
@@ -1506,4 +1643,8 @@ export function prEnvJobs(forge: ForgeKind, options: PrLoopPipelineOptions = {},
       env: { ...token },
     },
   ];
+  return jobs.map((job) => {
+    const line = own[job.jobName.slice("env-".length) as keyof PrEnvCommands];
+    return line === undefined ? job : { ...job, command: line.replaceAll("{output}", PR_ENV_REPORT_DIR) };
+  });
 }

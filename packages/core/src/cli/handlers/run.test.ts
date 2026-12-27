@@ -1048,10 +1048,20 @@ describe("run subcommands on the resolved runtime", () => {
     expect(await runOpList(ctx({}))).toBe(0);
     expect(await runOpCancel(ctx({ extraPositional: "hello", force: true }))).toBe(0);
 
-    expect(runtime.status).toHaveBeenCalledWith("hello");
+    expect(runtime.status).toHaveBeenCalledWith("hello", undefined);
     expect(runtime.log).toHaveBeenCalledWith("hello", undefined);
     expect(runtime.list).toHaveBeenCalledTimes(1);
     expect(runtime.cancel).toHaveBeenCalledWith("hello", { force: true });
+
+    // --profile reaches each of them, so a run started under a profile is found under it.
+    expect(await runOpStatus(ctx({ extraPositional: "hello", profile: "prod" }))).toBe(0);
+    expect(await runOpLog(ctx({ extraPositional: "hello", limit: 3, profile: "prod" }))).toBe(0);
+    expect(await runOpList(ctx({ profile: "prod" }))).toBe(0);
+    expect(await runOpCancel(ctx({ extraPositional: "hello", force: true, profile: "prod" }))).toBe(0);
+    expect(runtime.status).toHaveBeenLastCalledWith("hello", { profile: "prod" });
+    expect(runtime.log).toHaveBeenLastCalledWith("hello", { limit: 3, profile: "prod" });
+    expect(runtime.list).toHaveBeenLastCalledWith([expect.objectContaining({ name: "hello" })], { profile: "prod" });
+    expect(runtime.cancel).toHaveBeenLastCalledWith("hello", { force: true, profile: "prod" });
   });
 
   test("--on nope → exit 1 naming the configured lexicons", async () => {
@@ -1091,7 +1101,7 @@ describe("run subcommands on the resolved runtime", () => {
     expect(await runOpLog(ctx({ extraPositional: "hello" }))).toBe(0);
     expect(await runOpList(ctx({}))).toBe(0);
     expect(runtime.start).toHaveBeenCalledTimes(1);
-    expect(runtime.status).toHaveBeenCalledWith("hello");
+    expect(runtime.status).toHaveBeenCalledWith("hello", undefined);
     expect(runtime.log).toHaveBeenCalledTimes(1);
     expect(runtime.list).toHaveBeenCalledTimes(1);
   });

@@ -4,21 +4,24 @@
  * to the plan note's risk table, and never a way to approve anything.
  */
 
-import { describe, expect, test } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { describe, expect, test, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { OpWavesSpec } from "./op-waves";
 import { runOpWave, type OpWaveShowAtBase } from "./op-waves-run";
 import { memoryGateLedgerPort } from "./gate";
 import { CapabilityRegistry, type Capability } from "../components/capability";
+import type { PolicyReview } from "../components/pr-policy";
 import type { ChangeSetPart } from "../change-set";
-import type { ChangeRisk } from "../change-risk";
-import { changeRiskLines } from "../change-risk";
+import type { ChangeRisk, ChangeRiskQuestion } from "../change-risk";
+import { changeRiskAnswers, changeRiskLines } from "../change-risk";
 import { renderPlanNote, type PrPlanNote } from "../pr-plan-note";
 import { OP_WAVE_AFTER_PLAN_RISK_FLOOR, type OpWaveAfterPlanRun, type OpWaveAfterPlanWave } from "./op-waves-after-plan";
 import { NEXT_RELEASE } from "../release-floors";
 import * as ciProduct from "../ci-product";
+import { CHANT_EXIT } from "../exit-codes";
 
 const digest = (n: string) => `sha256:${n.repeat(64)}`;
 const NOW = "2026-11-20T00:00:00.000Z";
@@ -112,6 +115,173 @@ describe("risk on an after-plan hook (#5422)", () => {
     for (const line of changeRiskLines(risk!).slice(1)) expect(text).toContain(line);
     expect(text).toContain("| Reason | Weight | Value | Adds |");
     expect(text).toContain("so this plan needs an approval of its own digest");
+    h.done();
+  });
+});
+
+describe("ci.risk.questions under holds.risk", () => {
+  const git = (cwd: string, ...args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
+  const declaration = (questions: unknown[]) => JSON.stringify({ name: "acme", schema: 1, members: [{ name: "infra", dir: "infra", kind: "other", because: "test" }], ci: { risk: { questions } } });
+
+  /** A repository whose base asks one question, and whose head drops it. */
+  function repo(spec: OpWavesSpec) {
+    const h = harness(spec);
+    git(h.cwd, "init", "-q", "-b", "main");
+    git(h.cwd, "config", "user.email", "t@example.com");
+    git(h.cwd, "config", "user.name", "t");
+    mkdirSync(join(h.cwd, "infra"));
+    writeFileSync(join(h.cwd, "infra", "main.tf"), "");
+    writeFileSync(join(h.cwd, "chant.workspace.json"), declaration([{ id: "data", text: "Data?", weight: 0.5, approveAbove: 0.4 }]));
+    git(h.cwd, "add", ".");
+    git(h.cwd, "commit", "-q", "-m", "base");
+    const base = git(h.cwd, "rev-parse", "HEAD");
+    writeFileSync(join(h.cwd, "chant.workspace.json"), declaration([]));
+    git(h.cwd, "commit", "-q", "-am", "head");
+    const show: OpWaveShowAtBase = () => ({ sha: base, text: JSON.stringify(spec) });
+    return { ...h, show, head: git(h.cwd, "rev-parse", "HEAD") };
+  }
+  const answered = (data: number) => async (): Promise<PolicyReview> => ({ found: true, risk: "low", head: "a".repeat(40), answers: { data } });
+
+  test("the questions at base are scored with the pull request's answers, and an unanswered one holds the wave", async () => {
+    const spec = specWith("never", { quorum: [{ count: 2 }] });
+    const h = repo(spec);
+    const { registry, ran } = capability("create");
+    const heads: string[] = [];
+    const wave = (review: (head: string) => Promise<PolicyReview>) =>
+      runOpWave({ spec, specFile: "waves.json", wave: 1, cwd: h.cwd, show: h.show, gates: memoryGateLedgerPort(), capabilities: registry, now: NOW, log: () => {}, review });
+    const over = await wave(async (head) => (heads.push(head), answered(0.7)()));
+    expect(heads).toEqual([h.head]);
+    expect(over.exitCode).toBe(3);
+    expect(over.decision?.heldBy?.join()).toContain("question data was answered 0.7, above its threshold of 0.4");
+    expect(over.decision?.quorum).toEqual([{ count: 2 }]);
+    const none = await wave(async () => {
+      throw new Error("403");
+    });
+    expect(none.decision?.heldBy?.join()).toContain("question data has no answer");
+    expect(none.decision?.risk?.reasons.find((r) => r.id === "question.data")?.detail).toContain("the pull request's review could not be read: 403");
+    expect(ran).toEqual([]);
+    const under = await wave(answered(0.1));
+    expect(under.exitCode).toBe(0);
+    expect(under.decision?.risk?.reasons.find((r) => r.id === "question.data")?.answer).toBe(0.1);
+    h.done();
+  });
+
+  test("on GitLab a wave reads the answers with CHANT_REVIEW_TOKEN alone, from the note CHANT_REVIEW_AUTHOR wrote", async () => {
+    const spec = specWith("never", {});
+    const h = repo(spec);
+    const { registry } = capability("create");
+    const head = git(h.cwd, "rev-parse", "HEAD");
+    const { reviewMarker, reviewNoteBody } = await import("./activities/review-agent");
+    const note = (answer: number, username: string, id: number) => ({
+      id,
+      body: `${reviewMarker("pr-review")}\n\n${reviewNoteBody({ review: "risk: low\n", exitCode: 0, digest: "sha256:01", instructions: "base", head: "a".repeat(40), answers: { data: answer } })}`,
+      author: { username },
+    });
+    const calls: Array<{ url: string; auth: string }> = [];
+    vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, auth: JSON.stringify(init?.headers ?? {}) });
+      const body = url.includes("/notes") ? [note(0, "mallory", 1), note(0.1, "project_7_bot", 2)] : url.includes("/merge_requests") ? [{ iid: 7, state: "merged", merge_commit_sha: head, sha: head }] : {};
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    for (const name of ["GITHUB_ACTIONS", "GITEA_ACTIONS", "FORGEJO_ACTIONS", "GITHUB_TOKEN"]) vi.stubEnv(name, "");
+    for (const [name, value] of Object.entries({ GITLAB_CI: "true", CI_API_V4_URL: "https://gitlab.example/api/v4", CI_PROJECT_ID: "42", CHANT_FORGE_TOKEN: "writer", CHANT_REVIEW_TOKEN: "reader", CHANT_REVIEW_AUTHOR: "project_7_bot" })) vi.stubEnv(name, value);
+    try {
+      const got = await runOpWave({ spec, specFile: "waves.json", wave: 1, cwd: h.cwd, show: h.show, gates: memoryGateLedgerPort(), capabilities: registry, now: NOW, log: () => {} });
+      expect(got.decision?.risk?.reasons.find((r) => r.id === "question.data")?.answer).toBe(0.1);
+      expect(calls.length).toBeGreaterThan(0);
+      for (const c of calls) expect(c.auth).toContain("reader");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      h.done();
+    }
+  });
+
+  test("a product's riskQuestions are asked after the workspace's, at the same base, and their answers are on the record", async () => {
+    const spec = specWith("never", {});
+    const h = repo(spec);
+    const { registry } = capability("create");
+    const bases: string[] = [];
+    const seen: Array<Record<string, number | "unknown">> = [];
+    const logged: string[] = [];
+    const wave = (answers: Record<string, number>, questions: ChangeRiskQuestion[]) =>
+      runOpWave({
+        spec, specFile: "waves.json", wave: 1, cwd: h.cwd, show: h.show, gates: memoryGateLedgerPort(), capabilities: registry, now: NOW, log: (l) => void logged.push(l),
+        review: async () => ({ found: true, risk: "low", head: "a".repeat(40), answers }),
+        riskQuestions: (base) => (bases.push(base), questions),
+        afterPlan: { name: "terragucci", run: () => {}, wave: (w) => void seen.push(changeRiskAnswers(w.risk!)) },
+      });
+    const network: ChangeRiskQuestion = { id: "network", text: "Does it open the network?", weight: 0.5, approveAbove: 0.3 };
+    const over = await wave({ data: 0.1, network: 0.8 }, [network]);
+    expect(bases).toEqual([git(h.cwd, "rev-parse", "HEAD^")]);
+    expect(over.exitCode).toBe(3);
+    expect(over.decision?.heldBy?.join()).toContain("question network was answered 0.8, above its threshold of 0.3");
+    expect(changeRiskAnswers(over.decision!.risk!)).toEqual({ data: 0.1, network: 0.8 });
+    expect(seen).toEqual([{ data: 0.1, network: 0.8 }]);
+    const open = await wave({ data: 0.1 }, [network]);
+    expect(open.decision?.risk?.unanswered).toEqual(["network"]);
+    expect(changeRiskAnswers(open.decision!.risk!)).toEqual({ data: 0.1, network: "unknown" });
+    // The workspace's own question can't be replaced by a lighter one, and a malformed one is no question.
+    logged.length = 0;
+    expect(await wave({ data: 0.1 }, [{ id: "data", text: "Data?", weight: 0 }])).toMatchObject({ exitCode: 1, applied: [] });
+    expect(logged.join("\n")).toContain('`riskQuestions` names "data", which `ci.risk.questions` asks already');
+    expect(await wave({ data: 0.1 }, [{ ...network, weight: 3 }])).toMatchObject({ exitCode: 1, applied: [] });
+    expect(logged.join("\n")).toContain("`riskQuestions[0].weight` must be from 0 to 1");
+    h.done();
+  });
+
+  test("the --policy-only step that reads no review names the open questions in input.risk.unanswered, and an answered one is absent", async () => {
+    const spec: OpWavesSpec = { ...specWith("never"), holds: { policy: true, risk: {} } };
+    const h = harness(spec);
+    git(h.cwd, "init", "-q", "-b", "main");
+    git(h.cwd, "config", "user.email", "t@example.com");
+    git(h.cwd, "config", "user.name", "t");
+    mkdirSync(join(h.cwd, "policy"));
+    writeFileSync(join(h.cwd, "policy", "main.rego"), "package main\ndeny contains msg if { false; msg := \"never\" }\n");
+    writeFileSync(join(h.cwd, "chant.workspace.json"), JSON.stringify({ name: "acme", schema: 1, members: [{ name: "infra", dir: ".", kind: "other", because: "test" }], ci: { policy: { engine: "opa" }, risk: { questions: [{ id: "data", text: "Data?", weight: 0.9 }] } } }));
+    git(h.cwd, "add", ".");
+    git(h.cwd, "commit", "-q", "-m", "base");
+    const sha = git(h.cwd, "rev-parse", "HEAD");
+    const { registry, ran } = capability("create");
+    const fed: Array<{ risk: ChangeRisk }> = [];
+    // The rule a team writes: deny on the score once every question has an answer.
+    const holdExec = (argv: string[]) => {
+      const input = JSON.parse(readFileSync(argv[argv.indexOf("--input") + 1]!, "utf-8")) as { risk: ChangeRisk };
+      fed.push(input);
+      const denies = input.risk.score > 0.8 && input.risk.unanswered === undefined;
+      return { status: 0, stdout: JSON.stringify({ result: [{ expressions: [{ value: denies ? { deny: ["risky"] } : {} }] }] }), stderr: "" };
+    };
+    const step = (review: () => Promise<PolicyReview>) =>
+      runOpWave({ spec, specFile: "waves.json", wave: 1, policyOnly: true, cwd: h.cwd, head: sha, show: () => ({ sha, text: JSON.stringify(spec) }), gates: memoryGateLedgerPort(), capabilities: registry, now: NOW, log: () => {}, review, holdExec });
+    const open = await step(async () => {
+      throw new Error("the step holds no token");
+    });
+    expect(fed[0]!.risk).toMatchObject({ unanswered: ["data"] });
+    expect(fed[0]!.risk.score).toBeGreaterThan(0.8);
+    expect(open.exitCode).toBe(0);
+    const high = await step(answered(1));
+    expect("unanswered" in fed.at(-1)!.risk).toBe(false);
+    expect(high.exitCode).toBe(CHANT_EXIT.denied);
+    expect(ran).toEqual([]);
+    h.done();
+  });
+
+  test("in a split wave the plan job reads no review, and the gate job scores its facts with the answers", async () => {
+    const spec = specWith("never", { quorum: [{ count: 2 }] });
+    const h = repo(spec);
+    const { registry } = capability("create");
+    const runs = { append: async () => {} };
+    const base = { spec, specFile: "waves.json", wave: 1, cwd: h.cwd, show: h.show, capabilities: registry, now: NOW, log: () => {}, runs };
+    const planned = await runOpWave({ ...base, phase: "plan", gates: memoryGateLedgerPort(), review: async () => { throw new Error("the plan job holds no token"); } });
+    expect(planned.exitCode).toBe(0);
+    const over = await runOpWave({ ...base, phase: "gate", gates: memoryGateLedgerPort(), review: answered(0.7) });
+    expect(over.exitCode).toBe(3);
+    expect(over.decision?.heldBy?.join()).toContain("question data was answered 0.7");
+    expect(over.decision?.quorum).toEqual([{ count: 2 }]);
+    const under = await runOpWave({ ...base, phase: "gate", gates: memoryGateLedgerPort(), review: answered(0.1) });
+    expect(under.decision?.heldBy).toBeUndefined();
+    expect(under.decision?.risk).toMatchObject({ over: false });
     h.done();
   });
 });

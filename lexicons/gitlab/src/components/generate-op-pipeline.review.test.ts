@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { ComponentPipelineOptions, ScheduledOpSpec } from "@intentius/chant/lexicon";
 import { generateGitlabOpPipeline } from "./generate-op-pipeline";
@@ -30,12 +30,12 @@ describe("generateGitlabOpPipeline: reviewAgent", () => {
     expect(out.files[0].yaml).toContain("protected, masked CI/CD variable");
   });
 
-  test("the review job runs in the merge request pipeline, drops every forge token first and keeps the review as an artifact", () => {
+  test("the review job runs in the merge request pipeline, drops every forge and OIDC token first and keeps the review as an artifact", () => {
     const { doc } = generated();
     const review = doc["pr-review"];
     expect(inMergeRequestPipeline(review)).toBe(true);
     const script = review.script as string[];
-    expect(script[0]).toBe(`unset ${FORGE_TOKEN_VARS.join(" ")}`);
+    expect(script[0]).toBe(GITLAB_DROP_JOB_TOKENS);
     expect(script).toContain("chant run pr-review");
     expect(review.variables).toEqual({ CHANT_REVIEW_DIR: ".chant/review" });
     expect(review.artifacts).toEqual({ paths: [".chant/review"], expire_in: "7 days" });

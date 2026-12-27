@@ -35,16 +35,17 @@
  */
 
 import type { ForgeKind } from "../pr-forge";
+import { PLAN_JOB_NAMES } from "./plan-job-names";
 import type { CiRunner } from "../ci-jobs";
 import type { CiProductWords } from "../ci-product-words";
 import type { PrPlanNoteWords } from "../pr-plan-note";
 import { assertPipelineEvidence, evidenceIdTokens, evidenceKeyEnv, evidenceKeyless, gitlabOpenEvidenceDir, openEvidenceLines, planEvidenceLines, type PipelineEvidence } from "../ci-evidence-jobs";
-import { gitlabPlanJobName, PR_LOCK_JOB, PR_LOOP_REPORT_DIR, PR_PLAN_NOTE_JOB, prLoopPassedEnv, prLoopPostJob, prLoopRunner, withProductBin, type PrLoopPipelineOptions } from "./pr-pipeline";
+import { gitlabPlanJobName, PR_LOCK_JOB, PR_LOOP_REPORT_DIR, prLoopPassedEnv, prLoopPostJob, prLoopRunner, withProductBin, type PrLoopPipelineOptions } from "./pr-pipeline";
 import { LOCK_REACH_ENV } from "../lifecycle/reach-locks";
 import { GITHUB_JOB_TOKEN } from "../ci-jobs";
 import { cloudLogin, type CloudLoginSpec } from "../ci-login";
 import type { OpWaveRunStep } from "../lexicon";
-import { controlNoteCheckout, type ControlNoteCheckout, type ControlTarget } from "../control/dispatch";
+import { CONTROL_TOKEN_VARS, controlNoteCheckout, type ControlNoteCheckout, type ControlTarget } from "../control/dispatch";
 import { commentLine, productStatusContext } from "../ci-product-words";
 import { PLAN_WATCHES_ENV, scheduledWatchProblem, type ScheduledWatch } from "../op/schedule-overdue";
 import { PLAN_RUN_OP, PLAN_RUN_RECORD_FILE } from "../pr-plan-record";
@@ -132,6 +133,15 @@ export interface ProductPlanReplanOptions {
   commentAllow?: CommentAllow;
   /** The secret that holds the token team membership is read with, for `commentAllow`. Default: the job's token. */
   commentAllowTokenSecret?: string;
+  /**
+   * Take the plan flags in the comment (#5709): `--target <address>` (more
+   * than once), `--target-dependents` and `--refresh`, beside the one word.
+   * The comment reaches the plan step as `CHANT_PREVIEW_COMMENT`, never as
+   * shell text, and the re-plan's command gets `--comment-targets` at
+   * `{flags}`, which `components pr-plan` reads the comment with. Without
+   * it a comment with a flag plans nothing and says so.
+   */
+  flags?: boolean;
 }
 
 /**
@@ -176,6 +186,10 @@ export interface ProductPlanReplanJob {
   reply?: { prefix: string; others: string[] };
   /** With `notAffected` (#4963): the note job's command carries `--not-affected`, and reads the argument as {@link PLAN_ARGUMENT_ENV}. */
   notAffected?: true;
+  /** With `flags` (#5709): the comment may carry the plan flags, and the plan step reads it as `CHANT_PREVIEW_COMMENT`. */
+  flags?: true;
+  /** The re-plan's own command (#5709), when it is not the plan job's: with `flags`, the one that reads them. */
+  command?: string;
   /** With `commentAllow`, GitHub and Forgejo: the list the decision step checks the commenter against, and the secret the team read uses. */
   allow?: { list: CommentAllow; tokenSecret?: string };
 }
@@ -190,6 +204,9 @@ export const REPLAN_WORD_SOURCE = "[A-Za-z0-9_.\\/@+=,:][A-Za-z0-9_.\\/@+=,:-]*"
 
 /** {@link REPLAN_WORD_SOURCE} anchored, as the re-plan's `node -e` program writes it between slashes. */
 const REPLAN_WORD_JS = `^${REPLAN_WORD_SOURCE}$`;
+
+/** An address after `--target` in a re-plan comment (#5709), as the comment's grammar takes it (../ci-product-words.ts). The source of a regular expression, without anchors. */
+const REPLAN_ADDRESS_SOURCE = '[A-Za-z0-9_][A-Za-z0-9_.:\\/\\[\\]"*@=+\\$,-]*';
 
 /** Whether `word` is one a re-plan takes (#4984). */
 export function isReplanWord(word: string): boolean {
@@ -210,8 +227,40 @@ export interface ProductPlanOptions {
    * ({@link PR_LOOP_REPORT_DIR}). It reads `$BASE_SHA` and `$PR_NUMBER`, and
    * writes `pr-plan.json` or `pr-plan-note.json` there. It runs as given,
    * not through the words' `bin`: it is the product's command, not chant's.
+   *
+   * `{flags}` (#5709) is where the pipeline's `parallelism` and `refresh`
+   * go, as `--parallelism <n>` and `--refresh`, and in a re-plan with
+   * `replan: { flags: true }` also `--comment-targets`, the flags
+   * `components pr-plan` takes. Nothing is set: nothing is written there.
+   * One of those settings with no `{flags}` in the command is refused.
    */
   command: string;
+  /**
+   * A status per unit beside the plan's one (#5709): `pr-post
+   * --unit-statuses` posts `<plan context>:<unit>` for each member of a
+   * `PrReport`, or each of a plan note hand-off's `unitStates`, such as
+   * `plywood/plan:shop-dev`. The plan's own status is still the one to
+   * require, since a unit's shows only when the change reaches it. A note
+   * per unit is a target per unit (`targets`). Default off.
+   */
+  unitStatuses?: boolean;
+  /**
+   * The `record` job on a merge (#5709): `pr-record` writes the merged plan
+   * on `chant/lifecycle` for the release that deploys it, and applies
+   * nothing. The apply before merge brings it along. With waves on merge
+   * the waves record. Default off.
+   */
+  recordOnMerge?: boolean;
+  /**
+   * A merge runs a workflow this pipeline does not render (#5709), such as
+   * the first stage of a promotion pipeline (`generatePipeline`). That
+   * workflow marks the stale notes, given `staleNotes` there, so the
+   * plan's own has no `stale-notes` job, while the notes still carry the
+   * commit they were planned against. On GitLab the root file admits the
+   * push that starts the workflow. With waves here it is refused: they are
+   * the merge's workflow already. Default off.
+   */
+  mergeWorkflow?: boolean;
   /** One plan job per target. Absent: one plan job, named as the pull request loop's. */
   targets?: ProductPlanTarget[];
   /**
@@ -497,6 +546,8 @@ export const PLAN_RUN_RECORD_ENV = "CHANT_PLAN_RECORD";
 export interface ProductPlanJob {
   /** The target, when the plan has targets. Also the note's and the status's member. */
   target?: string;
+  /** The workspace member the pipeline is for (#5709), when the plan has no targets: the note's, the status's and the evidence's member. */
+  member?: string;
   /** The plan job: `plan` or `plan-<target>` on GitHub and Forgejo, `plan` or `<target>-plan` on GitLab, where `pr-post --open` finds it by that name. */
   jobName: string;
   /** The note job: `plan-note` or `plan-note-<target>`, `<target>-plan-note` on GitLab. */
@@ -546,6 +597,14 @@ export interface ProductPlanJob {
   pending?: { context: string; description: string };
   /** The control repo read after the checkout (#4899). */
   control?: ControlNoteCheckout;
+  /**
+   * With the pipeline's `control` (#5709): the note jobs' read of the
+   * control repo's `chant/lifecycle`, before `pr-post`, which marks a
+   * `PrReport`'s cross-stack edges with it. The plan job's own read is
+   * {@link control}. `drop` are the variables the control repo's tokens are
+   * in, which GitLab's plan jobs unset with the forge tokens.
+   */
+  noteControl?: ControlNoteCheckout & { drop: string[] };
   /** The steps before the setup lines (#4899). */
   setup?: ProductPlanSetupStep[];
   /** The report line after the plan verb (#4899), `{target}` and `{output}` filled. */
@@ -569,8 +628,8 @@ export interface ProductPlanJob {
 }
 
 /** The plan status's context of one plan job (#5003): its own, else the words'. */
-export function productPlanContext(p: Pick<ProductPlanJob, "context" | "target">, words: CiProductWords): string {
-  return p.context ?? productStatusContext(words, "plan", p.target);
+export function productPlanContext(p: Pick<ProductPlanJob, "context" | "target" | "member">, words: CiProductWords): string {
+  return p.context ?? productStatusContext(words, "plan", p.target ?? p.member);
 }
 
 /** The directory one plan job hands on (#5003): its own, else {@link PR_LOOP_REPORT_DIR}. */
@@ -578,9 +637,9 @@ export function productPlanReportDir(p: Pick<ProductPlanJob, "reportDir">): stri
   return p.reportDir ?? PR_LOOP_REPORT_DIR;
 }
 
-/** The workflow's default name (#4799): `chant-pr-<env>`. */
-function defaultWorkflowName(env: string): string {
-  return `chant-pr-${env}`;
+/** The workflow's default name (#4799): `chant-pr-<env>`, or a member's `chant-pr.<member>.<env>`, as the pull request loop names it. */
+export function productPlanWorkflowName(env: string, member?: string): string {
+  return member ? `chant-pr.${member}.${env}` : `chant-pr-${env}`;
 }
 
 /**
@@ -589,8 +648,8 @@ function defaultWorkflowName(env: string): string {
  * forge, else the workflow's name in the forge's workflow directory
  * (`.gitlab/<name>.gitlab-ci.yml` on GitLab).
  */
-export function productPlanWorkflowFile(forge: ForgeKind, env: string, plan: Pick<ProductPlanOptions, "workflow" | "workflowFile">): string {
-  const name = plan.workflow ?? defaultWorkflowName(env);
+export function productPlanWorkflowFile(forge: ForgeKind, env: string, plan: Pick<ProductPlanOptions, "workflow" | "workflowFile">, member?: string): string {
+  const name = plan.workflow ?? productPlanWorkflowName(env, member);
   const dir = forge === "github" ? ".github/workflows" : forge === "forgejo" ? ".forgejo/workflows" : ".gitlab";
   const file = plan.workflowFile;
   if (file === undefined) return forge === "gitlab" ? `${dir}/${name}.gitlab-ci.yml` : `${dir}/${name}.yml`;
@@ -606,22 +665,14 @@ const TARGET_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /** The pull request loop's options the product plan's jobs do not carry, and what each needs. Each is refused with `plan` (#4799). */
 const NOT_WITH_PLAN: ReadonlyArray<[keyof PrLoopPipelineOptions, string]> = [
-  ["applyBeforeMerge", "the apply before merge runs pr-apply on pr-plan's report; give wavesBeforeMerge to run the waves on an open pull request's head (#4984)"],
   ["applyOnMerge", "the apply on merge runs on op waves, from the waves spec"],
   ["waveGate", "the apply on merge runs on op waves, from the waves spec"],
-  ["previewComment", "the comment preview re-runs pr-plan"],
-  ["identity", "the identity trade runs before pr-plan's checkout; give the product plan's trade or login (or a target's) instead"],
+  ["previewComment", "the comment preview re-runs pr-plan; give the product plan's replan"],
   ["build", "the plan verb builds what it plans"],
   ["buildCommand", "the plan verb builds what it plans"],
-  ["refresh", "--refresh is a pr-plan flag"],
-  ["parallelism", "--parallelism is a pr-plan flag"],
-  ["commentTargets", "--comment-targets is a pr-plan flag"],
+  ["commentTargets", "a comment's flags are the re-plan's; give replan: { flags: true }"],
   ["events", "--events-json is a pr-plan flag"],
   ["reportUrl", "--report-url is a pr-plan flag"],
-  ["prEnvironment", "the pull request environment jobs run pr-env"],
-  ["actionJob", "the action job is in chant build --pr-loop's workflow"],
-  ["control", "the control read is the pr-plan report's cross-stack edges"],
-  ["decide", "the description check reads pr-plan's report"],
 ];
 
 /**
@@ -629,8 +680,14 @@ const NOT_WITH_PLAN: ReadonlyArray<[keyof PrLoopPipelineOptions, string]> = [
  * already checked. Throws on a target name that is not one, a name given
  * twice, a target variable that is a forge token, and a pull request loop
  * option the product plan does not carry.
+ *
+ * `member` is the workspace member at the repository's root the pipeline is
+ * for (#5709). Without targets the note, the status, the signed checks and
+ * the previous note's marker are that member's, as the pull request loop's
+ * are, and on GitLab the jobs are named after it. A target is a member of
+ * its own, so with targets each keeps the target's name.
  */
-export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipelineOptions & { plan: ProductPlanOptions }, words: CiProductWords, evidence?: PipelineEvidence): ProductPlanJob[] {
+export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipelineOptions & { plan: ProductPlanOptions }, words: CiProductWords, evidence?: PipelineEvidence, member?: string): ProductPlanJob[] {
   const plan = loop.plan;
   for (const [key, why] of NOT_WITH_PLAN) {
     const value = loop[key];
@@ -651,6 +708,10 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     seen.add(t.name);
   }
   const github = forge !== "gitlab";
+  // #5709: one apply job plans and applies the environment, so a plan split into targets has no one plan for it to hold.
+  if (loop.applyBeforeMerge && targets) throw new Error("the product plan (plan) takes no applyBeforeMerge with targets: pr-apply applies the environment's one plan; give wavesBeforeMerge to run the waves on an open pull request's head");
+  // #5709: a run cancelled for a newer push would stop an environment's apply half way.
+  if (loop.prEnvironment && github && plan.concurrency?.cancelInProgress) throw new Error("the product plan's concurrency.cancelInProgress would stop a pull request environment's apply half way; drop it, or give the environment's jobs a workflow of their own");
   // #5003: the product's own names, checked before any job is written.
   if (plan.workflowFile !== undefined) productPlanWorkflowFile(forge, env, plan);
   const reportDir = plan.reportDir;
@@ -661,7 +722,7 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     if (!/^[A-Za-z0-9][A-Za-z0-9_.\/:{}-]*$/.test(statusContext) || /[{}]/.test(statusContext.replaceAll("{target}", ""))) throw new Error(`the product plan's statusContext ${JSON.stringify(statusContext)} is not a status context of letters, digits and _./:-${targets ? ", with {target}" : ""}`);
     if (Boolean(targets) !== statusContext.includes("{target}")) throw new Error(targets ? `the product plan's statusContext ${JSON.stringify(statusContext)} is every target's, so it holds {target}` : `the product plan's statusContext ${JSON.stringify(statusContext)} holds {target}, and the plan has no targets`);
   }
-  const namesOf = productPlanJobNames(forge, plan, targets?.map((t) => t.name));
+  const namesOf = productPlanJobNames(forge, plan, targets?.map((t) => t.name), member);
   const shared = prLoopPassedEnv(forge, loop);
   const jobEnv = plan.env ? prLoopPassedEnv(forge, { variables: plan.env }) : {};
   for (const key of Object.keys(jobEnv)) {
@@ -688,6 +749,18 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
   if (plan.noteSteps && !github && ((plan.noteSteps.before?.length ?? 0) > 0 || (plan.noteSteps.after?.length ?? 0) > 0)) {
     throw new Error("the product plan's noteSteps run in the note job of one pull request, and GitLab's note job posts every open merge request's note in one run (pr-post --open); leave noteSteps out on GitLab");
   }
+  // #5709: the pipeline's plan flags go where the plan verb says it takes them, and nowhere else.
+  const planFlags = [...(loop.parallelism !== undefined ? ["--parallelism", String(loop.parallelism)] : []), ...(loop.refresh ? ["--refresh"] : [])];
+  const needsFlags = [...(loop.parallelism !== undefined ? ["parallelism"] : []), ...(loop.refresh ? ["refresh"] : []), ...(replanOpts.flags ? ["replan.flags"] : [])];
+  if (needsFlags.length > 0 && !plan.command.includes("{flags}")) throw new Error(`the product plan's command takes no ${needsFlags.join(" and no ")}: write {flags} in it where the plan verb reads chant's plan flags, or drop the setting`);
+  // #5709: the pipeline's plan identity is the plan's trade, unless a target has a login or trade of its own.
+  if (loop.identity && (plan.login || plan.trade)) throw new Error(`the product plan gives ${plan.trade ? "a trade" : "a login"}, and the pipeline's identity is the plan's trade too; give one`);
+  const planTrade = plan.trade ?? loop.identity?.plan;
+  const noteControl = loop.control
+    ? { ...controlNoteCheckout(forge, loop.control.target, words), drop: [...new Set([...CONTROL_TOKEN_VARS, loop.control.target.tokenSecret, loop.control.target.readTokenSecret].filter((v): v is string => typeof v === "string"))] }
+    : undefined;
+  // #5709: the description check, in the note job, which holds the token; the other responses are the apply's.
+  const describes = loop.respond?.description === "check" ? { respond: { description: "check" as const }, ...(loop.decide ? { decide: loop.decide } : {}) } : {};
   const planRunner = prLoopRunner(loop, "plan");
   const noteRunner = prLoopRunner(loop, "default");
   const base = github
@@ -708,15 +781,18 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     ...(plan.watches?.length ? { [PLAN_WATCHES_ENV]: JSON.stringify(plan.watches) } : {}),
   };
   const fill = (line: string, name: string | undefined): string => line.replaceAll("{target}", name ?? env).replaceAll("{output}", outputDir);
+  const planCommand = (name: string | undefined, flags: readonly string[]): string => fill(plan.command.replace(/ ?\{flags\}/g, flags.length > 0 ? ` ${flags.join(" ")}` : "").trim(), name);
   const control = plan.controlRead ? controlNoteCheckout(forge, plan.controlRead, words) : undefined;
   const one = (target?: ProductPlanTarget): ProductPlanJob => {
     const name = target?.name;
+    // #5709: whose note, status and evidence they are: the target's, else the pipeline's member's.
+    const owner = name ?? member;
     const names = namesOf(name);
     const jobName = names.plan;
     const noteJobName = names.note;
     // #5003: the product's status context, and on GitLab its plan job's name for `pr-post --open` to find.
     const context = statusContext?.replaceAll("{target}", name ?? "");
-    const named = [...(context !== undefined ? ["--context", context] : []), ...(!github && jobName !== gitlabPlanJobName(name) ? ["--plan-job", jobName] : [])];
+    const named = [...(plan.unitStatuses ? ["--unit-statuses"] : []), ...(context !== undefined ? ["--context", context] : []), ...(!github && jobName !== gitlabPlanJobName(owner) ? ["--plan-job", jobName] : [])];
     const withNames = <T extends { command: string }>(p: T): T => (named.length > 0 ? { ...p, command: `${p.command} ${named.join(" ")}` } : p);
     const own = target ? prLoopPassedEnv(forge, { ...(target.variables ? { variables: target.variables } : {}), ...(target.secrets ? { secrets: target.secrets } : {}) }) : {};
     for (const key of Object.keys(own)) {
@@ -724,7 +800,7 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
       if (key in jobEnv) throw new Error(`target ${name}'s ${key} is the product plan's env too; give it once`);
     }
     // #4987: with staleNotes each target's note carries the target branch's commit, so the waves' push can mark it stale.
-    const post0 = withNames(prLoopPostJob(forge, env, name, words, { ...(loop.staleNotes ? { staleNotes: true } : {}), ...(reportDir !== undefined ? { output: reportDir } : {}) }));
+    const post0 = withNames(prLoopPostJob(forge, env, owner, words, { ...(loop.staleNotes ? { staleNotes: true } : {}), ...(reportDir !== undefined ? { output: reportDir } : {}), ...describes }));
     // #4899: the note job records the plan job's run, named by that job.
     const post1 = plan.record ? { ...post0, command: `${post0.command} --record-run ${jobName}` } : post0;
     // #4914: on GitLab the signing job of the same pipeline keeps each merge request's evidence, which the note's checks line reads.
@@ -735,7 +811,7 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     // #4963: a target's own login or trade stands in for both of the plan's.
     const own2 = target?.login !== undefined || target?.trade !== undefined;
     const loginSpec = own2 ? target?.login : plan.login;
-    const tradeSpec = own2 ? target?.trade : plan.trade;
+    const tradeSpec = own2 ? target?.trade : planTrade;
     if (loginSpec && tradeSpec) throw new Error(`the product plan${name ? `'s target ${name}` : ""} gives both login and trade; the trade leaves no token for a login to read, so give one`);
     if (tradeSpec && tradedClouds(tradeSpec).length === 0) throw new Error(`the product plan${name ? `'s target ${name}` : ""} trades for no identity; give the trade a cloud`);
     // #5350: the Azure Pipelines product pipeline refuses the product plan before this.
@@ -766,15 +842,17 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     const replies = github && Boolean(replanOpts.reply) && (targets === undefined || target === targets[0]);
     const replan0 = replanComments
       ? {
-          ...replanJobOf(forge, env, words, name, artifact, noteWords, {
+          ...replanJobOf(forge, env, words, owner, artifact, noteWords, {
             notAffected: replanOpts.notAffected === true,
             ...(loop.staleNotes ? { staleNotes: true } : {}),
             jobName: names.replan,
             noteJobName: names.replanNote,
             ...(reportDir !== undefined ? { output: reportDir } : {}),
             ...(context !== undefined ? { context } : {}),
+            ...(plan.unitStatuses ? { unitStatuses: true } : {}),
           }),
           ...replanComments,
+          ...(replanOpts.flags ? { flags: true as const, command: planCommand(name, [...planFlags, "--comment-targets"]) } : {}),
           ...(github && dispatchArg !== undefined ? { dispatch: { argument: dispatchArg } } : {}),
           ...(replies ? { reply: { prefix: `/${words.product}`, others } } : {}),
           ...(replanOpts.notAffected ? { notAffected: true as const } : {}),
@@ -786,10 +864,10 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
     const noteBefore = plan.noteSteps?.before ?? [];
     const noteAfter = plan.noteSteps?.after ?? [];
     return {
-      ...(name ? { target: name } : {}),
+      ...(name ? { target: name } : member ? { member } : {}),
       jobName,
       noteJobName,
-      command: fill(plan.command, name),
+      command: planCommand(name, planFlags),
       env: { ...base, ...shared, ...own },
       ...(target?.writeProbe ? { writeProbe: target.writeProbe } : {}),
       post: { command: post.command, env: postEnv },
@@ -797,20 +875,21 @@ export function productPlanJobs(forge: ForgeKind, env: string, loop: PrLoopPipel
       ...(planRunner !== undefined ? { runner: planRunner } : {}),
       ...(noteRunner !== undefined ? { noteRunner } : {}),
       // #4978: a target's plan job plans that target alone, so its checks are `plan:<target>` and `policy:<target>`.
-      ...(evidence ? { evidence: planEvidenceOf(forge, evidence, words, jobName, { ...(plan.forks === "skip" ? { noForks: true } : {}), ...(name ? { member: { name, reportPath: outputDir } } : {}), ...(reportDir !== undefined ? { dir: reportDir } : {}) }) } : {}),
+      ...(evidence ? { evidence: planEvidenceOf(forge, evidence, words, jobName, { ...(plan.forks === "skip" ? { noForks: true } : {}), ...(owner ? { member: { name: owner, reportPath: outputDir } } : {}), ...(reportDir !== undefined ? { dir: reportDir } : {}) }) } : {}),
       ...(Object.keys(jobEnv).length > 0 ? { jobEnv } : {}),
       ...(login && login.steps.length > 0 ? { login: login.steps } : {}),
       ...(Object.keys(idTokens).length > 0 ? { idTokens } : {}),
       ...(Object.keys(ownTokens ?? {}).length > 0 ? { ownIdTokens: true as const } : {}),
-      ...(plan.pending && github ? { pending: { context: context ?? productStatusContext(words, "plan", name), description: "planning" } } : {}),
+      ...(plan.pending && github ? { pending: { context: context ?? productStatusContext(words, "plan", owner), description: "planning" } } : {}),
       ...(control ? { control } : {}),
+      ...(noteControl ? { noteControl } : {}),
       ...(plan.setup?.length ? { setup: plan.setup } : {}),
       ...(plan.report ? { report: fill(plan.report, name) } : {}),
       ...(replan ? { replan } : {}),
       ...(noteBefore.length > 0 || noteAfter.length > 0 ? { noteSteps: { before: noteBefore, after: noteAfter, ...(plan.noteSteps?.pullRequest ? { pullRequest: true as const } : {}) } } : {}),
       ...(record ? { record } : {}),
       ...(tradeSpec ? { trade: tradeSpec } : {}),
-      ...(plan.previousMarker && productMarker ? { previous: { marker: prNoteMarker(env, name), name: productMarker } } : {}),
+      ...(plan.previousMarker && productMarker ? { previous: { marker: prNoteMarker(env, owner), name: productMarker } } : {}),
       ...(context !== undefined ? { context } : {}),
       ...(reportDir !== undefined ? { reportDir } : {}),
       ...(artifacts ? { artifacts } : {}),
@@ -833,10 +912,10 @@ const GITLAB_KEYWORDS = new Set(["default", "include", "stages", "variables", "w
  * is not one, a `{target}` given without targets or left out with them, and
  * two jobs of the plan that share a name.
  */
-function productPlanJobNames(forge: ForgeKind, plan: Pick<ProductPlanOptions, "jobNames" | "replan">, targets: string[] | undefined): (target?: string) => { plan: string; note: string; replan: string; replanNote: string } {
+function productPlanJobNames(forge: ForgeKind, plan: Pick<ProductPlanOptions, "jobNames" | "replan">, targets: string[] | undefined, member?: string): (target?: string) => { plan: string; note: string; replan: string; replanNote: string } {
   const github = forge !== "gitlab";
   const given = plan.jobNames ?? {};
-  const chant = { plan: "plan", note: PR_PLAN_NOTE_JOB, replan: REPLAN_JOB, replanNote: REPLAN_NOTE_JOB };
+  const chant = PLAN_JOB_NAMES;
   const keys = ["plan", "note", "replan", "replanNote"] as const;
   for (const key of keys) {
     const t = given[key];
@@ -847,8 +926,8 @@ function productPlanJobNames(forge: ForgeKind, plan: Pick<ProductPlanOptions, "j
     const out = {} as Record<(typeof keys)[number], string>;
     for (const key of keys) {
       const t = given[key];
-      // chant's: `plan-<target>` on GitHub and Forgejo, `<target>-plan` on GitLab.
-      out[key] = t !== undefined ? t.replaceAll("{target}", target ?? "") : target ? (github ? `${chant[key]}-${target}` : `${target}-${chant[key]}`) : chant[key];
+      // chant's: `plan-<target>` on GitHub and Forgejo, `<target>-plan` on GitLab, where a member's name goes first too (#5709).
+      out[key] = t !== undefined ? t.replaceAll("{target}", target ?? "") : target ? (github ? `${chant[key]}-${target}` : `${target}-${chant[key]}`) : !github && member ? `${member}-${chant[key]}` : chant[key];
     }
     return out;
   };
@@ -883,7 +962,7 @@ function replanJobOf(
   name: string | undefined,
   artifact: string,
   noteWords0: Record<string, string>,
-  opts: { notAffected?: boolean; staleNotes?: boolean; jobName: string; noteJobName: string; output?: string; context?: string },
+  opts: { notAffected?: boolean; staleNotes?: boolean; jobName: string; noteJobName: string; output?: string; context?: string; unitStatuses?: boolean },
 ): Omit<ProductPlanReplanJob, "comments" | "gated"> {
   const github = forge !== "gitlab";
   const { jobName, noteJobName } = opts;
@@ -892,7 +971,7 @@ function replanJobOf(
   // #5003: the product's report directory and status context.
   const post0 = { ...(opts.staleNotes ? { staleNotes: true } : {}), ...(opts.output !== undefined ? { output: opts.output } : {}) };
   const command0 = github ? prLoopPostJob(forge, env, name, words, post0).command : prLoopPostJob("github", env, name, words, post0).command.replace(" --forge github ", " --forge gitlab ");
-  const command1 = opts.context !== undefined ? `${command0} --context ${opts.context}` : command0;
+  const command1 = `${command0}${opts.unitStatuses ? " --unit-statuses" : ""}${opts.context !== undefined ? ` --context ${opts.context}` : ""}`;
   // #4963: the argument the re-plan was narrowed to, which pr-post answers "not affected" for when the change does not reach it.
   const command = opts.notAffected ? `${command1} --not-affected "$${PLAN_ARGUMENT_ENV}"` : command1;
   const noteWords1 = opts.notAffected && github ? { ...noteWords0, [PLAN_ARGUMENT_ENV]: `\${{ needs.${jobName}.outputs.argument }}` } : noteWords0;
@@ -918,8 +997,8 @@ function replanJobOf(
 }
 
 /** The comment re-plan's job and its note job (#4899). */
-export const REPLAN_JOB = "replan";
-export const REPLAN_NOTE_JOB = "replan-note";
+export const REPLAN_JOB = PLAN_JOB_NAMES.replan;
+export const REPLAN_NOTE_JOB = PLAN_JOB_NAMES.replanNote;
 
 /**
  * The GitLab variables the note-commands job starts a re-plan's pipeline
@@ -939,9 +1018,11 @@ function literal(text: string): string {
  * `target` (#4899): the command alone, or with the target's name. Without
  * a target, the command with at most one word after it.
  */
-export function gitlabReplanCommentIf(replan: Pick<ProductPlanReplanJob, "comments" | "gated">, target?: string): string {
+export function gitlabReplanCommentIf(replan: Pick<ProductPlanReplanJob, "comments" | "gated" | "flags">, target?: string): string {
   // #4984: the one word never starts with `-`, so a flag such as `--target=x` starts no re-plan.
-  const arg = target ? `( +${literal(target)})?` : `( +${REPLAN_WORD_SOURCE})?`;
+  // #5709: with flags, the plan flags too, in any order; the plan verb refuses a second word.
+  const word = target ? literal(target) : REPLAN_WORD_SOURCE;
+  const arg = replan.flags ? `( +(--refresh|--target-dependents|--target +${REPLAN_ADDRESS_SOURCE}|${word}))*` : `( +${word})?`;
   const one = (c: string): string => `$${GITLAB_REPLAN_COMMENT_VAR} =~ /^${literal(c)}${arg} *$/`;
   return [...replan.comments.map(one), ...replan.gated.map((g) => `($${g.when} && ${one(g.comment)})`)].join(" || ");
 }
@@ -971,9 +1052,13 @@ export const REPLAN_DECIDE_JS = replanDecideJs();
  *   none of the plan's, and a fork's pull request with `forks: "skip"`
  *   get a reply comment with the reason, once the commenter's permission
  *   is known (Forgejo). A dispatch's reason goes to the log alone.
+ * - `flags` (#5709): the comment may carry `--target <address>`,
+ *   `--target-dependents` and `--refresh` beside the one word. The plan
+ *   verb reads them from the comment; here they are only held to their
+ *   grammar, so a comment that does not follow it checks nothing out.
  */
-export function replanDecideJs(opts: { dispatch?: boolean; reply?: boolean; allow?: boolean } = {}): string {
-  const { dispatch = false, reply = false, allow = false } = opts;
+export function replanDecideJs(opts: { dispatch?: boolean; reply?: boolean; allow?: boolean; flags?: boolean } = {}): string {
+  const { dispatch = false, reply = false, allow = false, flags = false } = opts;
   // INTENTIUS/terragucci#1461: the pipeline's list for the plan comment, after the permission check; a dispatch asks none.
   // With `reply` the re-plan speaks for itself (the comment job cannot be there beside it); without, it says nothing and the comment job replies.
   const allowLine = allow
@@ -1003,10 +1088,16 @@ export function replanDecideJs(opts: { dispatch?: boolean; reply?: boolean; allo
         ]
       : []),
     // #4984: a word that starts with `-` is a flag (`--target=x`), which the re-plan does not take.
-    `for(const c of cmds){if(body===c){arg="";break}if(body.startsWith(c+" ")){const r=body.slice(c.length).trim();if(r.startsWith("-")){flag=r.split(/\\s/)[0];break}if(/${REPLAN_WORD_JS}/.test(r)){arg=r;break}}}`,
-    reply
-      ? 'if(flag!==undefined){refusal="the re-plan takes no flags, and "+flag+" is one: write the command alone, or with one word that does not start with -";arg=""}'
-      : 'if(flag!==undefined){say("the re-plan takes no flags, and "+flag+" is one, so nothing is planned again");process.exit(0)}',
+    flags
+      ? `for(const c of cmds){if(body===c){arg="";break}if(!body.startsWith(c+" "))continue;const ws=body.slice(c.length).trim().split(/[ \\t]+/);let word="",on=0,dep=false,ok=true;for(let i=0;i<ws.length&&ok&&flag===undefined;i++){const w=ws[i];if(w==="--refresh")continue;if(w==="--target-dependents")dep=true;else if(w==="--target"){const a=ws[++i];if(a===undefined||!/^${REPLAN_ADDRESS_SOURCE}$/.test(a)||a.length>500)flag="needs a resource address after --target";else on++}else if(w.startsWith("-"))flag="takes --target <address>, --target-dependents and --refresh, and "+w.split(/\\s/)[0]+" is none of them";else if(word)flag="takes one word beside its flags";else if(/${REPLAN_WORD_JS}/.test(w))word=w;else ok=false}if(flag===undefined&&dep&&!on)flag="takes --target-dependents with a --target";if(flag!==undefined)break;if(ok){arg=word;break}}`
+      : `for(const c of cmds){if(body===c){arg="";break}if(body.startsWith(c+" ")){const r=body.slice(c.length).trim();if(r.startsWith("-")){flag=r.split(/\\s/)[0];break}if(/${REPLAN_WORD_JS}/.test(r)){arg=r;break}}}`,
+    flags
+      ? reply
+        ? 'if(flag!==undefined){refusal="the re-plan "+flag+", so nothing is planned again";arg=""}'
+        : 'if(flag!==undefined){say("the re-plan "+flag+", so nothing is planned again");process.exit(0)}'
+      : reply
+        ? 'if(flag!==undefined){refusal="the re-plan takes no flags, and "+flag+" is one: write the command alone, or with one word that does not start with -";arg=""}'
+        : 'if(flag!==undefined){say("the re-plan takes no flags, and "+flag+" is one, so nothing is planned again");process.exit(0)}',
     reply
       ? 'if(arg===undefined){if(product&&says(product)&&!others.some(says)){refusal="the commands are "+cmds.concat(others).map((c)=>"`"+c+"`").join(", ")}else{say("the comment asks for no plan");process.exit(0)}}'
       : 'if(arg===undefined){say("the comment asks for no plan");process.exit(0)}',
@@ -1081,11 +1172,16 @@ export const PREVIOUS_MARKER_JS = [
 ].join("");
 
 /** The GitLab re-plan's lines that set {@link PLAN_ARGUMENT_ENV} from the comment's one word after the command (#4899), which the rule already held to plain characters. */
-export function gitlabReplanArgumentLines(replan: Pick<ProductPlanReplanJob, "comments" | "gated">): string[] {
+export function gitlabReplanArgumentLines(replan: Pick<ProductPlanReplanJob, "comments" | "gated" | "flags">): string[] {
   const byLength = [...replan.comments, ...replan.gated.map((g) => g.comment)].sort((a, b) => b.length - a.length);
   return [
     `case "$${GITLAB_REPLAN_COMMENT_VAR}" in ${byLength.map((c) => `"${c}"*) chant_rest="\${${GITLAB_REPLAN_COMMENT_VAR}#"${c}"}" ;;`).join(" ")} *) chant_rest="" ;; esac`,
-    `${PLAN_ARGUMENT_ENV}="$(printf '%s' "$chant_rest" | tr -d ' ')" && export ${PLAN_ARGUMENT_ENV}`,
+    ...(replan.flags
+      ? [
+          // #5709: the word among the flags; an address after --target is not it, and is never globbed.
+          `set -f; ${PLAN_ARGUMENT_ENV}=""; chant_address=""; for chant_word in $chant_rest; do if [ -n "$chant_address" ]; then chant_address=""; continue; fi; case "$chant_word" in --target) chant_address=1 ;; -*) ;; *) ${PLAN_ARGUMENT_ENV}="$chant_word" ;; esac; done; set +f; export ${PLAN_ARGUMENT_ENV}`,
+        ]
+      : [`${PLAN_ARGUMENT_ENV}="$(printf '%s' "$chant_rest" | tr -d ' ')" && export ${PLAN_ARGUMENT_ENV}`]),
   ];
 }
 

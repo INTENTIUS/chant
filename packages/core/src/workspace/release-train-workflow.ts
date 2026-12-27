@@ -72,8 +72,6 @@ export interface TrainWorkflowInput {
   files?: boolean;
   /** Steps that set up goreleaser, in the cut and publish jobs, for a member's `release.artifacts` it builds (#5216); on GitLab, script lines. */
   goreleaser?: string[];
-  /** The publish signs with Sigstore, so a cut that runs the doctor gets the OIDC token to check it: `id-token: write` on GitHub and Forgejo, `SIGSTORE_ID_TOKEN` on GitLab. */
-  signing?: boolean;
   /** GitLab: entries the members' targets add under the publish job's `id_tokens:` beside `SIGSTORE_ID_TOKEN`, such as `PYPI_ID_TOKEN`. */
   idTokens?: string[];
   /** GitHub and Forgejo: the `env:` lines of the publish step alone, such as a signing key's variables (#5458). */
@@ -262,12 +260,12 @@ export function renderTrainWorkflow(o: TrainWorkflowInput): string {
       "  cut:",
       ...(builds.length > 0 ? [`    needs: [gate, ${builds.map((b) => `build-${b.name}`).join(", ")}]`, "    if: ${{ !cancelled() && needs.gate.result == 'success' && !contains(needs.*.result, 'failure') }}"] : ["    needs: gate"]),
       runsOnLine(o.extra),
-      // A cut that runs the doctor for a release that signs gets the OIDC token the doctor checks (`signing-oidc`), as one release's cut does.
-      ...jobPermissions(o.extra, { contents: "write", ...(o.doctor && o.signing ? { "id-token": "write" } : {}) }, "cut"),
+      // The cut runs the members' builds, so it holds no OIDC token: its doctor leaves `signing-oidc` to the publish, as one release's cut does.
+      ...jobPermissions(o.extra, { contents: "write" }, "cut"),
       ...defaults,
       "    outputs:",
       "      train: ${{ steps.cut.outputs.train }}",
-      ...o.extra.githubEnv(["      CHANT_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}", "      CHANT_RELEASE_LEVELS: ${{ inputs.levels }}", ...(builds.length > 0 ? ["      CHANT_TRAIN_PLANNED: ${{ needs.gate.outputs.planned }}"] : []), ...new Set([...(o.cutToken ?? []), ...(o.doctor ? o.forgeToken : [])]), ...(o.files ? GIT_TOKEN_ENV : [])]),
+      ...o.extra.githubEnv(["      CHANT_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}", "      CHANT_RELEASE_LEVELS: ${{ inputs.levels }}", ...(builds.length > 0 ? ["      CHANT_TRAIN_PLANNED: ${{ needs.gate.outputs.planned }}"] : []), ...new Set([...(o.cutToken ?? []), ...(o.doctor ? o.forgeToken : [])]), ...(o.doctor ? o.extra.doctorPublishEnv : []), ...(o.files ? GIT_TOKEN_ENV : [])]),
       "    steps:",
       // #5268: a cut that hands files on keeps no token in .git/config.
       ...githubSetup("${{ needs.gate.outputs.commit }}", o.fullSetup, !o.files),
@@ -431,6 +429,7 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
       "    expire_in: 1 day",
       "  script:",
       ...[
+        ...o.extra.gitlabUnset,
         `export CHANT_RELEASE_LABEL="$${labelVariable(b)}"`,
         `if [ -z "$CHANT_RELEASE_LABEL" ]; then echo "${b.member} is not in this train, so build-${b.name} builds nothing"; exit 0; fi`,
         'git checkout --detach "$CHANT_RELEASE_COMMIT"',
@@ -457,6 +456,7 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
       "      dotenv: chant-release-gate.env",
       "  script:",
       ...[
+        ...o.extra.gitlabUnset,
         ...cd,
         ...install,
         ciFetch,
@@ -476,15 +476,15 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
       "chant-release-cut:",
       "  rules:",
       `    - if: ${cutRule}`,
-      ...variables(o.extra.gitlabVariables),
+      ...variables([...o.extra.gitlabVariables, ...(o.doctor ? o.extra.doctorPublishEnv : [])]),
       `  needs: [chant-release-gate${builds.map((b) => `, chant-release-build-${b.name}`).join("")}]`,
       "  artifacts:",
       ...(o.files ? ["    paths:", '      - ".chant-release-artifacts/"', "    expire_in: 1 day"] : []),
       "    reports:",
       "      dotenv: chant-release-train.env",
-      ...(o.doctor && o.signing ? ["  id_tokens:", "    SIGSTORE_ID_TOKEN:", "      aud: sigstore"] : []),
       "  script:",
       ...[
+        ...o.extra.gitlabUnset,
         'git checkout --detach "$CHANT_RELEASE_COMMIT"',
         ...cd,
         ...install,
@@ -530,7 +530,7 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
     "chant-release-publish:",
     "  rules:",
     ...publishRules,
-    ...variables(o.extra.gitlabVariables),
+    ...variables(o.extra.gitlabPublishVariables),
     ...publishNeeds,
     "  resource_group: chant-release",
     "  id_tokens:",
@@ -549,7 +549,7 @@ function renderGitlabTrainWorkflow(o: TrainWorkflowInput): string {
       ...variables([]),
       ...(dispatch ? ["  needs:", "    - job: chant-release-cut", "      optional: true", "    - job: chant-release-publish"] : ["  needs: [chant-release-publish]"]),
       "  script:",
-      ...[...trainLines, ...cd, ...install].map(q),
+      ...[...o.extra.gitlabUnset, ...trainLines, ...cd, ...install].map(q),
       ...o.after.map((l) => `    - ${l}`),
     );
   }

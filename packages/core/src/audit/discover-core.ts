@@ -27,6 +27,8 @@
  *     directory's `.tf` calls it as a local module, in which case it is a
  *     child module of that root and is parsed as part of it (#2217). `.tf`
  *     isn't YAML/JSON either, so `detectTemplate` can't see it.
+ *   - A Pulumi project is a bundle of two files: `Pulumi.yaml` and the
+ *     `stack-export.json` beside it, which the pulumi checks read together.
  *   - k8s `detectTemplate` matches any `apiVersion`+`kind`, including GCP Config
  *     Connector (`cnrm.cloud.google.com`) resources and fountain
  *     (`fountain.dev/v1`) manifests, so gcp and fountain must be tried first.
@@ -47,7 +49,7 @@ import { isNginxConfigPath } from "./nginx";
 import { gitignoreCoversTerraformState, isTerraformStatePath, nestedGitignoreCovering } from "./terraform-state";
 
 /** Lexicons the auditor knows how to detect and run checks for. */
-export const AUDIT_LEXICONS = ["github", "gitlab", "forgejo", "k8s", "docker", "aws", "azure", "gcp", "helm", "fountain", "terraform"] as const;
+export const AUDIT_LEXICONS = ["github", "gitlab", "forgejo", "k8s", "docker", "aws", "azure", "gcp", "helm", "fountain", "terraform", "pulumi"] as const;
 
 /** Terraform's local working directory: recorded by the walk, never entered (TF023). */
 const TERRAFORM_WORK_DIR = ".terraform";
@@ -359,6 +361,7 @@ export function hintLexiconForFile(path: string, content: string): LexiconHint |
   if (isDockerfileName(name)) return "docker";
   if (name === "Chart.yaml") return "helm";
   if (isTerraformFileName(name)) return "terraform";
+  if (isPulumiProjectFile(name)) return "pulumi";
   const head = content.slice(0, 64 * 1024);
   if (/cnrm\.cloud\.google\.com/.test(head)) return "gcp";
   if (/fountain\.dev\/v1/.test(head)) return "fountain";
@@ -560,6 +563,53 @@ function classifyTerraform(
   return { inputs, claimed };
 }
 
+/** The export a Pulumi project checks in beside `Pulumi.yaml`: what the pulumi lexicon's checks read. */
+const PULUMI_EXPORT_NAME = "stack-export.json";
+
+/** The two files of a Pulumi project the audit reads, which a listing finds by name alone. */
+export function isPulumiAuditPath(path: string): boolean {
+  const name = basename(path);
+  return isPulumiProjectFile(name) || name === PULUMI_EXPORT_NAME;
+}
+
+/** `Pulumi.yaml` or `Pulumi.yml`: the file that makes a directory a Pulumi project. A stack's `Pulumi.<stack>.yaml` is not one. */
+function isPulumiProjectFile(name: string): boolean {
+  return name === "Pulumi.yaml" || name === "Pulumi.yml";
+}
+
+/**
+ * Collect Pulumi projects from an in-memory file set: one input per directory
+ * with a `Pulumi.yaml`, holding it and the `stack-export.json` beside it. A
+ * project with no export is an input too, since the finding is that there is
+ * nothing to check (PUL001).
+ */
+function classifyPulumi(files: RepoFile[], plugin: DetectPlugin | undefined, baseDir?: string): { inputs: AuditInput[]; claimed: Set<string> } {
+  const inputs: AuditInput[] = [];
+  const claimed = new Set<string>();
+  if (!plugin) return { inputs, claimed };
+  const byPath = new Map(files.map((f) => [f.path, f.content]));
+  const projects = new Set<string>();
+  for (const f of files) {
+    if (!isPulumiProjectFile(basename(f.path))) continue;
+    claimed.add(f.path);
+    const slash = f.path.lastIndexOf("/");
+    const dir = slash === -1 ? "" : f.path.slice(0, slash);
+    if (projects.has(dir)) continue;
+    projects.add(dir);
+    const exportPath = dir === "" ? PULUMI_EXPORT_NAME : `${dir}/${PULUMI_EXPORT_NAME}`;
+    const exported = byPath.get(exportPath);
+    if (exported !== undefined) claimed.add(exportPath);
+    inputs.push({
+      path: dir === "" ? "." : dir,
+      content: f.content,
+      lexicon: "pulumi",
+      files: { "Pulumi.yaml": f.content, ...(exported !== undefined ? { [PULUMI_EXPORT_NAME]: exported } : {}) },
+      ...(baseDir === undefined ? {} : { dir: resolve(baseDir, dir), baseDir }),
+    });
+  }
+  return { inputs, claimed };
+}
+
 /** Where a set of classified files came from, when they came from a local walk (#2217). */
 export interface ClassifyOptions {
   /**
@@ -575,7 +625,7 @@ export interface ClassifyOptions {
  * Classify an in-memory set of repo files into per-lexicon audit inputs. Pure
  * (no fs, no network) so the local walk and the remote tree-fetch share exactly
  * one detection path. Each file maps to at most one lexicon: CI by path,
- * Dockerfiles by name, Helm charts and Terraform root modules as directory
+ * Dockerfiles by name, Helm charts, Terraform root modules and Pulumi projects as directory
  * bundles, everything else by the precedence-ordered content detectors
  * (delegating to each plugin's `detectTemplate`). Lexicons whose plugin isn't
  * provided are skipped.
@@ -591,10 +641,12 @@ export function classifyFiles(files: RepoFile[], plugins: DetectPlugin[], opts: 
 
   const terraform = classifyTerraform(files, byName.get("terraform"), baseDir);
 
-  const inputs: AuditInput[] = [...helm.inputs, ...terraform.inputs];
+  const pulumi = classifyPulumi(files, byName.get("pulumi"), baseDir);
+
+  const inputs: AuditInput[] = [...helm.inputs, ...terraform.inputs, ...pulumi.inputs];
   for (const { path, content } of files) {
     if (underChart(path)) continue;
-    if (terraform.claimed.has(path)) continue;
+    if (terraform.claimed.has(path) || pulumi.claimed.has(path)) continue;
     const name = basename(path);
 
     const ci = ciLexiconForPath(path);
@@ -687,7 +739,8 @@ export function walkCandidatesWith(host: CandidateHost, root: string, opts: Cand
       continue;
     }
     if (!isCandidatePath(path)) continue;
-    const content = host.read(full);
+    // An export too large to read is still there: its text stays empty, and PUL001 says it was not read.
+    const content = host.read(full) ?? (basename(path) === PULUMI_EXPORT_NAME ? "" : undefined);
     if (content !== undefined) files.push({ path, content });
   }
   return {

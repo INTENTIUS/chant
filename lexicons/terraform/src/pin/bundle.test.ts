@@ -53,6 +53,8 @@ describe("the pin bundle", () => {
       "packages/core/src/op/activities/gh-host.ts",
       // The host in a git remote's URL, split out of gh-host: no imports.
       "packages/core/src/remote-url.ts",
+      // The wave plan every engine's rollout uses: the layering alone.
+      "packages/core/src/rollout/waves.ts",
     ]);
     const bytes = result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0);
     expect(bytes).toBeLessThan(BUDGET_BYTES);

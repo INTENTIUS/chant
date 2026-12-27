@@ -250,7 +250,7 @@ export async function summarizeRefusedWave(diff: RefusedDiff, words: CiProductWo
 
   let recorded = false;
   try {
-    await (deps.record ?? defaultRecord)(
+    await (deps.record ?? recordWaveSummaryRun)(
       agentRunRecordInput({
         settings: { name: s.name, env: s.env, on: WAVE_SUMMARY_TRIGGER },
         started,
@@ -275,7 +275,8 @@ async function defaultReadRuns(s: WaveSummarySettings): Promise<OpRunRecord[]> {
   return (await readRunLedger(s.env, s.name)).records;
 }
 
-async function defaultRecord(input: OpRunRecordInput): Promise<void> {
+/** Append a summary's run to the ledger and push `chant/lifecycle`, with the CI run it came from. */
+export async function recordWaveSummaryRun(input: OpRunRecordInput): Promise<void> {
   const { appendRunRecord } = await import("./lifecycle/run-ledger");
   const { pushLifecycle } = await import("./lifecycle/git");
   const { resolveCiRun } = await import("./lifecycle/release-ledger");

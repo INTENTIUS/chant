@@ -19,7 +19,27 @@ deploy-record-plans:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   script:
-    - chant run wave --spec .chant/op-waves/deploy.spec.json --record-plans
+    - unset CHANT_FORGE_TOKEN CHANT_GITHUB_TOKEN CHANT_FORGEJO_TOKEN CHANT_GITLAB_TOKEN CHANT_CHECKOUT_TOKEN GITHUB_TOKEN GH_TOKEN FORGEJO_TOKEN GITEA_TOKEN GITLAB_TOKEN CI_JOB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL CHANT_ID_TOKEN_AWS CHANT_ID_TOKEN_GCP CHANT_ID_TOKEN_AZURE CHANT_ID_TOKEN_PULUMI CHANT_CLOUD_TRADE
+    - chant run wave --spec .chant/op-waves/deploy.spec.json --record-plans --output .chant/op-waves/deploy/head-plans
+  artifacts:
+    when: on_success
+    paths:
+      - .chant/op-waves/deploy/head-plans/
+    expire_in: '1 week'
+
+deploy-record-plans-write:
+  stage: plans
+  image: node:22
+  needs:
+    - deploy-record-plans
+  variables:
+    GIT_DEPTH: '0'
+    BASE_SHA: '$CI_MERGE_REQUEST_DIFF_BASE_SHA'
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - git checkout --quiet --detach "$BASE_SHA"
+    - chant run wave --op deploy --record-plans --from .chant/op-waves/deploy/head-plans
 
 deploy-approval-status:
   stage: plans

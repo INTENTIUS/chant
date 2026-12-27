@@ -226,6 +226,11 @@ describe("gitlab", () => {
     expect((await gitlabReads({ ...opts, fetch: squashed.fetch }).pullRequest(5))?.mergeCommit).toBe(MERGED);
   });
 
+  test("gives the time a merge request merged apart from its last update", async () => {
+    const { fetch } = fakeFetch({ [`GET ${P}/merge_requests/5`]: { iid: 5, state: "merged", sha: SHA, source_branch: "wave/1", merged_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-08T00:00:00Z" } });
+    expect(await gitlabReads({ ...opts, fetch }).pullRequest(5)).toMatchObject({ mergedAt: "2026-11-01T00:00:00Z", updated: "2026-11-08T00:00:00Z" });
+  });
+
   test("finds the merge requests from a branch in any state, a fork's left out", async () => {
     const { fetch, calls } = fakeFetch({
       [`GET ${P}/merge_requests`]: [

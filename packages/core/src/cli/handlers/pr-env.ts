@@ -4,8 +4,9 @@
  * (../../components/pr-environment.ts says what each does and why).
  *
  * ```
- * chant components pr-env up    --base <ref> --pr <n> [--forge <kind>] [--member <name>] [--output <dir>] [--no-push]
+ * chant components pr-env up    --base <ref> --pr <n> [--approve-head <sha>] [--plan-only] [--forge <kind>] [--member <name>] [--output <dir>] [--no-push]
  * chant approve pr-<n> pr-env --plan <digest> --approver <you> --sign
+ * chant components pr-env check --pr <n> --head <sha> [--member <name>] [--output <dir>]
  * chant components pr-env down  --pr <n> [--reason closed|expired] [--forge <kind>] [--member <name>]
  * chant components pr-env post  --pr <n> --head <sha> [--result <r>] --forge <kind>
  * chant components pr-env sweep [--forge <kind>]
@@ -15,6 +16,13 @@
  * token, so it passes `--no-push` and hands its report and record on, and
  * `post` runs in a fresh job at the target branch's commit, appends the
  * record and posts the note.
+ *
+ * The jobs split `up` in two, so the change's code holds the apply identity
+ * only once a person approved it: `up --plan-only` plans under the plan
+ * identity, `check` asks the gate ledger whether an approval names that head
+ * commit and that plan, from a job with no cloud identity and none of the
+ * change's code, and `up` then plans again and applies. `--approve-head`
+ * makes the approval name the head with the plan.
  *
  * `up` prepares the change as `pr-plan` does, with `--env pr-<n>` and the
  * build parameter `ownership.env` reads set to `pr-<n>`, so every resource
@@ -36,7 +44,8 @@
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR } from "../../ci-jobs";
 import { loadChantConfig, type ChantConfig } from "../../config";
 import { ENV_VAR } from "../../env";
 import { isEmptyChangeSet } from "../../change-set";
@@ -63,6 +72,7 @@ import {
 } from "../../components/pr-environment";
 import {
   commandTeardownAdapter,
+  prEnvCheck as prEnvCheckRun,
   prEnvDown as prEnvDownRun,
   prEnvOp,
   prEnvSweep as prEnvSweepRun,
@@ -83,7 +93,7 @@ import type { CommandContext } from "../registry";
 import type { Prepared } from "./pr";
 import { actorFromEnv } from "../../actor";
 
-const USAGE = "chant components pr-env up --base <ref> --pr <n> [--no-push] | post --pr <n> --head <sha> | down --pr <n> [--reason closed|expired] | sweep";
+const USAGE = "chant components pr-env up --base <ref> --pr <n> [--approve-head <sha>] [--plan-only] [--no-push] | check --pr <n> --head <sha> | post --pr <n> --head <sha> | down --pr <n> [--reason closed|expired] | sweep";
 
 const fail = (message: string, hint?: string): number => {
   console.error(formatError({ message, ...(hint ? { hint } : {}) }));
@@ -97,7 +107,8 @@ export async function runComponentsPrEnv(ctx: CommandContext): Promise<number> {
   if (action === "down") return prEnvDown(ctx);
   if (action === "sweep") return prEnvSweep(ctx);
   if (action === "post") return prEnvPost(ctx);
-  return fail(action ? `pr-env ${action} is not one of up, post, down or sweep` : "pr-env needs an action: up, post, down or sweep", USAGE);
+  if (action === "check") return prEnvCheck(ctx);
+  return fail(action ? `pr-env ${action} is not one of up, check, post, down or sweep` : "pr-env needs an action: up, check, post, down or sweep", USAGE);
 }
 
 function forgeOf(ctx: CommandContext): PrForge | undefined | number {
@@ -147,11 +158,24 @@ function cliPorts(ctx: CommandContext, forge: PrForge | undefined): PrEnvPorts {
 
 // ── the report and the note ────────────────────────────────────────────────
 
+/** The report of `up --plan-only`, which `check` reads, and `post` when no apply ran. */
+const PLAN_REPORT = "pr-env-plan.json";
+
+/** A JSON file of the report directory, or undefined when it is absent or does not read. */
+function handedFile(dir: string, name: string): unknown {
+  try {
+    return JSON.parse(readFileSync(join(dir, name), "utf-8"));
+  } catch {
+    return undefined;
+  }
+}
+
 async function finish(ctx: CommandContext, forge: PrForge | undefined, report: PrEnvReport): Promise<void> {
   const dir = resolve(ctx.args.output ?? PR_ENV_REPORT_DIR);
   mkdirSync(dir, { recursive: true });
   const note = renderPrEnvNote(report, forge ? forgePrincipalOf(forge.kind, forge.host, "<your-login>") : "<you>");
-  writeFileSync(join(dir, `pr-env-${report.stage}.json`), JSON.stringify(report, null, 2) + "\n");
+  // A plan job's report has a name of its own, so the apply job's never lands on it.
+  writeFileSync(join(dir, report.stage === "up" && ctx.args.planOnly ? PLAN_REPORT : `pr-env-${report.stage}.json`), JSON.stringify(report, null, 2) + "\n");
   writeFileSync(join(dir, "pr-env-note.md"), note);
   if (ctx.args.json) console.log(JSON.stringify(report, null, 2));
   if (forge) await forgePrEnvPublisher(forge, warn)(report);
@@ -201,7 +225,10 @@ async function up(ctx: CommandContext, pr: number, derived: Exclude<ReturnType<t
   placeHooks(ctx, p, "apply", prEnvOp(pr, p.member));
   const result = await prEnvUpRun({
     pr,
-    head: p.head,
+    // A forge may check out the change merged with its base, so the head an approval names comes from the event.
+    head: ctx.args.approveHead ?? p.head,
+    ...(ctx.args.approveHead ? { approval: "head" as const } : {}),
+    ...(ctx.args.planOnly ? { planOnly: true } : {}),
     template: derived.template,
     ttl,
     stack: derived.stack,
@@ -212,8 +239,37 @@ async function up(ctx: CommandContext, pr: number, derived: Exclude<ReturnType<t
     actor: actor(),
     ...(p.forge?.runUrl ? { runUrl: p.forge.runUrl } : {}),
   });
-  if (result.report.status === "waiting" || result.report.status === "changed") console.error(formatInfo(`approve : ${prEnvApproveCommand(result.report.op, result.report.digest)}`));
+  if (result.report.status === "waiting" || result.report.status === "changed") console.error(formatInfo(`approve : ${prEnvApproveCommand(result.report.op, result.report.approvalDigest ?? result.report.digest)}`));
   return result.exit;
+}
+
+// ── check ──────────────────────────────────────────────────────────────────
+
+/**
+ * `pr-env check --pr <n> --head <sha>`: whether the apply job may start,
+ * from the report `up --plan-only` handed on. The answer is written to
+ * {@link PR_ENV_APPROVED_FILE} on every run, so a file of an earlier job
+ * never stands for it.
+ */
+async function prEnvCheck(ctx: CommandContext): Promise<number> {
+  const { args } = ctx;
+  const write = (approved: boolean): void => {
+    const file = resolve(PR_ENV_APPROVED_FILE);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `${PR_ENV_APPROVED_VAR}=${approved}\n`);
+  };
+  write(false);
+  if (args.pr === undefined || !args.head) return fail("pr-env check needs the pull request and its head commit: --pr <n> --head <sha>");
+  const member = memberOf(ctx);
+  try {
+    const checked = await prEnvCheckRun({ pr: args.pr, head: args.head, ...(member ? { member } : {}), report: handedFile(resolve(args.output ?? PR_ENV_REPORT_DIR), PLAN_REPORT), ports: lifecyclePrEnvPorts({ log, warn }) });
+    write(checked.approved);
+    if (checked.exit === PR_ENV_EXIT.failed) return fail(checked.message);
+    log(`pr-env check: ${checked.message}`);
+    return checked.exit;
+  } catch (err) {
+    return fail(`pr-env check could not decide, so nothing applies: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /**
@@ -312,21 +368,17 @@ async function prEnvPost(ctx: CommandContext): Promise<number> {
   const env = prEnvironmentName(pr);
   const member = memberOf(ctx);
   const dir = resolve(args.output ?? PR_ENV_REPORT_DIR);
-  const read = (name: string): unknown => {
-    try {
-      return JSON.parse(readFileSync(join(dir, name), "utf-8"));
-    } catch {
-      return undefined;
-    }
-  };
   const { scopeSource } = await import("../../workspace/write-scope");
   const setting = scopeSource(resolve("."), "HEAD").declaration?.ci?.prEnvironment;
-  const handed = handedPrEnvReport(read("pr-env-up.json"), { pr, head: args.head, ...(member ? { member } : {}) });
+  // The apply job's report, or the plan job's when no apply ran. One that ran and handed on nothing did not end well.
+  const upReport = handedFile(dir, "pr-env-up.json");
+  const reportOf = upReport ?? (args.planResult === "success" || args.planResult === "failure" ? undefined : handedFile(dir, PLAN_REPORT));
+  const handed = handedPrEnvReport(reportOf, { pr, head: args.head, ...(member ? { member } : {}) });
   const report: PrEnvReport =
     "report" in handed
       ? handed.report
       : { stage: "up", pr, env, ...(member ? { member } : {}), template: setting?.template ?? "", head: args.head, op: prOp(pr, member), gate: PR_ENV_GATE, digest: "", status: "failed", components: [], message: handed.refusal + (args.planResult && args.planResult !== "success" ? ` The env-up job's result is ${args.planResult}.` : "") };
-  const raw = read(PR_ENV_RECORD_FILE);
+  const raw = handedFile(dir, PR_ENV_RECORD_FILE);
   let code: number = "report" in handed ? (report.status === "waiting" || report.status === "changed" ? PR_ENV_EXIT.waiting : prEnvStatusState(report) === "failure" ? PR_ENV_EXIT.failed : PR_ENV_EXIT.done) : PR_ENV_EXIT.failed;
   if (raw !== undefined) {
     if (!setting) {

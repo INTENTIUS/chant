@@ -12,6 +12,10 @@ export default {
   // stack's network. AWS_ENDPOINT_URL names the same address in each job.
   environments: [{ name: "demo", endpoint: "http://floci:4566" }],
 
+  // A scenario's pull/ holds the *.component.ts files of its pull request,
+  // which name the same components as the ones here.
+  exclude: ["scenarios/**"],
+
   terraform: {
     binary: "tofu",
     // A change that reaches several roots plans them as one plan and applies

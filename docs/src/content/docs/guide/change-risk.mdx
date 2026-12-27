@@ -89,7 +89,15 @@ A stage's gate takes `holds.risk` in `.chant/pipeline.ts`, as an Op waves spec d
 }
 ```
 
-Over `approveAbove` the wave waits for an approval whatever its gate's policy says. Its gate also takes the `quorum` rules on top of its own. Here that means two approvers, one of whom holds `sre` in `.chant/trust.json` at base. Under the threshold the wave's gate stays the stage's. A run whose plan gave no change set holds the wave too. The holds are read at base with the rest of the wave's rules. The pull request's review answers the questions, so `holds.risk` takes only `approveAbove` and `quorum`.
+Over `approveAbove` the wave waits for an approval whatever its gate's policy says. Its gate also takes the `quorum` rules on top of its own. Here that means two approvers, one of whom holds `sre` in `.chant/trust.json` at base. Under the threshold the wave's gate stays the stage's. A run whose plan gave no change set holds the wave too. The holds are read at base with the rest of the wave's rules. `holds.risk` takes only `approveAbove` and `quorum`.
+
+The questions come from `ci.risk.questions` at base. The wave reads their answers from the review on the pull request it applies: the open one before merge, or the merged one that produced the commit. The job reads that note with its forge token. On GitHub and Forgejo, `commandToken: { permissions: { "pull-requests": "read" } }` in the waves pipeline gives the job one, and GitLab's jobs use `CHANT_FORGE_TOKEN`, whose user's note counts as the review. A job that can't read the review counts each question as `unknown`, so a question with an `approveAbove` holds the wave.
+
+A CI product that keeps questions in its own config passes them as `riskQuestions`, on `runOpWave` or on the product's wave hook. It is a function of the base commit that returns the questions, which the wave asks after the workspace's own. Give the review agent the same list as its `questions`. A product that keeps the review in an artifact of its own passes a `review` function beside it, which returns the answers in place of the note.
+
+A stage that takes a release through `chant components promote` asks the same questions in its promote jobs. `generatePipeline` gives those jobs the review with `promoteReviewRead`: on GitHub the jobs of a stage with `holds.risk` ask for `pull-requests: read`, and for `actions: read` with `artifacts: true`. On GitLab, `tokenSecret` names a CI/CD variable holding a token with `read_api`, and `author` names the user the review job posts as. The jobs that start a machine hold neither.
+
+`changeRiskAnswers(risk)` from `@intentius/chant/change-risk` reads the answers off the risk record, which the wave's result has at `decision.risk` and an after-plan hook gets as `risk`.
 
 ## Carry the score into later stages
 

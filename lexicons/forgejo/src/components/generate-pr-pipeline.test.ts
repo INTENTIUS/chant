@@ -15,7 +15,7 @@ import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
 import { generateGithubPipeline } from "@intentius/chant-lexicon-github/components/generate-pipeline";
 import { githubBaseFallback, greenCheckout } from "@intentius/chant/components/pr-pipeline";
-import { dropForgeTokens } from "@intentius/chant/ci-handover";
+import { dropJobTokens } from "@intentius/chant/ci-handover";
 import { generateForgejoPipeline } from "./generate-pipeline";
 import { ACTION_PINS, usesRef } from "@intentius/chant/action-pins";
 
@@ -43,9 +43,12 @@ describe("the Forgejo pull-request workflow", () => {
     expect(result.yaml).toBe(readFileSync(GOLDEN, "utf-8"));
   });
 
-  test("the jobs run chant ci run, with the runner key secret on every job but the plan, as on GitHub (#4156, #4328)", () => {
+  test("the jobs run chant ci run, with a runner key only when evidence names its secret, and never on the plan, as on GitHub (#4156, #4328)", () => {
     expect(result.yaml).toContain("chant ci run plan --in-place --no-push");
-    expect(result.yaml.match(/CHANT_RUNNER_KEY: '\$\{\{ secrets\.CHANT_RUNNER_KEY \}\}'/g)).toHaveLength(2);
+    expect(result.yaml).not.toContain("CHANT_RUNNER_KEY");
+    const signed = generateForgejoPipeline(ESTATE, { env: "prod", prLoop: { applyOnMerge: true, evidence: { runnerKeySecret: "RUNNER_PEM" } } }).yaml;
+    // The note job, the record and the apply.
+    expect(signed.match(/CHANT_RUNNER_KEY: '\$\{\{ secrets\.RUNNER_PEM \}\}'/g)).toHaveLength(3);
     expect(result.yaml).not.toContain("chant components pr-plan");
     expect(result.yaml).not.toContain("chant components pr-apply");
     // #4295: the plan-note job posts with pr-post, to Forgejo.
@@ -131,7 +134,7 @@ describe("the forgejo pull-request pipeline with build (#4088)", () => {
 
   test("builds, then lints, before pr-plan and pr-apply", () => {
     for (const job of ["plan", "apply"]) {
-      const drop = dropForgeTokens("sh") + "\n";
+      const drop = dropJobTokens("sh") + "\n";
       const runs = doc.jobs[job].steps.map((s: { run?: string }) => (s.run ?? "").replace(drop, "").trimEnd()).filter(Boolean);
       const i = runs.findIndex((r: string) => r.includes(`chant ci run ${job}`));
       expect(runs.slice(i - 2, i)).toEqual(["chant build --env prod", "chant lint"]);

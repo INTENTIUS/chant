@@ -77,7 +77,7 @@ describe("generateGitlabOpWavesPipeline: a product's inputs (#4791)", () => {
 
   test("the plans job gets its lines before it plans, its variables, and its id_tokens", () => {
     const job = jobsOf(generateGitlabOpWavesPipeline(spec, inputs).files[0]!.yaml)["migrations-record-plans"]!;
-    expect(job.script.slice(-2)).toEqual(["yodel config check dev prod --write-probe", "npx --no-install yodel chant run wave --spec waves.json --record-plans"]);
+    expect(job.script.slice(-2)).toEqual(["yodel config check dev prod --write-probe", "npx --no-install yodel chant run wave --spec waves.json --record-plans --output .chant/op-waves/migrations/head-plans"]);
     expect(job.variables).toEqual(expect.objectContaining({ GIT_DEPTH: "0", YODEL_WAVE_RECORD_PLANS: "1" }));
     expect(job.id_tokens).toEqual({ AWS_ID_TOKEN: { aud: "sts.amazonaws.com" } });
   });

@@ -29,6 +29,40 @@ describe("mapLimited", () => {
     });
     expect(most).toBe(3);
   });
+
+  test("a throw starts no more, waits for the running ones, then is rethrown (#5710)", async () => {
+    const started: number[] = [];
+    const finished: number[] = [];
+    const run = mapLimited([0, 1, 2, 3, 4], 2, async (n) => {
+      started.push(n);
+      if (n === 0) throw new Error("first");
+      await new Promise((r) => setTimeout(r, 5));
+      finished.push(n);
+      if (n === 1) throw new Error("second");
+    });
+    await expect(run).rejects.toThrow("first");
+    expect(started).toEqual([0, 1]);
+    expect(finished).toEqual([1]);
+  });
+
+  test("with no limit a throw still waits for the running ones", async () => {
+    let finished = 0;
+    const run = mapLimited([0, 1, 2], undefined, async (n) => {
+      if (n === 0) throw new Error("x");
+      await new Promise((r) => setTimeout(r, 5));
+      finished++;
+    });
+    await expect(run).rejects.toThrow("x");
+    expect(finished).toBe(2);
+  });
+
+  test("items start synchronously and in order, and no items is no work", async () => {
+    const started: number[] = [];
+    const run = mapLimited([1, 2, 3], undefined, async (n) => void started.push(n));
+    expect(started).toEqual([1, 2, 3]);
+    await run;
+    expect(await mapLimited([], 4, async () => 1)).toEqual([]);
+  });
 });
 
 test("parallelismProblem", () => {

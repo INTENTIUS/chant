@@ -57,6 +57,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { parseYAML } from "../yaml";
 import { createRedactor, readCredential, type Redactor } from "./publish-credentials";
+import { RELEASE_PUBLISH_ENV_VAR } from "../workspace/release-steps/publish-env";
 import { unpinnedFroms } from "./dockerfile-pins";
 import { releaseImagePulls } from "./release-images";
 import type {
@@ -371,7 +372,8 @@ async function checkForgeChecks(ctx: Ctx, commit: string | undefined): Promise<D
  * Sigstore signing (#5164), when `release.signing` or the `supply-chain`
  * group turns it on and an `oci`, `forge` or `pypi` target signs: whether
  * this job can sign in the mode the config names, and cosign 3. Keyless
- * needs the OIDC token the certificate is issued for (`signing-oidc`); a KMS
+ * needs the OIDC token the certificate is issued for (`signing-oidc`, which
+ * the cut job leaves to the publish job, the one that holds it); a KMS
  * key (#5458) needs its credentials' variables, and a key its file or
  * variable and its password variable, each its public key when it names one
  * (`signing-key`). The release workflow gives the key's variables to the
@@ -393,7 +395,10 @@ async function checkSigning(
   const checks: DoctorCheck[] = [];
   if (setting.mode === "keyless") {
     const id = signingIdentity(ctx.env, setting);
-    if ("reason" in id) checks.push(missing(ctx, "signing-oidc", `${why} signs images and forge assets keylessly, and ${id.reason}`, KEYLESS_FIX));
+    const what = "reason" in id ? `${why} signs images and forge assets keylessly, and ${id.reason}` : "";
+    // The publish job's token is not the cut's. Any other reason, such as public Sigstore on Forgejo, holds in both jobs.
+    if ("reason" in id && ctx.environment.from === "cut" && /has no (OIDC token|SIGSTORE_ID_TOKEN);/.test(id.reason)) checks.push(deferredToPublish(ctx, "signing-oidc", what));
+    else if ("reason" in id) checks.push(missing(ctx, "signing-oidc", what, KEYLESS_FIX));
     else checks.push({ check: "signing-oidc", status: "ok", message: `the certificate will name ${id.identity.identity}, issuer ${id.identity.issuer}` });
   } else {
     const refused = signingReadiness({ ...setting, trustRoot: undefined }, ctx.env, ctx.cwd);
@@ -505,8 +510,17 @@ function checkPullLogin(ctx: Ctx, images: readonly import("./release-images").Re
   return { kind: "pull", name: "image pull logins", checks };
 }
 
-/** A credential the publish needs and this environment lacks: a failure in CI, a warning on a workstation. */
+/**
+ * A credential the publish needs and this environment lacks: a failure in
+ * CI, a warning on a workstation. One the release workflow gives the publish
+ * alone (`release.workflow.publishEnv`, named in
+ * {@link RELEASE_PUBLISH_ENV_VAR}) is neither: this step can't see it.
+ */
 function missing(ctx: Ctx, check: string, what: string, fix: string): DoctorCheck {
+  const held = (ctx.env[RELEASE_PUBLISH_ENV_VAR] ?? "").split(",").filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n) && !ctx.env[n] && new RegExp(`\\b${n}\\b`).test(`${what} ${fix}`));
+  if (ctx.environment.ci && held.length > 0) {
+    return { check, status: "unknown", message: `${what}; the release workflow gives ${held.join(" and ")} to the publish alone, so only a run of the publish can test this` };
+  }
   return ctx.environment.ci
     ? { check, status: "fail", message: `${what}, so a publish from this job fails`, fix }
     : { check, status: "warn", message: `${what} in this shell; the release job needs it in its environment`, fix };

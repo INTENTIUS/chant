@@ -94,7 +94,8 @@ import { computePlanDigest, samePlanDigest } from "../../lifecycle/plan-digest";
 import type { GateResolutionRecord } from "../../lifecycle/gate-ledger";
 import { evaluateGate, gateIsSealed, gitGateLedgerPort, type GateCheck, type GateLedgerPort } from "../../op/gate";
 import type { OtherGateHold } from "../../op/stage-hooks";
-import { emitGateStep, gateEventsOf, GATE_PHASE, type RunEventSink, type RunEventStream } from "../../run-event-stream";
+import { emitGateStep, gateEventsOf, GATE_PHASE, joinRunEventSinks, resolveRunEventRun, type RunEventSink, type RunEventStream } from "../../run-event-stream";
+import { activeOtlp, RunEventTrace } from "../../otlp";
 import type { RunEventBody, RunEventComponentSettle, RunEventSettleStatus } from "../../run-event";
 import { openCliRunEvents, refusesEventsWithJson } from "../run-events";
 import { openPrReportUpload, parseReportUrl, reportKey, type PrReportUpload, type ReportTarget } from "../../pr-report-url";
@@ -989,6 +990,32 @@ export function runComponentsPrPlan(ctx: CommandContext): Promise<number> {
   return withStageEvents("pr-plan", ctx, (events) => withComponentEndpoint(ctx, () => prPlan(ctx, events)));
 }
 
+/** The plan run's trace, when the job sends traces. An exporter that cannot be read is a warning: the plan goes on without a trace. */
+async function openPlanTrace(op: string): Promise<RunEventTrace | undefined> {
+  try {
+    const exporter = activeOtlp();
+    if (!exporter?.config.traces) return undefined;
+    return new RunEventTrace(await resolveRunEventRun({ kind: "component", name: `pr-plan ${op}`, cwd: resolve(".") }), { exporter });
+  } catch (err) {
+    console.error(formatWarning({ message: `no trace is sent: ${err instanceof Error ? err.message : String(err)}` }));
+    return undefined;
+  }
+}
+
+/** Close the plan run's trace and send it. Its id, or undefined when there is no trace or the collector did not take it. */
+async function sendPlanTrace(trace: RunEventTrace | undefined, status: RunEventSettleStatus, error?: string): Promise<string | undefined> {
+  if (!trace) return undefined;
+  trace.sink({ type: "run-settle", status, durationMs: null, ...(error ? { error } : {}) });
+  const problem = await trace.flush();
+  if (problem) {
+    console.error(formatWarning({ message: `the trace was not sent: ${problem}` }));
+    return undefined;
+  }
+  const link = trace.link();
+  if (link) console.error(formatInfo(`trace   : ${link}`));
+  return trace.trace.traceId;
+}
+
 async function prPlan(ctx: CommandContext, stage: StageEvents): Promise<number> {
   if (ctx.args.pr === undefined) {
     return fail("pr-plan needs the pull or merge request: --pr <n>", "Its approval is recorded under op pr-<n>, so one pull request's approval never answers another's.");
@@ -1009,15 +1036,17 @@ async function prPlan(ctx: CommandContext, stage: StageEvents): Promise<number> 
   // `--events-json` (#4041): planning, then where the approval stands.
   const events = await openCliRunEvents(ctx.args, { kind: "component", name: `pr-plan ${op}`, cwd: resolve(".") }, upload?.line);
   stage.stream = events;
-  events?.emit({ type: "run-start", waves: p.plan.waves });
-  const set = await planAll(p, events?.emit);
+  const trace = await openPlanTrace(op);
+  const emit = joinRunEventSinks(events?.emit, trace?.sink);
+  emit?.({ type: "run-start", waves: p.plan.waves });
+  const set = await planAll(p, emit);
   // #4294: the policy at base over the planned change set.
   const judged = p.plan.order.length > 0 && !set.failed ? await judgePolicy(p, { stage: "plan", op, pr: ctx.args.pr, set }) : { held: false };
 
   let approval: PrApproval = { status: "pending" };
   if (p.plan.order.length > 0) {
     try {
-      const check = await emitGateStep(events?.emit, { op, gate: p.gate }, () =>
+      const check = await emitGateStep(emit,{ op, gate: p.gate }, () =>
         decidePrGate(readOnlyLedger(gitGateLedgerPort()), { op, gate: p.gate, digest: set.doc.digest }),
       );
       approval = approvalOf(check);
@@ -1045,10 +1074,12 @@ async function prPlan(ctx: CommandContext, stage: StageEvents): Promise<number> 
     status,
     ...(ctx.args.waveGate ? { waveGate: ctx.args.waveGate } : {}),
   });
-  const report: PrReport = overdue.length > 0 ? { ...planned, overdue } : planned;
-  await finish(ctx, p, report, upload);
   // The plan stage settles on its planning: an approval still to come is what it reports, not a stop.
-  events?.settle(settleOf(status), status === "plan-failed" ? "a member failed to plan" : undefined);
+  const settled = [settleOf(status), status === "plan-failed" ? "a member failed to plan" : undefined] as const;
+  const traceId = await sendPlanTrace(trace, ...settled);
+  const report: PrReport = { ...planned, ...(overdue.length > 0 ? { overdue } : {}), ...(traceId ? { trace: traceId } : {}) };
+  await finish(ctx, p, report, upload);
+  events?.settle(...settled);
 
   console.error(formatInfo(`pr-plan: ${report.members.length} member(s), ${status}`));
   printMembers(report);
@@ -2924,6 +2955,35 @@ function writeWaveChangeSet(ctx: CommandContext, wave: number, doc: PrPlanSet["d
 }
 
 /**
+ * `pr-post --refused --pr <n> --env <env> --forge <kind> [--member <name>]`:
+ * the note of an apply before merge that was refused, with the summary the
+ * model's job wrote above the diff, and that run's record on
+ * chant/lifecycle. The refusal and the summary are read as data from
+ * `.chant/refused-wave` and `.chant/refused-wave-summary`
+ * (`postHandedSummary`, ../../ci-respond-handed.ts). It exits 0 whatever the
+ * model's job came to, and 1 when the note could not be posted.
+ */
+async function runComponentsPrPostRefused(ctx: CommandContext): Promise<number> {
+  const { args } = ctx;
+  if (args.pr === undefined) return fail("pr-post --refused needs the pull or merge request: --pr <n>");
+  if (!args.env) return fail("pr-post --refused needs the environment the apply was for: --env <env>");
+  if (!args.forge || !(FORGE_KINDS as readonly string[]).includes(args.forge)) return fail(`pr-post posts to a forge: --forge ${FORGE_KINDS.join("|")}`);
+  if (args.members && args.members.length > 1) return fail(`pr-post takes one --member, not ${args.members.join(", ")}`);
+  let forge: PrForge;
+  try {
+    forge = forgeFromJobEnv(args.forge as ForgeKind);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+  const { postHandedSummary } = await import("../../ci-respond-handed");
+  const member = args.members?.[0];
+  const done = await postHandedSummary(forge, { pr: args.pr, env: args.env, ...(member ? { member } : {}) });
+  if (done.warning) console.error(formatWarning({ message: done.warning }));
+  console.error(formatInfo(`pr-post --refused: ${done.posted ? "note posted" : "no note posted"}: ${done.reason}${done.recorded ? "; run recorded" : ""}`));
+  return !done.posted && done.warning ? 1 : 0;
+}
+
+/**
  * chant components pr-post --pr <n> --head <sha> --env <env> --forge <kind> [--member <name>] [--output <dir>] [--result <result>] [--not-affected <argument>] [--context <context>] (#4295, #4963, #5003)
  * chant components pr-post --open --env <env> --forge gitlab [--branch <branch>] [--member <name>] [--output <dir>] [--context <context>] [--plan-job <name>] (#4328, #5003)
  *
@@ -2938,6 +2998,7 @@ export async function runComponentsPrPost(ctx: CommandContext): Promise<number> 
   const { args } = ctx;
   if (args.stale) return runComponentsPrPostStale(ctx);
   if (args.open) return runComponentsPrPostOpen(ctx);
+  if (args.refused) return runComponentsPrPostRefused(ctx);
   if (args.pr === undefined) return fail("pr-post needs the pull or merge request: --pr <n>");
   if (!args.head || !/^[0-9a-f]{40}$/.test(args.head)) return fail("pr-post needs the full commit the plan job checked out: --head <sha>");
   if (!args.env) return fail("pr-post needs the environment the plan was for: --env <env>");
@@ -2979,6 +3040,8 @@ export async function runComponentsPrPost(ctx: CommandContext): Promise<number> 
     ...(args.recordRun ? { recordRun: await planRunRecorder(args.forge as ForgeKind, args.recordRun) } : {}),
     // #4963: a re-plan narrowed to an argument the change does not reach gets a reply in place of the note.
     ...(args.notAffected ? { notAffected: args.notAffected } : {}),
+    // #5709: a status per member beside the plan's one.
+    ...(args.unitStatuses ? { unitStatuses: true } : {}),
   });
   for (const message of posted.warnings) console.error(formatWarning({ message }));
   if (posted.refused) console.error(formatWarning({ message: `the plan report was not used: ${posted.refused}` }));
@@ -3146,6 +3209,7 @@ async function runComponentsPrPostOpen(ctx: CommandContext): Promise<number> {
       ...(args.recordRun ? { recordRun: { ...(process.env.CI_PROJECT_PATH ? { repo: process.env.CI_PROJECT_PATH } : {}), keep: keepPlanRunRecord } } : {}),
       // #4914: each merge request's evidence.json from this pipeline's signing job, for the note's checks line.
       ...(args.evidenceDir ? { evidenceDir: resolve(args.evidenceDir) } : {}),
+      ...(args.unitStatuses ? { unitStatuses: true } : {}),
     });
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));

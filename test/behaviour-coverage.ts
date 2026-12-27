@@ -28,6 +28,7 @@
 
 import { awsBehaviourKinds } from "../lexicons/aws/src/behaviour-kinds";
 import { k8sBehaviourKinds } from "../lexicons/k8s/src/behaviour-kinds";
+import { pulumiBehaviourKinds, UNMODELLED_PULUMI_PACKAGES } from "../lexicons/pulumi/src/behaviour-kinds";
 import { terraformBehaviourKinds, UNMODELLED_TERRAFORM_PROVIDERS } from "../lexicons/terraform/src/behaviour/kinds";
 import { byCodeUnit, unmappedDetail, type BehaviourKinds } from "../packages/core/src/behaviour-kinds";
 
@@ -66,6 +67,13 @@ export const BEHAVIOUR_COVERAGE_CONTRIBUTORS: readonly CoverageContributor[] = [
     source: "lexicons/k8s/src/behaviour-kinds.ts",
     kinds: k8sBehaviourKinds,
     keyedBy: "the entity type, which names the API group and kind",
+  },
+  {
+    lexicon: "pulumi",
+    source: "lexicons/pulumi/src/behaviour-kinds.ts",
+    kinds: pulumiBehaviourKinds,
+    keyedBy: "the entity type, which is the Pulumi type token (`aws:ec2/instance:Instance`)",
+    substrates: UNMODELLED_PULUMI_PACKAGES,
   },
   {
     lexicon: "terraform",

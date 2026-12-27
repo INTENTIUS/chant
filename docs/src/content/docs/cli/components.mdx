@@ -38,7 +38,9 @@ chant components pr-apply (--base <ref> [--pr <n>] | --green [--base <ref>] | --
 chant components plan-wave|apply-wave --runs <file> --plans <file> --base <ref> --env <env>
                                 [--head <ref>] [--member <name>] [--gate <name>] [--wave-outputs <file>]
 chant components pr-env up --base <ref> --pr <n> [--forge github|gitlab|forgejo]
+                                [--approve-head <sha>] [--plan-only]
                                 [--member <name>] [--output <dir>] [--no-push] [--json]
+chant components pr-env check --pr <n> --head <sha> [--member <name>] [--output <dir>]
 chant components pr-env post --pr <n> --head <sha> [--result <result>] [--forge <kind>]
                                 [--member <name>] [--output <dir>]
 chant components pr-env down --pr <n> [--reason closed|expired] [--forge <kind>]
@@ -522,7 +524,11 @@ An environment per open pull request, `pr-<n>`, derived from `ci.prEnvironment.t
 
 `pr-env up` measures the change as `pr-plan` does and plans it into `pr-<n>`, with the build parameter `ownership.env` reads set to `pr-<n>`. An empty plan applies at once. Any other applies once an approval of its digest stands under gate `pr-env` on op `pr-<n>`, and until then the command exits 3. A project whose ownership marker could not name `pr-<n>` is refused, as is a config that does not declare the template or cover `pr-<n>`. Each apply appends an `up` record to `_pr-envs/records.jsonl` on `chant/lifecycle`, which names the marker and the expiry. With `--no-push` the record goes to `pr-env-record.json` under `--output` instead. The `ci.hooks` at base run around the plan and the apply. The note shows each component's site in `pr-<n>`, carried over from the template's ([#4330](https://github.com/INTENTIUS/chant/issues/4330)).
 
-`pr-env post` is the generated pipeline's second half ([#4295](https://github.com/INTENTIUS/chant/issues/4295)). It runs at the target branch's commit, takes the report and the record `up --no-push` left under `--output`, and checks them as data. A kept record gets the post job's own commit, actor and expiry, and is appended to `chant/lifecycle`. Then the note and the status are posted.
+With `--approve-head <sha>` an approval names that commit together with the plan, so a push needs a new one. `--plan-only` plans, writes `pr-env-plan.json` and exits 0; nothing applies.
+
+`pr-env check` reads `pr-env-plan.json` and answers whether an approval names `--head` and that plan. It writes `CHANT_PR_ENV_APPROVED=true` or `=false` to `.chant/pr-env-approved.env`, and exits 3 while no approval stands. An empty plan, or a change that reaches nothing deployed, exits 0 with `false`. The generated pipeline runs it at the target branch's commit, between the plan and the apply.
+
+`pr-env post` is the generated pipeline's last step ([#4295](https://github.com/INTENTIUS/chant/issues/4295)). It runs at the target branch's commit, takes the report and the record `up --no-push` left under `--output`, or the plan's report when no apply ran, and checks them as data. A kept record gets the post job's own commit, actor and expiry, and is appended to `chant/lifecycle`. Then the note and the status are posted.
 
 `pr-env down` tears down what carries the marker `{ stack, env: "pr-<n>" }` that the environment's record names, after checking the record is this pull request's. It drops any candidate with another marker before anything is deleted, and appends a `down` record. The lexicons tear down what they own, and the command `ci.prEnvironment.teardown` names tears down the rest, such as a Terraform root's copy ([#4330](https://github.com/INTENTIUS/chant/issues/4330)). An environment whose teardown left something stays live. With no live record it exits 0.
 
@@ -539,7 +545,9 @@ The report goes to `pr-env-<stage>.json` under `--output`, beside `pr-env-note.m
 | `--member <name>` | A workspace member's environment, run in the member's directory. The op is `pr-<n>-<member>`. |
 | `--output <dir>` | Where the report and the note go. Defaults to `.chant/pr-env`. |
 | `--no-push` | `up` only. Write the record to `pr-env-record.json` under `--output`, for `pr-env post`, and touch no `chant/lifecycle`. |
-| `--head <sha>` | `post` only. The commit `up` applied from, which the record and the status name. Required. |
+| `--approve-head <sha>` | `up` only. The pull request's head as a full commit sha, which an approval then names with the plan. |
+| `--plan-only` | `up` only. Plan, write the report and stop. |
+| `--head <sha>` | `check` and `post`. The pull request's head: the commit an approval names, and the one the record and the status name. Required. |
 | `--result <result>` | `post` only. The `up` job's result, said in the note when it handed on no report. |
 | `--json` | Print the report on stdout. |
 
@@ -683,6 +691,11 @@ When a promote fails partway, the component's in-run unwind undoes the steps it 
 | `--to <env>` | Required. The environment to deploy them to. Must differ from `--from`. |
 | `--allow-skip` | Promote past a step of the promotion order, for example dev straight to prod. |
 | `--release <label\|digest>` | Deploy under this release: the templates come from its target for `--to`, checked against their digests, and each record names the release in `releaseDigest`. See [Promoting a release](#promoting-a-release). |
+| `--checkout-release` | For a stage that applies through its [op waves](/chant/reference/pipeline/#promote): run the waves on the commit the release was cut from, then put the checkout back. |
+| `--after-checkout <command>` | With `--checkout-release`: run a shell line on the release's commit before the waves, such as `npm ci && npx cdktf synth` in a project whose roots are synthesised. A line that fails applies nothing. |
+| `--after-checkout-shell <sh\|bash>` | The shell that line runs in. `sh` runs it with `-e` and is the default. `bash` runs it with `-eo pipefail`. |
+| `--decide` | For a stage whose waves apply [on an op runtime](/chant/guide/op-waves/#a-promoted-stage): pass the stage's holds and gate, write the promotion file its wave jobs run under, and apply nothing. |
+| `--finish` | After those jobs: write the stage log, publish the stage's artifacts and exit with the promotion's result. |
 | `--component <name>` | Promote only this component. |
 | `--digest <sha256:...>` | With `--component`, promote this recorded digest rather than the latest one. |
 | `--digest <component>=<sha256:...>` | Without `--component`, promote only the named components, each at this recorded digest. Repeatable. [`chant run --components --digest-file`](/chant/cli/run/#the-recorded-digest---digest-file) writes the value. |

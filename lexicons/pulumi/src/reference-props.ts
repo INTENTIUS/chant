@@ -13,12 +13,18 @@
  *   `outputs` key so an output never replaces an input of the same name.
  *
  * A string longer than {@link MAX_VALUE} is a document, not a name, and is
- * left out. Pure.
+ * left out, except an AWS policy document: the capability pack reads its
+ * statements (`./capabilities/pack.ts`), and a policy cut out of the graph
+ * would answer as one that grants nothing. Pure.
  */
 import { isObject, isSecret, isUnknown } from "./values";
 
 /** Longest string worth matching: an ARN or a self link fits, a policy document does not. */
 const MAX_VALUE = 1024;
+
+/** The inputs that hold an AWS policy document, and the longest one kept: past every IAM, S3 and SQS limit. */
+const POLICY_KEYS = new Set(["policy", "assumeRolePolicy"]);
+const MAX_POLICY = 65536;
 
 /** Keys whose values are credentials or their carriers. */
 const SENSITIVE_KEY = /(password|passwd|secret|token|credential|private|apikey|accesskey|connectionstring|userdata|sasurl|certificatebody|pem|kubeconfig)/i;
@@ -73,7 +79,8 @@ export function referenceProps(resource: { type?: unknown; id?: unknown; inputs?
   if (isObject(resource.inputs)) {
     for (const [k, v] of Object.entries(resource.inputs)) {
       if (k.startsWith("__") || sensitiveKey(k) || (dataKind && DATA_KEYS.has(k))) continue;
-      const c = clean(v, 0);
+      const policy = POLICY_KEYS.has(k) && typeof resource.type === "string" && resource.type.startsWith("aws:") && typeof v === "string" && v.length <= MAX_POLICY && v.trimStart().startsWith("{");
+      const c = policy ? v : clean(v, 0);
       if (c !== undefined) props[k] = c;
     }
   }

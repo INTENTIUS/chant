@@ -272,15 +272,11 @@ describe("a product's bin runs a split wave's job with its wave hook (#4994)", (
     const { runChantInProcess } = await import("../ci-product");
     const calls: string[] = [];
     const was = process.cwd();
-    process.chdir(cwd);
-    let code: number;
-    try {
-      code = await runChantInProcess(["run", "wave", "--spec", ".chant/waves.json", "--wave", "1", "--phase", "plan", "--base", "HEAD"], { product: "terragucci" }, {
-        wave: { hooks: { migrations: async (c) => (calls.push(`${c.moment} ${c.name}`), 0) } },
-      });
-    } finally {
-      process.chdir(was);
-    }
+    const code = await runChantInProcess(["run", "wave", "--spec", ".chant/waves.json", "--wave", "1", "--phase", "plan", "--base", "HEAD"], { product: "terragucci" }, {
+      cwd,
+      wave: { hooks: { migrations: async (c) => (calls.push(`${c.moment} ${c.name}`), 0) } },
+    });
+    expect(process.cwd()).toBe(was);
     expect(code).toBe(CHANT_EXIT.done);
     expect(calls).toEqual(["before-plan migrations"]);
     expect(existsSync(join(cwd, opWaveSavedPlanPath(binSpec, 1)))).toBe(true);

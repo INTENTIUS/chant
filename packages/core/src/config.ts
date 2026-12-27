@@ -279,6 +279,7 @@ export const ChantConfigSchema = z.object({
       after: z.array(z.string().min(1)).optional(),
       permissions: z.record(z.string(), z.enum(["read", "write"])).optional(),
       env: z.record(z.string(), z.string()).optional(),
+      publishEnv: z.record(z.string(), z.string()).optional(),
       setup: z.array(z.union([
         z.object({ uses: z.string().min(1), with: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(), env: z.record(z.string(), z.string()).optional() }).strict(),
         z.object({ run: z.string().min(1), env: z.record(z.string(), z.string()).optional() }).strict(),

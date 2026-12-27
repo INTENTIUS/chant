@@ -71,6 +71,9 @@
 
 import { createHash } from "node:crypto";
 import { approveCommand, evaluateGate, type GateApprovalRule, type GateLedgerPort } from "../op/gate";
+import type { GateQuorumNode } from "../op/gate-quorum";
+import { samePlanDigest } from "../lifecycle/plan-digest";
+import { CHANT_EXIT } from "../exit-codes";
 import { canaryStagesBefore, pipelineTracksStages, stageUpstreams, type PipelineSpec, type PipelineStage } from "./spec";
 import { replacedIn, stageQueueOf, succeededIn, type StageLine, type StageLogPort } from "../lifecycle/stage-log";
 import { gateRejections, rejectionLine } from "../op/gate-reject";
@@ -95,6 +98,7 @@ export interface PipelinePromoteStop {
     | "promote-skips-environment"
     | "promote-no-previous-environment"
     | "pipeline-gate-waiting"
+    | "pipeline-plan-moved"
     | "pipeline-from-not-upstream"
     | "pipeline-join-needs-release"
     | "pipeline-upstream-waiting"
@@ -146,7 +150,7 @@ export function pipelinePromoteSource(input: {
   /** `--urgent` (#5355): the stage must declare an urgent rule, and no stage is skipped. */
   urgent?: boolean;
   now: Date;
-}): { from: string; skipped: PipelineStage[]; upstreams?: string[] } | PipelinePromoteStop | undefined {
+}): { from: string; skipped: PipelineStage[]; upstreams?: string[]; first?: true } | PipelinePromoteStop | undefined {
   const { spec, to, now } = input;
   const names = spec.stages.map((s) => s.name);
   const toAt = names.indexOf(to);
@@ -170,6 +174,13 @@ export function pipelinePromoteSource(input: {
       };
     }
     return { from, skipped: [], upstreams: [...after] };
+  }
+  // #5677: with promote.first the first stage takes a release straight from its cut, with no stage before it.
+  if (toAt === 0 && spec.promote?.first === true) {
+    if (input.from !== undefined && input.from !== to) {
+      return { exitCode: 1, code: "pipeline-from-not-upstream", message: `"${to}" is the first stage of the pipeline "${spec.name}", so a release is promoted into it from its cut, not from ${input.from}`, hint: "Leave out --from." };
+    }
+    return { from: to, skipped: [], first: true };
   }
   const from = input.from ?? (toAt > 0 ? names[toAt - 1] : undefined);
   if (from === undefined) {
@@ -202,8 +213,26 @@ export function pipelinePromoteSource(input: {
   return { from, skipped };
 }
 
-/** What {@link pipelinePromoteGates} decided: every gate passed, or the stop. */
-export type PipelineGatesOutcome = { passed: true; lines: string[]; urgent?: { approval: GateResolutionRecord; role: string } } | ({ passed: false } & PipelinePromoteStop);
+/**
+ * The plans one approval of the promotion covers (#5677), under
+ * `promote.approval: "promotion"`. The stage's gate then binds `digest`
+ * with the release and the environment, in place of the release's digest.
+ */
+export interface PromotionGatePlan {
+  /** The digest of the release, the stage and each wave's plans (`promotionPlanDigest`). */
+  digest: string;
+  /** Whether the plans need an approval. False passes the gate with none, unless the release's risk is over the stage's threshold. */
+  needsApproval: boolean;
+  /** Rules the stage's waves take on top of the stage gate's own. */
+  quorum: readonly GateQuorumNode[];
+  /** `sealed` when a wave counts only sealed approvals. */
+  approval: "ledger" | "sealed";
+  /** The digests earlier plans of this release had at this stage: an approval of one of them, with none of `digest`, stops the promote with exit 4. */
+  earlier: readonly string[];
+}
+
+/** What {@link pipelinePromoteGates} decided: every gate passed, or the stop. `approval` is the one that passed the stage's gate, when one did. */
+export type PipelineGatesOutcome = { passed: true; lines: string[]; approval?: GateResolutionRecord; urgent?: { approval: GateResolutionRecord; role: string } } | ({ passed: false } & PipelinePromoteStop);
 
 /**
  * The reader of the rejections at a stage's gates (#5354): the pipeline's
@@ -225,19 +254,25 @@ function rejectionReader(input: {
   const rejectedAt = async (stage: PipelineStage, gate: string): Promise<GateRejectionRecord[]> => {
     rejectionLedger ??= (await port.readRejections?.(spec.name)) ?? [];
     const identity = await input.identityOf(gate);
-    const found = gateRejections(rejectionLedger, {
-      gate,
-      planDigest: digest,
-      environment: stage.name,
-      ...(input.releaseDigest !== undefined ? { releaseDigest: input.releaseDigest } : {}),
-      mode: stage.gate?.approval ?? "ledger",
-      ...(stage.gate?.quorum ? { quorum: stage.gate.quorum } : {}),
-      signers: proof.signers,
-      roles: proof.roles,
-      identity: identity ? (identity.refusesRejection ?? (() => `the workspace's rule for gate ${gate} judges no rejection here`)) : null,
-    });
-    for (const { rejection, why } of found.ignored) lines.push(`${spec.name} ${gate}: the rejection by ${rejection.rejectedBy} does not count: ${why}`);
-    return found.standing;
+    // #5677: a gate that bound a promotion's plans was rejected at that plan's digest, for the release: it turns the release down like one of the release's digest.
+    const plans = input.releaseDigest === undefined ? [] : rejectionLedger.filter((r) => r.gate === gate && r.releaseDigest === input.releaseDigest).flatMap((r) => r.planDigest ?? []);
+    const standing: GateRejectionRecord[] = [];
+    for (const planDigest of new Set([digest, ...plans])) {
+      const found = gateRejections(rejectionLedger, {
+        gate,
+        planDigest,
+        environment: stage.name,
+        ...(input.releaseDigest !== undefined ? { releaseDigest: input.releaseDigest } : {}),
+        mode: stage.gate?.approval ?? "ledger",
+        ...(stage.gate?.quorum ? { quorum: stage.gate.quorum } : {}),
+        signers: proof.signers,
+        roles: proof.roles,
+        identity: identity ? (identity.refusesRejection ?? (() => `the workspace's rule for gate ${gate} judges no rejection here`)) : null,
+      });
+      for (const { rejection, why } of found.ignored) lines.push(`${spec.name} ${gate}: the rejection by ${rejection.rejectedBy} does not count: ${why}`);
+      standing.push(...found.standing);
+    }
+    return standing;
   };
   return async (stage, gates) => {
     for (const gate of gates) {
@@ -318,8 +353,10 @@ export async function pipelinePromoteGates(input: {
    * the score. Absent: none.
    */
   agentRisk?: readonly ChangeRiskReason[];
+  /** The plans the target stage's gate binds (#5677). Absent: the gate binds `digest`. */
+  plan?: PromotionGatePlan;
 }): Promise<PipelineGatesOutcome> {
-  const { spec, port, digest } = input;
+  const { spec, port, digest, plan } = input;
   const proof = input.proof ?? NO_PROOF;
   const now = input.now.toISOString();
   const lines: string[] = [];
@@ -329,7 +366,7 @@ export async function pipelinePromoteGates(input: {
   // #5354: under `sealed`, only an approval whose seal verifies at base counts, as a wave's sealed gate counts it.
   const ruleFor = async (stage: PipelineStage, gate: string): Promise<GateApprovalRule | null> => {
     const own = await identityOf(gate);
-    if (stage.gate?.approval !== "sealed") return own;
+    if (stage.gate?.approval !== "sealed" && !(stage.name === input.to && plan?.approval === "sealed")) return own;
     const sealed: GateApprovalRule = { requirement: { gate, class: null }, refuses: (a) => gateSealRefusal(proof.signers, a) };
     return own ? { requirement: own.requirement, refuses: (a) => own.refuses(a) ?? sealed.refuses(a) } : sealed;
   };
@@ -353,7 +390,9 @@ export async function pipelinePromoteGates(input: {
     const own = await ruleFor(stage, gate);
     const rule = agentRead ? bothRules(own, agentStepGateRule(gate)) : own;
     // #5387: an over risk adds its rules; a gate that read a record counts people only, and a permit that reads it only from a proven one.
-    const rules = [...(stage.gate?.quorum ?? []), ...(read?.rules ?? [])];
+    // #5677: the stage gate that binds the waves' plans takes the rules the waves' own gates would.
+    const bound = gate === input.to ? plan : undefined;
+    const rules = [...new Map([...(stage.gate?.quorum ?? []), ...(bound?.quorum ?? []), ...(read?.rules ?? [])].map((r) => [JSON.stringify(r), r])).values()];
     const context = read ? stageRiskContext(read) : undefined;
     const approval: ResolvedGateApproval | undefined = read?.risk
       ? { ...(rules.length > 0 ? { quorum: rules } : {}), mode: "enforce", risk: read.settings, ...(context ? { context } : {}) }
@@ -366,7 +405,8 @@ export async function pipelinePromoteGates(input: {
       rule,
       op: spec.name,
       gate,
-      planDigest: digest,
+      planDigest: bound?.digest ?? digest,
+      ...(bound && input.releaseDigest !== undefined ? { releaseDigest: input.releaseDigest } : {}),
       environment: stage.name,
       now,
       description: gate.endsWith("-skip") ? `skip stage ${stage.name} of the pipeline ${spec.name}` : `promote into stage ${stage.name} of the pipeline ${spec.name}`,
@@ -375,14 +415,29 @@ export async function pipelinePromoteGates(input: {
     });
   };
   // #5358: an approval the gate's rule refused is named, so a wait says why it did not count.
-  const waiting = (gate: string, stage: PipelineStage, refused: ReadonlyArray<{ reason: string }> = []): PipelineGatesOutcome => ({
+  const waiting = (gate: string, stage: PipelineStage, refused: ReadonlyArray<{ reason: string }> = [], waitsFor = digest): PipelineGatesOutcome => ({
     passed: false,
     lines: [...lines, ...refused.map((r) => `${spec.name} ${gate}: an approval does not count: ${r.reason}`)],
     exitCode: 3,
     code: "pipeline-gate-waiting",
-    message: `${spec.name} ${gate} waits for an approval of ${digest}${reads.get(stage.name)?.risk?.over ? `; ${reads.get(stage.name)!.line}` : ""}`,
-    hint: approveCommand(spec.name, gate, stage.name, digest, stage.gate?.approval === "sealed"),
+    message: `${spec.name} ${gate} waits for an approval of ${waitsFor}${reads.get(stage.name)?.risk?.over ? `; ${reads.get(stage.name)!.line}` : ""}`,
+    hint: approveCommand(spec.name, gate, stage.name, waitsFor, stage.gate?.approval === "sealed" || (waitsFor === plan?.digest && plan.approval === "sealed")),
   });
+  // #5677: an approval of an earlier plan of this release, and none of the plan made now: the plan moved, and the promote stops with exit 4.
+  const movedSince = async (gate: string, stage: PipelineStage, sealed: boolean): Promise<PipelineGatesOutcome | undefined> => {
+    if (!plan || plan.earlier.length === 0) return undefined;
+    const { resolutions } = await port.read(spec.name);
+    const was = resolutions.filter((r) => r.gate === gate && r.environment === stage.name && r.releaseDigest === input.releaseDigest && plan.earlier.some((d) => samePlanDigest(d, r.planDigest))).at(-1);
+    if (!was) return undefined;
+    return {
+      passed: false,
+      lines: [...lines],
+      exitCode: CHANT_EXIT.moved,
+      code: "pipeline-plan-moved",
+      message: `the plans of this promotion into ${stage.name} moved since they were approved: ${was.resolvedBy} approved ${was.planDigest}, and the stage now plans ${plan.digest}, so nothing was applied`,
+      hint: approveCommand(spec.name, gate, stage.name, plan.digest, sealed),
+    };
+  };
 
   if (input.urgent && input.skipped.length > 0) {
     return { passed: false, exitCode: 1, code: "pipeline-urgent-skips", message: `the urgent path skips no stage, and ${input.skipped.map((s) => s.name).join(", ")} would be skipped`, hint: `Promote the release to ${input.skipped[0]!.name} first.` };
@@ -409,25 +464,25 @@ export async function pipelinePromoteGates(input: {
   const stop = await rejected(stage, input.urgent ? [stage.name, urgentGateName(stage.name)] : [stage.name]);
   if (stop) return stop;
   if (input.urgent) {
-    const got = await pipelineUrgentGate({ spec, to: stage.name, digest, port, ...(input.releaseDigest !== undefined ? { releaseDigest: input.releaseDigest } : {}), ...(input.gitSha ? { gitSha: input.gitSha } : {}), now: input.now });
-    if (!got.passed) return { ...got, lines: [...lines, ...(got.lines ?? [])] };
-    return { passed: true, lines: [...lines, ...got.lines], urgent: { approval: got.approval, role: got.role } };
+    const got = await pipelineUrgentGate({ spec, to: stage.name, digest: plan?.digest ?? digest, port, ...(input.releaseDigest !== undefined ? { releaseDigest: input.releaseDigest } : {}), ...(input.gitSha ? { gitSha: input.gitSha } : {}), now: input.now });
+    if (!got.passed) return (await movedSince(urgentGateName(stage.name), stage, true)) ?? { ...got, lines: [...lines, ...(got.lines ?? [])] };
+    return { passed: true, lines: [...lines, ...got.lines], approval: got.approval, urgent: { approval: got.approval, role: got.role } };
   }
   // #5358: `chant build` refuses never on a stage whose policy reads agent answers; a spec written around the build still waits.
   const answersReachPolicy = stageAgentSteps(spec, stage.name).length > 0 && stage.gate?.holds?.policy === true;
-  if (stage.gate?.policy === "never" && !riskOver(stage) && !answersReachPolicy) {
-    lines.push(`stage ${stage.name}: its gate never waits`);
+  if ((plan ? !plan.needsApproval : stage.gate?.policy === "never") && !riskOver(stage) && !answersReachPolicy) {
+    lines.push(plan ? `stage ${stage.name}: its plans need no approval` : `stage ${stage.name}: its gate never waits`);
     return { passed: true, lines };
   }
   const got = await check(stage, stage.name);
-  if (!got.satisfied) return waiting(stage.name, stage, got.refused ?? []);
-  lines.push(`stage ${stage.name}: ${spec.name} ${stage.name} approved by ${got.resolution.resolvedBy}`);
-  return { passed: true, lines };
+  if (!got.satisfied) return (await movedSince(stage.name, stage, stage.gate?.approval === "sealed" || plan?.approval === "sealed")) ?? waiting(stage.name, stage, got.refused ?? [], plan?.digest ?? digest);
+  lines.push(`stage ${stage.name}: ${spec.name} ${stage.name} approved by ${got.resolution.resolvedBy}${plan ? ` for the plans ${plan.digest}` : ""}`);
+  return { passed: true, lines, ...(plan ? { approval: got.resolution } : {}) };
 }
 
 /** How {@link pipelineStageEntry} ended: the stage's gate passed and the release entered, or the stop. */
 export type PipelineEntryOutcome =
-  | { passed: true; lines: string[]; entered?: StageLine; urgent?: { approval: GateResolutionRecord; role: string } }
+  | { passed: true; lines: string[]; entered?: StageLine; approval?: GateResolutionRecord; urgent?: { approval: GateResolutionRecord; role: string } }
   | ({ passed: false } & PipelinePromoteStop);
 
 /** The release a promote deploys, as the stage log names it. */
@@ -484,16 +539,20 @@ export async function pipelineStageEntry(input: {
   proof?: PipelineGateProof;
   /** The reasons the stage's agent steps add to its gate's risk (#5358), handed to {@link pipelinePromoteGates}. */
   agentRisk?: readonly ChangeRiskReason[];
+  /** The plans the stage's gate binds (#5677), handed to {@link pipelinePromoteGates}. */
+  plan?: PromotionGatePlan;
 }): Promise<PipelineEntryOutcome> {
   const { spec, to, digest, log } = input;
   // #5355: under --urgent the stage's urgent rule stands in for its gate, after its rejections, and nothing is skipped.
   let urgent: { approval: GateResolutionRecord; role: string } | undefined;
+  let approval: GateResolutionRecord | undefined;
   const gates = async (skipped: readonly PipelineStage[]): Promise<PipelineGatesOutcome> => {
-    const got = await pipelinePromoteGates({ spec, to, skipped, digest, port: input.port, ...(input.release ? { releaseDigest: input.release.releaseDigest } : {}), ...(input.release?.risk ? { risk: input.release.risk } : {}), ...(input.actor ? { actor: input.actor } : {}), ...(input.gitSha ? { gitSha: input.gitSha } : {}), ...(input.proof ? { proof: input.proof } : {}), ...(input.urgent ? { urgent: true } : {}), ...(input.agentRisk?.length ? { agentRisk: input.agentRisk } : {}), now: input.now });
+    const got = await pipelinePromoteGates({ spec, to, skipped, digest, port: input.port, ...(input.release ? { releaseDigest: input.release.releaseDigest } : {}), ...(input.release?.risk ? { risk: input.release.risk } : {}), ...(input.actor ? { actor: input.actor } : {}), ...(input.gitSha ? { gitSha: input.gitSha } : {}), ...(input.proof ? { proof: input.proof } : {}), ...(input.urgent ? { urgent: true } : {}), ...(input.agentRisk?.length ? { agentRisk: input.agentRisk } : {}), ...(input.plan ? { plan: input.plan } : {}), now: input.now });
     if (got.passed && got.urgent) urgent = got.urgent;
+    if (got.passed) approval = got.approval;
     return got;
   };
-  const withUrgent = (out: PipelineEntryOutcome): PipelineEntryOutcome => (out.passed && urgent ? { ...out, urgent } : out);
+  const withUrgent = (out: PipelineEntryOutcome): PipelineEntryOutcome => (out.passed ? { ...out, ...(urgent ? { urgent } : {}), ...(approval ? { approval } : {}) } : out);
   if (!pipelineTracksStages(spec)) return withUrgent(await gates(input.skipped));
 
   const timestamp = input.now.toISOString();
@@ -557,7 +616,14 @@ export async function pipelineStageEntry(input: {
     const queue = stageQueueOf(lines, to);
     if (queue.inStage?.digest === digest) {
       // The release in the stage: its gate passed when it entered, and its deploy carries on.
-      return { passed: true, lines: [`stage ${to}: release ${name} is in the stage; its deploy carries on`], entered: queue.inStage };
+      // #5677: under a promotion's plans its approval is read again, since the plans were made again.
+      const carried = `stage ${to}: release ${name} is in the stage; its deploy carries on`;
+      if (input.plan) {
+        const got = await gates([]);
+        if (!got.passed) return got;
+        return withUrgent({ passed: true, lines: [carried, ...got.lines], entered: queue.inStage });
+      }
+      return { passed: true, lines: [carried], entered: queue.inStage };
     }
     const newerThan = (other: StageLine): boolean => (input.release?.cutAt && other.cutAt ? Date.parse(input.release.cutAt) >= Date.parse(other.cutAt) : true);
     const others = queue.waiting.filter((w) => w.digest !== digest);

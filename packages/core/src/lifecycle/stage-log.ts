@@ -143,6 +143,31 @@ export function memoryStageLogPort(seed: StageLine[] = []): StageLogPort & { lin
   };
 }
 
+/** Append one line to a JSONL file on `chant/lifecycle`, on top of the remote's ledger, retrying a concurrent writer, then push. */
+export async function appendLedgerLine(at: { dir: string; file: string }, line: unknown, message: string, opts?: { cwd?: string }): Promise<{ pushed: boolean; pushWarning?: string }> {
+  const { dir, file } = at;
+  const json = JSON.stringify(line, sortedJsonReplacer);
+  await requireLifecycleLedger(opts);
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      const prior = await readPathSha(dir, file, opts);
+      const existing = prior ? await readBlobBySha(prior, opts) : null;
+      await writeBlobToPath(dir, file, existing ? `${existing.replace(/\n$/, "")}\n${json}\n` : `${json}\n`, message, { ...opts, expectPriorPathSha: prior });
+      try {
+        return await pushLifecycleRebasing(opts);
+      } catch (err) {
+        if (err instanceof LifecyclePushLostError) return { pushed: false, pushWarning: `LifecyclePushLostError: ${err.message}` };
+        throw err;
+      }
+    } catch (err) {
+      if (!(err instanceof RefCASConflictError)) throw err;
+      lastErr = err;
+    }
+  }
+  throw lastErr;
+}
+
 /** The log on `chant/lifecycle`: each append lands on top of the remote's ledger, retrying a concurrent writer, then pushes. */
 export function gitStageLogPort(opts?: { cwd?: string }): StageLogPort {
   return {
@@ -153,27 +178,7 @@ export function gitStageLogPort(opts?: { cwd?: string }): StageLogPort {
       return text ? parseStageLines(text) : [];
     },
     async append(line) {
-      const { dir, file } = stageLogPath(line.op);
-      const json = JSON.stringify(line, sortedJsonReplacer);
-      await requireLifecycleLedger(opts);
-      let lastErr: unknown;
-      for (let attempt = 1; attempt <= 5; attempt++) {
-        try {
-          const prior = await readPathSha(dir, file, opts);
-          const existing = prior ? await readBlobBySha(prior, opts) : null;
-          await writeBlobToPath(dir, file, existing ? `${existing.replace(/\n$/, "")}\n${json}\n` : `${json}\n`, `Stage ${line.stage} of ${line.op}: ${line.kind} ${line.digest}`, { ...opts, expectPriorPathSha: prior });
-          try {
-            return await pushLifecycleRebasing(opts);
-          } catch (err) {
-            if (err instanceof LifecyclePushLostError) return { pushed: false, pushWarning: `LifecyclePushLostError: ${err.message}` };
-            throw err;
-          }
-        } catch (err) {
-          if (!(err instanceof RefCASConflictError)) throw err;
-          lastErr = err;
-        }
-      }
-      throw lastErr;
+      return appendLedgerLine(stageLogPath(line.op), line, `Stage ${line.stage} of ${line.op}: ${line.kind} ${line.digest}`, opts);
     },
   };
 }

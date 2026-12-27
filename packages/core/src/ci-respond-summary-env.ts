@@ -44,7 +44,20 @@ export const WAVE_SUMMARY_ENV = {
   env: "CHANT_WAVE_SUMMARY_ENV",
 } as const;
 
-const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/**
+ * Set in a job that runs a pull request's code, with `wave-refused: summary`:
+ * the directory the refusal is written to for the model's job
+ * (`./ci-respond-handed.ts`). The job posts the diff alone and runs no model.
+ */
+export const REFUSED_WAVE_DIR_ENV = "CHANT_REFUSED_WAVE_DIR";
+/** Where a generated apply writes the refusal, and the note job takes it back to. */
+export const REFUSED_WAVE_DIR = ".chant/refused-wave";
+/** The refusal's file, a `RefusedDiff`. */
+export const REFUSED_WAVE_RECORD = "refused.json";
+/** Where the note job takes the model job's answer to. Apart from the refusal, so the apply cannot write the answer. */
+export const REFUSED_SUMMARY_DIR = ".chant/refused-wave-summary";
+
+const VAR_NAME =/^[A-Za-z_][A-Za-z0-9_]*$/;
 /** An op or ledger environment name. */
 export const OP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 

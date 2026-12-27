@@ -143,6 +143,12 @@ export const compositeCatalog: CompositeEntry[] = [
         "required": false
       },
       {
+        "name": "pin",
+        "type": "ActionPinMode",
+        "required": false,
+        "description": "`\"sha\"` (default) emits the commit SHA from the pin table with the version as a YAML comment, which passes GHA021, GHA029 and GHA059."
+      },
+      {
         "name": "defaults",
         "type": "{ step?: Partial<ConstructorParameters<typeof Step>[0]>; }",
         "required": false
@@ -718,6 +724,12 @@ export const compositeCatalog: CompositeEntry[] = [
         "name": "cacheFilePath",
         "type": "string",
         "required": false
+      },
+      {
+        "name": "pin",
+        "type": "ActionPinMode",
+        "required": false,
+        "description": "`\"sha\"` (default) emits the commit SHA from the pin table with the version as a YAML comment, which passes GHA021, GHA029 and GHA059."
       },
       {
         "name": "defaults",

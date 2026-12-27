@@ -43,4 +43,12 @@ describe("the approval status job (#4630)", () => {
     // The waves read no review, so they ask for no pull-requests scope.
     expect(files[0]!.yaml).not.toContain("pull-requests: read");
   });
+
+  test("a pull-request wave whose rules leave out the change's author asks to read the pull request", () => {
+    const waves: OpWavesSpec["waves"] = [{ name: "prod", runs: [{ target: "app" }], approval: "pull-request" }];
+    const of = (approvals: OpWavesSpec["approvals"]) => generateGithubOpWavesPipeline({ ...spec, waves, approvals: { pullRequest: { gate: "up" }, ...approvals } }, { specFile: "waves.json" }).files[0]!.yaml;
+    expect(of({ involved: { exclude: true } })).toContain("pull-requests: read");
+    expect(of({ quorum: [{ count: 2, notAuthor: true }] })).toContain("pull-requests: read");
+    expect(of({ quorum: [{ count: 2 }] })).not.toContain("pull-requests: read");
+  });
 });

@@ -397,7 +397,7 @@ async function forgejoCodeSearch(host: HostConfig, owner: string, repo: string, 
  * whole tree in one call (no GitLab-style ordering trap), so the entry count
  * from that single call is a free large-repo signal. Below the threshold,
  * behavior is unchanged — the full blob list, later filtered by
- * `isCandidatePath`. Above it, known-path lexicons (CI) are kept straight from
+ * `isCandidatePath`. Above it, known-path lexicons (CI, Pulumi) are kept straight from
  * the tree we already have — free, no search needed — and the content-detected
  * lexicons are found by search instead of downloaded wholesale.
  */
@@ -412,8 +412,8 @@ async function listTreeGitHubLike(host: HostConfig, owner: string, repo: string,
   const isLarge = blobs.length > LARGE_REPO_TREE_ENTRIES || treeBody?.truncated === true;
   if (!isLarge) return blobs;
 
-  const { ciLexiconForPath } = await import("./discover");
-  const known = blobs.filter((e) => ciLexiconForPath(e.path));
+  const { ciLexiconForPath, isPulumiAuditPath } = await import("./discover");
+  const known = blobs.filter((e) => ciLexiconForPath(e.path) || isPulumiAuditPath(e.path));
   try {
     const hits = host.kind === "github"
       ? await githubCodeSearch(host, owner, repo, doFetch, headers, ms)

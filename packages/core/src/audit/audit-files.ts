@@ -52,6 +52,8 @@ export type AuditLexicon =
   | "gcp"
   | "helm"
   | "fountain"
+  | "terraform"
+  | "pulumi"
   | (string & {});
 
 /** A single CI file to audit. */
@@ -395,6 +397,7 @@ async function auditLexicon(
         path: file.path,
         ...(file.dir !== undefined ? { dir: file.dir } : {}),
         ...(file.baseDir !== undefined ? { baseDir: file.baseDir } : {}),
+        ...(file.files !== undefined ? { files: file.files } : {}),
       });
     } catch (err) {
       // A missing parser is not unparseable content: the files were never

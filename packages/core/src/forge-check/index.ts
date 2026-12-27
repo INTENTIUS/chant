@@ -22,23 +22,19 @@ export { read, readRepository, githubRows, gitlabRows, forgejoRows, statusReport
 export {
   awsCredentials,
   awsRows,
-  awsTrustPolicy,
   trustJobs,
   trustJob,
-  issuerKey,
   compareTrust,
   rolesOf,
-  gcpCondition,
   celTerms,
   celNarrowerOrEqual,
   gcpRows,
-  federatedCredential,
   azureRows,
   AZURE_GRAPH_TOKEN_ENV,
   type TrustJob,
   type LiveValue,
-  type FederatedCredential,
 } from "./trust";
+export { awsTrustPolicy, contractTrust, federatedCredential, gcpCondition, issuerKey, type ContractTrust, type FederatedCredential, type TrustToken } from "./trust-policy";
 export { pulumiRows, policyGrants, PULUMI_TOKEN_ENV } from "./pulumi";
 /** `refGateStatus` in `pipelineContract` (#4913). */
 export { REF_GATE_PIECES_FLOOR } from "../release-floors";

@@ -335,6 +335,8 @@ export interface PrForge {
   host: string;
   /** The URL of the run this process is part of, when the environment says. */
   runUrl?: string;
+  /** GitLab: the user the client's token acts as, whose notes are the pipeline's own. A GitHub or Forgejo job token reads no user, and posts under a name the forge fixes. */
+  tokenUser?(): Promise<string | undefined>;
   /** How #3163 names `login` on this forge. */
   principalOf(login: string): string;
   /**
@@ -396,6 +398,13 @@ export interface PrForge {
    * token reads a public repository's issue with it.
    */
   findIssue(marker: string, opts?: MarkerMatch): Promise<FoundIssue | undefined>;
+  /**
+   * Every OPEN issue whose body starts with `prefix` (or holds it, with
+   * `match: "anywhere"`), oldest first, found as {@link findIssue} finds one.
+   * A marker's start, such as `<!-- terragucci:drift `, lists the issues of
+   * every environment it was written for. Writes nothing.
+   */
+  findIssues(prefix: string, opts?: MarkerMatch): Promise<FoundIssue[]>;
   /**
    * {@link trackIssue} by prefix for a finding, without the body check,
    * resolving to the issue's web URL. `reconcilePr`'s `issue` mode's form.
@@ -859,21 +868,29 @@ async function upsertCommentWith(t: Threads, pr: number, marker: string, body: s
   return { action: "updated", id: mine.id, ...(url ? { url } : {}) };
 }
 
+/** The open issues that carry `marker`, oldest first. */
+const issuesOf = async (t: Threads, marker: string, opts: MarkerMatch): Promise<Thread[]> => (await t.openIssues(marker)).filter(ownedBy(marker, opts)).sort((a, b) => a.id - b.id);
+
+type IssueAt = Omit<FoundIssue, "title" | "body">;
+function issueAt(i: Thread): IssueAt;
+function issueAt(i: Thread | undefined): IssueAt | undefined;
+function issueAt(i: Thread | undefined): IssueAt | undefined {
+  return i && { number: i.id, ...(i.url && { url: i.url }), ...(i.created && { created: i.created }) };
+}
+
 async function trackIssueWith(t: Threads, marker: string, finding: IssueFinding | null, opts: TrackIssueOptions, check: boolean): Promise<IssueResult> {
   if (finding && check) checkMarker("issue", marker, finding.body, opts.match);
-  const mine = (await t.openIssues(marker)).filter(ownedBy(marker, opts)).sort((a, b) => a.id - b.id)[0];
-  const at = (i: Thread | undefined): Omit<IssueResult, "action"> =>
-    i ? { number: i.id, ...(i.url ? { url: i.url } : {}), ...(i.created ? { created: i.created } : {}) } : {};
-  if (finding === null) {
+  const mine = (await issuesOf(t, marker, opts))[0];
+  if (!finding) {
     if (!mine) return { action: "none" };
-    if (!opts.closeOnClear) return { action: "left", ...at(mine) };
+    if (!opts.closeOnClear) return { action: "left", ...issueAt(mine) };
     await t.closeIssue(mine.id, opts.clearComment);
-    return { action: "closed", ...at(mine) };
+    return { action: "closed", ...issueAt(mine) };
   }
-  if (!mine) return { action: "opened", ...at(await t.openIssue(finding.title, finding.body)) };
-  if (sameIssue({ title: mine.title ?? "", body: mine.body }, finding, opts.sameWhen)) return { action: "unchanged", ...at(mine) };
+  if (!mine) return { action: "opened", ...issueAt(await t.openIssue(finding.title, finding.body)) };
+  if (sameIssue({ title: mine.title ?? "", body: mine.body }, finding, opts.sameWhen)) return { action: "unchanged", ...issueAt(mine) };
   const edited = await t.editIssue(mine.id, finding.title, finding.body);
-  return { action: "updated", ...at(mine), ...(edited?.url ? { url: edited.url } : {}) };
+  return { action: "updated", ...issueAt(mine), ...(edited?.url && { url: edited.url }) };
 }
 
 function sameIssue(open: IssueFinding, finding: IssueFinding, sameWhen: TrackIssueOptions["sameWhen"]): boolean {
@@ -883,16 +900,17 @@ function sameIssue(open: IssueFinding, finding: IssueFinding, sameWhen: TrackIss
 }
 
 /** The recipes every client shares, over its own {@link Threads}. */
-export function threadCalls(t: Threads): Pick<PrForge, "upsertComment" | "upsertNote" | "findComment" | "addComment" | "addIssueComment" | "trackIssue" | "findIssue" | "upsertIssue"> {
+export function threadCalls(t: Threads): Pick<PrForge, "upsertComment" | "upsertNote" | "findComment" | "addComment" | "addIssueComment" | "trackIssue" | "findIssue" | "findIssues" | "upsertIssue"> {
+  const findIssues = async (marker: string, opts: MarkerMatch = {}): Promise<FoundIssue[]> => {
+    if (!marker) throw new Error("the issue needs a marker to be found");
+    return (await issuesOf(t, marker, opts)).map((i) => ({ title: i.title ?? "", body: i.body, ...issueAt(i) }));
+  };
   const added = (made: Thread | undefined): AddedComment => ({ id: made?.id ?? 0, ...(made?.url ? { url: made.url } : {}) });
   return {
     addComment: async (pr, body) => added(await t.addComment(pr, body)),
     addIssueComment: async (n, body) => added(await t.addIssueComment(n, body)),
-    async findIssue(marker, opts = {}) {
-      if (!marker) throw new Error("the issue needs a marker to be found");
-      const i = (await t.openIssues(marker)).filter(ownedBy(marker, opts)).sort((a, b) => a.id - b.id)[0];
-      return i ? { number: i.id, title: i.title ?? "", body: i.body, ...(i.created ? { created: i.created } : {}), ...(i.url ? { url: i.url } : {}) } : undefined;
-    },
+    findIssue: async (marker, opts) => (await findIssues(marker, opts))[0],
+    findIssues,
     async findComment(pr, marker, opts = {}) {
       const c = await ownComment(t, pr, marker, opts);
       return c ? { id: c.id, body: c.body, ...(c.url ? { url: c.url } : {}) } : undefined;
@@ -1463,6 +1481,7 @@ export function gitlabForge(opts: GitlabForgeOptions): PrForge {
     },
     addIssueComment: async (n, body) => note(await api.call("POST", `${project}/issues/${n}/notes`, { body })),
   };
+  const tokenUser = async (): Promise<string | undefined> => authorOf({ author: await api.call("GET", "/user") });
   const authorsOf = async (mr: number): Promise<string[]> => {
     const logins = new Set<string>();
     const merge = await api.call("GET", `${notes}/${mr}`);
@@ -1502,6 +1521,7 @@ export function gitlabForge(opts: GitlabForgeOptions): PrForge {
         throw err;
       }
     },
+    tokenUser,
     async approvers(mr) {
       const approvals = await api.call("GET", `${project}/merge_requests/${mr}/approvals`);
       const by = isObject(approvals) && Array.isArray(approvals.approved_by) ? approvals.approved_by : [];
@@ -1516,8 +1536,7 @@ export function gitlabForge(opts: GitlabForgeOptions): PrForge {
       const at = isObject(got) ? str(got.sha) : undefined;
       if (at !== head) return notCounted(moved(`merge request !${mr}`, head, at));
       // The token's own user approves for the pipeline, never as a reviewer.
-      const me = await api.call("GET", "/user");
-      const self = isObject(me) ? str(me.username) : undefined;
+      const self = await tokenUser();
       if (!self) return notCounted(refuse("GitLab did not say which user the job's token acts as, so no approval counts"));
       // An approval counts once it came after the latest push: the newest version of the diff, which must be of head.
       const versions = await api.call("GET", `${notes}/${mr}/versions`);

@@ -1,6 +1,6 @@
 ---
 title: Plan Policies in TypeScript
-description: Write policies in TypeScript that judge a Terraform plan, test them, and run them over the plan on stdin with chant plan policy.
+description: Write policies in TypeScript that judge a Terraform plan or a Pulumi preview, test them, and run them over the plan on stdin with chant plan policy.
 diataxis: how-to
 prompt: |
   Read https://intentius.io/chant/guide/plan-policies/.
@@ -108,6 +108,40 @@ The lexicon's rule sets are plan rules too, one module per set: `plan-rules/aws`
 export * from "@intentius/chant-lexicon-terraform/plan-rules/aws";
 export * from "@intentius/chant-lexicon-terraform/plan-rules/gcp";
 ```
+
+## Judge a Pulumi preview
+
+The Pulumi lexicon has the same module over `pulumi preview --json`:
+
+```bash
+npm install -D @intentius/chant @intentius/chant-lexicon-pulumi esbuild
+```
+
+```ts
+// policy/instance-type.ts
+import { deny, policy } from "@intentius/chant-lexicon-pulumi/plan-policy";
+
+export default policy((preview) =>
+  preview.creates("aws:ec2/instance:Instance")
+    .filter((r) => r.after.instanceType !== "t3.micro")
+    .map((r) => deny(`${r.name} must be t3.micro`, r)),
+);
+```
+
+```bash
+pulumi preview --json --show-sames | npx chant plan policy policy
+```
+
+`creates`, `updates`, `deletes`, `replaces`, `changes`, `resources`, `reads`, `resourceChanges`, `raw`, `isKnown` and `isSensitive` work as they do on a Terraform plan. These points are Pulumi's own:
+
+- A type is a Pulumi token, `aws:ec2/instance:Instance`, and `before` and `after` hold the resource's inputs under Pulumi's names.
+- Each resource change has `urn` (also `address`), `type`, `name`, `project`, `stack`, `parent`, `custom` (false for a component), `ops` (the preview's own steps) and `action`, which adds `forget` to the list above.
+- `resources()` includes the resources the preview leaves alone when it ran with `--show-sames`.
+- The stack and its providers are in `resourceChanges`. The other lists hold them only when you name their type.
+- A preview prints a secret as `"[secret]"`, so a policy sees that string in its place. `r.isSensitive("path")` says where one is.
+- A name that Pulumi generates for a new resource counts as known only after apply, since the update generates another.
+
+A preview that holds an error is not evaluated. The run stops with exit 1 and prints the error.
 
 ## Test a policy
 

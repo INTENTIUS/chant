@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { CHANT_WORDS } from "../ci-product-words";
 import type { PullRequestDetail } from "../pr-forge-reads";
-import { beforeMergeDigest, beforeMergeProblems, parseBeforeMerge, renderBeforeMerge, type BeforeMergeDecision, type BeforeMergeRecord } from "./before-merge";
+import { productPipelineJobs } from "../components/product-pipeline";
+import { assertOpWavesBeforeMerge, beforeMergeDigest, beforeMergeDoneCommand, beforeMergeProblems, parseBeforeMerge, renderBeforeMerge, type BeforeMergeDecision, type BeforeMergeRecord } from "./before-merge";
 import { decideWavesBeforeMerge, defaultPipelineFiles, touchesPipeline, type DecideBeforeMergeInput } from "./before-merge-decide";
 import { beforeMergeDone } from "./before-merge-done";
 
@@ -179,6 +180,30 @@ describe("the job after the last wave (#4984)", () => {
     expect(done).toMatchObject({ code: 0, merged: true });
     expect(merges).toEqual([{ pr: 7, sha: d.head }]);
     expect(said).toEqual([`terragucci: every wave of tf-apply applied pull request 7's head ${d.head.slice(0, 12)}: merged it as ${"c".repeat(12)} and released its locks on live/app`]);
+  });
+
+  test("the merge method reaches the forge's merge from the product pipeline's option", async () => {
+    const methods: unknown[] = [];
+    const { f } = forge({ mergePullRequest: async (_pr: number, m: { method?: string }) => (methods.push(m.method), { merged: true, sha: "c".repeat(40) }) });
+    const done = { op: "tf-apply", waves: 2, run, record, outcome: applied, merge: "auto" as const, forge: f as never, release: async () => [], words };
+    await beforeMergeDone({ ...done, method: "squash" });
+    await beforeMergeDone(done);
+    expect(methods).toEqual(["squash", undefined]);
+
+    const spec = { name: "tf-apply", waves: [1, 2] };
+    for (const kind of ["github", "forgejo", "gitlab"] as const) {
+      const out = productPipelineJobs(kind, "default", {
+        words: { product: "terragucci", noun: ["root", "roots"], commands: { plan: "plan", apply: "apply" }, approval: "per-wave", op: "tf-apply", bin: "terragucci" },
+        waves: { name: "tf-apply", op: "tf-apply", step: { kind: "terraform-apply", root: "{target}" }, waves: [{ name: "wave-1", runs: [{ target: "network" }] }] },
+        ...(kind === "gitlab" ? { noteCommands: true, prEnvironments: false } : { commentJob: true, productPlan: { command: "terragucci plan --out {output}" } }),
+        wavesBeforeMerge: { merge: "auto", mergeTokenSecret: "T", mergeMethod: "squash" },
+      } as never);
+      const bm = out.waves!.pipeline.beforeMerge!;
+      expect(() => assertOpWavesBeforeMerge(kind, bm)).not.toThrow();
+      expect(beforeMergeDoneCommand(spec, kind, bm)).toMatch(/ --merge auto .*--merge-token-env CHANT_MERGE_TOKEN --merge-method squash$/);
+    }
+    expect(() => assertOpWavesBeforeMerge("github", { merge: "auto", mergeMethod: "fast-forward" as never })).toThrow('beforeMerge.mergeMethod is merge, squash, rebase, not "fast-forward"');
+    expect(() => assertOpWavesBeforeMerge("github", { mergeMethod: "squash" })).toThrow("with merge manual a person merges");
   });
 
   test("manual says it is ready, a run another head names stops misplaced, and a wave that did not apply merges nothing", async () => {

@@ -1,7 +1,10 @@
 /**
- * What PUL003 to PUL015 share: the member read the plugin's `buildRoots`
- * left behind (`lastMemberRead`, `../../workspace-member.ts`) and the
- * resources of its checked-in `pulumi stack export`.
+ * What the PUL checks share: the member reads they judge and the resources of
+ * each one's checked-in `pulumi stack export`. In a build that is the one
+ * read the plugin's `buildRoots` left behind (`lastMemberRead`,
+ * `../../member-report.ts`). In `chant audit` it is one read per Pulumi
+ * project, carried by the entities the plugin's `auditEntities` returns
+ * (`../audit-member.ts`), so no Node import is needed here.
  *
  * The checks read the export, not the build's output: this lexicon's
  * serializer writes `{}`, and the export is the only thing a pulumi member
@@ -14,14 +17,12 @@
  * barrel generator skips the file and `chant dev check-lexicon` does not count
  * it (`-helpers.ts`).
  */
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import type { PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
+import type { PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import type { Severity } from "@intentius/chant/lint/rule";
 import { parsePulumiUrn, pulumiNodeKey } from "@intentius/chant/pulumi-urn";
-import { parseYAML } from "@intentius/chant/yaml";
 import { isObject, PULUMI_SECRET_SIG, PULUMI_SIG_KEY } from "../../values";
-import { lastMemberRead, type PulumiMemberRead } from "../../member-report";
+import { lastMemberRead, lastMemberReport, type PulumiMemberRead } from "../../member-report";
+import { auditedMember, type AuditedPulumiMember } from "../audit-member";
 
 /** One resource of the export, with the fields the checks read. */
 export interface ExportResource {
@@ -37,16 +38,24 @@ export interface ExportResource {
   taint?: unknown;
 }
 
-/** The member read and its export's resources, or undefined when no member was read or its export did not read. */
-export function memberExport(): { read: PulumiMemberRead; doc: Record<string, unknown>; resources: ExportResource[] } | undefined {
+/** The members the checks judge: each project of an audit, or the one a build read. */
+export function memberReads(ctx: PostSynthContext): (Partial<AuditedPulumiMember> & { audited: boolean })[] {
+  const audited = [...ctx.entities.values()].flatMap((e) => auditedMember(e) ?? []);
+  if (audited.length > 0) return audited.map((m) => ({ ...m, audited: true }));
   const read = lastMemberRead();
-  if (!read || !isObject(read.doc)) return undefined;
-  const deployment = isObject(read.doc.deployment) ? read.doc.deployment : undefined;
-  const list = deployment && Array.isArray(deployment.resources) ? deployment.resources : [];
-  const resources = list.filter(
-    (r): r is ExportResource => isObject(r) && typeof r.urn === "string" && typeof r.type === "string",
-  );
-  return { read, doc: read.doc, resources };
+  const report = lastMemberReport();
+  return read || report ? [{ ...(read ? { read } : {}), ...(report ? { report } : {}), audited: false }] : [];
+}
+
+/** Each member's read and its export's resources, without a member whose export did not read. */
+export function memberExports(ctx: PostSynthContext): { read: PulumiMemberRead; doc: Record<string, unknown>; resources: ExportResource[] }[] {
+  return memberReads(ctx).flatMap(({ read }) => {
+    if (!read || !isObject(read.doc)) return [];
+    const deployment = isObject(read.doc.deployment) ? read.doc.deployment : undefined;
+    const list = deployment && Array.isArray(deployment.resources) ? deployment.resources : [];
+    const resources = list.filter((r): r is ExportResource => isObject(r) && typeof r.urn === "string" && typeof r.type === "string");
+    return [{ read, doc: read.doc, resources }];
+  });
 }
 
 /** The node a resource lands on (`<label>/<urn tail>`), or its URN when it has none. */
@@ -101,18 +110,6 @@ export function urnScopes(resources: readonly ExportResource[]): { stacks: strin
     projects.add(parsed.project);
   }
   return { stacks: [...stacks].sort(), projects: [...projects].sort() };
-}
-
-/** `name` from the member's `Pulumi.yaml`, or undefined when it has none or does not parse. */
-export function pulumiYamlName(dir: string): string | undefined {
-  const file = join(dir, "Pulumi.yaml");
-  if (!existsSync(file)) return undefined;
-  try {
-    const doc = parseYAML(readFileSync(file, "utf-8")) as { name?: unknown };
-    return typeof doc?.name === "string" && doc.name.length > 0 ? doc.name : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** A list for a message: the first few, then how many more. */

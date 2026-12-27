@@ -120,29 +120,36 @@ import { gitTop } from "./tree";
 import { hostRunnerKey } from "./ci-runner-key";
 import { requireRunnerStart } from "./ci-runner-start";
 import { securityGroupsAt } from "./security";
+import { scopeSource } from "./write-scope";
 
 /**
  * The jobs a pull-request pipeline has: plan, and on merge record (#4168) or,
  * opted in, apply; and with `--pr-env` (#4298, #4330) the jobs of a pull
  * request's environment.
  */
-export type CiJobName = PrLoopJob["jobName"] | PrEnvJob["jobName"];
-export const CI_JOB_NAMES: readonly CiJobName[] = ["plan", "apply", "record", "env-up", "env-post", "env-down", "env-sweep"];
+/** The environment jobs `ci run` runs. `env-check` reads a report another job handed on, and env-up asks the same approval itself. */
+export type CiEnvJobName = Exclude<PrEnvJob["jobName"], "env-check">;
+export type CiJobName = PrLoopJob["jobName"] | CiEnvJobName;
+export const CI_JOB_NAMES: readonly CiJobName[] = ["plan", "apply", "record", "env-plan", "env-up", "env-post", "env-down", "env-sweep"];
 
 /** The jobs of a pull request's environment (#4330). */
-export const CI_ENV_JOB_NAMES: readonly PrEnvJob["jobName"][] = ["env-up", "env-post", "env-down", "env-sweep"];
+export const CI_ENV_JOB_NAMES: readonly CiEnvJobName[] = ["env-plan", "env-up", "env-post", "env-down", "env-sweep"];
 
 /** Whether `job` is one of a pull request environment's jobs. */
-export const isCiEnvJob = (job: CiJobName): job is PrEnvJob["jobName"] => (CI_ENV_JOB_NAMES as readonly string[]).includes(job);
+export const isCiEnvJob = (job: CiJobName): job is CiEnvJobName => (CI_ENV_JOB_NAMES as readonly string[]).includes(job);
+
+/** The environment jobs that run the pull request's code. */
+const RUNS_ENV_HEAD: ReadonlySet<CiJobName> = new Set<CiJobName>(["env-plan", "env-up"]);
 
 /** The Op each job is recorded as, which `ci.green` phases match. An environment job's is its report's stem too. */
-export const CI_JOB_OPS: Record<CiJobName, string> = { plan: "pr-plan", apply: "pr-apply", record: "pr-record", "env-up": "pr-env-up", "env-post": "pr-env-post", "env-down": "pr-env-down", "env-sweep": "pr-env-sweep" };
+export const CI_JOB_OPS: Record<CiJobName, string> = { plan: "pr-plan", apply: "pr-apply", record: "pr-record", "env-plan": "pr-env-plan", "env-up": "pr-env-up", "env-post": "pr-env-post", "env-down": "pr-env-down", "env-sweep": "pr-env-sweep" };
 
 /** What each job's Op says it does. */
 const CI_JOB_OVERVIEWS: Record<CiJobName, string> = {
   plan: "Plan the members this pull request reaches",
   apply: "Apply the plan a reviewer approved",
   record: "Record the plan on the merged commit; nothing applies",
+  "env-plan": "Plan this pull request's environment; nothing applies",
   "env-up": "Plan this pull request's environment and apply it once its plan is approved",
   "env-post": "Keep the environment's record and post its note",
   "env-down": "Tear down what this pull request's environment owns",
@@ -736,7 +743,10 @@ export async function ciRun(req: CiRunRequest): Promise<CiRunResult> {
   const place = ciJobPlace(cwd, top);
   const loop = req.local ? localLoop(req.loop) : (req.loop ?? {});
   // #4330: the jobs of a pull request's environment, as the generators wrap them with --pr-env.
-  const jobs: CiJob[] = isCiEnvJob(req.job) ? prEnvJobs(req.forge, loop, place.member) : prLoopJobs(req.forge, req.env, loop, place.member);
+  // ci.prEnvironment.identity decides whether the jobs plan first, as `chant build --pr-env` reads it.
+  const envIdentity = isCiEnvJob(req.job) ? (loop.prEnvironmentIdentity ?? scopeSource(cwd).declaration?.ci?.prEnvironment?.identity) : undefined;
+  const envLoop = envIdentity ? { ...loop, prEnvironmentIdentity: envIdentity } : loop;
+  const jobs: CiJob[] = isCiEnvJob(req.job) ? prEnvJobs(req.forge, envLoop, place.member).flatMap((j) => (j.jobName === "env-check" ? [] : [{ ...j, jobName: j.jobName }])) : prLoopJobs(req.forge, req.env, loop, place.member);
   const found = jobs.find((j) => j.jobName === req.job);
   if (!found) throw new CiRunError(`the pull-request pipeline has no ${req.job} job; it has ${jobs.map((j) => j.jobName).join(" and ")}`);
   if (req.wave !== undefined && (req.job !== "apply" || !req.loop?.waveGate)) throw new CiRunError("--wave names the one wave an apply runs, and takes --wave-gate: ci run apply --wave-gate <gate> --wave <k>");
@@ -754,7 +764,8 @@ export async function ciRun(req: CiRunRequest): Promise<CiRunResult> {
   const own = ciJobEnv(job, {
     forge: req.forge,
     env: req.env,
-    values: { base: req.base, pr: req.pr, commit, ...(req.head ? { head: req.head } : {}), ...(req.upResult ? { upResult: req.upResult } : {}) },
+    // The environment's plan and apply run the head itself, so --head is the commit unless it is given.
+    values: { base: req.base, pr: req.pr, commit, ...(req.head ? { head: req.head } : RUNS_ENV_HEAD.has(req.job) ? { head: commit } : {}), ...(req.upResult ? { upResult: req.upResult } : {}) },
     hostEnv,
     passEnv: req.passEnv,
     secrets: ciSecretsFor(req.secrets, req.job),
@@ -762,7 +773,7 @@ export async function ciRun(req: CiRunRequest): Promise<CiRunResult> {
   // #4156: in place, the forge job's environment is the job's, less the runner key.
   // #4295: the plan and env-up run the pull request's code, so no step of them gets a forge token, whatever gave it one.
   const merged = req.inPlace ? { ...definedEnv(hostEnv), ...own } : own;
-  const jobEnv = req.job === "plan" || req.job === "env-up" ? withoutForgeTokens(merged) : merged;
+  const jobEnv = req.job === "plan" || RUNS_ENV_HEAD.has(req.job) ? withoutForgeTokens(merged) : merged;
   delete jobEnv[RUNNER_KEY_ENV];
   const poster = req.job === "plan" ? planPoster(req, hostEnv) : undefined;
   // #4096: the secrets and the job's secret-looking variables, redacted from everything the run writes and returns.
@@ -772,7 +783,7 @@ export async function ciRun(req: CiRunRequest): Promise<CiRunResult> {
   try {
     const ran = await runCiJob(req, { cwd, top, commit, place, job, jobEnv, ...(redact ? { redact } : {}) });
     const posted = poster ? await postFromReport(req, poster, ran, { top, dir: place.dir, commit, ...(place.member ? { member: place.member } : {}) }) : [];
-    const envPost = req.job === "env-up" ? await envPostAfterUp(req, { cwd, top, head: commit, place, jobs, hostEnv, ran }) : undefined;
+    const envPost = req.job === "env-up" ? await envPostAfterUp(req, { cwd, top, head: req.head ?? commit, place, jobs, hostEnv, ran }) : undefined;
     const withPost = envPost ? ("result" in envPost ? { ...ran, post: envPost.result } : { ...ran, warnings: [...ran.warnings, envPost.warning] }) : ran;
     const withPosts = posted.length > 0 ? { ...withPost, warnings: [...withPost.warnings, ...posted] } : withPost;
     const result = started ? { ...withPosts, notes: [started, ...withPosts.notes] } : withPosts;
@@ -1210,7 +1221,7 @@ export function ciLoopOptions(args: CommandContext["args"]): PrLoopPipelineOptio
 }
 
 const USAGE =
-  "chant ci run plan|record|apply|env-up|env-post|env-down|env-sweep --env <env> --base <sha> [--pr <n>] [--commit <sha>] [--head <sha>] [--result <r>] [--forge github|gitlab|forgejo] " +
+  "chant ci run plan|record|apply|env-plan|env-up|env-post|env-down|env-sweep --env <env> --base <sha> [--pr <n>] [--commit <sha>] [--head <sha>] [--result <r>] [--forge github|gitlab|forgejo] " +
   "[--gate <name>] [--wave-gate <name>] [--wave <k>] [--branch <name>] [--events-json] [--report-url <url>] [--run-index-limit <n>] [--image <image>] [--before-script <line>]... " +
   "[--pr-build] [--pr-build-command <line>] [--parallelism <n>] [--comment-targets] [--refresh] [--require-review] [--apply-before-merge [--requires <list>] [--merge auto --merge-token-env <VAR> [--merge-method <m>]]] [--no-status] [--status-url <url template>] " +
   "[--chant <command>] [--pass-env <NAME>]... [--secrets <file>] [--key <runner key.pem>] [-o <dir>] [--in-place | --local] [--no-push] [--verbose] | chant ci run --at <sha> [--release [--label <label>] [--levels <levels>]] | chant ci run --setup-key [--key-type ed25519|ecdsa-p256] [--trust [--principal <name>]] [--state <dir>] [--branch <name>]";

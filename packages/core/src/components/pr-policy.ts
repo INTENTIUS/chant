@@ -204,14 +204,20 @@ export const REVIEW_NOTE_AUTHORS: readonly string[] = ["github-actions[bot]", "g
  * posted (`postReviewNote`, ../op/activities/review-agent.ts). A forge that
  * cannot be read, a pull request that is not known and a note nobody trusted
  * all give `found: false`, which a policy sees as `risk: "unknown"`.
+ *
+ * The note counts when `author` wrote it. Without one that is the forge's own
+ * job user on GitHub and Forgejo ({@link REVIEW_NOTE_AUTHORS}), and on GitLab
+ * the user the client's token acts as, which the review job posts as too.
  */
-export async function policyReviewOf(forge: PrForge | undefined, pr: number | null): Promise<PolicyReview> {
+export async function policyReviewOf(forge: PrForge | undefined, pr: number | null, { author }: { author?: string } = {}): Promise<PolicyReview> {
   const none = (reason: string): PolicyReview => ({ found: false, risk: "unknown", head: null, reason });
   if (!forge) return none("no forge client, so no pull request note was read");
   if (pr === null) return none("no pull request to read a review from");
   let note;
   try {
-    note = await forge.findComment(pr, REVIEW_MARKER_PREFIX, { author: REVIEW_NOTE_AUTHORS });
+    const own = author ?? (forge.kind === "gitlab" ? await forge.tokenUser?.() : undefined);
+    if (forge.kind === "gitlab" && !own) return none("GitLab did not say which user the job's token acts as, so no note counts as the review");
+    note = await forge.findComment(pr, REVIEW_MARKER_PREFIX, { author: own ?? REVIEW_NOTE_AUTHORS });
   } catch (err) {
     return none(`could not read the notes of #${pr}: ${err instanceof Error ? err.message : String(err)}`);
   }

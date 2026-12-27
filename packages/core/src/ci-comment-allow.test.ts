@@ -84,6 +84,8 @@ describe("decideCommentAllow", () => {
     expect(refused.ok === false && refused.reason).toContain("bob may not run `apply`");
     expect(await decideCommentAllow({ default: ["alice"] }, "agent", "bob", undefined)).toMatchObject({ ok: false });
     expect(await decideCommentAllow({ default: ["alice"], agent: ["bob"] }, "agent", "bob", undefined)).toEqual({ ok: true });
+    expect(await decideCommentAllow({ default: ["alice"] }, "commit", "bob", undefined)).toMatchObject({ ok: false });
+    expect(await decideCommentAllow({ commit: ["bob"], default: ["alice"] }, "commit", "bob", undefined)).toEqual({ ok: true });
   });
 
   test("a team is read until one holds the user; a user in none is refused", async () => {
@@ -123,6 +125,25 @@ describe("ForgeReads.teamMember on recorded shapes", () => {
     const noScope = github(recorded({ "/orgs/acme/teams/release": { status: 200, body: GH_TEAM }, "/orgs/acme/teams/release/memberships/alice": { status: 403 } }).fetch);
     await expect(noScope.teamMember!("acme/release", "alice")).rejects.toThrow(/membership of alice answered 403/);
     await expect(r.teamMember!("acme", "alice")).rejects.toThrow(/write <org>\/<team>/);
+  });
+
+  test("GitLab: looks the group up, then the user and the direct membership; a blocked user and a stranger are not members", async () => {
+    const gitlab = (fetch: ForgeFetch) => forgeReadsFor({ kind: "gitlab", apiBase: "https://gitlab.example/api/v4", repo: "acme/infra", token: "team-tok", host: "gitlab.example" } as never, fetch);
+    const G = "/api/v4/groups/acme%2Frelease";
+    const table: Record<string, Answer> = {
+      [`${G}?with_projects=false`]: { status: 200, body: { id: 9, full_path: "acme/release" } },
+      "/api/v4/users?username=alice": { status: 200, body: [{ id: 1, username: "alice" }] },
+      "/api/v4/users?username=bob": { status: 200, body: [{ id: 2, username: "bob" }] },
+      "/api/v4/users?username=eve": { status: 200, body: [{ id: 3, username: "eve" }] },
+      "/api/v4/users?username=ghost": { status: 200, body: [] },
+      [`${G}/members/1`]: { status: 200, body: { id: 1, username: "alice", state: "active", access_level: 30 } },
+      [`${G}/members/3`]: { status: 200, body: { id: 3, username: "eve", state: "blocked", access_level: 30 } },
+    };
+    const r = gitlab(recorded(table).fetch);
+    expect(await Promise.all(["alice", "bob", "eve", "ghost"].map((u) => r.teamMember!("acme/release", u)))).toEqual([true, false, false, false]);
+    await expect(gitlab(recorded({}).fetch).teamMember!("acme/release", "alice")).rejects.toThrow(/GitLab group acme\/release answered 404: the team does not exist, or the token cannot see it/);
+    const denied = gitlab(recorded({ ...table, [`${G}/members/1`]: { status: 403 } }).fetch);
+    await expect(denied.teamMember!("acme/release", "alice")).rejects.toBeInstanceOf(TeamReadError);
   });
 
   test("Forgejo: finds the team by name, then asks whether the login is a member", async () => {
@@ -368,9 +389,20 @@ describe("productPipelineJobs", () => {
     expect(applyOnly.comment!.env).not.toHaveProperty("CHANT_COMMENT_ALLOW_TOKEN");
   });
 
-  test("refuses what it cannot carry: GitLab, a bad entry, a secret name, the apply before merge and the comment lock jobs", () => {
+  test("GitLab: the note poll's command line carries the map and the team token, and its agent's jobs check nothing again", () => {
+    const base = { words, productPlan: { ...plan, reach: { command: "terragucci reach" } }, waves, agent: true as const, noteCommands: true, locks: "plan" as const };
+    const jobs = productPipelineJobs("gitlab", "default", { ...base, commentAllow: allow });
+    const plain = productPipelineJobs("gitlab", "default", base);
+    expect(jobs.noteCommands!.command).toBe(`CHANT_COMMENT_ALLOW='${JSON.stringify(allow.allow)}' CHANT_COMMENT_ALLOW_TOKEN="$TG_TEAM_TOKEN" ${plain.noteCommands!.command}`);
+    expect(jobs.agent!.spec.agent).toEqual(plain.agent!.spec.agent);
+    // The poll starts these jobs too, so a list for what they answer is taken.
+    expect(() => productPipelineJobs("gitlab", "default", { ...base, commentAllow: { allow: { default: ["a"] } } })).not.toThrow();
+    expect(() => productPipelineJobs("gitlab", "default", { ...base, noteCommands: undefined, productPlan: undefined, commentAllow: allow })).toThrow(/set noteCommands/);
+    expect(() => productPipelineJobs("gitlab", "default", { ...base, commentAllow: { allow: { plan: ["a'b"] } } })).toThrow(/not a login/);
+  });
+
+  test("refuses what it cannot carry: a bad entry, a secret name, the apply before merge and the comment lock jobs", () => {
     const base = { words, productPlan: plan, commentJob: true, waves };
-    expect(() => productPipelineJobs("gitlab", "default", { ...base, words: { ...words, commands: { plan: "plan" as const, apply: "apply" as const } }, commentJob: undefined, noteCommands: true, commentAllow: allow })).toThrow(/GitHub and Forgejo/);
     expect(() => productPipelineJobs("github", "default", { ...base, commentAllow: { allow: { apply: ["team:acme"] } } })).toThrow(/team:<org>\/<team>/);
     expect(() => productPipelineJobs("github", "default", { ...base, commentAllow: { allow: { apply: ["a"] }, tokenSecret: "x y" } })).toThrow(/secret's name/);
     expect(() => productPipelineJobs("github", "default", { words, productPlan: plan, commentJob: true, applyBeforeMerge: true, commentAllow: { allow: { default: ["a"] } } })).toThrow(/applyBeforeMerge/);

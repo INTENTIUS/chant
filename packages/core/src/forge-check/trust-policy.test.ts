@@ -1,0 +1,108 @@
+/** The trust policy writer both CI products print from (#5715). */
+
+import { describe, expect, test } from "vitest";
+import type { ForgeKind } from "../pr-forge";
+import { jobToken, pipelineContract, type ForgeCheckRepository } from "./contract";
+import { compareTrust, trustJobs } from "./trust";
+import { awsTrustPolicy, contractTrust, gcpCondition } from "./trust-policy";
+
+const REPO: ForgeCheckRepository = { host: "git.example.com", path: "acme/infra", defaultBranch: "main", ownerId: "7", repoId: "42" };
+const AWS = "sts.amazonaws.com";
+const ROLE = (name: string): string => `arn:aws:iam::123456789012:role/${name}`;
+const GCP = "projects/1/locations/global/workloadIdentityPools/p/providers/forge";
+
+const contractOf = (forge: ForgeKind, repository = REPO) =>
+  pipelineContract({
+    forge,
+    repository,
+    pipelines: [
+      {
+        name: "prod",
+        forgeEnvironment: "production",
+        identity: {
+          plan: { aws: { role: ROLE("plan"), region: "eu-west-1", audience: AWS }, gcp: { provider: GCP, serviceAccount: "plan@p.iam.gserviceaccount.com", audience: "gcp" }, pulumi: { organization: "acme", token: "team:readers", audience: "urn:pulumi:org:acme" } },
+          apply: { aws: { role: ROLE("apply"), region: "eu-west-1", audience: AWS }, azure: { clientId: "app-1", tenantId: "t", audience: "api://AzureADTokenExchange" } },
+        },
+      },
+    ],
+  });
+
+describe("awsTrustPolicy", () => {
+  test("a statement per subject and audience, once each, in the role's own account and partition", () => {
+    const token = jobToken("github", { ...REPO, host: "github.com" }, { on: "branch" });
+    const policy = JSON.parse(awsTrustPolicy([{ token, audience: AWS }, { token, audience: AWS }], "arn:aws-us-gov:iam::210987654321:role/x")) as { Statement: unknown[] };
+    expect(policy.Statement).toEqual([
+      {
+        Effect: "Allow",
+        Principal: { Federated: "arn:aws-us-gov:iam::210987654321:oidc-provider/token.actions.githubusercontent.com" },
+        Action: "sts:AssumeRoleWithWebIdentity",
+        Condition: { StringEquals: { "token.actions.githubusercontent.com:aud": AWS, "token.actions.githubusercontent.com:sub": "repo:acme/infra:ref:refs/heads/main" } },
+      },
+    ]);
+  });
+
+  test("a role that is not known, null or left out, leaves the account to fill in", () => {
+    const token = jobToken("github", REPO, { on: "pull-request" });
+    for (const role of [null, undefined]) expect(awsTrustPolicy([{ token, audience: AWS }], role)).toContain("arn:aws:iam::<account-id>:oidc-provider/");
+  });
+
+  test("a subject that is no pattern is compared whole, so a star in it widens nothing", () => {
+    const token = { ...jobToken("github", REPO, { on: "branch" }), subject: "repo:acme/infra:ref:refs/heads/*" };
+    const [st] = (JSON.parse(awsTrustPolicy([{ token, audience: AWS }])) as { Statement: Array<{ Condition: Record<string, unknown> }> }).Statement;
+    expect(Object.keys(st!.Condition)).toEqual(["StringEquals"]);
+  });
+});
+
+describe("gcpCondition", () => {
+  test("no job is a condition nothing meets, never the empty one that admits every token", () => {
+    expect(gcpCondition([])).toBe("false");
+  });
+
+  test("GitLab's environment must be the job's, protected, on a protected ref", () => {
+    expect(gcpCondition([jobToken("gitlab", REPO, { on: "branch", forgeEnvironment: "production" })])).toBe(
+      "assertion.sub == 'project_path:acme/infra:ref_type:branch:ref:main' && assertion.environment == 'production' && assertion.environment_protected == 'true' && assertion.ref_protected == 'true'",
+    );
+  });
+});
+
+describe("contractTrust", () => {
+  test.each(["github", "gitlab", "forgejo"] as const)("on %s, each role's policy is what the forge check expects of it, and names no other role's job", (forge) => {
+    const contract = contractOf(forge);
+    const trust = contractTrust(contract);
+    expect(trust.aws.map((r) => [r.role, r.jobs])).toEqual([
+      [ROLE("plan"), ["prod plan", "prod record"]],
+      [ROLE("apply"), ["prod apply"]],
+    ]);
+    for (const r of trust.aws) {
+      const jobs = trustJobs(r.policy);
+      expect(jobs.map((j) => j.sub)).toEqual(contract.jobs.filter((j) => j.aws?.roles.includes(r.role)).map((j) => j.token.subject));
+      expect(compareTrust(JSON.parse(r.policy), jobs, "123456789012").problems).toEqual([]);
+    }
+    expect(trust.placeholders).toEqual([]);
+  });
+
+  test("the other clouds: one condition per provider, a credential per subject, a grant per Pulumi token", () => {
+    const trust = contractTrust(contractOf("github"));
+    const base = "repo:acme/infra";
+    expect(trust.gcp).toEqual([
+      { provider: GCP, audiences: ["gcp"], jobs: ["prod plan", "prod record"], condition: `(assertion.sub == '${base}:pull_request') || (assertion.sub == '${base}:ref:refs/heads/main')` },
+    ]);
+    const issuer = "https://git.example.com/_services/token";
+    expect(trust.azure).toEqual([{ clientId: "app-1", jobs: ["prod apply"], credentials: [{ issuer, subject: `${base}:environment:production`, expression: null, audiences: ["api://AzureADTokenExchange"] }] }]);
+    expect(trust.pulumi).toEqual([
+      {
+        organization: "acme",
+        token: "team:readers",
+        jobs: ["prod plan", "prod record"],
+        allow: [`${base}:pull_request`, `${base}:ref:refs/heads/main`].map((sub) => ({ issuer, sub, aud: "urn:pulumi:org:acme" })),
+      },
+    ]);
+  });
+
+  test("Forgejo's ids that were not read are named, and stay in the subject so the policy admits nothing yet", () => {
+    const { ownerId: _o, repoId: _r, ...unread } = REPO;
+    const trust = contractTrust(contractOf("forgejo", unread));
+    expect(trust.placeholders).toEqual(["owner-id", "repo-id"]);
+    expect(trust.aws[0]!.policy).toContain("repo:acme-<owner-id>/infra-<repo-id>:pull_request");
+  });
+});

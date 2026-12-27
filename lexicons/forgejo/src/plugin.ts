@@ -22,6 +22,7 @@ import { generateForgejoPipeline } from "./components/generate-pipeline";
 import { generateForgejoOpPipeline } from "./components/generate-op-pipeline";
 import { generateForgejoOpWavesPipeline } from "./components/generate-op-waves-pipeline";
 import { generateForgejoPipelinePromote } from "./components/generate-pipeline-promote";
+import { generateForgejoPipelineReleaseCut } from "./components/generate-pipeline-release-cut";
 import { forgejoLintRules } from "./lint/rules/delegate-to-github";
 import { forgejoCompletions } from "./lsp/completions";
 import { forgejoHover } from "./lsp/hover";
@@ -51,6 +52,8 @@ export const forgejoPlugin: LexiconPlugin = {
   generateOpWavesPipeline: (spec, options) => generateForgejoOpWavesPipeline(spec, options),
   // A delivery pipeline's manual promote jobs (#5324).
   generatePipelinePromote: (input) => generateForgejoPipelinePromote(input),
+  // #5677: the release cut on a merge, for a pipeline with promote.first (<pipeline>-release.yml).
+  generatePipelineReleaseCut: (input) => generateForgejoPipelineReleaseCut(input),
 
   initTemplates(template?: string): InitTemplateSet {
     if (template === "docker-build") {

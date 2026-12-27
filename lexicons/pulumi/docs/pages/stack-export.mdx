@@ -52,8 +52,19 @@ A node carries the inputs and string outputs the reference catalog reads, withou
 A build that reads a member, through `pulumi.member` in `chant.config.ts` or
 the reader project `chant workspace graph` writes, runs these post-synth
 checks over the export. Each is silent in a build that reads no member.
-`chant audit` shows the same titles and remediations from the lexicon's audit
-catalog.
+
+`chant audit` runs them over every directory with a `Pulumi.yaml`, in any
+repository, from that file and the `stack-export.json` beside it. It reads no
+config, so PUL007 and PUL015, which compare the export with `pulumi.member`,
+find nothing there. PUL001 says which projects have no export to check.
+
+A build can narrow the set with a preset. `recommended` is the merge-worthy
+checks, and `all` is every check:
+
+```ts
+// chant.config.ts
+export default { lint: { presets: { pulumi: "recommended" } } };
+```
 
 | Id | Severity | Reports | Fix |
 |---|---|---|---|

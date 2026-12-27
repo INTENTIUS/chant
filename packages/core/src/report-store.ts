@@ -176,8 +176,8 @@ export interface AuditLine {
   product_fields?: Record<string, unknown>;
 }
 
-/** A product's line format: terragucci's (`<product>.audit/v1`), or sql-yodeler's (no `schema`, one `environment` per line). */
-export type ProductAuditFormat = "terragucci" | "sql-yodeler";
+/** A product's line format: terragucci's and plywood's (`<product>.audit/v1`, the same fields), or sql-yodeler's (no `schema`, one `environment` per line). */
+export type ProductAuditFormat = "terragucci" | "plywood" | "sql-yodeler";
 
 type Row = Record<string, unknown>;
 
@@ -193,7 +193,7 @@ export function auditKindOf(word: string): AuditKind {
   return KIND_OF.get(word) ?? "recorded";
 }
 
-const TERRAGUCCI_FIELDS = new Set(["schema", "id", "kind", "project", "at", "who", "what", "digest", "result", "evidence", "detail"]);
+const PRODUCT_SCHEMA_FIELDS = new Set(["schema", "id", "kind", "project", "at", "who", "what", "digest", "result", "evidence", "detail"]);
 const YODELER_FIELDS = new Set(["id", "at", "environment", "kind", "by", "migration", "digest", "detail", "wave", "source"]);
 
 const rest = (row: Row, known: ReadonlySet<string>): Record<string, unknown> | undefined => {
@@ -201,12 +201,12 @@ const rest = (row: Row, known: ReadonlySet<string>): Record<string, unknown> | u
   return Object.keys(out).length ? out : undefined;
 };
 
-function fromTerragucci(row: Row, product: string): AuditLine | undefined {
+function fromProductSchema(row: Row, product: string): AuditLine | undefined {
   const id = str(row.id);
   const word = str(row.kind);
   if (!id || !word || !isRow(row.evidence)) return undefined;
   const kind = auditKindOf(word);
-  const extra = rest(row, TERRAGUCCI_FIELDS);
+  const extra = rest(row, PRODUCT_SCHEMA_FIELDS);
   return {
     schema: REPORT_SCHEMAS.audit,
     product,
@@ -275,7 +275,7 @@ export interface ReadAuditOptions {
 
 /**
  * One audit line as `chant.audit/v1`: a neutral line as it is, a
- * terragucci-format line (`<product>.audit/v1`) or a sql-yodeler line
+ * `<product>.audit/v1` line (terragucci's, plywood's) or a sql-yodeler line
  * mapped onto it. Undefined for anything else.
  */
 export function readAuditLine(raw: unknown, options: ReadAuditOptions = {}): AuditLine | undefined {
@@ -284,7 +284,7 @@ export function readAuditLine(raw: unknown, options: ReadAuditOptions = {}): Aud
   if (schema?.kind === "audit" && schema.neutral) {
     return typeof raw.id === "string" && typeof raw.product === "string" && (AUDIT_KINDS as readonly unknown[]).includes(raw.kind) ? (raw as unknown as AuditLine) : undefined;
   }
-  if (schema?.kind === "audit") return fromTerragucci(raw, schema.product!);
+  if (schema?.kind === "audit") return fromProductSchema(raw, schema.product!);
   if (raw.schema === undefined) return fromYodeler(raw, options.product ?? "sql-yodeler", options.project ?? "default");
   return undefined;
 }
@@ -315,7 +315,7 @@ export function readAuditRecord(text: string, options: ReadAuditOptions = {}): {
  */
 export function toProductAuditLine(line: AuditLine, format: ProductAuditFormat): Record<string, unknown> {
   const kind = line.product_kind ?? line.kind;
-  if (format === "terragucci") {
+  if (format === "terragucci" || format === "plywood") {
     return {
       schema: `${line.product}.audit/v1`,
       id: line.id,
