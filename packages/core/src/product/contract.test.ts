@@ -91,6 +91,10 @@ describe("the alias table", () => {
       "command | control records retire | control retire",
       "command | control records list | control list",
       "command | reconcile | control reconcile",
+      "command | stage tf-plan | plan",
+      "command | stage tf-apply | apply",
+      "command | stage tf-drift | drift",
+      "command | ci check | check",
       "command | publish | release publish",
       "flag | rollout | --mode apply | --apply",
       "flag | rollout | --mode dry-run",
@@ -115,6 +119,20 @@ describe("the alias table", () => {
     expect(rewriteProductArgv(["control", "put", "--file", "x.yml"], pw).notices).toEqual([]);
     expect(rewriteProductArgv(["config", "check", "--", "--file"], pw).notices).toEqual([]);
     expect(rewriteProductArgv(["notify", "relay"], tg)).toEqual({ argv: ["notify", "relay"], notices: [] });
+  });
+
+  test("the everyday commands are top-level in each engine's words, and terragucci's older lines read as them", () => {
+    const names = (product: "terragucci" | "plywood") => ["plan", "apply", "drift", "check"].map((c) => heldValue(PRODUCT_CONTRACT.find((x) => x.id === `command.${c}`)!.names!, product));
+    expect(names("terragucci")).toEqual(["plan", "apply", "drift", "check"]);
+    expect(names("plywood")).toEqual(["preview", "up", "drift", "check"]);
+    const tg = productAliases("terragucci", terragucci);
+    const read = (line: string) => rewriteProductArgv(line.split(" "), tg).argv.join(" ");
+    expect(rewriteProductArgv(["stage", "tf-plan", "envs/dev"], tg)).toEqual({ argv: ["plan", "envs/dev"], notices: ["'stage tf-plan' is now 'plan'"] });
+    expect(read("stage tf-apply --wave 2")).toBe("apply --wave 2");
+    expect(read("stage tf-drift")).toBe("drift");
+    expect(read("ci check --base main")).toBe("check --base main");
+    // Another op of `stage`, and `ci` with its own flag, stay as written.
+    for (const line of ["stage tf-report", "ci --check", "ci evidence sign", "plan envs/dev"]) expect(read(line)).toBe(line);
   });
 
   test("terragucci's publish reads as release publish", () => {

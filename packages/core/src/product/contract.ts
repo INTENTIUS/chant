@@ -26,7 +26,8 @@
  * {@link rewriteProductArgv} reads them.
  *
  * A settled choice may also be that each product says its engine's own word,
- * {@link ownWords}: one capability, with no shared name and no alias.
+ * {@link ownWords}: one capability with no shared name. Its second argument
+ * holds older spellings too, such as `stage tf-plan` for `plan`.
  *
  * The imports are types, so the contract loads with nothing else.
  */
@@ -83,9 +84,10 @@ export interface Waiting<T> {
   today: PerProduct<T>;
 }
 
-/** A settled choice where each product says its engine's own word. */
+/** A settled choice where each product says its engine's own word. `was` holds the spelling a product used before, which it still reads. */
 export interface OwnWords<T> {
   own: PerProduct<T>;
+  was?: PerProduct<T>;
 }
 
 /** A choice every product makes the same way, or will once its ruling is made, or one where each says its own word. */
@@ -97,8 +99,8 @@ export function value<T>(v: T, was?: PerProduct<T>, unsaid?: PerProduct<T>): Set
 }
 
 /** A settled choice where each product says its engine's own word. */
-export function ownWords<T>(own: PerProduct<T>): OwnWords<T> {
-  return { own };
+export function ownWords<T>(own: PerProduct<T>, was?: PerProduct<T>): OwnWords<T> {
+  return { own, ...(was ? { was } : {}) };
 }
 
 /** A choice that waits on ruling `waiting`. */
@@ -317,10 +319,10 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   ...command(value("control retire", { terragucci: "control records retire" }), "retire one entry", [], "control retire"),
   ...command(value("control list", { terragucci: "control records list" }), "list the entries", [], "control list"),
   ...command(value("control reconcile", { terragucci: "reconcile" }), "bring each repository in line with its entry", [{ id: "write", title: "the flag that writes the changes", names: ruling("3", ["--apply", "--mode"], { terragucci: "--mode", plywood: "--apply" }) }], "control reconcile"),
-  ...command(ruling("3", ["{plan}", "stage <op>"], { terragucci: "stage tf-plan", plywood: "{plan}" }, "3.1"), "plan the members a change reaches", [], "plan"),
-  ...command(ruling("3", ["{apply}", "stage <op>"], { terragucci: "stage tf-apply", plywood: "{apply}" }, "3.1"), "apply one wave", ["--wave"], "apply"),
-  ...command(ruling("3", ["drift", "stage <op>"], { terragucci: "stage tf-drift", plywood: "drift" }, "3.1"), "read the members against the cloud", [], "drift"),
-  ...command(ruling("3", ["check", "ci check"], { terragucci: "ci check", plywood: "check" }, "3.1"), "run the check hooks", ["--base"], "check"),
+  ...command(ownWords({ terragucci: "plan", plywood: "preview" }, { terragucci: "stage tf-plan" }), "plan the members a change reaches", [], "plan"),
+  ...command(ownWords({ terragucci: "apply", plywood: "up" }, { terragucci: "stage tf-apply" }), "apply one wave", ["--wave"], "apply"),
+  ...command(value("drift", { terragucci: "stage tf-drift" }), "read the members against the cloud", [], "drift"),
+  ...command(value("check", { terragucci: "ci check" }), "run the check hooks", ["--base"], "check"),
   ...command(ruling("3", ["ci", "init"], { terragucci: "init", plywood: "ci" }, "3.2"), "write the CI files again", [], "write ci"),
   ...command(ruling("3", ["import", "init --from"], { terragucci: "import", plywood: "init --from" }, "3.3"), "read another tool's settings", [], "import"),
   ...command(ruling("3", ["state export", "export"], { terragucci: "state export", plywood: "export" }, "3.4"), "download one version of a state", ["--out"], "state export"),
@@ -487,8 +489,10 @@ export function productAliases(product: CiProduct, words: Pick<CiProductWords, "
     return held === undefined ? undefined : fillProductName(held, words);
   };
   return contract.flatMap((c): ProductNameAlias[] => {
-    if (!c.names || isWaiting(c.names) || "own" in c.names) return [];
-    const { value: held, was, unsaid } = c.names;
+    if (!c.names || isWaiting(c.names)) return [];
+    const held = heldValue(c.names, product);
+    if (held === undefined) return [];
+    const { was, unsaid } = "own" in c.names ? { was: c.names.was, unsaid: undefined } : c.names;
     if (c.area !== "command" && c.area !== "config" && c.area !== "json" && c.area !== "job" && c.area !== "artifact") return [];
     const on = c.of === undefined ? undefined : nameOf(c.of);
     const row = (old: string | undefined, name: string): ProductNameAlias[] =>
