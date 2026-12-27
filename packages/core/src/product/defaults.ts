@@ -129,6 +129,13 @@ const MOVES: readonly Move[] = [
     says: "drift is kept as one issue per {to}, where one issue covered the whole {from}; the next run opens an issue for each that drifted and closes the old one",
   },
   {
+    id: "stage.wave order",
+    // With one environment, or none, the order is the dependency's either way.
+    when: (r) => isMap(r.config.environments) && Object.keys(r.config.environments).length > 1,
+    says: "init orders the waves by {to}, and by {from} inside each; it ordered them by {from} alone. A target that reads one of a later environment applies with it",
+    keep: "the waves change when init next writes them",
+  },
+  {
     id: "stage.merge approval coverage",
     key: "apply.approval",
     // Only a merge's waves read it: a release's approval is promote.approval, and an apply before merge has one plan.

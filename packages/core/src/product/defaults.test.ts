@@ -99,6 +99,16 @@ describe("the unit of a drift issue", () => {
   });
 });
 
+describe("the order of the waves", () => {
+  test("is the environment's, and terragucci's repositories with more than one are told", () => {
+    const id = "stage.wave order";
+    expect(productDefault(id, "terragucci")).toBe("environment");
+    expect(one(id, "terragucci", { environments: { dev: {}, prod: {} } })!.notice).toContain("orders the waves by environment, and by dependency inside each");
+    expect(one(id, "terragucci", { environments: { dev: {} } })).toBeUndefined();
+    expect(one(id, "plywood", { environments: { dev: {}, prod: {} } })).toBeUndefined();
+  });
+});
+
 describe("exit.guard", () => {
   test("is 1 in every product, and a checkout with terragucci's guard is told", () => {
     for (const product of ["plywood", "terragucci"] as const) expect(productDefault("exit.guard", product)).toBe(1);

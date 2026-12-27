@@ -42,11 +42,10 @@ import type { ForgeKind } from "../pr-forge";
 export type CiProduct = "terragucci" | "plywood" | "sql-yodeler";
 
 /** A ruling that is not made yet. Its rows are in {@link OPEN_RULINGS}. */
-export type OpenRuling = "1f" | "2" | "3";
+export type OpenRuling = "2" | "3";
 
 /** The open rulings, each as the question it answers. */
 export const OPEN_RULINGS: Readonly<Record<OpenRuling, string>> = {
-  "1f": "whether drift issues are per repository or per target, and how waves are ordered",
   "2": "which identity plans an ephemeral environment",
   "3": "the shared name or default for a setting the products spell or set differently",
 };
@@ -300,7 +299,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "stage.merge approval coverage", area: "stage", title: "the waves one approval of a merged pull request covers", default: decided("per-wave", { moved: { plywood: "pull-request" }, also: ["pull-request"] }) },
   { id: "stage.approval source with rules", area: "stage", title: "where an approval comes from when approval_rules is set and approval is not", default: decided("pr-review", { moved: { terragucci: "ledger" }, also: ["ledger"] }) },
   { id: "stage.drift issue per", area: "stage", title: "the unit one drift issue covers", default: decided("target", { moved: { terragucci: "repository" } }) },
-  { id: "stage.wave order", area: "stage", title: "the order init gives the waves", default: ruling("1f", ["dependency", "environment"], { terragucci: "dependency", plywood: "environment" }) },
+  { id: "stage.wave order", area: "stage", title: "the order init gives the waves: by environment, with dependency inside each", default: decided("environment", { moved: { terragucci: "dependency" } }) },
 
   // Commands and flags
   ...command("init", "set the repository up", ["--forge", "--gate", "--dry-run", "--no-bucket-check"]),

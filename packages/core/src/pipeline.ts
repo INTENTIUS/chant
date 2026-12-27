@@ -383,3 +383,4 @@ export {
   type ReleaseTargetsInput,
 } from "./pipeline/release-targets";
 export { strictestGate, wavesPerStage, type WavesPerStageOptions } from "./pipeline/product-waves";
+export { ENVIRONMENT_ORDER, environmentRank, orderTargetWaves, type OrderedTarget, type OrderedWaves, type TargetEdge, type WaveOrderInput } from "./pipeline/wave-order";

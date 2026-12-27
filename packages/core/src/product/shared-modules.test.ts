@@ -22,6 +22,7 @@ const MODULES = [
   "product/import/env0",
   "product/import/hcl",
   "pipeline/product-waves",
+  "pipeline/wave-order",
   "forge-remote",
   "parallelism",
   "ref-gate-init",
