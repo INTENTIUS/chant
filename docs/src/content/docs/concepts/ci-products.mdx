@@ -54,6 +54,20 @@ Every product publishes with `release publish`. In terragucci, `publish` is an o
 
 `rollout` writes its pull requests with `--apply`, and is a dry run without it. In terragucci, `--mode apply` is an older spelling of `--apply`, and `--mode dry-run` of leaving it off.
 
+These commands and flags have one name in every product, and each product still reads the spelling it had:
+
+| Command or flag | Older spelling |
+|---|---|
+| `ci` writes the CI files again; `init` sets a repository up | |
+| `import <source>` reads another tool's settings | plywood `init --from` |
+| `state export` downloads one version of a state | plywood `export` |
+| `state unlock` releases a stuck state lock | terragucci `unlock-state`, plywood `cancel` |
+| `guard check` says whether a coding agent may run a command line, and `guard install` writes the hook | terragucci `guard`, which installs |
+| `control reconcile --apply` | terragucci `--mode apply` |
+| `control put --settings` | plywood `--file` |
+| `config identities --env` | terragucci `--project` |
+| `estate --bucket` | plywood `--report-url` |
+
 ### Run the suite
 
 `@intentius/chant/product/conformance/vitest` exports `describeProductConformance`. It takes the product's declaration and reports one test per group of checks. `checkProductConformance`, in `@intentius/chant/product/conformance`, returns the same result as `{ problems, waiting, gaps, checks }` for any other test runner.

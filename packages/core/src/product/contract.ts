@@ -328,13 +328,16 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   ...command(ownWords({ terragucci: "apply", plywood: "up" }, { terragucci: "stage tf-apply" }), "apply one wave", ["--wave"], "apply"),
   ...command(value("drift", { terragucci: "stage tf-drift" }), "read the members against the cloud", [], "drift"),
   ...command(value("check", { terragucci: "ci check" }), "run the check hooks", ["--base"], "check"),
-  ...command(ruling("3", ["ci", "init"], { terragucci: "init", plywood: "ci" }, "3.2"), "write the CI files again", [], "write ci"),
-  ...command(ruling("3", ["import", "init --from"], { terragucci: "import", plywood: "init --from" }, "3.3"), "read another tool's settings", [], "import"),
-  ...command(ruling("3", ["state export", "export"], { terragucci: "state export", plywood: "export" }, "3.4"), "download one version of a state", ["--out"], "state export"),
-  ...command(ruling("3", ["state unlock", "unlock-state", "cancel"], { terragucci: "unlock-state", plywood: "cancel" }, "3.4"), "release a stuck state lock", [], "state unlock"),
+  // `init` sets a repository up and still writes the files again where it did, so it is no older spelling of `ci`.
+  ...command("ci", "write the CI files again", [], "write ci"),
+  ...command(value("import", { plywood: "init --from" }), "read another tool's settings", [], "import"),
+  ...command(value("state export", { plywood: "export" }), "download one version of a state", ["--out"], "state export"),
+  ...command(value("state unlock", { terragucci: "unlock-state", plywood: "cancel" }), "release a stuck state lock", [], "state unlock"),
   { id: "command.query", area: "command", title: "read the ledger's rows", names: value("query"), default: ruling("3", ["table", "sql"], { terragucci: "table", plywood: "sql" }, "3.5") },
   { id: "command.audit", area: "command", title: "the audit record", names: value("audit"), default: ruling("3", ["reads", "writes"], { terragucci: "writes", plywood: "reads" }, "3.5") },
-  ...command(ruling("3", ["guard check", "guard"], { terragucci: "guard", plywood: "guard check" }, "3.10"), "keep a coding agent from applying", [], "guard"),
+  ...command("guard check", "whether a coding agent may run a command line", [], "guard"),
+  // terragucci's bare `guard` writes the hook, so that is the command it stands for.
+  ...command(value("guard install", { terragucci: "guard" }), "keep a coding agent from applying: the hook and the wrappers"),
 
   // Delivery: packages other repositories use, templates, and a version moved across many roots
   ...command(value("release publish", { terragucci: "publish" }), "publish the packages the repository holds, and the catalog that lists them", ["--dry-run"], "publish"),
@@ -517,7 +520,9 @@ export interface RewrittenArgv {
  * `--file` on `config check` as `--config`. The product runs the returned
  * line and prints the notices. Words after `--` are left as they are. A flag
  * alias with a value reads both `--mode apply` and `--mode=apply`, and leaves
- * another value of the flag for the product to refuse.
+ * another value of the flag for the product to refuse. `init --from x`, with
+ * the flag anywhere on the line, reads as `import x`; an `init` without it
+ * stays `init`.
  *
  * `stages` names the promotion's stages. `approve <stage>` approves one, so
  * with a stage named `review`, `approve review` is that stage's approval and
@@ -528,7 +533,28 @@ export function rewriteProductArgv(argv: readonly string[], aliases: readonly Pr
   const notices: string[] = [];
   const starts = (line: readonly string[], name: string): boolean => name.split(" ").every((w, i) => line[i] === w);
   const longest = (a: { old: string }, b: { old: string }): number => b.old.split(" ").length - a.old.split(" ").length;
-  const moved = aliases.filter((a) => a.kind === "command" && starts(out, a.old)).sort(longest)[0];
+  // `init --from x` is a command, a flag and its value: the value is what the command under its name takes first.
+  for (const a of aliases) {
+    const [verb, flag] = a.old.split(/ (?=--)/);
+    if (a.kind !== "command" || flag === undefined || !starts(out, verb!)) continue;
+    const words = verb!.split(" ").length;
+    const end = out.indexOf("--") < 0 ? out.length : out.indexOf("--");
+    const i = out.findIndex((w, n) => n >= words && n < end && (w === flag || w.startsWith(`${flag}=`)));
+    if (i < 0) continue;
+    const apart = out[i] === flag;
+    const given = apart ? out[i + 1] : out[i]!.slice(flag.length + 1);
+    // With no value there is nothing to move, and the product says what is missing.
+    if (!given || (apart && i + 1 >= end)) continue;
+    out = [...a.name.split(" "), given, ...out.slice(words, i), ...out.slice(i + (apart ? 2 : 1))];
+    notices.push(`'${a.old}' is now '${a.name}'`);
+    return { argv: out, notices };
+  }
+  // `guard` stands for `guard install` when no word follows it, so `guard check` stays as it is.
+  const bare = (a: ProductNameAlias): boolean => {
+    const next = out[a.old.split(" ").length];
+    return !a.name.startsWith(`${a.old} `) || next === undefined || next.startsWith("-");
+  };
+  const moved = aliases.filter((a) => a.kind === "command" && !a.old.includes(" --") && starts(out, a.old) && bare(a)).sort(longest)[0];
   const namesStage = (a: ProductNameAlias): boolean => {
     const [verb, stage, ...rest] = a.old.split(" ");
     if (verb !== "approve" || stage === undefined || rest.length > 0) return false;

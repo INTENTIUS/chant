@@ -75,9 +75,9 @@ describe("a ruling", () => {
   });
 
   test("a name that lands is an alias of the older spelling, with no other edit", () => {
-    const landed = PRODUCT_CONTRACT.map((c): Capability => (c.id === "command.import" ? { ...c, names: value("import", { plywood: "init --from" }) } : c));
-    expect(productAliases("plywood", plywood).some((a) => a.id === "command.import")).toBe(false);
-    expect(productAliases("plywood", plywood, landed).find((a) => a.id === "command.import")).toMatchObject({ kind: "command", old: "init --from", name: "import" });
+    const open = PRODUCT_CONTRACT.map((c): Capability => (c.id === "command.import" ? { ...c, names: ruling("3", ["import", "init --from"], { plywood: "init --from" }) } : c));
+    expect(productAliases("plywood", plywood, open).some((a) => a.id === "command.import")).toBe(false);
+    expect(productAliases("plywood", plywood).find((a) => a.id === "command.import")).toMatchObject({ kind: "command", old: "init --from", name: "import" });
   });
 });
 
@@ -98,6 +98,8 @@ describe("the alias table", () => {
       "command | stage tf-apply | apply",
       "command | stage tf-drift | drift",
       "command | ci check | check",
+      "command | unlock-state | state unlock",
+      "command | guard | guard install",
       "command | publish | release publish",
       "flag | rollout | --mode apply | --apply",
       "flag | rollout | --mode dry-run",
@@ -112,6 +114,9 @@ describe("the alias table", () => {
       "command | approve review | approve ephemeral",
       "flag | estate | --report-url | --bucket",
       "flag | control put | --file | --settings",
+      "command | init --from | import",
+      "command | export | state export",
+      "command | cancel | state unlock",
     ]);
   });
 
@@ -166,6 +171,26 @@ describe("the alias table", () => {
     expect(read("plywood", "estate --report-url s3://b/p")).toBe("estate --bucket s3://b/p");
     expect(read("plywood", "control put a/b --file x.yml")).toBe("control put a/b --settings x.yml");
     for (const line of ["mcp --report-url s3://b/p", "config identities --env prod", "estate --bucket s3://b"]) expect(read("plywood", line)).toBe(line);
+  });
+
+  test("init --from reads as import wherever the flag sits, and init alone stays the setup in both", () => {
+    const pw = productAliases("plywood", plywood);
+    const tg = productAliases("terragucci", terragucci);
+    const read = (line: string) => rewriteProductArgv(line.split(" "), pw).argv.join(" ");
+    expect(rewriteProductArgv(["init", "--from", "atlantis"], pw)).toEqual({ argv: ["import", "atlantis"], notices: ["'init --from' is now 'import'"] });
+    expect(read("init --forge github --from=atlantis --dry-run")).toBe("import atlantis --forge github --dry-run");
+    for (const line of ["init", "init --forge github", "init --from", "init -- --from x", "import atlantis", "ci --check"]) expect(read(line)).toBe(line);
+    for (const line of ["init", "init --dry-run", "ci", "ci --check"]) expect(rewriteProductArgv(line.split(" "), tg)).toEqual({ argv: line.split(" "), notices: [] });
+  });
+
+  test("a state's commands sit under state, and a bare guard still installs", () => {
+    const read = (product: "terragucci" | "plywood", line: string) => rewriteProductArgv(line.split(" "), productAliases(product, product === "terragucci" ? terragucci : plywood)).argv.join(" ");
+    expect(read("terragucci", "unlock-state envs/dev --actor a")).toBe("state unlock envs/dev --actor a");
+    expect(read("plywood", "cancel app/dev")).toBe("state unlock app/dev");
+    expect(read("plywood", "export app/dev --out x.json")).toBe("state export app/dev --out x.json");
+    expect(read("terragucci", "guard")).toBe("guard install");
+    expect(read("terragucci", "guard --no-hook")).toBe("guard install --no-hook");
+    for (const line of ["guard check tofu apply", "guard install --no-hook", "state unlock envs/dev"]) expect(read("terragucci", line)).toBe(line);
   });
 
   test("approve review stays the approval of a stage named review", () => {
