@@ -67,6 +67,9 @@ These commands and flags have one name in every product, and each product still 
 | `control put --settings` | plywood `--file` |
 | `config identities --env` | terragucci `--project` |
 | `estate --bucket` | plywood `--report-url` |
+| `query --sql "<sql>"` runs one SQL statement | `query "<sql>"` |
+
+`query <table> --where <field><op><value>` prints one table's rows, with `--since` and `--at` as [`chant ledger`](/chant/cli/ledger/) takes them. `parseProductQuery` from `@intentius/chant/product/query` reads the line, `chantQueryArgv` gives the command chant runs for it, and `readProductTable` filters a table the product keeps outside the ledger, such as one in its reports bucket.
 
 ### Run the suite
 
@@ -115,7 +118,7 @@ A default may have other values a product offers, such as `plan` for `locks.when
 
 ### Settings where the products differ
 
-Some entries hold a value for each product, such as `command.query`: a table in terragucci and SQL in plywood. The suite holds each product to its recorded value, prints the entry in its `waiting` list with the values allowed, and renders the pipeline again for each other value in `choices`.
+Some entries hold a value for each product, such as `config.lookup`: the current directory in terragucci and up to the repository root in plywood. The suite holds each product to its recorded value, prints the entry in its `waiting` list with the values allowed, and renders the pipeline again for each other value in `choices`.
 
 A name can carry the spelling a product used before. `productAliases` lists those spellings for a product, and `rewriteProductArgv` reads a command line that uses one: it returns the line under the contract's name, with a notice to print for each change. Older spellings of config keys are in the [vocabulary](/chant/reference/ci-product-config/).
 

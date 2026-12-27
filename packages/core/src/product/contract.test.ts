@@ -99,6 +99,7 @@ describe("the alias table", () => {
       "command | stage tf-drift | drift",
       "command | ci check | check",
       "command | unlock-state | state unlock",
+      "line | query | query --sql",
       "command | guard | guard install",
       "command | publish | release publish",
       "flag | rollout | --mode apply | --apply",
@@ -118,6 +119,8 @@ describe("the alias table", () => {
       "command | init --from | import",
       "command | export | state export",
       "command | cancel | state unlock",
+      "line | query | query --sql",
+      "flag | query | --file | --config",
       "artifact | .gitlab-ci.yml | .gitlab/plywood.yml",
     ]);
   });
@@ -193,6 +196,20 @@ describe("the alias table", () => {
     expect(read("terragucci", "guard")).toBe("guard install");
     expect(read("terragucci", "guard --no-hook")).toBe("guard install --no-hook");
     for (const line of ["guard check tofu apply", "guard install --no-hook", "state unlock envs/dev"]) expect(read("terragucci", line)).toBe(line);
+  });
+
+  test("a bare statement on query reads as --sql with one notice in both, and a table stays a table", () => {
+    for (const [product, w] of [["terragucci", terragucci], ["plywood", plywood]] as const) {
+      const aliases = productAliases(product, w);
+      const read = (...argv: string[]) => rewriteProductArgv(argv, aliases);
+      const sql = "SELECT env, count(*) FROM runs GROUP BY env";
+      expect(read("query", sql)).toEqual({ argv: ["query", "--sql", sql], notices: [`'query "<sql>"' is now 'query --sql "<sql>"'`] });
+      expect(read("query", "--json", sql, "dir").argv).toEqual(["query", "--sql", sql, "--json", "dir"]);
+      expect(read("query", "-- a comment\nwith x as (select 1) select * from x").argv[1]).toBe("--sql");
+      // A statement that writes goes to the engine, which refuses it.
+      expect(read("query", "DELETE FROM runs").argv[1]).toBe("--sql");
+      for (const line of [["query", "gates", "--where", "op=tf-apply"], ["query", "gates", "--where", "what=select me"], ["query", "--sql", sql], ["query"]]) expect(read(...line)).toEqual({ argv: line, notices: [] });
+    }
   });
 
   test("approve review stays the approval of a stage named review", () => {

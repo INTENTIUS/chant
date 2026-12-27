@@ -131,6 +131,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/product/import/env0",
   "@intentius/chant/product/import/hcl",
   "@intentius/chant/product/import/spacelift",
+  "@intentius/chant/product/query",
   "@intentius/chant/product/subpaths",
   "@intentius/chant/product/trust-plan",
   "@intentius/chant/product/trust-policy",

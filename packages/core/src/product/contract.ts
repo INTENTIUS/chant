@@ -147,6 +147,26 @@ export interface ScenarioInput {
   host?: string;
 }
 
+/**
+ * A command line a product took before, where the older name alone does not
+ * say which line it is now: `query "<sql>"` and `query <table>` start alike.
+ * With none of `sql`, `only` and `unless`, any line of flags after `old` is it.
+ */
+export interface OlderLine {
+  old: string;
+  name: string;
+  /** The line carries an SQL statement, which becomes the value of the flag `name` ends with. */
+  sql?: true;
+  /** The line has one of these flags. */
+  only?: readonly string[];
+  /** The line has none of these flags. */
+  unless?: readonly string[];
+  /** One of these flags makes it the older line whatever else it carries. */
+  always?: readonly string[];
+  /** What the notice adds after the two names. */
+  says?: string;
+}
+
 /** One thing a CI product provides. */
 export interface Capability {
   /** Unique, and starts with its area: `command.config check`. */
@@ -162,6 +182,8 @@ export interface Capability {
   default?: Ruled<unknown>;
   /** The name people type or read: a command, a flag, a config key, a JSON field, a job or a path. `{plan}` and `{apply}` stand for the product's stage words, `{product}` for its name. */
   names?: Ruled<string>;
+  /** The older lines a product reads as this command by what they carry. */
+  older?: PerProduct<readonly OlderLine[]>;
   /** A flag: the id of the command it belongs to. */
   of?: string;
   /** A stage, or the stage a status is for. */
@@ -266,6 +288,9 @@ const command = (name: string | Ruled<string>, title: string, flags: readonly (s
   ];
 };
 
+/** A command as {@link command} lists it, with the older lines read as it and what it does by default. */
+const withLines = (capabilities: readonly Capability[], more: Pick<Capability, "older" | "default">): Capability[] => capabilities.map((c, i) => (i === 0 ? { ...c, ...more } : c));
+
 const configFlag = { id: "--config", title: "the config file to read", names: value("--config", { plywood: "--file" }) };
 const defaultBranchFlag = { id: "--default-branch", title: "the branch applies run on", names: value("--default-branch", { plywood: "--branch" }) };
 const jsonField = (field: string, title: string, names: Ruled<string> = value(field)): Capability => ({ id: `json.${field}`, area: "json", title, names });
@@ -333,7 +358,11 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   ...command(value("import", { plywood: "init --from" }), "read another tool's settings", [], "import"),
   ...command(value("state export", { plywood: "export" }), "download one version of a state", ["--out"], "state export"),
   ...command(value("state unlock", { terragucci: "unlock-state", plywood: "cancel" }), "release a stuck state lock", [], "state unlock"),
-  { id: "command.query", area: "command", title: "read the ledger's rows", names: value("query"), default: ruling("3", ["table", "sql"], { terragucci: "table", plywood: "sql" }, "3.5") },
+  // A table and filters, with SQL behind a flag. A statement with no flag is read as the flag's.
+  ...withLines(command("query", "one table's rows, filtered, or one SQL statement over the tables", ["--where", "--since", "--at", "--sql", configFlag]), {
+    default: value("table"),
+    older: { terragucci: [{ old: "query", name: "query --sql", sql: true }], plywood: [{ old: "query", name: "query --sql", sql: true }] },
+  }),
   { id: "command.audit", area: "command", title: "the audit record", names: value("audit"), default: ruling("3", ["reads", "writes"], { terragucci: "writes", plywood: "reads" }, "3.5") },
   ...command("guard check", "whether a coding agent may run a command line", [], "guard"),
   // terragucci's bare `guard` writes the hook, so that is the command it stands for.
@@ -472,9 +501,12 @@ export function fillProductName(name: string, words: Pick<CiProductWords, "produ
 export interface ProductNameAlias {
   /** The capability the name belongs to. */
   id: string;
-  kind: "command" | "flag" | "config" | "json" | "job" | "artifact";
+  /** A `line` is an older name read by what the command line carries, `line`. */
+  kind: "command" | "line" | "flag" | "config" | "json" | "job" | "artifact";
   /** For a flag: the command it is on, by its name. */
   command?: string;
+  /** For a line: what it carries. */
+  line?: OlderLine;
   /** A flag with a value, such as `--mode apply`, is written with a space. */
   old: string;
   /** Empty for a flag that says what leaving the name off says. */
@@ -502,8 +534,34 @@ export function productAliases(product: CiProduct, words: Pick<CiProductWords, "
     const on = c.of === undefined ? undefined : nameOf(c.of);
     const row = (old: string | undefined, name: string): ProductNameAlias[] =>
       old === undefined || old === name ? [] : [{ id: c.id, kind: c.of ? "flag" : (c.area as ProductNameAlias["kind"]), ...(on ? { command: on } : {}), old: fillProductName(old, words), name: fillProductName(name, words) }];
-    return [...row(was?.[product], held), ...row(unsaid?.[product], "")];
+    const lines = (c.older?.[product] ?? []).map((line): ProductNameAlias => ({ id: c.id, kind: "line", old: line.old, name: line.name, line }));
+    return [...row(was?.[product], held), ...row(unsaid?.[product], ""), ...lines];
   });
+}
+
+/** Whether `text` is an SQL statement that reads, by its first word past comments. A table's name is not one. */
+export function isSqlStatement(text: string): boolean {
+  return /^(select|with|values)[\s(*]/i.test(text.replace(/^(\s+|--[^\n]*(\n|$)|\/\*[\s\S]*?\*\/)*/, ""));
+}
+
+/** `out` read as the line `a` names, or undefined when it is not the older line. */
+function readOlderLine(out: readonly string[], a: ProductNameAlias): string[] | undefined {
+  const line = a.line!;
+  const words = line.old.split(" ");
+  if (!words.every((w, i) => out[i] === w)) return undefined;
+  const end = out.indexOf("--") < 0 ? out.length : out.indexOf("--");
+  const has = (flags: readonly string[] = []): boolean => out.slice(words.length, end).some((w) => flags.includes(w.split("=")[0]!));
+  if (line.sql) {
+    const name = line.name.split(" ");
+    if (has([name.at(-1)!])) return undefined;
+    // Right after the command a word with a space is no table, so the engine says what is wrong with it.
+    const i = out.findIndex((w, n) => n >= words.length && n < end && (isSqlStatement(w) || (n === words.length && !w.startsWith("-") && /\s/.test(w.trim()))));
+    return i < 0 ? undefined : [...name, out[i]!, ...out.slice(words.length, i), ...out.slice(i + 1)];
+  }
+  const next = out[words.length];
+  if (next !== undefined && !next.startsWith("-")) return undefined;
+  const isOlder = has(line.always) || ((line.only === undefined || has(line.only)) && !has(line.unless));
+  return isOlder ? [...line.name.split(" "), ...out.slice(words.length)] : undefined;
 }
 
 /** A command line with each older spelling moved onto its name, and one line per move for stderr. */
@@ -519,7 +577,9 @@ export interface RewrittenArgv {
  * alias with a value reads both `--mode apply` and `--mode=apply`, and leaves
  * another value of the flag for the product to refuse. `init --from x`, with
  * the flag anywhere on the line, reads as `import x`; an `init` without it
- * stays `init`.
+ * stays `init`. An {@link OlderLine} is read by what the line carries, so
+ * `query "SELECT ..."` reads as `query --sql "SELECT ..."` and `query gates`
+ * stays as it is.
  *
  * `stages` names the promotion's stages. `approve <stage>` approves one, so
  * with a stage named `review`, `approve review` is that stage's approval and
@@ -561,6 +621,14 @@ export function rewriteProductArgv(argv: readonly string[], aliases: readonly Pr
   if (moved && !starts(out, moved.name) && !namesStage(moved)) {
     out = [...moved.name.split(" "), ...out.slice(moved.old.split(" ").length)];
     notices.push(`'${moved.old}' is now '${moved.name}'`);
+  }
+  for (const a of aliases) {
+    const read = a.kind === "line" ? readOlderLine(out, a) : undefined;
+    if (!read) continue;
+    out = read;
+    notices.push(`'${a.old}${a.line?.sql ? ' "<sql>"' : ""}' is now '${a.name}${a.line?.sql ? ' "<sql>"' : ""}'${a.line?.says ? `: ${a.line.says}` : ""}`);
+    // One line is one command, so the first older line it matches is the one it is.
+    break;
   }
   for (const a of aliases) {
     if (a.kind !== "flag" || a.command === undefined || !starts(out, a.command)) continue;

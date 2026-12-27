@@ -1004,6 +1004,12 @@
       "import": "./dist/product/defaults.js",
       "default": "./dist/product/defaults.js"
     },
+    "./product/query": {
+      "@intentius/chant-source": "./src/product/query.ts",
+      "types": "./dist/product/query.d.ts",
+      "import": "./dist/product/query.js",
+      "default": "./dist/product/query.js"
+    },
     "./product/drift-policy": {
       "@intentius/chant-source": "./src/product/drift-policy.ts",
       "types": "./dist/product/drift-policy.d.ts",

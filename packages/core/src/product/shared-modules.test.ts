@@ -13,6 +13,7 @@ const MODULES = [
   "product/defaults",
   "product/drift-policy",
   "product/envelope",
+  "product/query",
   "product/viewer",
   "product/trust-plan",
   "product/trust-policy",
