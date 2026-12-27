@@ -310,7 +310,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "stage.plan", area: "stage", title: "a plan on every pull request", stage: "plan" },
   { id: "stage.apply", area: "stage", title: "a gated apply", stage: "apply" },
   { id: "stage.check", area: "stage", title: "a check before the plan", stage: "check" },
-  { id: "stage.drift", area: "stage", title: "a scheduled drift read", stage: "drift", scenario: SCHEDULED_DRIFT },
+  { id: "stage.drift", area: "stage", title: "a scheduled drift read", stage: "drift", scenario: SCHEDULED_DRIFT, default: decided("success", { moved: { plywood: "failure" } }) },
   { id: "stage.apply on-merge", area: "stage", title: "the merge applies", applyMode: "on-merge" },
   { id: "stage.apply before-merge", area: "stage", title: "an open pull request applies before it merges", applyMode: "before-merge", scenario: { applyMode: "before-merge", config: { apply: { when: "pull-request" } } } },
   { id: "stage.apply release", area: "stage", title: "a release applies, stage by stage", applyMode: "release", scenario: { applyMode: "release", config: STAGED } },

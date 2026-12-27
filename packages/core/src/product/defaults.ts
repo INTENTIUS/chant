@@ -117,6 +117,11 @@ const MOVES: readonly Move[] = [
     says: "a drift check that finds drift exits {to}; it exited {from}. The generated drift job reports the drift and stays green, and a script of your own that runs the check sees the code",
   },
   {
+    id: "stage.drift",
+    when: (r) => r.sets("drift.schedule"),
+    says: "a scheduled drift job that finds drift ends in {to}; it ended in {from}. The job reports the drift and stays green, and the command exits 2, so an alert that waited for a failed job has to watch the report",
+  },
+  {
     id: "exit.guard",
     when: (r) => r.guard === true,
     says: "a command the agent guard refuses exits {to}; it exited {from}, which now says a run waits for an approval and nothing else. Install the guard again to write the new code",

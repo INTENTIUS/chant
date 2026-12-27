@@ -214,4 +214,12 @@ describe("exit.drift", () => {
     expect(one("exit.drift", "terragucci", {})).toBeUndefined();
     expect(one("exit.drift", "plywood", DRIFT)).toBeUndefined();
   });
+
+  test("a scheduled drift job that finds drift passes, and plywood's repositories with a schedule are told", () => {
+    for (const product of ["plywood", "terragucci"] as const) expect(productDefault("stage.drift", product)).toBe("success");
+    expect(one("stage.drift", "plywood", DRIFT)).toMatchObject({ from: "failure", to: "success", notice: "plywood: a scheduled drift job that finds drift ends in success; it ended in failure. The job reports the drift and stays green, and the command exits 2, so an alert that waited for a failed job has to watch the report" });
+    expect(one("stage.drift", "plywood", {})).toBeUndefined();
+    // terragucci's job passed on drift before, too.
+    expect(one("stage.drift", "terragucci", DRIFT)).toBeUndefined();
+  });
 });
