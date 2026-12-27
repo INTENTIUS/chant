@@ -224,7 +224,10 @@ The mechanism ships as `resolveEnvironmentSet` and `environmentSetJobInputs` fro
 | `apply.merge_method` | how the merge is made | `merge`, `squash`, `rebase` | `--merge-method` |
 | `apply.requires` | the checks that pass before an apply | a list of check names | the pull request pipeline's required checks |
 | `apply.runtime` | the machine a merge's waves apply on, in place of the forge's runner | a map | `waves[].runtime` in the op-waves spec |
+| `apply.runtime.on` | the runtime a merge's waves apply on, by its lexicon's name, as `--on` names it | `fly`, `k8s`, `aws` | `waves[].runtime.name` |
 | `apply.runtime.profile` | the runtime's profile, which holds the machine's identity, image and region | a profile's name in `chant.config.ts` | `waves[].runtime.profile` |
+| `apply.runtime.secrets` | the secrets the applying jobs alone are given to start the machine | a list of secret or variable names | `waves[].runtime.variables` |
+| `apply.runtime.issuer` | the issuer of the machine's token, where the profile does not name it | an https URL | the issuer a product's `config identities` and `forge check` read for the machine |
 | `apply.runtime.role` | the cloud identity the applying jobs take to start the machine, which may start a run and nothing else | a role | `waves[].runtime.cloud` |
 | `branches.<branch>` | the members a branch applies, by glob | a list of globs | `ci.branches` |
 | `labels.<label>` | the members a labelled pull request plans, by glob | a list of globs | `ci.labels` |
@@ -382,6 +385,7 @@ Where a product spelled a setting another way, it keeps reading its spelling bes
 | Product | Accepts | For |
 |---|---|---|
 | terragucci | `gate: on-destroy` | `gate: on-destructive` |
+| terragucci | `apply.runtime.name` | `apply.runtime.on` |
 | terragucci | `apply.branches` | `branches.<branch>` |
 | terragucci | `locks: <when>` | `locks.when` |
 | terragucci | `drift: <cron>` | `drift.schedule` |

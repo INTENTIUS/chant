@@ -151,6 +151,16 @@ describe("productConfigProblems", () => {
     );
   });
 
+  test("apply.runtime is { on, profile, secrets, issuer, role }, and terragucci's name reads as on", () => {
+    const runtime = { profile: "apply", secrets: ["FLY_API_TOKEN"], issuer: "https://oidc.fly.io/acme" };
+    const check = (more: Record<string, unknown>, product = "terragucci") => productConfigProblems({ apply: { runtime: { ...runtime, ...more } } }, { product }).map((p) => [p.level, p.path, p.key]);
+    expect(check({ on: "fly" })).toEqual([]);
+    expect(check({ name: "fly" })).toEqual([["warning", "apply.runtime.name", "apply.runtime.on"]]);
+    expect(check({ on: "fly", name: "fly" })).toContainEqual(["error", "apply.runtime.name", "apply.runtime.on"]);
+    expect(check({ on: "nomad" })).toEqual([["error", "apply.runtime.on", "apply.runtime.on"]]);
+    for (const field of ["on", "profile", "secrets", "issuer", "role"]) expect(productConfigWord(`apply.runtime.${field}`), field).toBeDefined();
+  });
+
   test("an alias set beside its key is an error", () => {
     const problems = productConfigProblems({ reports: { url: "s3://a/b", bucket: "s3://a/b" }, respond: { wave_refused: "off", "wave-refused": "off" } }, { product: "plywood" });
     expect(problems.filter((p) => p.level === "error").map((p) => p.path)).toEqual(["respond.wave_refused", "reports.url"]);
