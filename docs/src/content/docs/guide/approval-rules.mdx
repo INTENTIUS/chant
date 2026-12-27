@@ -166,6 +166,10 @@ A line on that ledger with `via: "pr-review"`, the reviewed `head`, a `planDiges
 
 Neither needs a `quorum` (terragucci issue 1303). A wave that no rule covers, with `involved.exclude` at base, or under `pr-review` with a `reviewLedger`, is decided as by one rule of one approver. An approval by anyone involved is left out and logged, a recorded review proves its reviewers, and the first approval that counts passes the wave. The decision then names `involved` and `reviewLedger` and has no `quorum` or `quorumProgress`. A spec at base with neither decides the wave as before. When `reviewLedger` is the spec's own op, a product's review line counts through its reviewers alone, never as one more approver named by all of them.
 
+Under `approval: "pull-request"` the rules and `involved.exclude` judge the approvals at the pull request's gate, `approvals.pullRequest.gate`. Two approvers means two people approved the pull request's plans, and an approval by its author, by a person a `Requested-by:` trailer names or by the agent is left out. When the rules are met there, the wave applies under those approvals. Otherwise it waits at its own gate, where the same rules judge the approvals of the wave's digest. The `approval-status` job counts the same people before the merge.
+
+The author comes from the forge. On GitHub the wave jobs of such a spec ask for `pull-requests: read`, and the job needs its token as `GITHUB_TOKEN` (the generator's `commandToken`) or `CHANT_FORGE_TOKEN`. With `involved.exclude` and an author the job could not read, the pull request's approval does not count and the wave waits at its own gate, with the reason in its log.
+
 ## On an Op gate
 
 An Op's `gate` step takes the same list in `approval.quorum`. A rule's `targets` match the run's environment (`packages/core/src/op/local-executor.ts:768`), so a rule with targets never covers a run without one. `notAuthor` is refused there, since an Op run has no pull request to read the author from (`packages/core/src/op/gate-quorum.ts:144`).

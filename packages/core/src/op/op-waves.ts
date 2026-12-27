@@ -94,7 +94,7 @@ import type { OpEnvironment, OpSetupStep, OpWaveJobInputs } from "../lexicon";
 import type { CiRunner } from "../ci-jobs";
 import type { CloudTradeSpec } from "../ci-identity";
 import { gatePointProblems, type GatePoint } from "./gate-point";
-import { quorumProblems, type GateQuorumNode } from "./gate-quorum";
+import { quorumProblems, quorumRules, type GateQuorumNode } from "./gate-quorum";
 import { notifyConfigProblem, type NotifyConfig } from "../notify";
 // Types only: the small bundles that carry this module stay without ../ci-respond.ts (#4629).
 import type { CiResponses } from "../ci-respond";
@@ -1053,6 +1053,18 @@ export const OP_WAVES_APPROVAL_STATUS_VAR = "CHANT_APPROVAL_STATUS";
 export function opWavesPostsApprovalStatus(spec: Pick<OpWavesSpec, "waves" | "approvals">): boolean {
   // `approvals.preview` compares the merged wave with the head's recorded plans, so the head must record them.
   return spec.approvals?.preview === true || spec.waves.some((w) => w.approval === "pr-review" || w.approval === "pull-request");
+}
+
+/**
+ * Whether a spec's wave jobs read the merged pull request from the forge, so
+ * the generated jobs ask for `pull-requests: read`: a `pr-review` wave reads
+ * its review, `approvals.preview` its head, and a `pull-request` wave whose
+ * rules leave out the change's author reads the author.
+ */
+export function opWavesReadPullRequest(spec: Pick<OpWavesSpec, "waves" | "approvals">): boolean {
+  const { preview, involved, quorum } = spec.approvals ?? {};
+  if (preview === true || spec.waves.some((w) => w.approval === "pr-review")) return true;
+  return spec.waves.some((w) => w.approval === "pull-request") && (involved !== undefined || quorumRules(quorum).some((r) => r.notAuthor));
 }
 
 /**

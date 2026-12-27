@@ -81,8 +81,8 @@ import {
   writeWaveOutcomeFile,
   type WaveMemberOutcome,
 } from "../wave-blocked";
-import { approveCommand, evaluateGate, gitGateLedgerPort, type GateCheck, type GateCheckInput, type GateDigestMismatch, type GateLedgerPort } from "./gate";
-import type { GateAnswerRef, PendingGateInput, PendingGateRecord, PendingGateWave } from "../lifecycle/gate-ledger";
+import { approveCommand, evaluateGate, gitGateLedgerPort, tallyGateApprovals, type GateCheck, type GateCheckInput, type GateDigestMismatch, type GateLedgerPort } from "./gate";
+import type { GateAnswerRef, GateResolutionRecord, PendingGateInput, PendingGateRecord, PendingGateWave } from "../lifecycle/gate-ledger";
 import type { GatePointAsker } from "../point-decision";
 import type { WaitingPoint } from "./steward-points";
 import { finishedApply, isApprovalSpent, type AppliedGateChange, type AppliedGateRecord, type FinishedGateRecord } from "../lifecycle/gate-applied";
@@ -4624,7 +4624,7 @@ async function settleGate(options: RunOpWaveOptions, ctx: WaveContext, decision:
   if (decision.point) return settlePointGate(options, ctx, decision, decision.point);
   if (decision.quorum?.length) return settleQuorumGate(options, ctx, decision, decision.quorum);
   // terragucci issue 1303: with no rule, `approvals.involved.exclude` and a review ledger still judge each approval, as one approver's rule does.
-  if ((decision.involved?.exclude || decision.reviewLedger) && decision.approval !== "pull-request") return settleQuorumGate(options, ctx, decision, [{ count: 1 }], true);
+  if (decision.involved?.exclude || decision.reviewLedger) return settleQuorumGate(options, ctx, decision, [{ count: 1 }], true);
   const { spec, k, wave, cwd } = ctx;
   const { gate, digest, approval, base, policy, members } = decision;
   // #4574: the run target a product's approve line names.
@@ -4728,10 +4728,29 @@ async function approveByPullRequest(
   decision: OpWaveDecision,
   ledger: GateLedgerPort,
 ): Promise<{ digest?: string; approvedBy?: string; approvedAt?: string; reason: string; approved?: string }> {
+  const { covering, reason, approved } = await pullRequestApprovals(options, ctx, decision, ledger, true);
+  const first = covering[0];
+  if (first) return { digest: first.digest, approvedBy: first.record.resolvedBy, approvedAt: first.record.timestamp, reason: "" };
+  return { reason, ...(approved ? { approved } : {}) };
+}
+
+/**
+ * The approvals at the pull request's gate whose change set covers this
+ * wave's plans, newest first (the newest alone with `one`), and with none,
+ * why. {@link settleQuorumGate} judges each by the rules at base.
+ */
+async function pullRequestApprovals(
+  options: RunOpWaveOptions,
+  ctx: WaveContext,
+  decision: OpWaveDecision,
+  ledger: GateLedgerPort,
+  one = false,
+): Promise<{ covering: { digest: string; record: GateResolutionRecord }[]; reason: string; approved?: string }> {
+  const covering: { digest: string; record: GateResolutionRecord }[] = [];
   const prGate = decision.pullRequestGate;
-  if (!prGate) return { reason: "the spec at base names no approvals.pullRequest.gate" };
+  if (!prGate) return { covering, reason: "the spec at base names no approvals.pullRequest.gate" };
   const fresh = ctx.changeSetDoc;
-  if (!fresh) return { reason: "the plans file carries no change set to check the approval against" };
+  if (!fresh) return { covering, reason: "the plans file carries no change set to check the approval against" };
   const { planCoveredBy } = await import("../components/pr-run");
   const read = options.changeSets ?? (async (d: string) => {
     const { readStoredChangeSet } = await import("../lifecycle/change-set-store");
@@ -4743,7 +4762,7 @@ async function approveByPullRequest(
   const spent = decision.spend === "base" ? ((await ledger.readApplied?.(ctx.spec.name)) ?? []).filter((a) => a.gate === prGate) : [];
   let stale: string | undefined;
   const approvals = resolutions.filter((r) => r.gate === prGate && (r.changeSet ?? r.planDigest)).sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
-  if (approvals.length === 0) return { reason: `no approval stands at ${prGate}` };
+  if (approvals.length === 0) return { covering, reason: `no approval stands at ${prGate}` };
   let reason = `no approval at ${prGate} covers it`;
   for (const r of approvals) {
     const digest = (r.changeSet ?? r.planDigest)!;
@@ -4757,15 +4776,19 @@ async function approveByPullRequest(
       continue;
     }
     const why = fresh.members.map((m) => planCoveredBy(approved, fresh, m.member)).find((w) => w !== undefined);
-    if (why === undefined) return { digest, approvedBy: r.resolvedBy, approvedAt: r.timestamp, reason: "" };
+    if (why === undefined) {
+      covering.push({ digest, record: r });
+      if (one) break;
+      continue;
+    }
     reason = why;
     if (fresh.members.some((m) => approved.members.some((a) => a.member === m.member))) stale ??= digest;
   }
-  return { reason, ...(stale ? { approved: stale } : {}) };
+  return { covering, reason, ...(stale ? { approved: stale } : {}) };
 }
 
 /** The commits after `base` up to `head`, merge commits left out, for the `Requested-by:` trailers on them (#4333). */
-const gitCommitsBetween = (cwd: string) => (base: string, head: string): { sha: string; message: string }[] => {
+export const gitCommitsBetween = (cwd: string) => (base: string, head: string): { sha: string; message: string }[] => {
   try {
     const out = execFileSync("git", ["log", "--no-merges", "--format=%H%x00%B%x01", `${base}..${head}`], { cwd, encoding: "utf-8" });
     return out.split("\x01").map((c) => c.replace(/^\n/, "")).filter((c) => c.includes("\x00")).map((c) => ({ sha: c.slice(0, c.indexOf("\x00")), message: c.slice(c.indexOf("\x00") + 1) }));
@@ -4897,6 +4920,34 @@ async function settleQuorumGate(options: RunOpWaveOptions, ctx: WaveContext, dec
     decision.reviewLedger === spec.name && recordedReviewOf(r) !== null
       ? { proven: false, roles: [], excluded: `the review line by ${r.resolvedBy} counts each of its reviewers on their own` }
       : sayExcluded(judgeBase(r));
+  // Under the pull request's approval the same people are judged at the pull request's gate. Unmet there, the wave waits at its own gate under the same rules.
+  if (approval === "pull-request") {
+    const found = await pullRequestApprovals(options, ctx, decision, ledger);
+    const tally = tallyGateApprovals(found.covering.map((c) => c.record), decision.pullRequestGate ?? "", new Date(0).toISOString(), undefined, { quorum: nodes, mode: "log-only" }, undefined, judge);
+    // With the author not known, an approval by the author would count, so none does here.
+    const noAuthor = decision.involved?.exclude === true && merged === null;
+    if (tally.met && !noAuthor) {
+      const newest = tally.counted[tally.counted.length - 1]!;
+      const by = tally.counted.map((r) => r.resolvedBy).join(", ");
+      const covered = found.covering.find((c) => c.record === newest)!.digest;
+      decision.coveredBy = { digest: covered };
+      decision.status = "approved";
+      decision.via = "pull-request";
+      decision.approvedBy = by;
+      decision.approvedAt = newest.timestamp;
+      log(`${label} applies under the pull request's approval of ${covered} at ${decision.pullRequestGate} by ${by}, which covers its plans`);
+      return;
+    }
+    const why = found.covering.length === 0
+      ? found.reason
+      : noAuthor
+      ? `the change's author is not known (${unknown ?? "no merged pull request"}), and approvals.involved.exclude leaves the author out`
+      : oneApprover
+        ? `no approval at ${decision.pullRequestGate} counts once the people behind the change are left out`
+        : `the approval rules at ${base.slice(0, 12)} are not met at ${decision.pullRequestGate} (${quorumWaiting(tally.rules ?? [])})`;
+    decision.coveredBy = { reason: why, ...(found.approved ? { approved: found.approved } : {}) };
+    log(`${label}: the pull request's approval does not cover it (${why}), so it waits at its own gate ${gate}`);
+  }
   const held = decision.heldBy?.length ? `, held by ${decision.heldBy.join(", ")}` : "";
   const check = await decideWaveGate(port, {
     op: spec.name,
@@ -6060,11 +6111,10 @@ async function writeHeadPlans(plans: HeadPlans, cwd: string): Promise<void> {
 /**
  * Whether a wave no approval rule covers is still judged approver by
  * approver (terragucci issue 1303): `approvals.involved.exclude`, or a
- * review ledger under `pr-review`, at base. Not under `pull-request`, whose
- * approval is the pull request's gate.
+ * review ledger under `pr-review`, at base. Under `pull-request` the
+ * approvals judged are the pull request's gate's.
  */
 function opWaveOneApprover(approval: GateApprovalSource, rules: Pick<OpWaveBaseRules, "involved" | "reviewLedger">): boolean {
-  if (approval === "pull-request") return false;
   return rules.involved?.exclude === true || (rules.reviewLedger !== undefined && approval === "pr-review");
 }
 
