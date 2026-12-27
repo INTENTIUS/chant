@@ -10,7 +10,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChantConfig } from "../config";
-import { opWaveMachines } from "../cli/handlers/wave-host";
+import { opWaveKeptMachines, opWaveMachines } from "../cli/handlers/wave-host";
+import type { LexiconPlugin } from "../lexicon";
 import { parseArgs } from "../cli/parse-args";
 import { memoryGateLedgerPort } from "./gate";
 import { fakeRunMachineHost, memoryRunLedger, type FakeRunMachine } from "./host/fake";
@@ -104,6 +105,19 @@ describe("an applying job on a runtime", () => {
     expect(h.outcome(1)).toEqual({ a: { status: "applied" }, b: { status: "applied" } });
     // A product's report of the job names the run.
     expect((await h.run({ share: 2, host: h.on })).hosted).toEqual({ runtime: "test", runId: h.host.started[1]!.spec.run.runId, state: "completed" });
+  });
+
+  test("a profile that keeps machines prints each of them for every job, since any may take it", async () => {
+    const declared: OpWavesSpec = { ...spec, waves: [{ ...spec.waves[0]!, runtime: { name: "test", profile: "prod" } }] };
+    const asked: unknown[] = [];
+    const plugin = (machineNames?: OpRuntimeProvider["machineNames"]) => ({ name: "test", opRuntime: { name: "test", ...(machineNames ? { machineNames } : {}) } }) as unknown as LexiconPlugin;
+    const cwd = mkdtempSync(join(tmpdir(), "op-wave-kept-"));
+    const kept = await opWaveKeptMachines(declared, { cwd, plugins: [plugin(({ repo, profile }) => (asked.push([repo, profile]), ["pool-1", "pool-2"]))] });
+    expect(opWaveMachines(declared, "git@github.com:acme/infra.git", { kept }).map((m) => [m.share, m.machine, m.kept])).toEqual([[1, "pool-1", true], [1, "pool-2", true], [2, "pool-1", true], [2, "pool-2", true]]);
+    expect(asked[0]).toEqual(["https://github.com/acme/infra.git", "prod"]);
+    // A runtime that keeps none names each job's own machine, as without the option.
+    const none = await opWaveKeptMachines(declared, { cwd, plugins: [plugin()] });
+    expect(opWaveMachines(declared, "git@github.com:acme/infra.git", { kept: none })).toEqual(opWaveMachines(declared, "git@github.com:acme/infra.git"));
   });
 
   test("a plan that moved on the machine is refused with exit 4, and the rest applies", async () => {

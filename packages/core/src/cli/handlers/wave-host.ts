@@ -49,18 +49,40 @@ export interface OpWaveMachine {
   profile?: string;
   /** The machine's name, the same for every run: on Fly, the end of its token's subject. */
   machine: string;
+  /** The machine is one the profile keeps, and any of them may take the job. */
+  kept?: true;
+}
+
+/** The machines a runtime's profile keeps for its runs to take turns on, or `undefined` when each run gets one named for it. */
+export type OpWaveKeptMachines = (runtime: { name: string; profile?: string }, repo: string) => readonly string[] | undefined;
+
+/**
+ * Reads {@link OpWaveKeptMachines} from the runtimes a spec's waves name,
+ * through each lexicon's `opRuntime.machineNames`, with the project's config.
+ */
+export async function opWaveKeptMachines(spec: OpWavesSpec, options: { cwd?: string; plugins?: readonly LexiconPlugin[] } = {}): Promise<OpWaveKeptMachines> {
+  const names = [...new Set(opWaveJobs(spec, "spec").flatMap((job) => opWaveJobRuntime(spec, job)?.name ?? []))];
+  if (names.length === 0) return () => undefined;
+  const { config } = await loadChantConfig(options.cwd ?? process.cwd());
+  const missing = names.filter((n) => !options.plugins?.some((p) => p.name === n));
+  const plugins = [...(options.plugins ?? []), ...(missing.length > 0 ? await loadPlugins(missing) : [])];
+  return (runtime, repo) => plugins.find((p) => p.name === runtime.name)?.opRuntime?.machineNames?.({ repo, config, ...(runtime.profile !== undefined ? { profile: runtime.profile } : {}) });
 }
 
 /**
  * The machines a spec's waves apply on, for a product that prints the
  * identity of each stage. `repo` is the repository as the runtime clones it:
  * the profile's `repo`, else `origin`. An ssh remote is read as https.
+ *
+ * With `kept` ({@link opWaveKeptMachines}), a job whose profile keeps
+ * machines gets an entry per machine, since any of them may take it.
  */
-export function opWaveMachines(spec: OpWavesSpec, repo: string): OpWaveMachine[] {
+export function opWaveMachines(spec: OpWavesSpec, repo: string, options: { kept?: OpWaveKeptMachines } = {}): OpWaveMachine[] {
   return opWaveJobs(spec, "spec").flatMap((job) => {
     const runtime = opWaveJobRuntime(spec, job);
     if (!runtime) return [];
-    return [{
+    const kept = options.kept?.(runtime, httpsRemote(repo));
+    return (kept ?? [runMachineName(httpsRemote(repo), spec.name, opWaveHostUnit(job))]).map((machine) => ({
       job: job.jobName,
       wave: job.wave,
       waveName: job.waveName,
@@ -68,8 +90,9 @@ export function opWaveMachines(spec: OpWavesSpec, repo: string): OpWaveMachine[]
       ...(job.share !== undefined ? { share: job.share } : {}),
       runtime: runtime.name,
       ...(runtime.profile !== undefined ? { profile: runtime.profile } : {}),
-      machine: runMachineName(httpsRemote(repo), spec.name, opWaveHostUnit(job)),
-    }];
+      machine,
+      ...(kept ? { kept: true as const } : {}),
+    }));
   });
 }
 

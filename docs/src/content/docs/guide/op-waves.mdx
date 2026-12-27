@@ -1334,7 +1334,7 @@ Each runtime presents its own identity to the cloud:
 | `k8s` | `system:serviceaccount:<namespace>:<account>`, or the account's Pod Identity association |
 | `aws` | The CodeBuild project's service role |
 
-`opWaveMachines(spec, repo)` in `@intentius/chant/cli/handlers/wave-host` lists the machine names of a spec.
+`opWaveMachines(spec, repo)` in `@intentius/chant/cli/handlers/wave-host` lists the machine names of a spec. A profile can keep machines that its runs take turns on. Pass `{ kept: await opWaveKeptMachines(spec, { cwd }) }` as the third argument, and each job is listed with every machine that may take it.
 
 ### Limits
 
