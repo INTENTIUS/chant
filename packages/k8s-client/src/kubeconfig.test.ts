@@ -13,12 +13,13 @@
  * is not installed.
  */
 
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { readAmbientContext, readKubeconfigView, createK8sClient } from "./client";
+import { loadKubeConfig } from "./kubeconfig";
 import { fakeKubeconfig, fakeRequestLayer } from "./testing";
 
 /** A kubeconfig naming one cluster, one user and one context, with a chosen
@@ -47,7 +48,29 @@ function configYaml(opts: { cluster: string; server: string; context: string; us
   ].join("\n");
 }
 
-const kubectlAvailable = spawnSync("kubectl", ["version", "--client=true"], { encoding: "utf8" }).status === 0;
+describe("a pod's own service account", () => {
+  test("is reported as in-cluster, by the names the library gives it", async () => {
+    const mod = await import("@kubernetes/client-node");
+    // loadFromDefault reaches loadFromCluster only where the pod's token file is, so this goes there straight.
+    class InPod extends mod.KubeConfig {
+      override loadFromDefault(): void {
+        this.loadFromCluster();
+      }
+    }
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "10.0.0.1");
+    vi.stubEnv("KUBERNETES_SERVICE_PORT", "443");
+    vi.stubEnv("KUBECONFIG", "");
+    try {
+      const { kc, source } = loadKubeConfig({ ...mod, KubeConfig: InPod } as typeof mod);
+      expect(source).toBe("in-cluster");
+      expect(kc.getCurrentCluster()?.server).toBe("https://10.0.0.1:443");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+const kubectlAvailable =spawnSync("kubectl", ["version", "--client=true"], { encoding: "utf8" }).status === 0;
 
 /** `kubectl config view` against a KUBECONFIG list, or undefined without kubectl. */
 function kubectlView(kubeconfig: string, args: string[]): string | undefined {
