@@ -261,6 +261,45 @@ export async function keepDriftIssue(forge: Pick<PrForge, "trackIssue">, input: 
   return kept(await forge.trackIssue(marker, null, { ...match, closeOnClear: true, clearComment }));
 }
 
+/** The start of every environment's marker: what `findIssues` lists a product's open drift issues with. */
+export function driftIssuePrefix(product: string): string {
+  return `<!-- ${clean(product)}:drift `;
+}
+
+export interface RemovedDriftIssuesInput {
+  product: string;
+  /** Every environment the drift check still reads, as {@link DriftIssueInput.environment} names each: the whole list, not one run's filter. */
+  environments: readonly string[];
+  /** The comment posted on a closed issue. Default: `<product> no longer checks <environment> for drift, so this issue is closed.` */
+  removed?: (environment: string) => string;
+  /** Whose issues count, and how the marker is found. */
+  match?: MarkerMatch;
+}
+
+/**
+ * Close the open drift issue of each environment the product no longer has,
+ * such as a root that was removed: no later read of it would close the issue.
+ * An issue whose marker names a listed environment is left as it is, and so
+ * is one whose marker names none. Throws on an empty list, which a config
+ * that did not load gives, and throws what the forge throws.
+ */
+export async function closeRemovedDriftIssues(forge: Pick<PrForge, "findIssues" | "trackIssue">, input: RemovedDriftIssuesInput): Promise<Array<{ environment: string; number: number; url?: string }>> {
+  if (input.environments.length === 0) throw new Error("closeRemovedDriftIssues needs the environments that are still checked; an empty list would close every drift issue");
+  const prefix = driftIssuePrefix(input.product);
+  const kept = new Set(input.environments.map(clean));
+  const match = input.match ?? {};
+  const closed: Array<{ environment: string; number: number; url?: string }> = [];
+  for (const issue of await forge.findIssues(prefix, match)) {
+    const rest = issue.body.slice(issue.body.indexOf(prefix) + prefix.length);
+    const environment = /^(\S+) -->/.exec(rest)?.[1];
+    if (environment === undefined || kept.has(environment)) continue;
+    const clearComment = input.removed?.(environment) ?? `${input.product} no longer checks ${environment} for drift, so this issue is closed.`;
+    const r = await forge.trackIssue(`${prefix}${environment} -->`, null, { ...match, closeOnClear: true, clearComment });
+    if (r.action === "closed" && r.number !== undefined) closed.push({ environment, number: r.number, ...(r.url ? { url: r.url } : {}) });
+  }
+  return closed;
+}
+
 function factsOf(input: DriftIssueInput): DriftIssueFacts {
   const times = input.records.map((r) => r.observedAt).filter((t): t is string => typeof t === "string").sort();
   return { environment: input.environment, drifted: driftIssueRecords(input.records, input.statuses), observedAt: times[times.length - 1] ?? input.observedAt ?? new Date().toISOString() };

@@ -374,6 +374,7 @@ export function azureDevOpsForge(opts: AzureDevOpsForgeOptions): AzureDevOpsForg
     ...threadCalls(t),
     trackIssue: noIssues,
     findIssue: noIssues,
+    findIssues: noIssues,
     upsertIssue: noIssues,
     addIssueComment: noIssues,
     async setStatus(sha, status) {

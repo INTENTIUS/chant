@@ -162,6 +162,8 @@ The marker is `<!-- <product>:drift <environment> -->` on the body's first line 
 
 When `CHANT_DRIFT_ISSUE_FILE` is set, or the call passes `issueFile`, a run that finds drift appends the issue's number to that file. A drift check's generated job sets it so a [drift agent](/chant/guide/agent-jobs/#follow-a-drift-check) can comment its pull request on the issue.
 
+An environment you remove keeps its open issue, since no later read covers it. `closeRemovedDriftIssues(forge, { product, environments })` closes it with a comment. `environments` is the whole list the drift check still reads. `forge.findIssues("<!-- <product>:drift ")` lists every open drift issue of a product by the start of its marker.
+
 A run over several stacks that sends one drift notice gives it `driftRunFingerprint(stacks)`, where each entry is `{ stack, records }`: each stack with drift, as its name and its `driftIssueFingerprint`, sorted and hashed. A stack with no drift record is left out ([#4896](https://github.com/INTENTIUS/chant/issues/4896)). The module imports only types from the clients, and bundles alone to about 6 KB (`packages/core/src/drift-issue-bundle.test.ts`).
 
 ### Passing a value from one step to the next

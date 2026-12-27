@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { driftIssueNumbers } from "./ci-agent";
-import { driftIssueBody, driftIssueFingerprint, driftIssueMarker, driftRunFingerprint, keepDriftIssue, type DriftIssueInput, type DriftIssueRecord, type DriftIssueWords } from "./drift-issue";
+import { closeRemovedDriftIssues, driftIssueBody, driftIssueFingerprint, driftIssueMarker, driftRunFingerprint, keepDriftIssue, type DriftIssueInput, type DriftIssueRecord, type DriftIssueWords } from "./drift-issue";
 import { forgejoForge, githubForge, gitlabForge, type ForgeFetch, type PrForge } from "./pr-forge";
 
 interface FakeIssue {
@@ -59,6 +59,27 @@ function fakeForge(kind: "github" | "forgejo" | "gitlab"): { forge: PrForge; iss
         : gitlabForge({ apiBase: "https://gitlab.example.com/api/v4", project: "group/app", token: "t", fetch });
   return { forge, issues, writes };
 }
+
+describe.each(["github", "forgejo", "gitlab"] as const)("the drift issue of an environment that was removed, on %s", (kind) => {
+  const seed = (issues: FakeIssue[], ...bodies: string[]) => bodies.forEach((body, i) => issues.push({ n: i + 1, title: `issue ${i + 1}`, body, open: true, comments: [] }));
+
+  test("is closed with a comment; one still checked, one with no environment and another product's stay open", async () => {
+    const { forge, issues } = fakeForge(kind);
+    seed(issues, "<!-- terragucci:drift envs/dev/vpc -->\nx", "<!-- terragucci:drift envs/old -->\nx", "<!-- terragucci:drift -->\nx", "<!-- plywood:drift envs/old -->\nx", "<!-- terragucci:drift envs/old -->\ntwice", "no marker");
+    expect((await forge.findIssues("<!-- terragucci:drift ")).map((i) => i.number)).toEqual([1, 2, 3, 5]);
+    const closed = await closeRemovedDriftIssues(forge, { product: "terragucci", environments: ["envs/dev/vpc"] });
+    expect(closed.map((c) => [c.environment, c.number])).toEqual([["envs/old", 2], ["envs/old", 5]]);
+    expect(issues.map((i) => i.open)).toEqual([true, false, true, true, false, true]);
+    expect(issues[1]!.comments).toEqual(["terragucci no longer checks envs/old for drift, so this issue is closed."]);
+  });
+
+  test("an empty list closes nothing and says why", async () => {
+    const { forge, issues, writes } = fakeForge(kind);
+    seed(issues, "<!-- terragucci:drift a -->");
+    await expect(closeRemovedDriftIssues(forge, { product: "terragucci", environments: [] })).rejects.toThrow(/an empty list would close every drift issue/);
+    expect(writes).toEqual([]);
+  });
+});
 
 const words: DriftIssueWords = {
   product: "plywood",

@@ -399,6 +399,13 @@ export interface PrForge {
    */
   findIssue(marker: string, opts?: MarkerMatch): Promise<FoundIssue | undefined>;
   /**
+   * Every OPEN issue whose body starts with `prefix` (or holds it, with
+   * `match: "anywhere"`), oldest first, found as {@link findIssue} finds one.
+   * A marker's start, such as `<!-- terragucci:drift `, lists the issues of
+   * every environment it was written for. Writes nothing.
+   */
+  findIssues(prefix: string, opts?: MarkerMatch): Promise<FoundIssue[]>;
+  /**
    * {@link trackIssue} by prefix for a finding, without the body check,
    * resolving to the issue's web URL. `reconcilePr`'s `issue` mode's form.
    */
@@ -885,16 +892,20 @@ function sameIssue(open: IssueFinding, finding: IssueFinding, sameWhen: TrackIss
 }
 
 /** The recipes every client shares, over its own {@link Threads}. */
-export function threadCalls(t: Threads): Pick<PrForge, "upsertComment" | "upsertNote" | "findComment" | "addComment" | "addIssueComment" | "trackIssue" | "findIssue" | "upsertIssue"> {
+export function threadCalls(t: Threads): Pick<PrForge, "upsertComment" | "upsertNote" | "findComment" | "addComment" | "addIssueComment" | "trackIssue" | "findIssue" | "findIssues" | "upsertIssue"> {
+  const findIssues = async (marker: string, opts: MarkerMatch = {}): Promise<FoundIssue[]> => {
+    if (!marker) throw new Error("the issue needs a marker to be found");
+    return (await t.openIssues(marker))
+      .filter(ownedBy(marker, opts))
+      .sort((a, b) => a.id - b.id)
+      .map((i) => ({ number: i.id, title: i.title ?? "", body: i.body, ...(i.created ? { created: i.created } : {}), ...(i.url ? { url: i.url } : {}) }));
+  };
   const added = (made: Thread | undefined): AddedComment => ({ id: made?.id ?? 0, ...(made?.url ? { url: made.url } : {}) });
   return {
     addComment: async (pr, body) => added(await t.addComment(pr, body)),
     addIssueComment: async (n, body) => added(await t.addIssueComment(n, body)),
-    async findIssue(marker, opts = {}) {
-      if (!marker) throw new Error("the issue needs a marker to be found");
-      const i = (await t.openIssues(marker)).filter(ownedBy(marker, opts)).sort((a, b) => a.id - b.id)[0];
-      return i ? { number: i.id, title: i.title ?? "", body: i.body, ...(i.created ? { created: i.created } : {}), ...(i.url ? { url: i.url } : {}) } : undefined;
-    },
+    findIssue: async (marker, opts = {}) => (await findIssues(marker, opts))[0],
+    findIssues,
     async findComment(pr, marker, opts = {}) {
       const c = await ownComment(t, pr, marker, opts);
       return c ? { id: c.id, body: c.body, ...(c.url ? { url: c.url } : {}) } : undefined;
