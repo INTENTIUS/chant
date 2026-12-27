@@ -23,6 +23,8 @@ describe("the review-agent bundle", () => {
       logLevel: "silent",
     });
     expect(Object.keys(result.metafile.inputs).map((i) => i.replace(/^.*?packages\//, "packages/")).sort()).toEqual([
+      // The forge token variables' names, which the review's command runs without: no imports.
+      "packages/core/src/forge-token-vars.ts",
       "packages/core/src/op/activities/forge-pull-request.ts",
       "packages/core/src/op/activities/gh-host.ts",
       "packages/core/src/op/activities/pr-refs.ts",
@@ -33,6 +35,7 @@ describe("the review-agent bundle", () => {
       "packages/core/src/remote-url.ts",
     ]);
     // #5325 adds the review's questions and answers to the same modules: about 3 KiB, no new import.
-    expect(result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0)).toBeLessThan(100 * 1024);
+    // The model's own job (reviewAgent.keyEnv: the prompt record, its reader and the run) adds about 4.5 KB to the 101,839 bytes before it.
+    expect(result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0)).toBeLessThan(104 * 1024);
   });
 });

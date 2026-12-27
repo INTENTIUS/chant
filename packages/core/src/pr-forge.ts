@@ -868,21 +868,29 @@ async function upsertCommentWith(t: Threads, pr: number, marker: string, body: s
   return { action: "updated", id: mine.id, ...(url ? { url } : {}) };
 }
 
+/** The open issues that carry `marker`, oldest first. */
+const issuesOf = async (t: Threads, marker: string, opts: MarkerMatch): Promise<Thread[]> => (await t.openIssues(marker)).filter(ownedBy(marker, opts)).sort((a, b) => a.id - b.id);
+
+type IssueAt = Omit<FoundIssue, "title" | "body">;
+function issueAt(i: Thread): IssueAt;
+function issueAt(i: Thread | undefined): IssueAt | undefined;
+function issueAt(i: Thread | undefined): IssueAt | undefined {
+  return i && { number: i.id, ...(i.url && { url: i.url }), ...(i.created && { created: i.created }) };
+}
+
 async function trackIssueWith(t: Threads, marker: string, finding: IssueFinding | null, opts: TrackIssueOptions, check: boolean): Promise<IssueResult> {
   if (finding && check) checkMarker("issue", marker, finding.body, opts.match);
-  const mine = (await t.openIssues(marker)).filter(ownedBy(marker, opts)).sort((a, b) => a.id - b.id)[0];
-  const at = (i: Thread | undefined): Omit<IssueResult, "action"> =>
-    i ? { number: i.id, ...(i.url ? { url: i.url } : {}), ...(i.created ? { created: i.created } : {}) } : {};
-  if (finding === null) {
+  const mine = (await issuesOf(t, marker, opts))[0];
+  if (!finding) {
     if (!mine) return { action: "none" };
-    if (!opts.closeOnClear) return { action: "left", ...at(mine) };
+    if (!opts.closeOnClear) return { action: "left", ...issueAt(mine) };
     await t.closeIssue(mine.id, opts.clearComment);
-    return { action: "closed", ...at(mine) };
+    return { action: "closed", ...issueAt(mine) };
   }
-  if (!mine) return { action: "opened", ...at(await t.openIssue(finding.title, finding.body)) };
-  if (sameIssue({ title: mine.title ?? "", body: mine.body }, finding, opts.sameWhen)) return { action: "unchanged", ...at(mine) };
+  if (!mine) return { action: "opened", ...issueAt(await t.openIssue(finding.title, finding.body)) };
+  if (sameIssue({ title: mine.title ?? "", body: mine.body }, finding, opts.sameWhen)) return { action: "unchanged", ...issueAt(mine) };
   const edited = await t.editIssue(mine.id, finding.title, finding.body);
-  return { action: "updated", ...at(mine), ...(edited?.url ? { url: edited.url } : {}) };
+  return { action: "updated", ...issueAt(mine), ...(edited?.url && { url: edited.url }) };
 }
 
 function sameIssue(open: IssueFinding, finding: IssueFinding, sameWhen: TrackIssueOptions["sameWhen"]): boolean {
@@ -895,16 +903,13 @@ function sameIssue(open: IssueFinding, finding: IssueFinding, sameWhen: TrackIss
 export function threadCalls(t: Threads): Pick<PrForge, "upsertComment" | "upsertNote" | "findComment" | "addComment" | "addIssueComment" | "trackIssue" | "findIssue" | "findIssues" | "upsertIssue"> {
   const findIssues = async (marker: string, opts: MarkerMatch = {}): Promise<FoundIssue[]> => {
     if (!marker) throw new Error("the issue needs a marker to be found");
-    return (await t.openIssues(marker))
-      .filter(ownedBy(marker, opts))
-      .sort((a, b) => a.id - b.id)
-      .map((i) => ({ number: i.id, title: i.title ?? "", body: i.body, ...(i.created ? { created: i.created } : {}), ...(i.url ? { url: i.url } : {}) }));
+    return (await issuesOf(t, marker, opts)).map((i) => ({ title: i.title ?? "", body: i.body, ...issueAt(i) }));
   };
   const added = (made: Thread | undefined): AddedComment => ({ id: made?.id ?? 0, ...(made?.url ? { url: made.url } : {}) });
   return {
     addComment: async (pr, body) => added(await t.addComment(pr, body)),
     addIssueComment: async (n, body) => added(await t.addIssueComment(n, body)),
-    findIssue: async (marker, opts = {}) => (await findIssues(marker, opts))[0],
+    findIssue: async (marker, opts) => (await findIssues(marker, opts))[0],
     findIssues,
     async findComment(pr, marker, opts = {}) {
       const c = await ownComment(t, pr, marker, opts);
