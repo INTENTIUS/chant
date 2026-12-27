@@ -362,7 +362,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "config.provider mirror", area: "config", title: "the directory of the image that holds the providers", names: value("image.mirror"), engineConcept: "the providers a root downloads when it initialises, which a mirror in the image holds" },
   { id: "config.unit versions", area: "config", title: "the release of the engine each unit runs, by glob", names: value("version"), engineConcept: "a unit that pins the release of the binary that runs it" },
   { id: "config.identity roles", area: "config", title: "the identity of a stage, per cloud", names: ownWords({ terragucci: "identity.plan.<cloud>", plywood: "identity.preview.<cloud>" }, { terragucci: "identity.plan_role" }) },
-  { id: "config.review instructions", area: "config", title: "the file the review agent reads when the config names none", names: value("review.instructions"), default: ruling("3", [".chant/review.md", ".terragucci/review.md"], { terragucci: ".terragucci/review.md", plywood: ".chant/review.md" }) },
+  { id: "config.review instructions", area: "config", title: "the file the review agent reads when the config names none", names: value("review.instructions"), default: decided(".chant/review.md", { moved: { terragucci: ".terragucci/review.md" } }) },
   { id: "config.lookup", area: "config", title: "where a command looks for the config file", default: ruling("3", ["repository", "directory"], { terragucci: "directory", plywood: "repository" }, "3.9") },
 
   // Words
@@ -378,7 +378,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "verb.comment action", area: "verb", title: "a comment that runs a day-2 action", comment: "action" },
   { id: "verb.comment commit", area: "verb", title: "a comment that commits what a command writes", comment: "commit" },
   { id: "verb.comment reject", area: "verb", title: "a comment that turns a release down", comment: "reject" },
-  { id: "verb.wave label", area: "verb", title: "how a message names a wave", default: ruling("3", ["wave {k} ({name}) of {spec}", "wave {k}"], { terragucci: "wave {k}", plywood: "wave {k} ({name}) of {spec}" }) },
+  { id: "verb.wave label", area: "verb", title: "how a message names a wave", default: decided("wave {k} ({name}) of {spec}", { moved: { terragucci: "wave {k}" } }) },
 
   // Forges
   { id: "forge.github", area: "forge", title: "a pipeline on GitHub", forge: "github" },
@@ -396,7 +396,7 @@ export const PRODUCT_CONTRACT: readonly Capability[] = Object.freeze([
   { id: "exit.table", area: "exit", title: "every command exits with a code of chant's table" },
   { id: "exit.help", area: "exit", title: "the help lists chant's exit codes" },
   { id: "exit.usage", area: "exit", title: "an unknown command exits 1", default: value(1) },
-  { id: "exit.no arguments", area: "exit", title: "the exit code with no arguments", default: ruling("3", [0, 1], { terragucci: 1, plywood: 0 }, "3.9") },
+  { id: "exit.no arguments", area: "exit", title: "the exit code with no arguments", default: decided(1, { moved: { plywood: 0 } }) },
   { id: "exit.drift", area: "exit", title: "the exit code of a scheduled run that finds drift", default: decided(2, { moved: { terragucci: 0 } }) },
   { id: "exit.guard", area: "exit", title: "the exit code of a command the agent guard refuses", default: decided(1, { moved: { terragucci: 3 } }) },
 
@@ -449,7 +449,7 @@ export const PRODUCT_CONFIG_DEFAULTS: Readonly<Record<string, Ruled<unknown>>> =
   "respond.apply-failed": value("triage"),
   "respond.description": value("off"),
   "respond.drift": decided("issue", { moved: { terragucci: "pull-request" }, also: ["pull-request"] }),
-  "ephemeral.ttl": ruling("3", ["72h", "24h"], { terragucci: "24h", plywood: "72h" }),
+  "ephemeral.ttl": decided("24h", { moved: { plywood: "72h" } }),
   "review.key_secret": value("ANTHROPIC_API_KEY"),
   "review.timeout": value(10),
   "agent.key_secret": value("ANTHROPIC_API_KEY"),

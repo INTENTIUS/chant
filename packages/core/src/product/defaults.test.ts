@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { PLYWOOD, TERRAGUCCI } from "../__fixtures__/product-words";
 import { PR_ENV_IDENTITY_DEFAULT, PR_ENV_IDENTITY_MODES } from "../ci-jobs";
-import { PRODUCT_APPROVAL_DEFAULT, PRODUCT_CONFIG_WORDS, resolveProductWords } from "../ci-product-words";
+import { CHANT_NOTIFY_WAVE_TEMPLATE, PRODUCT_APPROVAL_DEFAULT, PRODUCT_CONFIG_WORDS, resolveProductWords } from "../ci-product-words";
 import type { ForgeKind } from "../pr-forge";
 import { PRODUCT_CONFIG_DEFAULTS, PRODUCT_CONTRACT } from "./contract";
-import { MOVED_DEFAULT_IDS, movedProductDefaults, productApprovalSource, productDefault, ruleLeavesOutAuthor } from "./defaults";
+import { REVIEW_INSTRUCTIONS } from "../op/activities/review-agent";
+import { MOVED_DEFAULT_IDS, movedProductDefaults, olderProductDefault, productApprovalSource, productDefault, ruleLeavesOutAuthor } from "./defaults";
 
 const words = { plywood: resolveProductWords(PLYWOOD), terragucci: resolveProductWords(TERRAGUCCI) };
 const moved = (product: "plywood" | "terragucci", config: Record<string, unknown>, forge: ForgeKind = "github") => movedProductDefaults(config, { words: words[product], forge });
@@ -121,6 +122,42 @@ describe("a pull request environment's identity", () => {
       expect(one(id, product, {})).toBeUndefined();
     }
     expect(one(id, "plywood", { review_stacks: { ttl: "24h" } })).toBeDefined();
+  });
+});
+
+describe("the small defaults the products share", () => {
+  test("a pull request's environment lives 24h, and plywood's repositories that set no ttl are told", () => {
+    const id = "config.ephemeral.ttl";
+    for (const product of ["plywood", "terragucci"] as const) expect(productDefault(id, product)).toBe("24h");
+    expect(one(id, "plywood", { ephemeral: {} })!.notice).toBe("plywood: a pull request's environment is taken down 24h after its last update; it stood for 72h; set ephemeral.ttl: 72h to keep it");
+    expect(one(id, "plywood", { review_stacks: { ttl: "48h" } })).toBeUndefined();
+    expect(one(id, "plywood", {})).toBeUndefined();
+    expect(one(id, "terragucci", { ephemeral: {} })).toBeUndefined();
+  });
+
+  test("the review's instructions are read at .chant/review.md, and terragucci's older file still counts", () => {
+    const id = "config.review instructions";
+    expect(productDefault(id, "terragucci")).toBe(REVIEW_INSTRUCTIONS);
+    expect(olderProductDefault(id, "terragucci")).toBe(".terragucci/review.md");
+    expect(olderProductDefault(id, "plywood")).toBeUndefined();
+    expect(one(id, "terragucci", { review: { agent: true } })!.notice).toContain(".terragucci/review.md, which still counts where .chant/review.md is missing");
+    for (const review of [{ agent: false }, { agent: true, instructions: "docs/review.md" }]) expect(one(id, "terragucci", { review })).toBeUndefined();
+    expect(one(id, "plywood", { review: { agent: true } })).toBeUndefined();
+  });
+
+  test("a message names a wave as chant does, and terragucci's repositories that notify are told", () => {
+    const id = "verb.wave label";
+    expect(productDefault(id, "terragucci")).toBe(CHANT_NOTIFY_WAVE_TEMPLATE);
+    expect(one(id, "terragucci", { notify: { slack: "SLACK" } })).toMatchObject({ from: "wave {k}", to: "wave {k} ({name}) of {spec}" });
+    expect(one(id, "terragucci", {})).toBeUndefined();
+    expect(one(id, "plywood", { notify: { slack: "SLACK" } })).toBeUndefined();
+  });
+
+  test("no arguments exits 1, and plywood's repositories are told", () => {
+    const id = "exit.no arguments";
+    for (const product of ["plywood", "terragucci"] as const) expect(productDefault(id, product)).toBe(1);
+    expect(one(id, "plywood", {})).toMatchObject({ from: 0, to: 1 });
+    expect(one(id, "terragucci", {})).toBeUndefined();
   });
 });
 

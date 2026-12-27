@@ -36,6 +36,17 @@ export function productDefault<T>(id: string, product: CiProduct, config: Config
   return heldValue(ruledOf(id), product, config) as T | undefined;
 }
 
+/**
+ * The default `product` had before it moved, or undefined when it did not.
+ * A file at the older path is still read where the one at the default is
+ * missing, so a product looks for both: `config.review instructions`,
+ * `artifact.agent guard`.
+ */
+export function olderProductDefault<T>(id: string, product: CiProduct): T | undefined {
+  const ruled = ruledOf(id);
+  return "moved" in ruled ? (ruled.moved?.[product] as T | undefined) : undefined;
+}
+
 /** A default that is one value in every product. */
 const shared = <T>(id: string): T => {
   const ruled = ruledOf(id);
@@ -159,6 +170,29 @@ const MOVES: readonly Move[] = [
     when: (r) => approvalRules(r.config).some((rule) => rule.not_author === undefined && rule.notAuthor === undefined),
     says: "a rule of approval_rules needs an approver who is not the change's author; the author's own approval counted before",
     keep: "set not_author: false on a rule to count the author. Under approval: ledger the approver has to be proven, so sign approvals or set it there",
+  },
+  {
+    id: "config.ephemeral.ttl",
+    key: "ephemeral.ttl",
+    when: (r) => r.sets("ephemeral") && r.config.ephemeral !== false,
+    says: "a pull request's environment is taken down {to} after its last update; it stood for {from}",
+  },
+  {
+    id: "config.review instructions",
+    key: "review.instructions",
+    when: (r) => r.sets("review.agent") && r.value("review.agent") !== false,
+    says: "the review agent's instructions are read from {to}; they were read from {from}, which still counts where {to} is missing",
+    keep: "move the file, or set review.instructions to its path",
+  },
+  {
+    id: "verb.wave label",
+    when: (r) => r.sets("notify"),
+    says: "a message names a wave as '{to}'; it said '{from}', so a filter on that text has to change",
+  },
+  {
+    id: "exit.no arguments",
+    says: "with no arguments the help is printed and the exit code is {to}; it was {from}",
+    keep: "a script that wants the help calls --help, which exits 0",
   },
 ];
 
