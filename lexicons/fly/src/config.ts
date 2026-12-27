@@ -48,6 +48,15 @@ export const flyProfileSchema = z.strictObject({
   }).optional(),
   /** A volume made for each run and deleted after it, holding the clone and `TMPDIR`. For a run the 8 GB root disk is too small for. */
   volume: z.strictObject({ sizeGb: z.number().int().positive() }).optional(),
+  /**
+   * Keep up to `size` stopped machines and run on one of them, in place of a
+   * machine made for each run. Omitted, there is no pool. Not with `volume`.
+   */
+  pool: z.strictObject({
+    size: z.number().int().min(1).max(100),
+    /** With every machine in use, `wait` (the default) for one, or start a `machine` for the run alone, named after its op. */
+    whenFull: z.enum(["wait", "machine"]).optional(),
+  }).optional(),
   /** The Fly API token, by environment variable. Default `FLY_API_TOKEN`. */
   apiToken: envRef.optional(),
   /** The Machines API's base URL. Default `FLY_FLAPS_BASE_URL`, then the real API. */
@@ -164,9 +173,12 @@ declare module "@intentius/chant/config" {
 /** Compile-time proof that the augmentation reaches `ChantConfig`. */
 export type FlyConfigNamespace = NonNullable<ChantConfig["fly"]>;
 
+/** The profile a run uses: the one it names, else `defaultProfile`. */
+export const flyProfileName = (config: Pick<ChantConfig, "fly"> | undefined, name?: string): string | undefined => name ?? config?.fly?.defaultProfile;
+
 /** The named profile, else `defaultProfile`. Throws when there is none: a run needs an app to start in. */
 export function resolveFlyProfile(config: Pick<ChantConfig, "fly"> | undefined, name?: string): FlyProfile {
-  const wanted = name ?? config?.fly?.defaultProfile;
+  const wanted = flyProfileName(config, name);
   if (wanted === undefined) {
     throw new Error("fly runtime: no profile. Declare fly.profiles in chant.config.ts, and name one with --profile or fly.defaultProfile.");
   }

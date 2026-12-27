@@ -14,6 +14,10 @@
  *   basis, so after a create the app's machines are listed, and of two with
  *   one name the later is destroyed. That takes well under the time the
  *   machine needs to boot and clone.
+ *
+ * With a `pool` a run takes a stopped machine instead (./run-pool.ts). A
+ * machine's own metadata says whether it is one of a pool, so a profile
+ * without a pool treats another profile's pool machines right.
  */
 
 import { createHash } from "node:crypto";
@@ -22,13 +26,14 @@ import {
   runIdentityOf,
   RunMachineExistsError,
   runMetadata,
-  SETUP_FAILED_EXIT,
   type RunMachine,
   type RunMachineExit,
   type RunMachineHost,
   type RunMachineSpec,
 } from "@intentius/chant/op/host";
-import { listMachines, listVolumes, type FlapsMachine, type FlyHttp } from "./activities/fly-apply";
+import { LEASE_NONCE_HEADER, listMachines, listVolumes, type FlyHttp } from "./activities/fly-apply";
+import { ApiError, ENDED_STATES, exitFromEvents, GONE_STATES, pauseFor, transient, type LiveMachine, type MachineEvent } from "./run-machine-api";
+import { flyPool, isPooled, pooledExit, type FlyPoolOptions, type PoolApi } from "./run-pool";
 
 /** Where the entrypoint copies its output, on the machine. */
 export const OUTPUT_FILE = "/tmp/chant-run.out";
@@ -64,55 +69,7 @@ export const READ_SCRIPT = [
   `echo "$state"; tail -c +"$(($1 + 1))" ${OUTPUT_FILE} | head -c "$2" | base64`,
 ].join("\n");
 
-/** An `exit` event's detail. */
-interface ExitEvent {
-  exit_code?: number;
-  oom_killed?: boolean;
-  requested_stop?: boolean;
-}
-
-interface MachineEvent {
-  type?: string;
-  status?: string;
-  request?: { exit_event?: ExitEvent; MonitorEvent?: { exit_event?: ExitEvent }; [key: string]: unknown };
-}
-
-/** The Machines API's Machine, with what a run needs beyond the applier's view. */
-interface LiveMachine extends FlapsMachine {
-  created_at?: string;
-  events?: MachineEvent[];
-  host_status?: string;
-  /** In place of `config` when the machine's host cannot be reached. */
-  incomplete_config?: FlapsMachine["config"];
-}
-
-/** States a machine with `restart.policy: "no"` does not leave on its own. */
-const ENDED_STATES = new Set(["stopped", "failed", "archived", "destroying", "destroyed"]);
-const GONE_STATES = new Set(["destroying", "destroyed"]);
-
-/**
- * How a machine ended, from its state and events, newest first. `undefined`
- * while it has not, `"unknown"` when it is at rest and no event says why.
- */
-export function exitFromEvents(state: string, events: readonly MachineEvent[] = []): RunMachineExit | "unknown" | undefined {
-  if (!ENDED_STATES.has(state)) return undefined;
-  const request = events.find((e) => e.type === "exit")?.request;
-  const exit = request?.exit_event ?? request?.MonitorEvent?.exit_event;
-  if (exit) {
-    if (exit.oom_killed) return { kind: "exited", exitCode: exit.exit_code ?? 137, reason: "out of memory; give the profile a larger `size`" };
-    if (exit.requested_stop) return GONE_STATES.has(state) ? { kind: "lost", reason: "it was destroyed" } : { kind: "stopped" };
-    const code = exit.exit_code ?? 0;
-    return code < 0 ? { kind: "lost", reason: `Fly reports exit code ${code}` } : { kind: "exited", exitCode: code };
-  }
-  if (GONE_STATES.has(state)) return { kind: "lost", reason: "it was destroyed" };
-  // Never started: the image could not be pulled, or the machine did not boot.
-  // The `launch` is the oldest event, so with it here no start is missing.
-  const has = (type: string, status?: string) => events.some((e) => e.type === type && (!status || e.status === status));
-  if (state === "failed" && has("launch") && !has("start", "started")) {
-    return { kind: "exited", exitCode: SETUP_FAILED_EXIT, reason: "Fly could not start it; check the profile's `image`" };
-  }
-  return "unknown";
-}
+export { exitFromEvents };
 
 export interface FlyRunMachinesOptions {
   /** The Machines API's base URL, without a trailing slash. */
@@ -129,28 +86,20 @@ export interface FlyRunMachinesOptions {
   patienceMs?: number;
   /** How long to try to delete a volume its machine has just let go of. Default 60 seconds. */
   detachMs?: number;
+  /** Take turns on these stopped machines in place of a machine per run. */
+  pool?: FlyPoolOptions;
+  /** How long an ended run's pool machine is left alone. Default 2 minutes. */
+  reclaimAfterMs?: PoolApi["reclaimAfterMs"];
+  /** How long a run waits for a machine of a full pool. Default 1 hour. */
+  poolWaitMs?: number;
+  /** Where a note goes, such as that a run waits for a machine. */
+  note?: PoolApi["note"];
 }
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 10);
 /** A run's volume: `chant_<op>_<run>`, within Fly's 30 lowercase letters, digits and underscores. */
 const volumePrefix = (machineName: string): string => `chant_${sha(machineName)}_`;
 export const runVolumeName = (machineName: string, runId: string): string => `${volumePrefix(machineName)}${sha(runId)}`;
-
-const pauseFor = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((done) => {
-  if (signal?.aborted) return done();
-  const wake = () => { clearTimeout(timer); signal?.removeEventListener("abort", wake); done(); };
-  const timer = setTimeout(wake, ms);
-  signal?.addEventListener("abort", wake, { once: true });
-});
-
-class ApiError extends Error {
-  constructor(what: string, readonly status: number, text: string) {
-    super(`${what} failed (${status}): ${text.slice(0, 500)}`);
-  }
-}
-
-/** Whether asking again can help. */
-const transient = (status: number): boolean => status === 408 || status === 429 || status >= 500;
 
 export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
   const { base, http, app } = opts;
@@ -167,22 +116,23 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
     return JSON.parse(res.text) as LiveMachine;
   };
 
-  /** A machine carries its five newest events; the exit may be further back. */
-  const exitOf = async (m: LiveMachine): Promise<RunMachineExit | "unknown" | undefined> => {
-    const exit = exitFromEvents(m.state, m.events);
+  /** A machine carries its five newest events; the exit may be further back. `"unstarted"` is of a pool machine only. */
+  const exitOf = async (m: LiveMachine): Promise<RunMachineExit | "unknown" | "unstarted" | undefined> => {
+    const read = isPooled(m) ? pooledExit : exitFromEvents;
+    const exit = read(m.state, m.events);
     if (exit !== "unknown") return exit;
     const res = await http("GET", `${machineUrl(m.id)}/events?limit=50`);
     if (res.status >= 300) return "unknown";
     const events = JSON.parse(res.text) as MachineEvent[] | { events?: MachineEvent[] };
-    return exitFromEvents(m.state, Array.isArray(events) ? events : events.events);
+    return read(m.state, Array.isArray(events) ? events : events.events);
   };
 
   const NO_EXIT: RunMachineExit = { kind: "lost", reason: "it is stopped and Fly has no exit event for it" };
   const identity = (m: LiveMachine) => runIdentityOf(m.config?.metadata ?? m.incomplete_config?.metadata);
   const live = async (): Promise<LiveMachine[]> => ((await listMachines(ctx, app, http)) as LiveMachine[]).filter((m) => !GONE_STATES.has(m.state));
 
-  const destroy = async (id: string): Promise<void> => {
-    const res = await http("DELETE", `${machineUrl(id)}?force=true`);
+  const destroy = async (id: string, nonce?: string): Promise<void> => {
+    const res = await http("DELETE", `${machineUrl(id)}?force=true`, undefined, nonce ? { [LEASE_NONCE_HEADER]: nonce } : undefined);
     if (res.status >= 300 && res.status !== 404) throw new ApiError(`destroying machine ${id}`, res.status, res.text);
   };
 
@@ -220,6 +170,19 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
     return JSON.parse(res.text) as { id: string; region?: string };
   };
 
+  const restingConfig = {
+    restart: { policy: "no" },
+    stop_config: { signal: "SIGTERM", timeout: `${STOP_TIMEOUT_S}s` },
+  };
+  const runConfig = (spec: RunMachineSpec) => ({
+    image: opts.image,
+    guest: opts.guest,
+    init: { exec: ["bash", "-c", WRAPPER, "chant", spec.command[spec.command.length - 1]] },
+    env: { ...spec.env, ...spec.secretEnv },
+    metadata: runMetadata(spec.run),
+    ...restingConfig,
+  });
+
   const host: RunMachineHost = {
     async start(spec) {
       const same = async () => (await live()).filter((m) => m.name === spec.name);
@@ -238,13 +201,7 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
           name: spec.name,
           ...(region ? { region } : {}),
           config: {
-            image: opts.image,
-            guest: opts.guest,
-            init: { exec: ["bash", "-c", WRAPPER, "chant", spec.command[spec.command.length - 1]] },
-            env: { ...spec.env, ...spec.secretEnv },
-            metadata: runMetadata(spec.run),
-            restart: { policy: "no" },
-            stop_config: { signal: "SIGTERM", timeout: `${STOP_TIMEOUT_S}s` },
+            ...runConfig(spec),
             ...(volume ? { mounts: [{ volume: volume.id, path: VOLUME_PATH }] } : {}),
           },
         });
@@ -288,12 +245,18 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
         const run = identity(m);
         if (!run) continue;
         const exit = await exitOf(m);
+        if (isPooled(m)) pool.members.add(m.id);
+        if (exit === "unstarted") {
+          // Claimed: about to start, unless the client that claimed it died before it could.
+          if (await pool.isLeased(m.id)) out.push({ id: m.id, run });
+          continue;
+        }
         out.push({ id: m.id, run, ...(exit ? { exit: exit === "unknown" ? NO_EXIT : exit } : {}) });
       }
       return out;
     },
 
-    async wait({ id }) {
+    async wait({ id, run }) {
       let failingSince: number | undefined;
       let unreachableSince: number | undefined;
       let unknown = 0;
@@ -305,8 +268,9 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
           const m = await get(id);
           failingSince = undefined;
           if (!m) return { kind: "lost", reason: "the machine no longer exists" };
+          if (pool.members.has(id) && identity(m)?.runId !== run.runId) return { kind: "lost", reason: "the pool machine has been given to another run" };
           const exit = await exitOf(m);
-          if (exit === "unknown") {
+          if (exit === "unknown" || exit === "unstarted") {
             // The event can come a moment after the state.
             if (++unknown >= 5) return NO_EXIT;
           } else if (exit) return exit;
@@ -370,17 +334,33 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
         const res = await http("POST", `${machineUrl(id)}/stop`, { signal: "SIGTERM", timeout: `${STOP_TIMEOUT_S}s` });
         if (res.status < 300 || res.status === 404) return;
         const m = await get(id);
-        if (!m || ENDED_STATES.has(m.state) || m.state === "stopping") return;
+        // A pool machine can be claimed and not started yet. Its claim refuses the stop.
+        const claimed = m !== undefined && isPooled(m) && (await exitOf(m)) === "unstarted";
+        if (!m || (ENDED_STATES.has(m.state) && !claimed) || m.state === "stopping") return;
         if (Date.now() >= deadline) throw new ApiError(`stopping machine ${id}`, res.status, res.text);
         await pauseFor(pollMs);
       }
     },
 
     async remove({ id, run }) {
+      if (pool.members.has(id)) return pool.remove({ id, run });
       const suffix = `_${sha(run.runId)}`;
       await destroy(id);
       await deleteVolumes((v) => v.name.startsWith("chant_") && v.name.endsWith(suffix));
     },
   };
-  return host;
+
+  const pool = flyPool({
+    ctx, http, app, appUrl, pollMs, get, live, destroy, refusal,
+    endOf: exitOf,
+    region: opts.region,
+    reclaimAfterMs: opts.reclaimAfterMs,
+    waitMs: opts.poolWaitMs,
+    note: opts.note ?? (() => {}),
+    config: runConfig,
+    idleConfig: (from) => ({ image: from?.image ?? opts.image, guest: from?.guest ?? opts.guest, init: { exec: ["bash", "-c", "exit 0"] }, ...restingConfig }),
+    startOwn: host.start,
+  });
+  const { pool: settings } = opts;
+  return settings ? { ...host, start: (spec) => pool.start(settings, spec) } : host;
 }
