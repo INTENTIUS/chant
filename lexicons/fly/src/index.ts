@@ -1,8 +1,10 @@
 // Plugin
 export { flyPlugin } from "./plugin";
 
-// The `fly` config namespace: the profiles `chant run <op> --on fly` runs with (#5717).
-export { flyConfigSchema, flyProfileSchema, type FlyConfig, type FlyProfile } from "./config";
+// The `fly` config namespace: the profiles `chant run <op> --on fly` and `--on sprites` run with (#5717).
+export { flyConfigSchema, flyProfileSchema, spritesProfileSchema, type FlyConfig, type FlyProfile, type SpritesProfile } from "./config";
+// The names of a profile's pool machines, for a cloud's trust policy.
+export { flyPoolMachineNames } from "./op/run-pool";
 
 // Component/release capabilities — run-agent, the sprite-lifecycle leaf
 // contributed to core's capability-plugin seam (#1942). Core loads

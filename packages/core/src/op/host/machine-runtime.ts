@@ -109,6 +109,8 @@ export interface RunMachineSpec {
   env: Record<string, string>;
   /** Environment that holds credentials. */
   secretEnv: Record<string, string>;
+  /** Aborts when the run is cancelled. A host whose start can wait for a machine gives up on it and throws. */
+  signal?: AbortSignal;
   /** The machine runs a commit that has not merged. A host that hands over secrets of its own leaves out every one {@link isForgeTokenVar} names. */
   change?: true;
 }
@@ -167,8 +169,13 @@ export interface MachinePerRunTarget {
   beforeClone?: string;
   /** Bash run once the dependencies are installed; what it exports, the op sees. */
   preamble?: string;
-  /** Where the clone goes on the machine: an absolute path, or one under the user's home. */
-  dir?: string;
+  /**
+   * Where the clone goes on the machine: an absolute path, or one under the
+   * user's home. A host that keeps its machine between runs gives a function,
+   * called with the repository's URL, so that two repositories never share a
+   * clone and its ledger branch.
+   */
+  dir?: string | ((repo: string) => string);
   /** A file on the machine that also gets everything the entrypoint prints. */
   outputFile?: string;
   env?: Record<string, string>;
@@ -471,10 +478,11 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
       }
 
       const run: RunIdentity = { repo: r.repo, op: op.name, runId: startOpts.runId ?? randomUUID(), startedAt: now().toISOString(), ...(command ? { unit: command.unit } : {}) };
-      if (startOpts.signal?.aborted) {
-        const cancelled: OpRunStatus = { op: op.name, runId: run.runId, state: "cancelled", startedAt: run.startedAt, endedAt: run.startedAt };
+      const cancelledHandle = (): OpRunHandle => {
+        const cancelled: OpRunStatus = { op: op.name, runId: run.runId, state: "cancelled", startedAt: run.startedAt, endedAt: now().toISOString() };
         return { op: op.name, runId: run.runId, result: async () => cancelled };
-      }
+      };
+      if (startOpts.signal?.aborted) return cancelledHandle();
 
       // A machine that runs an unmerged commit gets no forge token, the profile's own variables included: the job hands
       // it at most one that reads the repository, which the entrypoint drops once it has cloned.
@@ -483,7 +491,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         op: op.name,
         repo: r.repo,
         commit,
-        names: machineScriptNames(name, r.dir),
+        names: machineScriptNames(name, typeof r.dir === "function" ? r.dir(r.repo) : r.dir),
         env: startOpts.env,
         params: startOpts.params,
         work: startOpts.work,
@@ -503,6 +511,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
           run,
           name: runMachineName(r.repo, op.name, command?.unit),
           command: ["bash", "-c", script],
+          ...(startOpts.signal ? { signal: startOpts.signal } : {}),
           env: { ...openEnv, [HOSTED_RUN_ID_ENV]: run.runId },
           secretEnv: change
             ? { ...withoutTokens(r.secretEnv), ...(env[GIT_READ_TOKEN_ENV] ? { [GIT_READ_TOKEN_ENV]: env[GIT_READ_TOKEN_ENV]! } : {}) }
@@ -510,6 +519,10 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
           ...(change ? { change: true as const } : {}),
         });
       } catch (err) {
+        if (startOpts.signal?.aborted) {
+          note(message(err));
+          return cancelledHandle();
+        }
         if (!(err instanceof RunMachineExistsError)) throw err;
         const other = (await machinesOf(r).catch(() => [])).find(mine);
         throw busyError(other, op.name);

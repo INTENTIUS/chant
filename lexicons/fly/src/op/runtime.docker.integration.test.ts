@@ -21,7 +21,7 @@
 
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createPublicKey, verify, type JsonWebKey } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,6 +34,7 @@ const PACKS = process.env.CHANT_FLY_RUN_PACKS;
 const HOST = process.env.CHANT_FLY_RUN_HOST ?? "host.docker.internal";
 const IMAGE = process.env.CHANT_FLY_RUN_IMAGE ?? "node:22-bookworm";
 const APP = `cr${process.pid}`;
+const POOL_APP = `${APP}p`;
 
 const exec = promisify(execFile);
 const flaps = async (method: string, path: string, body?: unknown) => {
@@ -94,10 +95,18 @@ describe.skipIf(!FLAPS || !PACKS)("a run on an emulated machine", () => {
       azure: { clientId: "client", tenantId: "tenant" },
       aws: { roleArn: "arn:aws:iam::123456789012:role/ops" },
     };
+    const { volume: _none, ...rest } = profile;
+    const pooled = { ...rest, app: POOL_APP, pool: { size: 2 }, identity: { aws: identity.aws } };
     const files: Record<string, string> = {
+      // Fails on a disk an earlier run wrote to, and under a name other than a pool's.
+      "mark.op.ts": op("mark", [
+        "test ! -e /root/chant-mark && test ! -e /tmp/chant-mark",
+        "touch /root/chant-mark /tmp/chant-mark && test -e /root/chant-mark",
+        `cut -d. -f2 ${IDENTITY_DIR}/aws-token | tr _- /+ | (base64 -d 2>/dev/null || true) | grep -Eq 'personal:${POOL_APP}:chant-pool-[0-9a-f]{8}-pool-[12]"'`,
+      ]),
       "package.json": JSON.stringify({ name: "fly-run", private: true, type: "module", dependencies }, null, 2),
       ".gitignore": "node_modules\n",
-      "chant.config.ts": `export default { lexicons: ["fly"], fly: { profiles: ${JSON.stringify({ local: profile, identity: { ...profile, identity } })}, defaultProfile: "local" } };\n`,
+      "chant.config.ts": `export default { lexicons: ["fly"], fly: { profiles: ${JSON.stringify({ local: profile, identity: { ...profile, identity }, pool: pooled })}, defaultProfile: "local" } };\n`,
       "hello.op.ts": op("hello", ["echo $GREETING; pwd; echo $TMPDIR", "sleep 6", "echo bye"]),
       "slow.op.ts": op("slow", ["echo started", "sleep 120"]),
       "whoami.op.ts": op("whoami", [`for f in aws gcp azure; do test -s ${IDENTITY_DIR}/$f-token; done; test "$AWS_WEB_IDENTITY_TOKEN_FILE" = ${IDENTITY_DIR}/aws-token; test -s "$GOOGLE_APPLICATION_CREDENTIALS"; test -s "$AZURE_FEDERATED_TOKEN_FILE"`, "sleep 8"]),
@@ -155,7 +164,7 @@ describe.skipIf(!FLAPS || !PACKS)("a run on an emulated machine", () => {
     expect((await second)?.text).toContain("is running op");
     expect(first.code, first.text).not.toBe(0);
     // chant on the machine recorded the run as it was stopped, and pushed the record.
-    expect((await chant(["run", "status", "slow", "--on", "fly"])).text).toContain("aborted");
+    expect((await chant(["run", "status", "slow", "--on", "fly"])).text).toMatch(/State\s+: cancelled/);
     expect(await leftovers()).toEqual({ machines: 0, volumes: 0 });
   }, 300_000);
 
@@ -195,4 +204,107 @@ describe.skipIf(!FLAPS || !PACKS)("a run on an emulated machine", () => {
     // The machine's name is the same for every run of an op, so a trust policy can name it.
     for (const c of claims) expect(c.sub).toMatch(new RegExp(`^personal:${APP}:chant-whoami-[0-9a-f]{8}$`));
   }, 300_000);
+
+  describe("of a pool", () => {
+    interface Live { id: string; name: string; state: string; config: { image: string; env?: object; guest: { memory_mb: number }; metadata: Record<string, string> } }
+    const pool = async () => ((await flaps("GET", `/${POOL_APP}/machines`)).body as Live[]).filter((m) => m.state !== "destroying");
+    /** At rest, and nothing of a run on it. */
+    const atRest = async () => {
+      await expect.poll(async () => (await pool()).map((m) => m.state), { timeout: 60_000, interval: 500 }).not.toContain("replacing");
+      const machines = await pool();
+      for (const m of machines) {
+        expect(m).toMatchObject({ state: expect.stringMatching(/^(stopped|created)$/), config: { metadata: { "chant/pool": expect.any(String) } } });
+        expect(m.config.env).toBeUndefined();
+        expect(Object.keys(m.config.metadata)).toEqual(["chant/pool"]);
+      }
+      return machines;
+    };
+
+    beforeAll(async () => {
+      expect((await flaps("POST", "", { app_name: POOL_APP, org_slug: "personal" })).status).toBe(201);
+    });
+    afterAll(async () => {
+      await flaps("DELETE", `/${POOL_APP}?force=true`);
+    });
+
+    /** What `chant/pool` machines rest on: without an update in between, a start alone resets the root disk. */
+    it("starts a stopped machine with the root disk of its image", async () => {
+      const script = "[ ! -e /root/mark ] || exit 9; touch /root/mark; [ -e /root/mark ] || exit 8";
+      const made = (await flaps("POST", `/${POOL_APP}/machines`, { name: "reset", config: { image: IMAGE, restart: { policy: "no" }, init: { exec: ["bash", "-c", script] } } })).body as Live;
+      const exits = async () => ((await flaps("GET", `/${POOL_APP}/machines/${made.id}/events?limit=50`)).body as { type: string; request?: { exit_event?: { exit_code: number } } }[])
+        .filter((e) => e.type === "exit").map((e) => e.request?.exit_event?.exit_code);
+      await expect.poll(exits, { timeout: 60_000, interval: 500 }).toEqual([0]);
+      expect((await flaps("POST", `/${POOL_APP}/machines/${made.id}/start`)).status).toBe(200);
+      await expect.poll(exits, { timeout: 60_000, interval: 500 }).toEqual([0, 0]);
+      await flaps("DELETE", `/${POOL_APP}/machines/${made.id}?force=true`);
+      await expect.poll(pool, { timeout: 60_000, interval: 500 }).toEqual([]);
+    }, 300_000);
+
+    it("runs twice on one machine, and the second run finds no file of the first", async () => {
+      const first = await chant(["run", "mark", "--on", "fly", "--profile", "pool"]);
+      expect(first.code, first.text).toBe(0);
+      const [m, ...more] = await atRest();
+      expect(more).toEqual([]);
+      expect(m.name).toMatch(/^chant-pool-[0-9a-f]{8}-pool-1$/);
+      const second = await chant(["run", "mark", "--on", "fly", "--profile", "pool"]);
+      expect(second.code, second.text).toBe(0);
+      expect((await atRest()).map((x) => x.id)).toEqual([m.id]);
+    }, 300_000);
+
+    it("gives two runs started at once a machine each, and refuses a second run of one op", async () => {
+      const [a, b] = await Promise.all([chant(["run", "mark", "--on", "fly", "--profile", "pool"]), chant(["run", "hello", "--on", "fly", "--profile", "pool"])]);
+      expect([a.code, b.code], a.text + b.text).toEqual([0, 0]);
+      expect((await atRest()).map((m) => m.name.slice(-7)).sort()).toEqual(["-pool-1", "-pool-2"]);
+
+      const both = await Promise.all([0, 1].map(() => chant(["run", "hello", "--on", "fly", "--profile", "pool"])));
+      expect(both.map((r) => r.code).sort(), both.map((r) => r.text).join("\n--\n")).toEqual([0, 1]);
+      expect(both.find((r) => r.code !== 0)!.text).toContain("is running op");
+      expect(await atRest()).toHaveLength(2);
+    }, 300_000);
+
+    it("leaves the machine of a killed client to its run, and takes it back at the op's next run", async () => {
+      let other: ReturnType<typeof chant> | undefined;
+      let taken: string | undefined;
+      await chant(["run", "hello", "--on", "fly", "--profile", "pool", "--progress-json"], (line, child) => {
+        if (other || !line.includes('"phase":"P1"')) return;
+        child.kill("SIGKILL");
+        other = pool().then((all) => {
+          taken = all.find((m) => m.state === "started")?.name;
+          return chant(["run", "mark", "--on", "fly", "--profile", "pool"]);
+        });
+      });
+      expect((await other)!.code, (await other)!.text).toBe(0);
+      const left = (await pool()).find((m) => m.config.metadata["chant/run-op"] === "hello");
+      expect(left?.name).toBe(taken);
+      await expect.poll(async () => (await pool()).find((m) => m.id === left!.id)?.state, { timeout: 60_000, interval: 1_000 }).toBe("stopped");
+      expect((await chant(["run", "status", "hello", "--on", "fly", "--profile", "pool"])).text).toMatch(/completed|ok/);
+      expect((await chant(["run", "hello", "--on", "fly", "--profile", "pool"])).code).toBe(0);
+      expect(await atRest()).toHaveLength(2);
+    }, 300_000);
+
+    it("cancels, and applies a new image and size to the machine it has", async () => {
+      const before = (await atRest()).map((m) => m.id).sort();
+      const config = join(dir, "chant.config.ts");
+      const text = await readFile(config, "utf8");
+      // `chant run cancel` asks the default profile.
+      const pooledByDefault = text.replace('defaultProfile: "local"', 'defaultProfile: "pool"');
+      await writeFile(config, pooledByDefault);
+      let cancelling: ReturnType<typeof chant> | undefined;
+      const slow = await chant(["run", "slow", "--on", "fly", "--progress-json"], (line) => {
+        if (!cancelling && line.includes('"phase":"P1"')) cancelling = chant(["run", "cancel", "slow", "--on", "fly", "--force"]);
+      });
+      expect(slow.code, slow.text).not.toBe(0);
+      expect((await cancelling)!.code).toBe(0);
+      await atRest();
+
+      const other = `docker.io/library/${IMAGE}`;
+      await writeFile(config, pooledByDefault.replace('"pool":{', `"pool":{"size":{"memoryMb":3072},`).replaceAll(`"image":"${IMAGE}"`, `"image":"${other}"`));
+      const run = await chant(["run", "mark", "--on", "fly", "--profile", "pool"]);
+      await writeFile(config, text);
+      expect(run.code, run.text).toBe(0);
+      const after = await atRest();
+      expect(after.map((m) => m.id).sort()).toEqual(before);
+      expect(after.filter((m) => m.config.image === other && m.config.guest.memory_mb === 3072)).toHaveLength(1);
+    }, 300_000);
+  });
 });

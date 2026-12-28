@@ -19,6 +19,7 @@ import { resolve } from "node:path";
 import { discoverOps } from "../../op/discover";
 import { createLocalOpRuntime } from "../../op/runtimes/local";
 import type { OpRuntimeProvider } from "../../op/runtime";
+import { findOpRuntime } from "../../op/runtime-lookup";
 import { loadChantConfig } from "../../config";
 import { loadPlugins } from "../plugins";
 import { readGateLedger, latestPendingGate } from "../../lifecycle/gate-ledger";
@@ -43,15 +44,15 @@ async function runtimeFor(name: unknown): Promise<OpRuntimeProvider> {
   const configured = await loadChantConfig(resolve("."))
     .then(({ config }) => lexiconNames(config.lexicons ?? []))
     .catch(() => [] as string[]);
-  if (!configured.includes(wanted)) {
+  const { plugin, runtime } = await findOpRuntime(wanted, [], configured, async (lexicon) => (await loadPlugins([lexicon]))[0]);
+  if (!plugin && !configured.includes(wanted)) {
     throw new Error(
       `runtime "${wanted}" is not a configured lexicon` +
         (configured.length > 0 ? ` (configured: ${configured.join(", ")})` : ""),
     );
   }
-  const plugin = (await loadPlugins([wanted]))[0];
-  if (!plugin?.opRuntime) throw new Error(`lexicon "${wanted}" does not host Op runs`);
-  return plugin.opRuntime;
+  if (!runtime) throw new Error(`lexicon "${wanted}" does not host Op runs`);
+  return runtime;
 }
 
 /**

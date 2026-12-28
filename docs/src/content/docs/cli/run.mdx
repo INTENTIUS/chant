@@ -44,7 +44,9 @@ chant run alb-deploy --on fountain    # a lexicon that hosts runs
 chant run status alb-deploy --on fountain
 ```
 
-A name that is not a configured lexicon is refused with the list of lexicons that are. A configured lexicon that hosts nothing is refused by name. Core ships only the `local` runtime and never imports a hosting lexicon, so a project gets the hosted path by declaring the lexicon, not by upgrading chant.
+A lexicon can host runs under further names too. A project that configures the fly lexicon has `--on fly`, a machine made for each run, and [`--on sprites`](/chant/lexicons/fly/sprites-runtime/), a Sprite that keeps its disk between runs.
+
+Any other name that is not a configured lexicon is refused with the list of lexicons that are. A configured lexicon that hosts nothing is refused by name. Core ships only the `local` runtime and never imports a hosting lexicon, so a project gets the hosted path by declaring the lexicon, not by upgrading chant.
 
 A project whose Ops always run on one lexicon's runtime can set it once in `chant.config.ts`. `run.on` is the default for `chant run` and every subcommand. `--on` overrides it, and `--on local` selects the built-in runtime. When `run.on` names a lexicon that is not configured or has no `opRuntime`, the refusal is the one `--on` gives. Its label names `run.on` and the config file in place of the flag.
 

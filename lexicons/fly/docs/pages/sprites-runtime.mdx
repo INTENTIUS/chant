@@ -1,0 +1,130 @@
+---
+title: "Running an Op on a Sprite"
+description: "How to point chant run --on sprites at a Fly Sprite, choose the state it keeps between runs, and hand a run short-lived cloud credentials."
+diataxis: how-to
+prompt: |
+  Read https://intentius.io/chant/lexicons/fly/sprites-runtime/.
+  Add a profile under `fly.sprites` to `chant.config.ts` as the page shows, with the Sprite name, state setting and network policy I name, and the API and git tokens read from environment variables, never the values themselves.
+  Run `npx chant run list --on sprites` and `npx chant run status <op> --on sprites` for the Ops I name, and show me the output; they only read, and they wake the Sprite.
+  Open a pull request with the config. Print the `chant run <op> --on sprites` command for me; do not start or cancel a run yourself.
+  Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
+order: 2
+---
+
+`chant run <op> --on sprites` runs an Op on a [Fly Sprite](https://docs.fly.io/sprites/sprites-2/overview.md), a machine that sleeps when idle and keeps its disk. The clone, the installed dependencies and the caches are there for the next run. For a machine that is made for one run and removed after, use [`--on fly`](/chant/lexicons/fly/runtime/).
+
+The runtime uses the Sprites 2 API, version `2026-12-01`, and needs a token for an organization whose new Sprites are Sprites 2. An organization that has used Sprites 1 stays on it until an admin [turns on Sprites 2](https://docs.fly.io/sprites/sprites-2/overview.md#get-access) in the organization's settings.
+
+## Before the first run
+
+Declare a profile under `fly.sprites` in `chant.config.ts`. Secrets are named by environment variable, never written in the file:
+
+```ts
+import type { ChantConfig } from "@intentius/chant/config";
+import "@intentius/chant-lexicon-fly";
+
+export default {
+  lexicons: ["fly"],
+  fly: {
+    sprites: {
+      profiles: {
+        prod: {
+          sprite: "acme-ops",
+          setup: "npm install -g @pulumi/pulumi",
+          state: "disk",
+          gitToken: { env: "GITHUB_TOKEN" },
+          env: { AWS_REGION: "eu-central-1" },
+          credentials: {
+            command: ["aws", "configure", "export-credentials", "--profile", "ops", "--format", "env-no-export"],
+          },
+        },
+      },
+      defaultProfile: "prod",
+    },
+  },
+} satisfies ChantConfig;
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `sprite` | required | The Sprite's name. The first run makes it. |
+| `image` | Fly's Sprites image | The image a new Sprite is made from. It needs bash, git, Node with npm, coreutils and util-linux. |
+| `size` | Fly's | A new Sprite's `cpus`, `memoryGb` and `diskGb`. |
+| `setup` | none | Bash that prepares the Sprite. It runs before the Op when it has not run on this disk or its text changed. It sees no credentials. |
+| `state` | `"disk"` | The disk between runs. See [State between runs](#state-between-runs). |
+| `networkPolicy` | the Sprite's own | Outbound network rules. See [The network policy](#the-network-policy). |
+| `credentials` | none | Cloud credentials for one run. See [Cloud credentials](#cloud-credentials). |
+| `apiToken` | `SPRITES_API_TOKEN`, then `SPRITE_TOKEN` | The Sprites API token, by environment variable. |
+| `apiUrl` | `SPRITES_BASE_URL`, else Fly | The Sprites API's base URL. |
+| `repo` | `origin`, as https | The repository the Sprite clones. An ssh `origin` is rewritten to https. |
+| `gitToken` | `CHANT_GIT_TOKEN`, when set | A token to fetch a private repository and push `chant/lifecycle`. |
+| `env` | none | More environment for the run. |
+
+`--profile <name>` picks another profile for one run. `image` and `size` apply when the runtime makes the Sprite. A Sprite that exists keeps its own.
+
+The project must depend on `@intentius/chant`, because the Sprite runs the chant the project installs. Push the commit you want run first.
+
+## A run
+
+```bash
+chant run prod-apply --on sprites
+chant run status prod-apply --on sprites     # a run in progress, or the last one recorded
+chant run log prod-apply --on sprites
+chant run cancel prod-apply --on sprites --force
+```
+
+1. The runtime makes the Sprite, or wakes it.
+2. It starts the run there as a process of its own, and holds a keep-awake lease that the Sprite renews until the run ends.
+3. The Sprite fetches this checkout's commit into the clone it keeps for the repository, and runs `npm ci` when the lock file changed.
+4. It runs `chant run <op> --on local` and pushes the run record to `chant/lifecycle`.
+5. The runtime reads the exit code and deletes the run's files. Processes the Op left behind are ended.
+
+The run goes on if the client dies. Its output and exit code are in files on the Sprite, so `status` and `cancel` work from any checkout. A run whose Sprite restarted is reported as lost. Asking for a run's status wakes the Sprite.
+
+One run goes at a time on a Sprite, whichever Op or repository it belongs to, since runs share the disk. A second one is refused, and the message names the run in progress. Give Ops that should run side by side a profile and a Sprite each.
+
+Ctrl-C and `chant run cancel` send the run SIGTERM. The Op has 75 seconds to end before it is killed.
+
+## State between runs
+
+`state: "disk"` keeps everything. Runs start fast, and each one sees the files earlier ones wrote. Set a checkpoint in a profile you use for an apply, so that each apply starts from a known disk.
+
+`state: { checkpoint: "clean" }` restores the newest checkpoint with the comment `clean` before each run. When the runtime makes the Sprite, it runs `setup` and takes that checkpoint itself. On a Sprite that already exists without one, the run is refused. Bring the Sprite to the state you want and take the checkpoint, or delete the Sprite and let the next run make it.
+
+A restore replaces the whole disk, the clone included, so each run clones again. After changing `setup`, take a new checkpoint. Until then the new setup runs after every restore.
+
+## The network policy
+
+```ts
+networkPolicy: [
+  { include: "source-hosting" },
+  { include: "package-registries" },
+  { domain: "*.amazonaws.com", action: "allow" },
+],
+```
+
+A rule names a `domain` with an `action`, one of [Fly's presets](https://docs.fly.io/sprites/sprites-2/egress-policies.md) with `include`, or an `address` with a `protocol`. Fly enforces the rules outside the Sprite, so an Op cannot change them. The runtime sets them before a run when the Sprite has others. Include the hosts of the repository, the package registry and the clouds the Op calls.
+
+## Cloud credentials
+
+Fly documents no identity token for a Sprite, so a cloud has no issuer to trust there. The run is given a short-lived credential of the caller's instead:
+
+- `credentials.command` runs on your machine as the run starts. It prints `NAME=value` lines, and the run gets them as environment variables.
+- `credentials.env` gives the run variables read from your environment, such as `{ AWS_SESSION_TOKEN: { env: "AWS_SESSION_TOKEN" } }`.
+
+The runtime sends them to the run's own processes and writes them to no file. They are in no URL and no command line. A Sprite the runtime makes is stopped when idle, not suspended, so its memory is not saved.
+
+A Sprite outlives the run, so the runtime refuses a credential it recognizes as long-lived: an AWS access key without a session token, a Google service account key, or an Azure client secret.
+
+The credential is not renewed during the run. Ask for one that lasts longer than the Op. For a cloud role with no credential handed over, use [`--on fly`](/chant/lexicons/fly/runtime/#cloud-roles), where each machine has a token of its own.
+
+## Limits
+
+- The runtime has not been run against Sprites 2 infrastructure. Its tests run against local stand-ins for the API.
+- `chant run wave` does not take `--on sprites`. [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/) compares a Sprite with the runtimes that apply waves.
+- An install script and `setup` get no git token and no cloud credentials in their environment. With `state: "disk"`, a process or file an earlier run left can still be there when a later run has its credentials.
+- An Op can read and write everything on the Sprite, and its files stay with `state: "disk"`. A tool that saves its login to the home directory leaves it there. Use a checkpoint for Ops that should not see each other's files.
+- A Sprite made outside the runtime keeps its own idle setting. Set `auto_idle` to `warm` on it to keep a run's memory from being saved.
+- The first rules a Sprite gets from `networkPolicy` restart it. The runtime sets them only while no run is going.
+- A run's files stay on the Sprite until the client that started it, or the next run of that Op, removes them.
+- `status`, `log` and `list` read the root project's run ledger. A workspace member's runs are not shown.

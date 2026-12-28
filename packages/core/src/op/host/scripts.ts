@@ -257,6 +257,8 @@ const targetBin = (names: HostScriptNames): string => dirWord(`${names.dir}-targ
 function targetCheckoutScript(names: HostScriptNames, commit: string, target: string | undefined): string {
   const origin = (name: string): string => shellQuote(`refs/remotes/origin/${name}^{commit}`);
   return [
+    // An earlier run's, on a machine that keeps its disk.
+    `rm -rf ${targetDir(names)} ${targetBin(names)}; git worktree prune`,
     `tip=$(${target !== undefined ? `git rev-parse -q --verify ${origin(target)} || ` : ""}git rev-parse -q --verify ${origin("HEAD")}) || { echo '${names.runtime}: the repository has no default branch to check this run from' >&2; exit 2; }`,
     `if git merge-base --is-ancestor ${commit} "$tip"; then`,
     checkoutLine(commit),

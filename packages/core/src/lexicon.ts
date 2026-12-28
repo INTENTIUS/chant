@@ -2424,6 +2424,14 @@ export interface LexiconPlugin {
   readonly opRuntime?: OpRuntimeProvider;
 
   /**
+   * More runtimes, for a lexicon whose platform hosts runs in more than one
+   * place: `--on <name>` finds each by its own `name` in a project that
+   * configures this lexicon (`./op/runtime-lookup.ts`). The fly lexicon lists
+   * `sprites` here. A name must differ from every lexicon's.
+   */
+  readonly opRuntimes?: readonly OpRuntimeProvider[];
+
+  /**
    * Render this lexicon's config-declared build roots into entities (#1548
    * piece 3) — the seam for a build root that is NOT typed chant source. The
    * k8s lexicon implements it for `k8s.kustomize.roots`: each named

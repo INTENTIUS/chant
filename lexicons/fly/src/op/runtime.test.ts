@@ -7,12 +7,14 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import type { ChantConfig } from "@intentius/chant/config";
-import type { OpConfig, StepRecord } from "@intentius/chant/op";
+import { opWaveMachines } from "@intentius/chant/cli/handlers/wave-host";
+import type { OpConfig, OpWavesSpec, StepRecord } from "@intentius/chant/op";
 import { memoryRunLedger } from "@intentius/chant/op/host/fake";
 import { flyConfigSchema, resolveFlyProfile, type FlyProfile } from "../config";
 import { flyPlugin } from "../plugin";
 import { createMachinesFake } from "./activities/machines-fake";
 import { AZURE_AUDIENCE, gcpAudience, gcpCredentialConfig, identityPreamble } from "./identity";
+import { flyPoolMachineNames } from "./run-pool";
 import { createFlyOpRuntime, flyRunTarget } from "./runtime";
 
 const OP = { name: "deploy", overview: "Deploy", phases: [], labels: {} } as unknown as OpConfig;
@@ -20,7 +22,7 @@ const STEP: StepRecord = { phase: "Apply", fn: "shellCmd", status: "ok", duratio
 const ENV = { FLY_API_TOKEN: "t" };
 const PROVIDER = "projects/123/locations/global/workloadIdentityPools/fly/providers/fly";
 
-function setup(opts: { output?: (runId: string) => string; exitCode?: number; hold?: boolean } = {}) {
+function setup(opts: { output?: (runId: string) => string; exitCode?: number; hold?: boolean; profile?: Partial<FlyProfile> } = {}) {
   let text = "";
   const fake = createMachinesFake({
     onStart: (_app, m) => { text = opts.output?.(m.config.metadata!["chant/run-id"]) ?? ""; },
@@ -36,7 +38,7 @@ function setup(opts: { output?: (runId: string) => string; exitCode?: number; ho
   const stderr: string[] = [];
   const git: Record<string, string> = { "remote get-url origin": "git@github.com:acme/infra.git", "rev-parse HEAD": "0".repeat(40) };
   const runtime = createFlyOpRuntime({
-    config: { fly: { profiles: { prod: { app: "acme-ops", volume: { sizeGb: 20 } } }, defaultProfile: "prod" } } as ChantConfig,
+    config: { fly: { profiles: { prod: { app: "acme-ops", ...(opts.profile ?? { volume: { sizeGb: 20 } }) } }, defaultProfile: "prod" } } as ChantConfig,
     env: ENV,
     git: async (args) => git[args.join(" ")] ?? "",
     ledger,
@@ -82,6 +84,78 @@ describe("a run", () => {
   });
 });
 
+describe("a run on a pool", () => {
+  const POOL = { pool: { size: 1 } };
+  const [NAME] = flyPoolMachineNames({ size: 1, profile: "prod" }, "https://github.com/acme/infra.git");
+
+  it("streams, ends and leaves a stopped machine named after the profile", async () => {
+    const { fake, runtime, stderr } = setup({ profile: POOL, output: () => "hi\n" });
+    expect(NAME).toMatch(/^chant-prod-[0-9a-f]{8}-pool-1$/);
+    for (let i = 0; i < 2; i++) {
+      const status = await (await runtime.start(OP, {})).result();
+      expect(status).toMatchObject({ state: "completed" });
+    }
+    expect(stderr.filter((line) => !line.startsWith("fly: ")).join("")).toBe("hi\nhi\n");
+    expect(fake.machines.get("acme-ops")!.map((m) => [m.name, m.state])).toEqual([[NAME, "stopped"]]);
+  });
+
+  it("lists the pool's machines for every share of a wave, and none for a profile without a pool", async () => {
+    const repo = "https://github.com/acme/infra.git";
+    const config = { fly: { profiles: { prod: { app: "acme-ops", pool: { size: 2 } }, own: { app: "acme-ops", pool: { size: 1 }, repo: "https://github.com/acme/other" }, plain: { app: "acme-ops" } }, defaultProfile: "prod" } } as ChantConfig;
+    const names = (profile?: string) => createFlyOpRuntime().machineNames!({ repo, config, ...(profile ? { profile } : {}) });
+    const pool = flyPoolMachineNames({ size: 2, profile: "prod" }, repo);
+    expect([names(), names("prod"), names("plain")]).toEqual([pool, pool, undefined]);
+    // The profile's own repository is the one its machines clone.
+    expect(names("own")).toEqual(flyPoolMachineNames({ size: 1, profile: "own" }, "https://github.com/acme/other"));
+
+    const spec = { name: "notes", op: "note", base: "HEAD", plan: ["plan", "{plan}"], apply: ["apply", "{plan}"], waves: [{ name: "live", runs: [{ target: "a" }, { target: "b" }], shares: 2, runtime: { name: "fly", profile: "prod" } }] } as unknown as OpWavesSpec;
+    const listed = opWaveMachines(spec, repo, { kept: (runtime, r) => flyPlugin.opRuntime!.machineNames!({ repo: r, config, profile: runtime.profile }) });
+    expect(listed.map((m) => [m.share, m.machine, m.kept])).toEqual([1, 2].flatMap((share) => pool.map((name) => [share, name, true])));
+  });
+
+  it("checks the decision of a share on the machine, with the script a machine of its own gets", async () => {
+    const command = { unit: "wave-1-share-1", line: "chant run wave --share 1", files: { "waves.json": "{}" }, check: { target: "main" } };
+    const scriptOn = async (profile: Partial<FlyProfile>) => {
+      const { fake, runtime } = setup({ profile, hold: true });
+      await runtime.start(OP, { command, runId: "run-1" });
+      const [m] = fake.machines.get("acme-ops")!;
+      const { metadata: _run, ...config } = m.config as Record<string, unknown>;
+      return { name: m.name, config };
+    };
+    const [pooled, own] = [await scriptOn(POOL), await scriptOn({})];
+    expect(pooled.name).toBe(NAME);
+    expect(pooled.config).toEqual(own.config);
+    const script = (pooled.config.init as { exec: string[] }).exec.at(-1)!;
+    const [install, check, identity, apply] = ["npm ci", "CHANT_HOSTED_CHECK=\"", 'eval "$held_env"; held_env=', "exec chant run wave --share 1 ) &"].map((text) => script.lastIndexOf(text));
+    expect(script.indexOf("npm ci")).toBeLessThan(check);
+    expect(Math.min(install, check)).toBeGreaterThan(0);
+    expect(identity).toBeGreaterThan(Math.max(install, check));
+    expect(apply).toBeGreaterThan(identity);
+  });
+
+  it("is busy and cancelled like any other, and recorded as cancelled", async () => {
+    const { fake, runtime, ledger } = setup({ profile: POOL, hold: true });
+    const handle = await runtime.start(OP, {});
+    expect(await runtime.status("deploy")).toMatchObject({ state: "running", runId: handle.runId });
+    await expect(runtime.start(OP, {})).rejects.toThrow("is running op");
+    await runtime.cancel("deploy", { force: true });
+    expect(await handle.result()).toMatchObject({ state: "cancelled" });
+    expect(ledger.records).toMatchObject([{ id: handle.runId, failure: { code: "cancelled" } }]);
+    expect(await runtime.status("deploy")).toMatchObject({ state: "cancelled" });
+    expect(fake.machine("acme-ops", NAME)!.state).toBe("stopped");
+  });
+
+  it("says that it waits for a machine, and can be cancelled then", async () => {
+    const { runtime, stderr } = setup({ profile: POOL, hold: true });
+    await runtime.start(OP, {});
+    const cancel = new AbortController();
+    const waiting = runtime.start({ ...OP, name: "migrate" }, { signal: cancel.signal });
+    await expect.poll(() => stderr.join("")).toContain(`fly: every pool machine is in use: ${NAME} (deploy). Waiting for one.`);
+    cancel.abort();
+    expect(await (await waiting).result()).toMatchObject({ op: "migrate", state: "cancelled" });
+  });
+});
+
 describe("the profile", () => {
   const profile = (over: Partial<FlyProfile> = {}): FlyProfile => ({ app: "acme-ops", ...over });
 
@@ -105,6 +179,12 @@ describe("the profile", () => {
   it("puts the clone and TMPDIR on the volume", () => {
     expect(flyRunTarget(profile(), ENV)).not.toHaveProperty("preamble");
     expect(flyRunTarget(profile({ volume: { sizeGb: 20 } }), ENV)).toMatchObject({ dir: "/chant/run", beforeClone: "mkdir -p /chant/tmp", env: { TMPDIR: "/chant/tmp" } });
+  });
+
+  it("takes a pool, and refuses one with a volume", () => {
+    const pool = (over: object) => flyConfigSchema.safeParse({ profiles: { a: { app: "x", pool: over } } }).success;
+    expect([pool({ size: 2 }), pool({ size: 2, whenFull: "machine" }), pool({ size: 0 }), pool({}), pool({ size: 1, whenFull: "fail" })]).toEqual([true, true, false, false, false]);
+    expect(() => flyRunTarget(profile({ pool: { size: 1 }, volume: { sizeGb: 20 } }), ENV)).toThrow("a `pool` or a `volume`, not both");
   });
 
   it("sets AWS_ROLE_ARN in the machine's environment, beside its own", () => {

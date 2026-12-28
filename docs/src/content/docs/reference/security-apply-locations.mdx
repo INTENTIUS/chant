@@ -12,17 +12,19 @@ An apply can run on the forge's hosted runner, on a runner you host, on a Fly Ma
 4. [How do I stop applies, and find one that went around the gate?](#stopping-and-detecting-applies)
 5. [Which evidence is kept, and who can alter it?](#the-evidence)
 
-An [op wave](/chant/guide/op-waves/) takes its location from `runtime`. Without one, the wave applies in the forge's job. [`fly`](/chant/lexicons/fly/runtime/), [`aws`](/chant/lexicons/aws/runtime/) and [`k8s`](/chant/lexicons/k8s/op-runtime/) apply waves. The `e2b` runtime runs single Ops and no waves, so it is not on this page.
+An [op wave](/chant/guide/op-waves/) takes its location from `runtime`. Without one, the wave applies in the forge's job. [`fly`](/chant/lexicons/fly/runtime/), [`aws`](/chant/lexicons/aws/runtime/) and [`k8s`](/chant/lexicons/k8s/op-runtime/) apply waves. The `fly` runtime can also run on [a pool of stopped Machines](/chant/lexicons/fly/runtime/#a-pool-of-stopped-machines). [`sprites`](/chant/lexicons/fly/sprites-runtime/) runs single Ops on a Fly Sprite. It applies no waves, and terragucci and plywood do not accept it for an apply. The `e2b` runtime runs single Ops too and is not on this page.
 
 ## Threats by location
 
-"Machine" below means a Fly Machine, a CodeBuild build or a Kubernetes Job that chant starts for one apply.
+"Machine" below means a Fly Machine, a CodeBuild build or a Kubernetes Job that chant starts for one apply. A pool Machine takes the same steps and makes the same checks.
 
 | Runs on | Stops | Leaves open |
 |---|---|---|
 | Forge's hosted runner | Leftovers of an earlier job, since the forge gives each job a clean host. No separate start credential exists to steal. | The job holds the apply identity. Any code that gets into a job the identity's trust accepts can use it. |
 | Your own runner | The same as the hosted runner when each job gets a fresh host. State and private endpoints can stay inside your network. | The job holds the apply identity. A host shared between jobs shares its processes and files. |
 | Fly Machine | The apply identity stays off the forge's jobs. Each run gets a new machine and disk. The cloud's trust can name one job's machine: `<org>:<app>:<machine name>`. | The app's token. Its holder can run any command in the app, under any machine name, and read each machine's config. |
+| Fly Machine from a pool | The apply identity stays off the forge's jobs. Fly resets the disk each time it starts the Machine. The git token is in no version of the Machine's config. | The same as a Fly Machine. The Machine's name is shared by every Op of the profile, so a cloud's trust names a repository and a profile, and not one Op. Give Ops that need different roles a profile each. |
+| Fly Sprite | The network policy is enforced outside the Sprite. The runtime refuses the long-lived cloud credentials it recognizes. | The credential command runs where the run is started, so the apply identity passes through the caller. The disk is kept between runs unless the profile sets a checkpoint, so one run can leave files for the next. |
 | CodeBuild build | The apply identity stays off the forge's jobs. Each run gets a new container. Builds start through a role, so no start secret is stored. Named secrets stay in the secret store. | The start role. Its holder can run any command as the project's service role. The trust names the project, so Ops that share a project share its role. The script and plain variables stay with the build's record for a year. |
 | Kubernetes Job | The apply identity stays off the forge's jobs. Each run gets a new pod. | The right to create Jobs. Its holder can use any service account and Secret in the namespace. The trust names the namespace and account, so Ops that share them share the role. If the client dies, the Job and its Secret stay for up to a day. |
 
@@ -84,7 +86,9 @@ Seconds from the command to the first line of the apply, measured on 2026-12-28 
 
 | Runtime | First step after |
 |---|---|
-| Fly Machine, 1 CPU and 2 GB | 56, 57, 59 and 64 s |
+| New Fly Machine, 1 CPU and 2 GB | 50 to 64 s |
+| Stopped Fly Machine from a pool, same size | 19 to 30 s |
+| Fly Sprite | Not measured |
 | CodeBuild, small | 45 and 71 s |
 
 ## Who can cause an apply

@@ -11,7 +11,7 @@ prompt: |
 order: 1
 ---
 
-`chant run <op> --on fly` starts a Fly Machine for the run and removes it after. The machine clones the repository, runs the Op and pushes the run record to `chant/lifecycle`. It can take a role on AWS, Google Cloud or Azure with its own token, so no cloud key is stored. [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/) compares it with the other runtimes.
+`chant run <op> --on fly` starts a Fly Machine for the run and removes it after, or runs on a [pool of stopped Machines](#a-pool-of-stopped-machines). The machine clones the repository, runs the Op and pushes the run record to `chant/lifecycle`. It can take a role on AWS, Google Cloud or Azure with its own token, so no cloud key is stored. [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/) compares it with the other runtimes.
 
 ## Before the first run
 
@@ -55,6 +55,7 @@ export default {
 | `image` | `node:22-bookworm` | The machine's image. See [The image](#the-image). |
 | `size` | 2 shared CPUs, 2048 MB | `cpuKind` (`shared` or `performance`), `cpus` and `memoryMb`. |
 | `volume` | none | `{ sizeGb }`: a volume for the run. See [A volume](#a-volume). |
+| `pool` | none | `{ size }`: stopped Machines that runs take turns on. See [A pool of stopped Machines](#a-pool-of-stopped-machines). |
 | `apiToken` | `{ env: "FLY_API_TOKEN" }` | The Fly API token, by environment variable. |
 | `apiUrl` | `FLY_FLAPS_BASE_URL`, else Fly | The Machines API's base URL. |
 | `repo` | `origin`, as https | The repository the machine clones. An ssh `origin` is rewritten to https. |
@@ -103,11 +104,58 @@ volume: { sizeGb: 40 },
 
 The runtime creates the volume for the run and deletes it after. The clone goes on it, and `TMPDIR` points at it.
 
+## A pool of stopped Machines
+
+By default each run gets a new Machine. Fly says that creating one can take "low double digit seconds", and that starting a stopped one "usually" takes "well under a second" ([Machines overview](https://docs.fly.io/machines/overview)). With a `pool`, the runtime keeps stopped Machines and starts one of them for each run:
+
+```ts
+pool: { size: 3 },
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `size` | required | The most Machines the pool has. |
+| `whenFull` | `"wait"` | With every Machine in use, `"wait"` for one, for an hour at most. `"machine"` starts a Machine for the run alone and removes it after. |
+
+1. The runtime takes a lease on a stopped Machine, so no other run can have it. The pool starts empty, and a Machine is made when none is free.
+2. It updates the Machine with the run's command, environment, image and size, and starts it. Fly can take some seconds to apply the update.
+3. When the run ends, the Machine is stopped. The runtime takes the command and the environment off it. Fly keeps the Machine's earlier configs readable, and [the git token](#the-git-token) is in none of them.
+
+Runs of different Ops can go side by side, each on its own Machine. One run of an Op still goes at a time.
+
+**Disk.** Each run starts from the image's own disk. Fly says that stopped Machines that are started again "are completely reset to their original state so that they start clean on the next run" ([Machines API](https://docs.fly.io/machines/api/machines-resource)). A volume is not reset, so a profile has a `pool` or a `volume`, and the runtime refuses both together.
+
+**Names.** The Machines are named `<prefix>-pool-<number>`, from 1 to `size`. The prefix is made from the repository and the profile's name, so two profiles never share a Machine. `flyPoolMachineNames` lists the names, for a trust policy:
+
+```ts
+import { flyPoolMachineNames } from "@intentius/chant-lexicon-fly";
+
+flyPoolMachineNames({ size: 3, profile: "prod" }, "https://github.com/acme/infra.git");
+// [ "chant-prod-<hash>-pool-1", "chant-prod-<hash>-pool-2", "chant-prod-<hash>-pool-3" ]
+```
+
+Pass the repository URL as the Machine clones it.
+
+**Identity.** The name is part of the [token's subject](#cloud-roles). Without a pool it names the Op, so a role can trust one Op. A pool Machine's name is the same for every Op of the profile, so a role that trusts it trusts them all. Give Ops that need different roles a profile each. With `whenFull: "machine"` the extra Machine is named after its Op, and the role has to trust that name too.
+
+**A client that dies.** Its run goes on, and the Machine stays taken until the run ends. The next run of that Op takes the Machine back. A run of another Op can have it two minutes after the end.
+
+**Changes to the profile.** A new `image` or `size` goes on a Machine with its next run. The runtime destroys a Machine and makes another when Fly cannot resize it in place, or when it is in another region. After you lower `size`, the Machines above it stay until you remove them.
+
+List a pool, and remove one of its Machines, with `fly`:
+
+```bash
+fly machine list -a acme-ops
+fly machine destroy <machine id> -a acme-ops
+```
+
+`destroy` refuses a Machine that is running. The runtime makes a missing Machine again when a run needs it. To end the pool, take `pool` out of the profile first.
+
 ## Cloud roles
 
 Fly signs a token for each machine that says which organization, app and machine it is. A cloud that trusts Fly's issuer gives a role in exchange. The runtime writes the token to a file for each cloud in the profile and renews it every four minutes, since it is valid for ten.
 
-The issuer is `https://oidc.fly.io/<org>`, and the token's subject is `<org>:<app>:<machine name>`. `<org>` is the organization's slug. A personal organization's real slug is in the dashboard's URL. The machine name starts with `chant-<op>-` and is the same for every run of one Op of one repository. `fly machine list -a <app>` shows it during a run.
+The issuer is `https://oidc.fly.io/<org>`, and the token's subject is `<org>:<app>:<machine name>`. `<org>` is the organization's slug. A personal organization's real slug is in the dashboard's URL. The machine name starts with `chant-<op>-` and is the same for every run of one Op of one repository. With a [pool](#a-pool-of-stopped-machines) it names the profile instead of the Op. `fly machine list -a <app>` shows it during a run.
 
 ### AWS
 
@@ -180,7 +228,7 @@ Add a federated credential to the app registration or managed identity:
 - subject: `<org>:acme-ops:<machine name>`
 - audience: `api://AzureADTokenExchange`
 
-Azure compares the whole subject, so each Op needs a federated credential.
+Azure compares the whole subject, so each Op needs a federated credential, or with a pool each of its Machines.
 
 The run gets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`. The token file is `/run/chant-identity/azure-token`. For a tool that reads other names, set them in the profile's `env`. Terraform's azurerm provider reads `ARM_USE_OIDC`, `ARM_CLIENT_ID`, `ARM_TENANT_ID` and `ARM_OIDC_TOKEN_FILE_PATH`.
 
@@ -194,7 +242,7 @@ Fly's token endpoint, `/.fly/api`, answers any process that runs as root, and th
 
 ## The git token
 
-The machine's config stays readable through Fly's API after the machine is destroyed, so the runtime keeps `gitToken` out of it. The machine starts without the token and waits. The runtime then passes the token on the standard input of a command it runs in the machine. A machine that gets no token within two minutes ends without running anything.
+The machine's config stays readable through Fly's API after the machine is destroyed, and so does each earlier config of a pool Machine. So the runtime keeps `gitToken` out of every config. The machine starts without the token and waits. The runtime then passes the token on the standard input of a command it runs in the machine. A machine that gets no token within two minutes ends without running anything.
 
 The profile's `env` is part of the config. Keep secrets out of it.
 
@@ -210,6 +258,7 @@ Every machine in the app gets the app's secrets.
 
 - `flyApply` with prune deletes volumes its plan does not declare. Keep the runs in an app no plan manages.
 - Fly holds machine names unique on a best-effort basis. The runtime also compares the machines after it creates one, and the later of two starts is refused.
-- Starting a machine again by hand runs the Op again.
+- Starting a machine again by hand runs the Op again. A pool Machine that has been given back ends at once instead.
+- A run that ended on a pool Machine without pushing its record, and whose client died, is forgotten when the Machine goes to a run of another Op.
 - `status`, `log` and `list` read the root project's run ledger. A workspace member's runs are not shown.
 - A machine whose host Fly cannot reach for ten minutes is reported as lost.

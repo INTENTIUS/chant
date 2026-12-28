@@ -9,19 +9,23 @@
 
 import { createMachinePerRunRuntime, type MachinePerRunRuntimeOptions, type MachinePerRunTarget } from "@intentius/chant/op/host";
 import type { OpRuntimeProvider } from "@intentius/chant/op";
-import { resolveFlyProfile, type FlyProfile } from "../config";
+import { flyProfileName, resolveFlyProfile, type FlyProfile } from "../config";
 import { DEFAULT_FLAPS_BASE_URL, defaultFlyHttp, resolveEndpoint, type FlyHttp } from "./activities/fly-apply";
 import { identityPreamble } from "./identity";
 import { flyRunMachines, OUTPUT_FILE, VOLUME_PATH, type FlyRunMachinesOptions } from "./run-machines";
+import { flyPoolMachineNames } from "./run-pool";
 
 /** Has bash, git and Node, and runs as root. */
 export const DEFAULT_RUN_IMAGE = "node:22-bookworm";
 
 /** What a test replaces. */
-export type FlyRunTuning = Pick<FlyRunMachinesOptions, "pollMs" | "patienceMs" | "detachMs"> & { http?: FlyHttp };
+export type FlyRunTuning = Pick<FlyRunMachinesOptions, "pollMs" | "patienceMs" | "detachMs" | "reclaimAfterMs" | "poolWaitMs"> & { http?: FlyHttp };
 
-/** What a profile runs with. Pure: no request is made here. */
-export function flyRunTarget(profile: FlyProfile, env: NodeJS.ProcessEnv, { http, ...tuning }: FlyRunTuning = {}): MachinePerRunTarget {
+/** What a profile runs with. Pure: no request is made here. `name` is the profile's, which a pool's machines are named after. */
+export function flyRunTarget(profile: FlyProfile, env: NodeJS.ProcessEnv, { http, ...tuning }: FlyRunTuning = {}, name = "default", note?: (line: string) => void): MachinePerRunTarget {
+  if (profile.pool && profile.volume) {
+    throw new Error("fly runtime: a profile has a `pool` or a `volume`, not both. A volume stays on its machine and would carry one run's files to the next. Give the run that needs a volume a profile of its own.");
+  }
   const base = resolveEndpoint({ endpoint: profile.apiUrl }, env);
   const tokenVar = profile.apiToken?.env ?? "FLY_API_TOKEN";
   const token = env[tokenVar];
@@ -42,6 +46,8 @@ export function flyRunTarget(profile: FlyProfile, env: NodeJS.ProcessEnv, { http
       guest: { cpu_kind: cpuKind, cpus, memory_mb: profile.size?.memoryMb ?? (cpuKind === "performance" ? 2048 : 1024) * cpus },
       ...(profile.region ? { region: profile.region } : {}),
       ...(profile.volume ? { volume: profile.volume } : {}),
+      ...(profile.pool ? { pool: { ...profile.pool, profile: name } } : {}),
+      ...(note ? { note } : {}),
     }),
     outputFile: OUTPUT_FILE,
     ...(profile.volume ? { dir: `${VOLUME_PATH}/run`, beforeClone: `mkdir -p ${VOLUME_PATH}/tmp` } : {}),
@@ -55,9 +61,16 @@ export function flyRunTarget(profile: FlyProfile, env: NodeJS.ProcessEnv, { http
 /** The `opRuntime` of the fly lexicon. Construction does nothing; the profile is resolved on the first call. */
 export function createFlyOpRuntime(opts: Partial<Omit<MachinePerRunRuntimeOptions, "name" | "resolve">> & { tuning?: FlyRunTuning } = {}): OpRuntimeProvider {
   const { tuning, ...rest } = opts;
-  return createMachinePerRunRuntime({
-    ...rest,
-    name: "fly",
-    resolve: ({ profile, config, env }) => flyRunTarget(resolveFlyProfile(config, profile), env, tuning),
-  });
+  const note = (line: string) => (opts.stderr ?? ((chunk: string) => void process.stderr.write(chunk)))(`fly: ${line}\n`);
+  return {
+    ...createMachinePerRunRuntime({
+      ...rest,
+      name: "fly",
+      resolve: ({ profile, config, env }) => flyRunTarget(resolveFlyProfile(config, profile), env, tuning, flyProfileName(config, profile), note),
+    }),
+    machineNames: ({ repo, profile, config }) => {
+      const { pool, repo: own } = resolveFlyProfile(config, profile);
+      return pool && flyPoolMachineNames({ size: pool.size, profile: flyProfileName(config, profile)! }, own ?? repo);
+    },
+  };
 }
