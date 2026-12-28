@@ -148,7 +148,7 @@ For a pull request's apply before merge:
 - The change is measured from the target branch.
 - An approval of the plan's digest stands under the target branch's rules.
 
-A missing decision or approval exits 3. A decision that differs from the recorded one, or a head that moved, exits 4. The machine goes on only after chant itself has answered the check, so a product command that ends with 0 and never runs it fails the run.
+A missing decision or approval exits 3. After a merge, a decision recorded for another commit counts as missing, so it exits 3 too. A decision that differs from the recorded one, a plan that moved, or before a merge a head that moved, exits 4. The machine goes on only after chant itself has answered the check, so a product command that ends with 0 and never runs it fails the run.
 
 So the credential does not get an unapproved plan applied through chant's script. It can run an approved apply again while the plan still has the approved digest. It can also replace the script, and then none of these checks run.
 

@@ -186,7 +186,9 @@ The run gets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FIL
 
 ### The install
 
-`npm ci` runs before the run has its credentials. The git token, the app's secrets and the cloud token files are absent until it is done. It sees `PATH`, `HOME` and the like, the profile's `env`, and variables whose names start with `NODE_` or `NPM_`.
+`npm ci` runs before the run has its credentials. A git token passed through `gitToken` and the cloud token files are absent from the install's environment until it is done. It sees `PATH`, `HOME` and the like, the profile's `env`, and variables whose names start with `NODE_` or `NPM_`.
+
+A secret set on the app is in the environment of every process Fly starts in the machine, so an install script that reads another process's environment can find it. That includes `CHANT_GIT_TOKEN` when it is set as an app secret. Pass the git token through `gitToken` to keep it from the install.
 
 Fly's token endpoint, `/.fly/api`, answers any process that runs as root, and the install runs as root when the image does. For an AWS role, Fly also writes a token file when the machine boots. An install script that goes looking for either can take the role. A package the Op loads runs with the Op's credentials in any case.
 
