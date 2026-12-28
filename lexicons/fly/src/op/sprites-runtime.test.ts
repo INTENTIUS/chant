@@ -127,7 +127,7 @@ describe("a run", () => {
 
   it("starts nothing on a Sprite that cannot be kept awake", async () => {
     await fake.refuseLeases();
-    await expect(client().runtime.start(DEPLOY, {})).rejects.toThrow(/needs a Sprites 2 Sprite.*unknown command keep-awake/s);
+    await expect(client().runtime.start(DEPLOY, {})).rejects.toThrow(/needs a Sprites 2 Sprite.*until an admin turns on Sprites 2.*delete this Sprite.*unknown command keep-awake/s);
     expect(existsSync(home("left"))).toBe(false);
   });
 });

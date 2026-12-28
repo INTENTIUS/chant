@@ -154,7 +154,8 @@ export function runSprite(opts: RunSpriteOptions): RunMachineHost {
     if (answer.word === "no-lease") {
       return new Error(
         `sprites runtime: \`sprite-env keep-awake\` failed on Sprite ${sprite}, so the Sprite could fall asleep during the run; nothing was started. ` +
-          `The runtime needs a Sprites 2 Sprite.${answer.rest.trim() ? ` It said: ${answer.rest.trim()}` : ""}`,
+          "The runtime needs a Sprites 2 Sprite. An organization that has used Sprites 1 makes its new Sprites there until an admin turns on Sprites 2 in the organization's settings; " +
+          `do that and delete this Sprite, and the next run makes a new one.${answer.rest.trim() ? ` It said: ${answer.rest.trim()}` : ""}`,
       );
     }
     if (answer.word !== "busy") return new Error(`sprites runtime: starting the run on Sprite ${sprite} failed: ${[answer.word, answer.detail].filter(Boolean).join(" ")}`);
