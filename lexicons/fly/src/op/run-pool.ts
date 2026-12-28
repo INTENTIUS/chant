@@ -274,12 +274,15 @@ export function flyPool(api: PoolApi) {
     if (!(await live()).some((m) => m.name === name && m.id !== made.id && at(m) < at(made))) return;
     const nonce = await lease(made.id);
     if (!nonce) return;
-    try {
-      const now = await get(made.id);
-      if (now && !runIdOf(now)) await destroy(made.id, nonce);
-    } finally {
-      await releaseLease(ctx, app, made.id, nonce, http);
-    }
+    // Beside the start, not before it: Fly answers this once the new Machine's image is ready, half a minute later. Its lease keeps runs off it.
+    void (async () => {
+      try {
+        const now = await get(made.id);
+        if (now && !runIdOf(now)) await destroy(made.id, nonce);
+      } finally {
+        await releaseLease(ctx, app, made.id, nonce, http);
+      }
+    })().catch((err: unknown) => api.note(`destroying the spare pool machine ${made.id} failed: ${err instanceof Error ? err.message : String(err)}`));
   };
 
   return {

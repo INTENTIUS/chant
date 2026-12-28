@@ -129,6 +129,22 @@ describe("claims made at once", () => {
     expect(made).toBeLessThan(fake.calls.findIndex((c) => c.endsWith("/start")));
   });
 
+  it("that make one name twice start without waiting for the second to be destroyed", async () => {
+    const { fake, client, all } = setup();
+    let open = () => {};
+    const gate = new Promise<void>((done) => { open = done; });
+    let held = 0;
+    // Fly answers the delete of a machine it has just made after half a minute.
+    const slow: FlyHttp = async (method, url, ...rest) => {
+      if (method === "DELETE" && !url.endsWith("/lease")) { held++; await gate; }
+      return fake.http(method, url, ...rest);
+    };
+    await Promise.all(["a", "b"].map((op) => client({}, slow).start(spec(op))));
+    expect(held).toBe(1);
+    open();
+    await expect.poll(() => all().map((m) => m.name).sort()).toEqual([POOL_1, POOL_2]);
+  });
+
   it("on one machine: one has it, and the other waits its turn", async () => {
     const { fake, client, run, all } = setup({ size: 1 });
     await run(client(), spec("warm"));
