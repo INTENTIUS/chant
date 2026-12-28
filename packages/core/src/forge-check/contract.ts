@@ -29,7 +29,7 @@
  *            <origin>/api/actions. No claim tells environments apart.
  */
 
-import { applyStage } from "../ci-apply-stage";
+import { applyEnvironmentName, applyStage } from "../ci-apply-stage";
 import type { PipelineCloudIdentity, CloudTradeSpec, IdentityCloud } from "../ci-identity";
 import { productStatusContext, resolveProductWords, type CiProductWords, type CiProductWordsInput } from "../ci-product-words";
 import type { ForgeKind } from "../pr-forge";
@@ -118,6 +118,14 @@ export interface ForgeCheckContract {
    * (../ci-gitlab-secrets.ts). An unset one is left out of the check.
    */
   gitlabSecrets?: string[];
+  /** The secrets that start an op runtime's machine, each of which the applying job's environment should hold alone. */
+  startSecrets?: StartSecrets[];
+}
+
+/** The forge's secrets one applying job starts its machine with (`startCredentialNames`, ../ci-apply-stage.ts), and the environment it runs in. */
+export interface StartSecrets {
+  names: string[];
+  environment: string;
 }
 
 /** What the forge's repository read adds to a contract: its default branch, full path and the ids its subjects hold. */
@@ -236,6 +244,8 @@ export interface PipelineContractInput {
   gitlabVariables?: string[];
   /** GitLab: more secrets beside `CHANT_FORGE_TOKEN`, such as the models' keys ({@link ForgeCheckContract.gitlabSecrets}). */
   gitlabSecrets?: string[];
+  /** The secrets that start an op runtime's machine, per applying job. `environment` defaults to `<product>-apply`, the one the generated jobs name. */
+  startSecrets?: Array<{ names: string[]; environment?: string }>;
 }
 
 /**
@@ -284,13 +294,15 @@ export function pipelineContract(input: PipelineContractInput): ForgeCheckContra
   jobs.push(...(input.jobs ?? []));
   const required = [...(input.requiredStatuses ?? statuses)];
   if (input.refGateStatus && !required.includes(input.refGateStatus)) required.push(input.refGateStatus);
+  const starts = (input.startSecrets ?? []).filter((s) => s.names.length > 0).map((s): StartSecrets => ({ names: s.names, environment: s.environment ?? applyEnvironmentName(words.product) }));
   return {
     forge,
     repository,
     jobs,
+    ...(starts.length > 0 ? { startSecrets: starts } : {}),
     protectedBranches: input.protectedBranches ?? [repository.defaultBranch],
     requiredStatuses: required,
     ...(input.gitlabVariables ? { gitlabVariables: input.gitlabVariables } : {}),
-    ...(input.forge === "gitlab" ? { gitlabSecrets: [...new Set(["CHANT_FORGE_TOKEN", ...(input.gitlabSecrets ?? [])])] } : {}),
+    ...(input.forge === "gitlab" ? { gitlabSecrets: [...new Set(["CHANT_FORGE_TOKEN", ...(input.gitlabSecrets ?? []), ...starts.flatMap((s) => s.names)])] } : {}),
   };
 }

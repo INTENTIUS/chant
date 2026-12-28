@@ -111,6 +111,8 @@ export function subjectRows(c: ForgeCheckContract, live: LiveRepository): CheckR
 
 const applyJobs = (c: ForgeCheckContract): ForgeCheckJob[] => c.jobs.filter((j) => j.identity === "apply");
 const forgeEnvironments = (c: ForgeCheckContract): string[] => unique(applyJobs(c).flatMap((j) => (j.forgeEnvironment ? [j.forgeEnvironment] : [])));
+/** The environments the forge should protect: the apply jobs', and the ones that hold what starts a machine. */
+const protectedEnvironments = (c: ForgeCheckContract): string[] => unique([...forgeEnvironments(c), ...(c.startSecrets ?? []).map((s) => s.environment)]);
 const protectedBranches = (c: ForgeCheckContract): string[] => unique(c.protectedBranches ?? [c.repository.defaultBranch]);
 
 /** A branch glob as GitLab and Forgejo write them: `*` any run of characters. */
@@ -135,7 +137,7 @@ async function githubBranch(fetch: ForgeFetch, t: ForgeTarget, b: string): Promi
 export async function githubRows(fetch: ForgeFetch, t: ForgeTarget, c: ForgeCheckContract): Promise<CheckRow[]> {
   const rows: CheckRow[] = [];
   const branch = c.repository.defaultBranch;
-  for (const env of forgeEnvironments(c)) {
+  for (const env of protectedEnvironments(c)) {
     const row = (check: string, expected: string, found: string, status: CheckStatus): number => rows.push({ where: "github", check, subject: env, expected, found, status });
     const r = await read<{ deployment_branch_policy?: { protected_branches?: boolean; custom_branch_policies?: boolean } | null }>(fetch, t, `/repos/${t.repo}/environments/${encodeURIComponent(env)}`);
     if (!r.ok) {
@@ -197,9 +199,10 @@ export async function gitlabRows(fetch: ForgeFetch, t: ForgeTarget, c: ForgeChec
   const rows: CheckRow[] = [];
   const pid = projectPath(t);
   const envs = forgeEnvironments(c);
-  if (envs.length) {
+  const guarded = protectedEnvironments(c);
+  if (guarded.length) {
     const r = await read<{ name: string }[]>(fetch, t, `${pid}/protected_environments?per_page=100`);
-    for (const env of envs) {
+    for (const env of guarded) {
       if (!r.ok) {
         const why = r.status === 404 || r.status === 403 ? `could not read (${r.status}); ${SCOPES.gitlabEdition}` : couldNot(r, SCOPES.gitlab);
         rows.push({ where: "gitlab", check: "protected-environment", subject: env, expected: "protected", found: why, status: "unknown" });

@@ -159,6 +159,20 @@ describe("the apply identity's own trust", () => {
     expect(gcp!.bindings).toEqual(["plan", "apply", "review"].map((n) => ({ serviceAccount: SA(n), members: [`principalSet://iam.googleapis.com/${GCP.replace("/providers/forge", "")}/attribute.chant_stage/${n}`] })));
   });
 
+  test.each([
+    ["github", "Create the GitHub environment chant-apply, limit its deployment branches to main, add it there as environment secret, and delete the repository"],
+    ["gitlab", "Scope it to the environment chant-apply, protected and masked"],
+    ["forgejo", "Forgejo keeps it as a repository secret, which the workflow of any branch pushed to this repository can read"],
+  ] as const)("%s: a secret that starts a machine moves to the applying job's environment, with or without a cloud identity", (forge, step) => {
+    const token = pipelineContract({ forge, repository: REPO, pipelines: [], startSecrets: [{ names: ["FLY_API_TOKEN"] }, { names: [] }] });
+    const notice = applyTrustNotice(token)!;
+    expect(notice.text).toContain(`FLY_API_TOKEN starts the machine that applies.`);
+    expect(notice.text).toContain(step);
+    expect(notice.text).not.toContain("OIDC");
+    expect(applyTrustNotice({ ...full(forge), startSecrets: [{ names: ["A", "B"], environment: "production" }] })!.text).toMatch(/^A, B start the machine[\s\S]*OIDC/);
+    expect(token.gitlabSecrets).toEqual(forge === "gitlab" ? ["CHANT_FORGE_TOKEN", "FLY_API_TOKEN"] : undefined);
+  });
+
   test("the notice says when the config confirmed it, and is undefined with no apply identity", () => {
     expect(applyTrustNotice(full("gitlab"), { applyTrust: "separate" })!.confirmed).toBe(true);
     expect(applyTrustNotice(full("gitlab"))!.confirmed).toBe(false);

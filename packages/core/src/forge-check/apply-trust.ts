@@ -1,7 +1,9 @@
 /**
  * The one change a repository makes to its clouds when its apply jobs start
  * presenting a token of their own (../ci-apply-stage.ts): the apply
- * identity's trust asks for that token. Pipelines render either way, and a
+ * identity's trust asks for that token. With an op runtime a secret that
+ * starts its machine moves into the applying job's environment too
+ * (`startSecrets` of the contract). Pipelines render either way, and a
  * product prints {@link applyTrustNotice} from its `init`, `ci` and `config
  * check` until its config confirms the change with
  * `identity.applyTrust: "separate"`. The forge check has a row for it
@@ -10,7 +12,7 @@
 
 import { appliesInEnvironment } from "../ci-apply-stage";
 import type { IdentityCloud } from "../ci-identity";
-import { GITHUB_IMMUTABLE_SINCE, githubSubjectBase, type ForgeCheckContract, type ForgeCheckJob } from "./contract";
+import { GITHUB_IMMUTABLE_SINCE, githubSubjectBase, type ForgeCheckContract, type ForgeCheckJob, type StartSecrets } from "./contract";
 import { awsReadsRef, contractTrust, issuerKey, type ContractTrust } from "./trust-policy";
 import type { CheckRow } from "./types";
 
@@ -69,14 +71,24 @@ export function applyTrustOf(contract: Pick<ForgeCheckContract, "jobs">): Contra
 
 const pretty = (json: string): string => JSON.stringify(JSON.parse(json), null, 2);
 
+/** The step that leaves what starts a machine to the applying job alone. */
+function startSecretsStep({ forge, repository: { defaultBranch } }: ForgeCheckContract, { names, environment }: StartSecrets): string {
+  const list = names.join(", ");
+  const it = names.length > 1 ? "them" : "it";
+  if (forge === "github") return `${list} start${names.length > 1 ? "" : "s"} the machine that applies. Create the GitHub environment ${environment}, limit its deployment branches to ${defaultBranch}, add ${it} there as environment secret${names.length > 1 ? "s" : ""}, and delete the repository and organization secret${names.length > 1 ? "s" : ""} of the same name.`;
+  if (forge === "gitlab") return `${list} start${names.length > 1 ? "" : "s"} the machine that applies. Scope ${it} to the environment ${environment}, protected and masked, and protect that environment. Any other generated job that gets ${it} ends with exit 9.`;
+  return `${list} start${names.length > 1 ? "" : "s"} the machine that applies. Forgejo keeps ${it} as a repository secret, which the workflow of any branch pushed to this repository can read, so leave push access to the people who may start an apply.`;
+}
+
 /**
  * The notice for a contract (`pipelineContract`), or undefined when none of
- * its jobs applies with a cloud identity. `applyTrust` is the config's
+ * its jobs applies with a cloud identity or starts a machine with a secret. `applyTrust` is the config's
  * {@link APPLY_TRUST_KEY}; `key` spells it as the product's config does.
  */
 export function applyTrustNotice(contract: ForgeCheckContract, o: { applyTrust?: string | null; key?: string } = {}): ApplyTrustNotice | undefined {
   const applies = contract.jobs.filter((j) => j.identity === "apply" && idsOf(j).length > 0);
-  if (applies.length === 0) return undefined;
+  const starts = contract.startSecrets ?? [];
+  if (applies.length === 0 && starts.length === 0) return undefined;
   const { forge } = contract;
   const branch = contract.repository.defaultBranch;
   const trust = applyTrustOf(contract);
@@ -84,7 +96,8 @@ export function applyTrustNotice(contract: ForgeCheckContract, o: { applyTrust?:
   const out: string[] = [];
   const envs = [...new Set(applies.flatMap((j) => (j.forgeEnvironment ? [j.forgeEnvironment] : [])))];
   const audiences = (cloud: "aws" | "azure"): string[] => [...new Set(applies.flatMap((j) => (j[cloud] ? [j[cloud]!.audience] : [])))];
-  out.push("Apply jobs present an OIDC token of their own. Update the trust of each apply identity once, so it accepts that token and refuses a plan job's.");
+  for (const s of starts) out.push(startSecretsStep(contract, s));
+  if (applies.length > 0) out.push("Apply jobs present an OIDC token of their own. Update the trust of each apply identity once, so it accepts that token and refuses a plan job's.");
   if (appliesInEnvironment(forge) && envs.length > 0) {
     const byRef = applies.every((j) => awsReadsRef(issuerKey(j.token.issuer)) && !j.azure);
     out.push(`Create the GitHub environment${envs.length > 1 ? "s" : ""} ${envs.join(", ")} and limit ${envs.length > 1 ? "their" : "its"} deployment branches to ${branch}.${byRef ? "" : " That rule is what keeps another branch's workflow from presenting the environment's token to this cloud."}`);
@@ -122,7 +135,7 @@ export function applyTrustNotice(contract: ForgeCheckContract, o: { applyTrust?:
   return { text: out.join("\n\n"), confirmed: o.applyTrust === APPLY_TRUST_CONFIRMED, trust, shared };
 }
 
-/** The forge check's rows: the config's confirmation, and each identity stages share. Empty when no job applies with a cloud identity. */
+/** The forge check's rows: the config's confirmation, and each identity stages share. Empty when there is no notice. */
 export function applyTrustRows(contract: ForgeCheckContract, applyTrust: string | null, key = APPLY_TRUST_KEY): CheckRow[] {
   const notice = applyTrustNotice(contract, { applyTrust, key });
   if (!notice) return [];
