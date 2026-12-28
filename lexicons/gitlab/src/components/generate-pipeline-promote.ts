@@ -58,6 +58,7 @@ import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, CONTROL_TOKEN_VARS, controlD
 import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
 import { emitGitlabFile } from "./ci-jobs";
 import { gitlabRecheckRule } from "./workflow-rules";
+import { applyStage } from "@intentius/chant/ci-apply-stage";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
@@ -109,6 +110,8 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
   const target = control ? opWavesControlTarget(control.settings) : undefined;
   const dropControl = target ? [`unset ${[...new Set([...CONTROL_TOKEN_VARS, target.tokenSecret, target.readTokenSecret])].join(" ")}`] : [];
   const outcomes = control ? { artifacts: { when: "always", paths: [opWaveOutcomeDir({ name: control.waves }), control.specFile], expire_in: "7 days" } } : {};
+  /** A stage's trade: with waves on a runtime its job decides, with the plan identity; else it applies. */
+  const stageCloud = (stage: PipelinePromoteInput["stages"][number]): CloudTradeSpec | undefined => (stage.waves ? stage.cloud : applyStage("gitlab", stage.cloud).cloud);
   const job = (stage: PipelinePromoteInput["stages"][number], rule: string, command: string, after: { job: string; record: string } | undefined = undefined) => ({
     ...(after ? { needs: [{ job: after.job, artifacts: true }] } : {}),
     image,
@@ -117,8 +120,8 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     ...(stage.environment ? { environment: environmentDoc(stage.environment) } : {}),
     resource_group: `${input.pipeline}-promote-${stage.name}`,
     // #5348: the stage's own identity and its config and secret set; #5427: the tokens its command requests itself, with or without a trade.
-    ...(stage.cloud || stage.idTokens ? { id_tokens: { ...(stage.cloud ? gitlabTradeIdTokens(stage.cloud) : {}), ...(gitlabIdTokensDoc(stage.idTokens) ?? {}) } } : {}),
-    variables: { ...GITLAB_FULL_HISTORY, ...(stage.variables ?? {}), ...reviewReadEnv(stage.reviewRead, "gitlab"), ...(stage.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(stage.cloud) } : {}), ...facts },
+    ...(stage.cloud || stage.idTokens ? { id_tokens: { ...(stage.cloud ? gitlabTradeIdTokens(stageCloud(stage)!) : {}), ...(gitlabIdTokensDoc(stage.idTokens) ?? {}) } } : {}),
+    variables: { ...GITLAB_FULL_HISTORY, ...(stage.variables ?? {}), ...reviewReadEnv(stage.reviewRead, "gitlab"), ...(stage.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(stageCloud(stage)) } : {}), ...facts },
     // With agent steps, the promote runs when a step failed too, so it records why and holds.
     rules: [{ if: rule, ...(after ? { when: "always" } : {}) }],
     script: [...dropControl, ...(stage.cloud ? gitlabTradeLines() : []), ...install, ...(stage.setup ?? []), ...(after ? [after.record] : []), command],
@@ -142,6 +145,7 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
       assertRunnerLabels(subject, `job "${job.name}" runner`, job.runner, "GitLab");
       const earlier = chain.jobs.slice(0, i).filter((j) => j.name === job.decidedBy || (j.kind !== "decide" && j.wave < job.wave));
       const own = gitlabTags(job.runner);
+      const traded = job.kind === "decide" ? job.cloud : applyStage("gitlab", job.cloud).cloud;
       return [
         job.name,
         {
@@ -152,8 +156,8 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
           ...(job.environment ? { environment: environmentDoc(job.environment) } : {}),
           // The applying jobs of one wave run side by side.
           ...(job.kind === "share" ? {} : group),
-          ...tokens(job.cloud, job.idTokens),
-          variables: { ...GITLAB_FULL_HISTORY, ...job.variables, ...reviewReadEnv(job.reviewRead, "gitlab"), ...(job.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(job.cloud) } : {}) },
+          ...tokens(traded, job.idTokens),
+          variables: { ...GITLAB_FULL_HISTORY, ...job.variables, ...reviewReadEnv(job.reviewRead, "gitlab"), ...(traded ? { [TRADE_SPEC_ENV]: JSON.stringify(traded) } : {}) },
           rules: rules(),
           script: [...dropControl, guard, ...(job.cloud ? gitlabTradeLines() : []), ...install, ...job.setup, job.command],
           artifacts: { when: "always", paths: [...(job.kind === "decide" ? [job.record!] : []), job.outcome], expire_in: "7 days" },

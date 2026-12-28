@@ -24,6 +24,7 @@
 
 import { describe, expect, test } from "vitest";
 import { FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
+import { contractTrust, pipelineContract } from "@intentius/chant/forge-check";
 import type { DriverComponent } from "@intentius/chant/components/driver";
 import { productPipelineJobs } from "@intentius/chant/components/product-pipeline";
 import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
@@ -45,7 +46,7 @@ import { generateGitlabProductPlanPipeline } from "@intentius/chant-lexicon-gitl
 const FORGES = ["github", "forgejo", "gitlab"] as const;
 type Forge = (typeof FORGES)[number];
 interface Step { name?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown> }
-interface Job { if?: string; needs?: Array<string | { job: string }>; permissions?: Record<string, string>; env?: Record<string, string>; steps: Step[]; script: string[]; rules?: Array<{ if?: string; when?: string }>; variables?: Record<string, unknown>; environment?: { action?: string } }
+interface Job { if?: string; needs?: Array<string | { job: string }>; permissions?: Record<string, string>; "enable-openid-connect"?: boolean; id_tokens?: Record<string, { aud: string | string[] }>; env?: Record<string, string>; steps: Step[]; script: string[]; rules?: Array<{ if?: string; when?: string }>; variables?: Record<string, unknown>; environment?: { name?: string; action?: string } }
 
 const CLOUD = { aws: { role: "arn:aws:iam::111111111111:role/preview", region: "us-east-1", audience: "sts.amazonaws.com" } };
 /** The identity that applies, which no job holds beside a pull request's code before that commit and its plan are approved. */
@@ -405,5 +406,74 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
         .map(({ name }) => `${shape}: ${name}`);
     });
     expect(strays).toEqual([]);
+  });
+});
+
+/** The repository the tokens below are of. */
+const TOKEN_REPO = { host: "github.com", path: "acme/infra", defaultBranch: "main", ownerId: "7", repoId: "42" };
+type Claims = { aud: string; sub: string; ref: string };
+
+/** The trust chant prints for the role that applies, as a test of a token's claims. */
+function applyTrust(forge: Forge): (claims: Claims) => boolean {
+  const contract = pipelineContract({ forge, repository: TOKEN_REPO, words: PRODUCT_WORDS, pipelines: [{ name: "prod", identity: { plan: CLOUD, apply: UP } }] });
+  const policy = JSON.parse(contractTrust(contract).aws.find((r) => r.role === UP.aws.role)!.policy) as { Statement: Array<{ Condition: Record<string, Record<string, string>> }> };
+  return (claims) =>
+    policy.Statement.some(({ Condition }) => {
+      expect(Object.keys(Condition)).toEqual(["StringEquals"]);
+      return Object.entries(Condition.StringEquals!).every(([key, value]) => claims[key.split(":").at(-1) as keyof Claims] === value);
+    });
+}
+
+/** Every token the code in a job can hold or mint: on GitHub and Forgejo one with any audience, on GitLab those the file declares. */
+function tokensOf(forge: Forge, jobs: Found[], { job, doc }: Found): Claims[] {
+  if (forge === "gitlab") {
+    const auds = Object.values(job.id_tokens ?? {}).flatMap((t) => [t.aud].flat());
+    return auds.flatMap((aud) => ["main", "topic"].map((ref) => ({ aud, sub: `project_path:${TOKEN_REPO.path}:ref_type:branch:ref:${ref}`, ref })));
+  }
+  if (forge === "github" ? job.permissions?.["id-token"] !== "write" : job["enable-openid-connect"] !== true) return [];
+  const base = forge === "github" ? `repo:${TOKEN_REPO.path}` : "repo:acme-7/infra-42";
+  const named = [...startedBy(jobs, job).matchAll(/github\.event_name == '(\w+)'/g)].map((m) => m[1]!);
+  const events = named.length > 0 ? named : Object.keys(doc.on as Record<string, unknown>);
+  const subs = events.flatMap((e): Array<Omit<Claims, "aud">> => {
+    if (forge === "github" && job.environment?.name) return [{ sub: `${base}:environment:${job.environment.name}`, ref: e === "pull_request" ? "refs/pull/1/merge" : "refs/heads/main" }];
+    if (e === "pull_request") return [{ sub: `${base}:pull_request`, ref: "refs/pull/1/merge" }];
+    return [{ sub: `${base}:ref:refs/heads/main`, ref: "refs/heads/main" }, ...(e === "pull_request_target" ? [{ sub: `${base}:pull_request`, ref: "refs/heads/main" }] : [])];
+  });
+  return subs.flatMap((s) => [CLOUD.aws.audience, `${CLOUD.aws.audience}/apply`, `${CLOUD.aws.audience}/review`].map((aud) => ({ ...s, aud })));
+}
+
+/** The jobs that hold the identity that applies, after their gate. */
+const APPLIES = ["apply", "wave-1-prod"];
+/**
+ * Forgejo's jobs that run the change's code in a run of the target branch.
+ * Their token has the apply job's subject, no claim says which job asked for
+ * it, and its audience is the asker's choice, so there the trust cannot refuse
+ * a token such a job mints. Each starts the change's code without the
+ * variables a token is requested with, which the first test asserts.
+ */
+const FORGEJO_BY_DEFAULT_BRANCH = ["comment-preview", "replan", "apply-plan", "wave-1-prod-plan"];
+
+describe.each(FORGES)("%s: the trust printed for the identity that applies", (forge) => {
+  const admits = applyTrust(forge);
+
+  test.each(Object.keys(SHAPES))("refuses every token a job that runs a pull request's code can mint: %s", (shape) => {
+    const jobs = jobsOf(forge, SHAPES[shape]!(forge));
+    for (const name of RUNS_CHANGE[shape]!.filter((n) => !APPLIES.includes(n))) {
+      const tokens = tokensOf(forge, jobs, jobs.find((j) => j.name === name)!);
+      const admitted = tokens.filter(admits);
+      if (forge === "forgejo" && FORGEJO_BY_DEFAULT_BRANCH.includes(name)) expect(admitted.length, name).toBeGreaterThan(0);
+      else expect(admitted, name).toEqual([]);
+    }
+  });
+
+  test.each(Object.keys(SHAPES))("admits the token of each job that applies: %s", (shape) => {
+    const jobs = jobsOf(forge, SHAPES[shape]!(forge));
+    for (const found of jobs.filter((j) => APPLIES.includes(j.name) && JSON.stringify(j.job).includes(UP.aws.role))) {
+      const asked = (JSON.parse(JSON.stringify(found.job).match(/\{\\"aws\\":.*?\}\}/)![0].replaceAll('\\"', '"')) as { aws: { audience: string } }).aws.audience;
+      const tokens = tokensOf(forge, jobs, found).filter((t) => t.aud === asked && t.ref !== "topic" && !t.sub.endsWith(":pull_request"));
+      expect(tokens.length, found.name).toBeGreaterThan(0);
+      if (shape.startsWith("waves") && forge === "github") expect(found.job.environment?.name, found.name).toBe("chant-apply");
+      else expect(tokens.every(admits), found.name).toBe(true);
+    }
   });
 });

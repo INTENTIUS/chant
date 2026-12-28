@@ -27,6 +27,7 @@
  *            <origin>/api/actions. No claim tells environments apart.
  */
 
+import { applyStage } from "../ci-apply-stage";
 import type { PipelineCloudIdentity, CloudTradeSpec, IdentityCloud } from "../ci-identity";
 import { productStatusContext, resolveProductWords, type CiProductWords, type CiProductWordsInput } from "../ci-product-words";
 import type { ForgeKind } from "../pr-forge";
@@ -37,7 +38,7 @@ export interface JobToken {
   /** The `sub` claim. With `pattern`, `*` stands for any text. */
   subject: string;
   pattern: boolean;
-  /** Claims besides `sub` and `aud` a trust can check: GitLab's environment claims on a job in a forge environment. */
+  /** Claims besides `sub` and `aud` a trust can check: GitLab's environment claims on a job in a forge environment, and GitHub's `ref` on one, since any branch's workflow can name an environment. */
   claims: Record<string, string>;
   /** Parts of `subject` the contract could not know, written `<name>` (Forgejo's numeric ids before the repository is read). */
   placeholders: string[];
@@ -67,11 +68,13 @@ export interface ForgeCheckJob {
   /** Which of the rule's two identities the job takes. */
   identity: "plan" | "apply";
   token: JobToken;
+  /** The job applies a pull request's own environment, with an identity of its own. */
+  review?: boolean;
   /** The forge environment the job runs in (GitHub and GitLab). */
   forgeEnvironment?: string;
   runner?: JobRunner;
   aws?: { roles: string[]; audience: string };
-  gcp?: { provider: string; audience: string };
+  gcp?: { provider: string; audience: string; serviceAccounts?: string[] };
   azure?: { clientIds: string[]; audience: string };
   /** Pulumi Cloud (#4549): the access tokens the job trades for, such as `team:deployers`. */
   pulumi?: { organization: string; tokens: string[]; audience: string; apiUrl?: string };
@@ -115,8 +118,8 @@ export function jobToken(forge: ForgeKind, repo: ForgeCheckRepository, event: Jo
   const env = event.on === "branch" ? event.forgeEnvironment : undefined;
   if (forge === "github") {
     const base = `repo:${repo.path}`;
-    const subject = event.on === "pull-request" ? `${base}:pull_request` : env ? `${base}:environment:${env}` : `${base}:ref:refs/heads/${branch}`;
-    return { issuer, subject, pattern: false, claims: {}, placeholders };
+    const subject = event.on === "pull-request" ? `${base}:pull_request` : env ? `${base}:environment:${env.replaceAll(":", "%3A")}` : `${base}:ref:refs/heads/${branch}`;
+    return { issuer, subject, pattern: false, claims: env ? { ref: `refs/heads/${branch}` } : {}, placeholders };
   }
   if (forge === "gitlab") {
     const base = `project_path:${repo.path}:ref_type:branch:ref:`;
@@ -143,7 +146,7 @@ const own = <T>(id: T | undefined, targets: Array<Record<string, unknown>> | und
 export function jobIdentities(spec: CloudTradeSpec): Pick<ForgeCheckJob, IdentityCloud> {
   return {
     ...(spec.aws ? { aws: { roles: own(spec.aws.role, spec.aws.targets, "role"), audience: spec.aws.audience } } : {}),
-    ...(spec.gcp ? { gcp: { provider: spec.gcp.provider, audience: spec.gcp.audience } } : {}),
+    ...(spec.gcp ? { gcp: { provider: spec.gcp.provider, audience: spec.gcp.audience, serviceAccounts: own(spec.gcp.serviceAccount, spec.gcp.targets, "serviceAccount") } } : {}),
     ...(spec.azure ? { azure: { clientIds: own(spec.azure.clientId, spec.azure.targets, "clientId"), audience: spec.azure.audience } } : {}),
     ...(spec.pulumi
       ? { pulumi: { organization: spec.pulumi.organization, tokens: own(spec.pulumi.token, spec.pulumi.targets, "token"), audience: spec.pulumi.audience, ...(spec.pulumi.apiUrl ? { apiUrl: spec.pulumi.apiUrl } : {}) } }
@@ -158,8 +161,15 @@ export interface ContractPipeline {
   identity: PipelineCloudIdentity;
   /** The member, whose status contexts carry its name. */
   member?: string;
-  /** The forge environment the apply jobs run in (GitHub and GitLab). */
+  /**
+   * The forge environment the apply jobs run in (GitHub and GitLab). Default
+   * on GitHub: the one the generated jobs declare, `<product>-apply`.
+   */
   forgeEnvironment?: string;
+  /** The identities of the pull request environments' jobs, when the pipeline renders them: a role of their own. */
+  review?: Partial<PipelineCloudIdentity>;
+  /** The forge environment those jobs declare on GitHub. Default `<product>-review`. */
+  reviewEnvironment?: string;
   /** The apply jobs' runner. */
   applyRunner?: JobRunner;
 }
@@ -197,8 +207,10 @@ export interface PipelineContractInput {
  * The contract of chant's generated pull-request pipelines: per pipeline,
  * the plan job (pull request, plan identities), the record job (default
  * branch, plan identities) and the apply job (default branch or its forge
- * environment, apply identities). A Forgejo forge has no environments, so
- * `forgeEnvironment` is left out there. A product's own `jobs` follow
+ * environment, apply identities). The apply job's token is the one
+ * `applyStage` (../ci-apply-stage.ts) gives the generated job: on GitHub it
+ * names an environment, on GitLab and Forgejo it has the apply audience. A
+ * Forgejo forge has no environments, so `forgeEnvironment` is left out there. A product's own `jobs` follow
  * them, so the required statuses, the ref gate's status and the protected
  * branches are chant's however the jobs were built (#4966).
  */
@@ -208,7 +220,8 @@ export function pipelineContract(input: PipelineContractInput): ForgeCheckContra
   const jobs: ForgeCheckJob[] = [];
   const statuses: string[] = [];
   for (const p of input.pipelines) {
-    const env = forge === "forgejo" ? undefined : p.forgeEnvironment;
+    const stage = applyStage(forge, p.identity.apply, { product: words.product, ...(p.forgeEnvironment ? { environment: { name: p.forgeEnvironment } } : {}) });
+    const env = forge === "forgejo" ? undefined : stage.environment?.name;
     jobs.push({ name: `${p.name} ${words.stages.plan}`, identity: "plan", token: jobToken(forge, repository, { on: "pull-request" }), ...jobIdentities(p.identity.plan) });
     jobs.push({ name: `${p.name} ${words.stages.record}`, identity: "plan", token: jobToken(forge, repository, { on: "branch" }), ...jobIdentities(p.identity.plan) });
     jobs.push({
@@ -217,8 +230,19 @@ export function pipelineContract(input: PipelineContractInput): ForgeCheckContra
       token: jobToken(forge, repository, { on: "branch", ...(env ? { forgeEnvironment: env } : {}) }),
       ...(env ? { forgeEnvironment: env } : {}),
       ...(p.applyRunner ? { runner: p.applyRunner } : {}),
-      ...jobIdentities(p.identity.apply),
+      ...jobIdentities(stage.cloud!),
     });
+    if (p.review?.plan) {
+      jobs.push({ name: `${p.name} review ${words.stages.plan}`, identity: "plan", token: jobToken(forge, repository, forge === "github" ? { on: "branch" } : { on: "pull-request" }), ...jobIdentities(p.review.plan) });
+    }
+    if (p.review?.apply) {
+      const review = applyStage(forge, p.review.apply, { product: words.product, review: true, ...(p.reviewEnvironment ? { environment: { name: p.reviewEnvironment } } : {}) });
+      const named = forge === "github" ? review.environment?.name : undefined;
+      const own = { identity: "apply" as const, review: true, ...jobIdentities(review.cloud!) };
+      jobs.push({ name: `${p.name} review ${words.stages.apply}`, ...own, token: jobToken(forge, repository, named ? { on: "branch", forgeEnvironment: named } : { on: "pull-request" }), ...(named ? { forgeEnvironment: named } : {}) });
+      // A Forgejo schedule's run has the default branch as its subject; the other forges' tokens above cover it.
+      if (forge === "forgejo") jobs.push({ name: `${p.name} review sweep`, ...own, token: jobToken(forge, repository, { on: "branch" }) });
+    }
     const ctx = productStatusContext(words, "plan", p.member);
     if (!statuses.includes(ctx)) statuses.push(ctx);
   }

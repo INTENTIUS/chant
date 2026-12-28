@@ -106,6 +106,7 @@ import { commitJobName, commitPushJobName, findingRunOutputs, findingRunStep, gi
 import { resolveCommitSpec, type CommitSettings } from "@intentius/chant/ci-commit";
 import { dropOidcRequest } from "@intentius/chant/ci-handover";
 import { assertScheduledOpCloud, DRIFT_REPORTED, driftIsReported, scheduledOpUpdateJobName, withoutTokenRequestLine } from "@intentius/chant/scheduled-op-cloud";
+import { applyStage } from "@intentius/chant/ci-apply-stage";
 import { TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
 
@@ -701,6 +702,7 @@ export function buildGithubOpPipelineDocs(
         ...(update
           ? {
               [scheduledOpUpdateJobName(jobName)]: updateJob(jobName, update, {
+                forge,
                 image,
                 ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
                 setup: setup.map(setupStepDoc),
@@ -880,8 +882,9 @@ function withoutTokenRequest(step: Record<string, unknown>): Record<string, unkn
 function updateJob(
   after: string,
   update: NonNullable<ScheduledOpSpec["update"]>,
-  i: { image: string; runner?: ScheduledOpSpec["runner"]; setup: Array<Record<string, unknown>>; beforeScript: readonly string[] },
+  i: { forge: string; image: string; runner?: ScheduledOpSpec["runner"]; setup: Array<Record<string, unknown>>; beforeScript: readonly string[] },
 ): Record<string, unknown> {
+  const { cloud, environment } = applyStage(i.forge, update.cloud, update.environment ? { environment: update.environment } : {});
   const later: Array<Record<string, unknown>> = [...i.setup, ...runSteps(i.beforeScript), { name: "Update what drifted", run: update.command }];
   return {
     needs: after,
@@ -890,8 +893,8 @@ function updateJob(
     container: i.image,
     permissions: { contents: "read", ...(update.cloud ? { "id-token": "write" } : {}), ...(update.permissions ?? {}) },
     ...nonEmpty("env", update.variables),
-    ...(update.environment ? { environment: environmentDoc(update.environment) } : {}),
-    steps: update.cloud ? [tradeStep(update.cloud), checkoutStep(), ...later.map(withoutTokenRequest)] : [checkoutStep(), ...later],
+    ...(environment ? { environment: environmentDoc(environment) } : {}),
+    steps: cloud ? [tradeStep(cloud), checkoutStep(), ...later.map(withoutTokenRequest)] : [checkoutStep(), ...later],
   };
 }
 

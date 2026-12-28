@@ -156,6 +156,7 @@ import {
   opWaveChecksDir,
   opWaveGroupOf,
   opWaveJobCloud,
+  opWaveJobStage,
   opWaveJobRuntime,
   opWaveJobs,
   opWaveJobArtifactName,
@@ -403,8 +404,7 @@ export function buildGithubOpWavesDoc(
     // #3914: a job group's job runs with the group's settings over the wave's.
     const group = opWaveGroupOf(spec, job);
     // #4332: the job's cloud identities, traded before the checkout.
-    const cloud = opWaveJobCloud(spec, job);
-    const environment = group?.environment ?? wave.environment;
+    const { cloud, environment } = opWaveJobStage(forge, spec, job, product);
     // An applying job on a runtime starts a machine: the wave's own tokens are for its deciding job.
     const runtime = opWaveJobRuntime(spec, job);
     const idTokens = runtime ? undefined : (group?.idTokens ?? wave.idTokens);
@@ -755,10 +755,11 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
     // identity. An applying job on a runtime runs the default branch's code, and its machine runs the change's.
     const group = opWaveGroupOf(spec, job);
     const runtime = opWaveJobRuntime(spec, job);
-    const cloud = job.phase === "plan" ? opWavePlanCloud(spec, wave) : opWaveJobCloud(spec, job);
+    const applies = job.phase === "plan" ? undefined : opWaveJobStage(forge, spec, job, product);
+    const cloud = applies ? applies.cloud : opWavePlanCloud(spec, wave);
     // #4992: the applying job is the deployment, so the wave's environment (and its reviewers) is on it alone; the plan
     // job names the wave's `planEnvironment`, one with no reviewers, when the plan needs an environment's secrets or claim.
-    const environment = job.phase === "plan" ? wave.planEnvironment : (group?.environment ?? wave.environment);
+    const environment = applies ? applies.environment : wave.planEnvironment;
     const idTokens = runtime ? undefined : job.phase === "plan" ? (wave.planIdTokens ?? wave.idTokens) : (group?.idTokens ?? wave.idTokens);
     const idToken = idTokens !== undefined || cloud !== undefined;
     const runner = group?.runner ?? wave.runner ?? spec.runner;

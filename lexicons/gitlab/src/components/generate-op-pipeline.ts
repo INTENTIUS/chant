@@ -152,6 +152,7 @@ import { gitlabAgentHeader, gitlabAgentJobs, gitlabAgentPushJobName, gitlabAlert
 import { gitlabCommitHeader, gitlabCommitJobs, gitlabCommitPushJobName, gitlabFindingArtifacts, gitlabFindingRunLines } from "./commit-jobs";
 import { COMMIT_DIR, resolveCommitSpec } from "@intentius/chant/ci-commit";
 import { assertScheduledOpCloud, driftIsReported, scheduledOpUpdateJobName } from "@intentius/chant/scheduled-op-cloud";
+import { applyStage } from "@intentius/chant/ci-apply-stage";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
 
@@ -575,15 +576,16 @@ export function generateGitlabOpPipeline(
     if (update) {
       // #4631: the update's own job, which alone holds the update's identity, after a run that found drift.
       const name = scheduledOpUpdateJobName(jobName);
+      const traded = applyStage("gitlab", update.cloud).cloud;
       opLines.push(`#     update: ${name} runs \`${update.command}\` when ${jobName} exits with chant's drift code${update.cloud ? ", holding its own cloud identity" : ""}`);
       doc[name] = {
         stage,
         image,
         ...(tags ? { tags } : {}),
         needs: [{ job: jobName, artifacts: true }],
-        ...(update.cloud ? { id_tokens: gitlabTradeIdTokens(update.cloud) } : {}),
+        ...(traded ? { id_tokens: gitlabTradeIdTokens(traded) } : {}),
         ...(update.environment ? { environment: environmentDoc(update.environment) } : {}),
-        ...nonEmpty("variables", { ...(update.variables ?? {}), ...(update.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(update.cloud) } : {}) }),
+        ...nonEmpty("variables", { ...(update.variables ?? {}), ...(traded ? { [TRADE_SPEC_ENV]: JSON.stringify(traded) } : {}) }),
         rules: rulesFor.map((r) => ({ ...(r as Record<string, unknown>), when: "always" })),
         script: [
           `if [ "\${CHANT_AGENT_DRIFT:-0}" != "1" ]; then echo "no drift, so the update does not run"; exit 0; fi`,

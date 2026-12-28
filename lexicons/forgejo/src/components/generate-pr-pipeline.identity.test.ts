@@ -9,6 +9,7 @@ import { describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
 import { dropForgeTokens } from "@intentius/chant/ci-handover";
+import { applyTrade } from "@intentius/chant/ci-apply-stage";
 import { OIDC_REQUEST_VARS, resolveCloudIdentity, TRADE_SPEC_ENV, tradeIdentities } from "@intentius/chant/ci-identity";
 import { generateForgejoPipeline } from "./generate-pipeline";
 
@@ -48,6 +49,6 @@ describe("the generated Forgejo jobs' cloud identities (#4296)", () => {
   });
 
   test("the apply job trades for the apply identity", () => {
-    expect(JSON.parse(jobs.apply!.steps[0]!.env![TRADE_SPEC_ENV]!)).toEqual(IDENTITY.apply);
+    expect(JSON.parse(jobs.apply!.steps[0]!.env![TRADE_SPEC_ENV]!)).toEqual(applyTrade("forgejo", IDENTITY.apply));
   });
 });

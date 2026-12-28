@@ -71,11 +71,11 @@ promote-prod-wave-1-eu-share-1:
     name: production
   id_tokens:
     CHANT_ID_TOKEN_AWS:
-      aud: sts.amazonaws.com
+      aud: sts.amazonaws.com/apply
   variables:
     GIT_DEPTH: '0'
     FLY_API_TOKEN: start-token
-    CHANT_CLOUD_TRADE: '{"aws":{"role":"arn:aws:iam::1:role/start","region":"eu-west-1","audience":"sts.amazonaws.com"}}'
+    CHANT_CLOUD_TRADE: '{"aws":{"role":"arn:aws:iam::1:role/start","region":"eu-west-1","audience":"sts.amazonaws.com/apply"}}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $CHANT_PROMOTE_STAGE == "prod"'
   script:

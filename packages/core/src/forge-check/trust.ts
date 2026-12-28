@@ -21,7 +21,7 @@ import { encodeStrict, xmlText } from "../object-store/common";
 import type { ForgeFetch } from "../pr-forge";
 import type { ForgeCheckContract, JobToken } from "./contract";
 import { ReadOnlyError } from "./read-only";
-import { federatedCredential, gcpCondition, issuerKey, sameCredential, type FederatedCredential } from "./trust-policy";
+import { awsReadsRef, federatedCredential, GCP_STAGE_ATTRIBUTE, gcpCondition, gcpStageMapping, gcpStages, issuerKey, sameCredential, type FederatedCredential } from "./trust-policy";
 import { SCOPES, unique, type CheckRow, type CheckStatus, type ForgeCheckDeps } from "./types";
 
 // ── AWS ──────────────────────────────────────────────────────────────────────
@@ -60,10 +60,15 @@ export interface TrustJob {
   sub: string;
   like: boolean;
   aud: string;
+  /** The `ref` the trust asks for too: that of a job in a github.com environment. */
+  ref?: string;
 }
 
 /** The trust job a token and audience make. */
-export const trustJob = (token: JobToken, aud: string): TrustJob => ({ provider: issuerKey(token.issuer), sub: token.subject, like: token.pattern, aud });
+export const trustJob = (token: JobToken, aud: string): TrustJob => {
+  const provider = issuerKey(token.issuer);
+  return { provider, sub: token.subject, like: token.pattern, aud, ...(awsReadsRef(provider) && token.claims.ref !== undefined ? { ref: token.claims.ref } : {}) };
+};
 
 const asList = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const providerOf = (federated: string): string => (federated === "*" ? "*" : (federated.split(":oidc-provider/")[1] ?? federated));
@@ -77,7 +82,8 @@ export function trustJobs(policy: string): TrustJob[] {
     const like = st.Condition?.StringLike ?? {};
     const sub = eq[`${provider}:sub`] ?? like[`${provider}:sub`];
     const aud = eq[`${provider}:aud`];
-    return sub === undefined || aud === undefined ? [] : [{ provider, sub, like: eq[`${provider}:sub`] === undefined, aud }];
+    const ref = eq[`${provider}:ref`];
+    return sub === undefined || aud === undefined ? [] : [{ provider, sub, like: eq[`${provider}:sub`] === undefined, aud, ...(ref !== undefined ? { ref } : {}) }];
   });
 }
 
@@ -122,7 +128,7 @@ export function admits(v: LiveValue, expected: string, expectedLike: boolean): b
   return v.like ? likeMatch(v.value, expected) : v.value === expected;
 }
 
-export const describeJob = (j: TrustJob): string => `sub ${j.sub}${j.like ? " (like)" : ""} aud ${j.aud}`;
+export const describeJob = (j: TrustJob): string => `sub ${j.sub}${j.like ? " (like)" : ""} aud ${j.aud}${j.ref !== undefined ? ` ref ${j.ref}` : ""}`;
 
 function asStatements(doc: unknown): { Effect?: string; Action?: unknown; Principal?: unknown; Condition?: Record<string, Record<string, unknown>> }[] {
   const s = (doc as { Statement?: unknown } | null)?.Statement;
@@ -139,18 +145,18 @@ export function compareTrust(doc: unknown, jobs: readonly TrustJob[], account: s
   const problems: string[] = [];
   const seen: string[] = [];
   const live = asStatements(doc).filter((st) => st.Effect === "Allow" && asList(st.Action).some((a) => a === "sts:AssumeRoleWithWebIdentity" || a === "sts:*" || a === "*"));
-  type Grant = { provider: string; account?: string; subs: LiveValue[] | null; auds: LiveValue[] | null };
+  type Grant = { provider: string; account?: string; subs: LiveValue[] | null; auds: LiveValue[] | null; refs: LiveValue[] | null };
   const grants: Grant[] = live.flatMap((st) => {
     const principal = st.Principal === "*" ? ["*"] : asList((st.Principal as { Federated?: unknown } | undefined)?.Federated);
     return principal.map((f) => {
       const provider = providerOf(f);
       const acct = /^arn:[^:]+:iam::(\d{12}):/.exec(f)?.[1];
-      return { provider, ...(acct ? { account: acct } : {}), subs: conditionValues(st.Condition, provider, "sub"), auds: conditionValues(st.Condition, provider, "aud") };
+      return { provider, ...(acct ? { account: acct } : {}), subs: conditionValues(st.Condition, provider, "sub"), auds: conditionValues(st.Condition, provider, "aud"), refs: conditionValues(st.Condition, provider, "ref") };
     });
   });
   for (const g of grants) {
     const fmt = (vs: LiveValue[] | null): string => (vs === null ? "any" : vs.map((v) => v.value).join(" | ") || "none");
-    seen.push(`${g.provider}: sub ${fmt(g.subs)} aud ${fmt(g.auds)}`);
+    seen.push(`${g.provider}: sub ${fmt(g.subs)} aud ${fmt(g.auds)}${g.refs === null ? "" : ` ref ${fmt(g.refs)}`}`);
     const mine = jobs.filter((j) => j.provider === g.provider);
     if (g.provider === "*" || mine.length === 0) {
       problems.push(`trusts ${g.provider === "*" ? "any principal" : `the provider ${g.provider}`}, which no job of this role presents`);
@@ -162,12 +168,15 @@ export function compareTrust(doc: unknown, jobs: readonly TrustJob[], account: s
     if (g.subs === null || g.auds === null) continue;
     for (const s of g.subs) {
       for (const a of g.auds) {
-        if (!mine.some((j) => within(s, j.sub, j.like) && within(a, j.aud, false))) problems.push(`admits sub ${s.value}${s.like ? " (like)" : ""} with aud ${a.value}, which no job of this role presents`);
+        const same = mine.filter((j) => within(s, j.sub, j.like) && within(a, j.aud, false));
+        const wide = same.length > 0 && !same.some((j) => j.ref === undefined || (g.refs !== null && g.refs.every((r) => within(r, j.ref!, false))));
+        if (wide) problems.push(`admits sub ${s.value} from ${g.refs === null ? "any ref" : "another ref"}; add the condition ${g.provider}:ref = ${same[0]!.ref}`);
+        if (same.length === 0) problems.push(`admits sub ${s.value}${s.like ? " (like)" : ""} with aud ${a.value}, which no job of this role presents`);
       }
     }
   }
   for (const j of jobs) {
-    const ok = grants.some((g) => g.provider === j.provider && (!account || !g.account || g.account === account) && (g.subs === null || g.subs.some((s) => admits(s, j.sub, j.like))) && (g.auds === null || g.auds.some((a) => admits(a, j.aud, false))));
+    const ok = grants.some((g) => g.provider === j.provider && (!account || !g.account || g.account === account) && (g.subs === null || g.subs.some((s) => admits(s, j.sub, j.like))) && (g.auds === null || g.auds.some((a) => admits(a, j.aud, false))) && (g.refs === null || j.ref === undefined || g.refs.some((r) => admits(r, j.ref!, false))));
     if (!ok) problems.push(`does not admit ${describeJob(j)}`);
   }
   return { problems: unique(problems), found: seen.length ? seen.join("; ") : "no web identity statement" };
@@ -344,18 +353,20 @@ export function celNarrowerOrEqual(live: string, expected: string): boolean {
 }
 
 export async function gcpRows(c: ForgeCheckContract, fetch: ForgeFetch, deps: ForgeCheckDeps): Promise<CheckRow[]> {
-  const providers = new Map<string, JobToken[]>();
+  const providers = new Map<string, ForgeCheckContract["jobs"]>();
   for (const j of c.jobs) {
     if (!j.gcp) continue;
     const have = providers.get(j.gcp.provider) ?? [];
-    have.push(j.token);
+    have.push(j);
     providers.set(j.gcp.provider, have);
   }
   const token = deps.env.GOOGLE_OAUTH_ACCESS_TOKEN;
   const origin = (deps.endpoints?.gcpIam ?? "https://iam.googleapis.com").replace(/\/+$/, "");
   const rows: CheckRow[] = [];
-  for (const [name, tokens] of providers) {
-    const expected = gcpCondition(tokens);
+  for (const [name, jobs] of providers) {
+    const expected = gcpCondition(jobs.map((j) => j.token));
+    // With an apply job on the provider, its mapping tells the stages apart.
+    const stages = jobs.some((j) => j.identity === "apply") ? gcpStageMapping(gcpStages(jobs)) : undefined;
     const row = (found: string, status: CheckStatus): number => rows.push({ where: "gcp", check: "trust", subject: name, expected: `${expected}, or narrower`, found, status });
     if (!token) {
       row("not checked: no GCP credentials (GOOGLE_OAUTH_ACCESS_TOKEN)", "not-checked");
@@ -380,8 +391,11 @@ export async function gcpRows(c: ForgeCheckContract, fetch: ForgeFetch, deps: Fo
       continue;
     }
     let live: string | undefined;
+    let mapped: string | undefined;
     try {
-      live = (JSON.parse(text) as { attributeCondition?: string }).attributeCondition;
+      const answer = JSON.parse(text) as { attributeCondition?: string; attributeMapping?: Record<string, string> };
+      live = answer.attributeCondition;
+      mapped = answer.attributeMapping?.[GCP_STAGE_ATTRIBUTE];
     } catch {
       row("the provider's answer is not JSON", "unknown");
       continue;
@@ -389,6 +403,10 @@ export async function gcpRows(c: ForgeCheckContract, fetch: ForgeFetch, deps: Fo
     if (!live) row("no attribute condition: any token of the issuer", "mismatch");
     else if (celNarrowerOrEqual(live, expected)) row(celNarrowerOrEqual(expected, live) ? live : `${live} (narrower)`, "match");
     else row(`${live} (wider, or not provably narrower)`, "mismatch");
+    if (stages !== undefined) {
+      const plain = (s: string): string => s.replace(/\s+/g, "").replace(/"/g, "'");
+      rows.push({ where: "gcp", check: "stage-mapping", subject: name, expected: `${GCP_STAGE_ATTRIBUTE} = ${stages}`, found: mapped ?? "not mapped", status: mapped !== undefined && plain(mapped) === plain(stages) ? "match" : "mismatch" });
+    }
   }
   return rows;
 }

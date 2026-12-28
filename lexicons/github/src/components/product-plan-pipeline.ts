@@ -87,7 +87,7 @@ import {
 import { TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
 import { CHECKOUT, emitWorkflowYAML, runSteps, UPLOAD_ARTIFACT, type GithubWorkflowDoc } from "./ci-jobs";
 import { githubCheckJobs } from "./pr-check-jobs";
-import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs } from "./pr-side-jobs";
+import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs, prEnvTrigger } from "./pr-side-jobs";
 
 /** What {@link generateProductPlanPipeline} takes: the product pipeline's options with `productPlan`, and how the jobs are set up. */
 export interface ProductPlanPipelineOptions extends ProductPipelineOptions {
@@ -131,7 +131,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   const locks = (jobs.locks?.length ?? 0) > 0;
   // #5709: so does an environment's teardown.
   const prEnv = options.prEnvironment === true;
-  const closes = locks || prEnv;
+  const closes = locks || (prEnv && forge === "forgejo");
   const notClosed = closes ? " && github.event.action != 'closed'" : "";
   const setup = [...prLoopSetup(image, options.engineSetup), ...beforeScript];
   const targets = plans.flatMap((p) => (p.target ? [p.target] : []));
@@ -377,7 +377,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   if (jobs.comment && checkDoc[jobs.comment.jobName] !== undefined) throw new Error(`commentJob.jobName ${JSON.stringify(jobs.comment.jobName)} is the name of another job of the workflow`);
   Object.assign(jobsDoc, checkDoc);
   // #5709: the jobs the pull request loop has beside its plan, rendered as it renders them.
-  const side = sideJobsDoc(forge, env, options, jobs, image, beforeScript, extraScript, fork);
+  const side = sideJobsDoc(forge, env, options, jobs, image, beforeScript, extraScript);
   for (const [key, job] of Object.entries(side)) {
     if (jobsDoc[key] !== undefined) throw new Error(`the ${key} job's name is another job's of the workflow`);
     jobsDoc[key] = job;
@@ -392,9 +392,11 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   // #4899: one run per pull request; a comment's run is in a group of its own comment, so it never cancels a plan.
   // #4963: a dispatch's run is in a group of its own run.
   // #5709: a run that is no pull request's, a push's or a schedule's too, is in a group of its own.
+  // A pull request starts a second run for its environment (`pull_request_target`), whose jobs hold a group each.
   const other = pushes || prEnv || action !== undefined;
+  const onPull = prEnv && forge === "github" ? "github.event_name == 'pull_request' && github.event.pull_request.number" : "github.event.pull_request.number";
   const groupKey = other
-    ? "github.event.pull_request.number || github.event.comment.id && format('comment-{0}', github.event.comment.id) || format('run-{0}', github.run_id)"
+    ? `${onPull} || github.event.comment.id && format('comment-{0}', github.event.comment.id) || format('run-{0}', github.run_id)`
     : !comments
       ? "github.event.pull_request.number"
       : dispatch
@@ -413,7 +415,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
       // #4946: with locks the pull_request trigger fires on close too, for the unlock job, and the plan skips that event.
       pull_request: { branches: [branch], ...(closes ? { types: ["opened", "synchronize", "reopened", "closed"] } : {}) },
       ...(pushes ? { push: { branches: [branch] } } : {}),
-      ...(prEnv ? { schedule: [{ cron: PR_ENV_SWEEP_CRON }] } : {}),
+      ...(prEnv ? { ...prEnvTrigger(forge, branch),  schedule: [{ cron: PR_ENV_SWEEP_CRON }] } : {}),
       ...(comments ? { issue_comment: { types: ["created"] } } : {}),
       ...(dispatch || action
         ? {
@@ -441,7 +443,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
  * notes when no waves workflow marks them, the action job and the pull
  * request environment's jobs. Each runs on its stage's runner.
  */
-function sideJobsDoc(forge: "github" | "forgejo", env: string, options: ProductPlanPipelineOptions, jobs: ProductPipelineJobs, image: string, beforeScript: string[], extraScript: string[], fork: string): Record<string, unknown> {
+function sideJobsDoc(forge: "github" | "forgejo", env: string, options: ProductPlanPipelineOptions, jobs: ProductPipelineJobs, image: string, beforeScript: string[], extraScript: string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const loop = { ...options, words: jobs.words, forge };
   const early = jobs.applyBeforeMerge;
@@ -453,7 +455,7 @@ function sideJobsDoc(forge: "github" | "forgejo", env: string, options: ProductP
   }
   if (jobs.stale) out[PR_STALE_JOB] = githubStaleJob(jobs.stale, { image, beforeScript, rooted: true });
   if (jobs.action) out[jobs.action.jobName] = githubActionJob(jobs.action, { forge, env, image, beforeScript, loop, ...member });
-  if (options.prEnvironment) Object.assign(out, prEnvGithubJobs(forge, image, beforeScript, extraScript, loop, member.member, fork).jobs);
+  if (options.prEnvironment) Object.assign(out, prEnvGithubJobs(forge, image, beforeScript, extraScript, loop, member.member).jobs);
   for (const [name, job] of Object.entries(out)) out[name] = { ...(job as Record<string, unknown>), "runs-on": githubRunsOn(prLoopRunner(options, prLoopJobStage(name))) };
   return out;
 }

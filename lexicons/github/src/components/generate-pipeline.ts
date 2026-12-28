@@ -98,7 +98,7 @@ import { planEvidenceOf, productPlanStartJobName, replanDecideJs } from "@intent
 import { prCheckJob, prRefGateJob } from "@intentius/chant/components/pr-checks";
 import { REFUSED_MODEL_JOB } from "@intentius/chant/components/refused-wave-jobs";
 import { githubCheckJobs } from "./pr-check-jobs";
-import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs, tradeStep as cloudTradeStep } from "./pr-side-jobs";
+import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs, prEnvTrigger, tradeStep as cloudTradeStep } from "./pr-side-jobs";
 import type {
   ComponentPipelineJob as GeneratedJob,
   ComponentPipelineOptions as GenerateGithubOptions,
@@ -396,13 +396,13 @@ function prLoopGithubDoc(
     ...(rooted ? {} : { memberDir: member!.dir }),
   });
   const checkNames = Object.keys(checkJobs);
-  // #4298: with a pull request environment the pull_request trigger fires on close too, and the plan skips that event.
+  // #4298: a pull request environment's jobs run on close too, on GitHub in a run of their own (`prEnvTrigger`).
   const prEnv = loop.prEnvironment ? prEnvGithubJobs(loop.forge ?? "github", image, beforeScript, extraScript, loop, member) : undefined;
   // #4327: with ci.locks: plan the pull_request trigger fires on close too, for the unlock job, and the plan skips that event.
   const locks = loop.locks === "plan";
   // plywood#22: the lock lines run through the product's bin, as its other job lines do.
   const lockBin = resolveProductWords(loop.words).bin;
-  const closes = Boolean(prEnv) || locks;
+  const closes = locks || (prEnv !== undefined && forgejo);
   const lockJobs: Record<string, unknown> = locks
     ? {
         [PR_LOCK_JOB]: {
@@ -571,7 +571,7 @@ function prLoopGithubDoc(
       : { pull_request: { branches: [branch] }, push: { branches: [branch] }, workflow_run: { workflows: [GREEN_TICK_WORKFLOW], types: ["completed"] }, workflow_dispatch: {} };
   if (closes) on.pull_request = { branches: [branch], types: ["opened", "synchronize", "reopened", "closed"] };
   if (prEnv) {
-    on.pull_request = { branches: [branch], types: ["opened", "synchronize", "reopened", "closed"] };
+    Object.assign(on, prEnvTrigger(forgeName, branch));
     on.schedule = [{ cron: PR_ENV_SWEEP_CRON }];
   }
   // #4301: a /chant apply comment starts the apply before merge. #4588: and a lock or unlock comment its job.

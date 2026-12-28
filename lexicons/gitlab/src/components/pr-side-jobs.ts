@@ -10,6 +10,7 @@ import { REPO_APPLY_GROUP }from "@intentius/chant/components/repo-lock";
 import { memberRepoPath } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { EVIDENCE_KEY_ENV } from "@intentius/chant/ci-evidence-jobs";
+import { applyStage } from "@intentius/chant/ci-apply-stage";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
@@ -30,7 +31,7 @@ export function gitlabApplyJob(
   o: { env: string; stage: string; image: string; needs?: string[]; rules: Array<Record<string, unknown>>; loop: PrLoop; member?: GenerateGitlabOptions["member"]; script: string[] },
 ): Record<string, unknown> {
   const { env, loop, member } = o;
-  const spec = loop.identity ? (job.jobName === "record" ? loop.identity.plan : loop.identity.apply) : undefined;
+  const spec = loop.identity ? (job.jobName === "record" ? loop.identity.plan : applyStage("gitlab", loop.identity.apply).cloud) : undefined;
   return {
     stage: o.stage,
     image: o.image,
@@ -101,6 +102,7 @@ export function beforeMergeGitlabJobs(
   const head = `export HEAD_SHA="$${PR_APPLY_HEAD_VAR}"`;
 
   return phases.map((p) => {
+    const spec = p.identity?.which === "apply" ? applyStage("gitlab", p.identity.spec).cloud : p.identity?.spec;
     const trade = p.identity ? gitlabTradeLines(p.runsChange ? FORGE_TOKEN_VARS : []) : [];
     const script = p.runsChange
       ? [
@@ -143,8 +145,8 @@ export function beforeMergeGitlabJobs(
         ...(p.phase === "apply" ? { resource_group: loop.lockGrain === "repo" ? REPO_APPLY_GROUP : prApplyGroup(env, member?.name) } : {}),
         // The gate reports a plan job that failed, and the record an apply that did.
         rules: [{ if: o.rule, ...(p.phase === "gate" || p.phase === "record" ? { when: "always" } : {}) }],
-        ...idTokens(p.identity?.spec),
-        variables: { ...p.env, ...tradeVars(p.identity?.spec) },
+        ...idTokens(spec),
+        variables: { ...p.env, ...tradeVars(spec) },
         script,
         ...(p.phase === "plan" ? cache("pull") : p.phase === "apply" && p.runsChange ? cache("pull-push") : {}),
         artifacts: p.phase === "check" ? { reports: { dotenv: `${dirOf("check")}/vars.env` } } : { when: "always", paths: paths[p.phase] },
@@ -161,7 +163,7 @@ export function gitlabActionRule(branch: string): string {
 /** The action job (#4654, #5709), at the target branch's commit under the action's gated request. One action of a pipeline at a time. */
 export function gitlabActionJob(action: PrActionJob, o: { env: string; image: string; beforeScript: string[]; loop: PrLoop; member?: GenerateGitlabOptions["member"]; rule: string }): Record<string, unknown> {
   const { loop } = o;
-  const spec = loop.identity?.apply;
+  const spec = applyStage("gitlab", loop.identity?.apply).cloud;
   return {
     stage: action.jobName,
     image: o.image,
@@ -237,7 +239,7 @@ export function prEnvGitlabJobs(
   const script = (j: typeof up): string[] => [...prLoopSetup(image, loop.engineSetup), ...enter, ...beforeScript, ...(j.build ?? []), j.command, ...extraScript];
   const artifacts = { when: "always", paths: [reportPath] };
   // #4330: env-up, env-down and env-sweep trade the job's OIDC token for the pull request environments' identity first.
-  const identity = loop.prEnvIdentity;
+  const identity = applyStage("gitlab", loop.prEnvIdentity, { review: true }).cloud;
   const trading = identity ? { id_tokens: gitlabTradeIdTokens(identity) } : {};
   const tradeVars: Record<string, string> = identity ? { [TRADE_SPEC_ENV]: JSON.stringify(identity) } : {};
   const baseCheckout = 'git checkout --quiet --detach "$BASE_SHA"';

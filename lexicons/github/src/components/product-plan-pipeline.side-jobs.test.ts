@@ -98,13 +98,13 @@ describe("the action job (#5709)", () => {
 describe("the pull request environment (#5709)", () => {
   const base = { words: only("preview"), prEnvironment: true };
 
-  test("has the loop's jobs, and the plan skips the close that tears it down", () => {
+  test("has the loop's jobs, on an event of their own that fires on close too", () => {
     const { on, jobs } = github(base);
     const loop = loopGithub(base);
     for (const name of ["env-plan", "env-check", "env-up", "env-post", "env-down", "env-sweep"]) expect(jobs[name], name).toEqual(loop[name]);
     expect(on.schedule).toBeDefined();
-    expect((on.pull_request as { types: string[] }).types).toContain("closed");
-    expect(jobs.plan!.if).toContain("github.event.action != 'closed'");
+    expect((on.pull_request_target as { types: string[] }).types).toContain("closed");
+    expect(on.pull_request).toEqual({ branches: ["main"] });
     // env-up runs the change's code, so its permissions write nothing.
     expect(jobs["env-up"]!.permissions).toEqual({ contents: "read" });
     const gl = gitlab(base);

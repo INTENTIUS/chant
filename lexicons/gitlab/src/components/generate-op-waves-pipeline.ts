@@ -151,6 +151,7 @@ import {
   opWaveChecksDir,
   opWaveGroupOf,
   opWaveJobCloud,
+  opWaveJobStage,
   opWaveJobRuntime,
   opWaveJobs,
   opWaveJobArtifactName,
@@ -423,9 +424,8 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
     const group = opWaveGroupOf(spec, job);
     const setup = [...setupOf[job.wave - 1]!, ...(group ? groupSetup.get(`${wave.name}/${group.name}`)! : [])];
     const tags = gitlabTags(group?.runner ?? wave.runner ?? spec.runner);
-    const environment = group?.environment ?? wave.environment;
     // #4332: the job's cloud identities, traded first.
-    const cloud = opWaveJobCloud(spec, job);
+    const { cloud, environment } = opWaveJobStage("gitlab", spec, job, product);
     // An applying job on a runtime starts a machine: the wave's own tokens are for its deciding job.
     const runtime = opWaveJobRuntime(spec, job);
     const declared = gitlabIdTokensDoc(runtime ? undefined : (group?.idTokens ?? wave.idTokens));
@@ -871,7 +871,7 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
     // #4992: the plan job names the wave's planEnvironment when it has one, else its environment, with `action: prepare`
     // below either way: it deploys nothing, so the environment's approval is asked of the applying job alone.
     const environment = job.phase === "plan" ? (wave.planEnvironment ?? wave.environment) : (group?.environment ?? wave.environment);
-    const cloud = job.phase === "plan" ? opWavePlanCloud(spec, wave) : opWaveJobCloud(spec, job);
+    const cloud = job.phase === "plan" ? opWavePlanCloud(spec, wave) : opWaveJobStage("gitlab", spec, job, product).cloud;
     const declared = gitlabIdTokensDoc(runtime ? undefined : job.phase === "plan" ? (wave.planIdTokens ?? wave.idTokens) : (group?.idTokens ?? wave.idTokens));
     const idTokens = cloud ? { ...declared, ...gitlabTradeIdTokens(cloud) } : declared;
     const runner = group?.runner ?? wave.runner ?? spec.runner;
