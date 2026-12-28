@@ -43,20 +43,34 @@ const HELD = "chant_held=";
 
 /**
  * The line that ends a job with chant's guard code when a forge token, one of
- * `secrets` or one of `models` has a value in it. It goes before the first
- * line that runs a merge request's code. The line prints names, never values.
+ * `secrets`, one of `models` or one of `summaries` has a value in it. It goes
+ * before the first line that runs a merge request's code. The line prints
+ * names, never values.
+ *
+ * `summaries` are the model keys the op waves' own jobs read to summarize a
+ * refused wave. Those jobs name `<product>-forge`, so the message names that
+ * environment for them, whether or not `models` lists them too, and the model
+ * jobs' beside it for a key an agent or a review reads as well.
  */
-export function gitlabRefuseSecrets(o: { product: string; secrets?: readonly string[]; models?: readonly string[] }): string {
-  const models = modelKeyNames(o.models);
-  const secrets = modelKeyNames(PROJECT_TOKENS, o.secrets).filter((v) => !models.includes(v));
+export function gitlabRefuseSecrets(o: { product: string; secrets?: readonly string[]; models?: readonly string[]; summaries?: readonly string[] }): string {
+  const summaries = modelKeyNames(o.summaries);
+  const models = modelKeyNames(o.models).filter((v) => !summaries.includes(v));
+  const secrets = modelKeyNames(PROJECT_TOKENS, o.secrets).filter((v) => !models.includes(v) && !summaries.includes(v));
   const held = (names: readonly string[]): string => names.map((v) => `\${${v}:+ ${v}}`).join("");
   const scope = (env: string): string => `scope each to the environment ${env}, protected and masked`;
+  const some = summaries.length > 0;
+  const all = `$chant_held$chant_held_models${some ? "$chant_held_summaries" : ""}`;
   return [
-    `${HELD}"${held(secrets)}"; chant_held_models="${held(models)}"`,
-    `if [ -n "$chant_held$chant_held_models" ]; then`,
-    `  echo "${o.product}: this job works on a merge request's code, and these CI/CD variables reach it:$chant_held$chant_held_models" >&2`,
+    `${HELD}"${held(secrets)}"; chant_held_models="${held(models)}"${some ? `; chant_held_summaries="${held(summaries)}"` : ""}`,
+    `if [ -n "${all}" ]; then`,
+    `  echo "${o.product}: this job works on a merge request's code, and these CI/CD variables reach it:${all}" >&2`,
     `  if [ -n "$chant_held" ]; then echo "${o.product}: under Settings > CI/CD > Variables, ${scope(gitlabForgeEnvironment(o.product))}:$chant_held" >&2; fi`,
     `  if [ -n "$chant_held_models" ]; then echo "${o.product}: under Settings > CI/CD > Variables, ${scope(gitlabModelEnvironment(o.product))}:$chant_held_models" >&2; fi`,
+    ...(some
+      ? [
+          `  if [ -n "$chant_held_summaries" ]; then echo "${o.product}: under Settings > CI/CD > Variables, ${scope(gitlabForgeEnvironment(o.product))}, where the wave jobs summarize a refused plan:$chant_held_summaries. When an agent or a review reads the same variable, add it a second time for the environment ${gitlabModelEnvironment(o.product)}" >&2; fi`,
+        ]
+      : []),
     `  exit ${CHANT_EXIT.misplaced}`,
     "fi",
   ].join("\n");

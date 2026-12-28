@@ -18,6 +18,18 @@ describe("the line that ends a job a secret reaches", () => {
     expect(r.stderr).toMatch(/environment plywood-model, protected and masked: MODEL_KEY\n/);
     expect(r.stderr).not.toContain("s3cret");
   });
+
+  test("a refused wave's summary key is scoped to the forge environment, where the wave jobs read it, though the product lists it as a model key", () => {
+    const summary = gitlabRefuseSecrets({ product: "plywood", models: ["MODEL_KEY", "SUMMARY_KEY"], summaries: ["SUMMARY_KEY"] });
+    const r = run(summary, { SUMMARY_KEY: "s3cret" });
+    expect(r).toMatchObject({ status: 9, stdout: "" });
+    expect(r.stderr).toMatch(/reach it: SUMMARY_KEY\n/);
+    expect(r.stderr).toMatch(/environment plywood-forge, protected and masked, where the wave jobs summarize a refused plan: SUMMARY_KEY\. When an agent or a review reads the same variable, add it a second time for the environment plywood-model\n/);
+    expect(r.stderr).not.toMatch(/environment plywood-model, protected/);
+    expect(r.stderr).not.toContain("s3cret");
+    expect(run(summary, { MODEL_KEY: "s3cret" }).stderr).toMatch(/environment plywood-model, protected and masked: MODEL_KEY\n/);
+    expect(run(summary, {})).toMatchObject({ status: 0, stdout: "ran\n" });
+  });
 });
 
 test("the forge environment goes to each job of the target branch's pipelines that names none and refuses nothing", () => {

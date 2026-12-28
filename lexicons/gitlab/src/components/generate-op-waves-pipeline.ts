@@ -831,7 +831,9 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
       ...(facts ? ["CHANT_RELAY_KEY", ...(facts.relayKeyEnv ? [facts.relayKeyEnv] : [])] : []),
       ...controlTokens,
     ],
-    models: pipelineModelKeys({ modelKeys: options.modelKeys, respond: spec.respond, waveSummary: spec.waveSummary }),
+    models: pipelineModelKeys({ modelKeys: options.modelKeys }),
+    // The gate and record jobs and the waves after a merge read the summary's key, in the forge token's environment.
+    summaries: pipelineModelKeys({ respond: spec.respond, waveSummary: spec.waveSummary }),
   });
   const out: Array<readonly [string, unknown]> = [];
   for (const job of split) {
