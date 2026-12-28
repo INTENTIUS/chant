@@ -119,7 +119,8 @@ describe("a run on a pool", () => {
       const { fake, runtime } = setup({ profile, hold: true });
       await runtime.start(OP, { command, runId: "run-1" });
       const [m] = fake.machines.get("acme-ops")!;
-      return { name: m.name, config: { ...m.config, metadata: undefined } };
+      const { metadata: _run, ...config } = m.config as Record<string, unknown>;
+      return { name: m.name, config };
     };
     const [pooled, own] = [await scriptOn(POOL), await scriptOn({})];
     expect(pooled.name).toBe(NAME);
