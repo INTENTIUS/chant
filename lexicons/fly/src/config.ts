@@ -54,9 +54,9 @@ export const flyProfileSchema = z.strictObject({
   /** The repository the machine clones, as an https URL. Default: `origin`'s URL, with an ssh URL rewritten to https. */
   repo: z.string().optional(),
   /**
-   * A token for that repository, by environment variable. It is sent in the
-   * machine's config. Leave it out when the app has a Fly secret named
-   * `CHANT_GIT_TOKEN`.
+   * A token for that repository, by environment variable. It is handed
+   * to the running machine and is not in the machine's config. Leave it out
+   * when the app has a Fly secret named `CHANT_GIT_TOKEN`.
    */
   gitToken: envRef.optional(),
   /** More environment for the run. It is stored in the open in the machine's config. */

@@ -24,15 +24,16 @@ export interface RepositoryRunLedgerOptions {
 }
 
 /**
- * Newest first, one record per run id. A run this side recorded as lost can
- * turn out to have finished and pushed its own record; that one wins.
+ * Newest first, one record per run id. A run this side recorded can turn out
+ * to have pushed its own record; that one wins. This side's says in `failure`
+ * what the host knew, and an op's own record has none.
  */
 export function settleRunRecords(records: readonly OpRunRecord[]): OpRunRecord[] {
   const byId = new Map<string, OpRunRecord>();
   for (const record of records) {
     const key = `${record.op}\0${record.id}`;
     const held = byId.get(key);
-    if (!held || held.failure?.code === MACHINE_LOST) byId.set(key, record);
+    if (!held || held.failure?.code === MACHINE_LOST || (held.failure && !record.failure)) byId.set(key, record);
   }
   return [...byId.values()].sort((a, b) => b.started.localeCompare(a.started));
 }

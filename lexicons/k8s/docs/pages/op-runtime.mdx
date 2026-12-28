@@ -13,7 +13,7 @@ prompt: |
   Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
 ---
 
-`chant run <op> --on k8s` runs an Op as a Kubernetes Job. Each run gets a pod of its own, which clones the repository, runs the Op, pushes the run record and is removed. The Job's service account is the run's identity, and AWS, Google Cloud and Azure accept it, so the run can take a cloud role with no stored key.
+`chant run <op> --on k8s` runs an Op as a Kubernetes Job. Each run gets a pod of its own, which clones the repository, runs the Op and pushes the run record. The client then removes the Job. If the client died, the Job and its Secret stay until the next run of that Op, or for a day. The Job's service account is the run's identity, and AWS, Google Cloud and Azure accept it, so the run can take a cloud role with no stored key. [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/) compares it with the other runtimes.
 
 ## Before the first run
 
@@ -84,7 +84,45 @@ rules:
   - { apiGroups: [""], resources: [secrets], verbs: [create] }
 ```
 
-Anyone who can create a Job in the namespace can use any of its service accounts. Keep a namespace for runs, and limit who may write to it.
+Anyone who can create a Job in the namespace can run any image and any command there, use any of the namespace's service accounts, and mount any of its Secrets and ConfigMaps. Keep a namespace for runs, with nothing else in it, and limit who may write to it. For an [op wave](/chant/guide/op-waves/#who-can-apply) in CI, keep the kubeconfig in the applying job's environment.
+
+### An admission rule for the starter
+
+A [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/) can hold a starter to one service account and one image. This one covers each Job made in the namespace:
+
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: chant-runs
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [batch], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [jobs] }
+  validations:
+    - expression: >-
+        has(object.spec.template.spec.serviceAccountName) &&
+        object.spec.template.spec.serviceAccountName == 'prod-apply'
+      message: Runs use the service account prod-apply.
+    - expression: >-
+        !has(object.spec.template.spec.initContainers) &&
+        object.spec.template.spec.containers.all(c, c.image == 'ghcr.io/example/chant-runner:1.4.0')
+      message: Runs use the chant-runner image.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: chant-runs
+spec:
+  policyName: chant-runs
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: chant-runs }
+```
+
+The script of a run is the container's command, so the rule cannot tell chant's from another. A starter it admits can still run any command as `prod-apply`.
 
 ## The identity
 
@@ -177,6 +215,12 @@ A client that dies leaves the run going, and the record still reaches the reposi
 
 Ctrl-C, or `chant run cancel` from any checkout, sends the pod SIGTERM. The run has 60 seconds to stop its step and push its record.
 
+### The install
+
+`npm ci` runs before the Op has its credentials. The git token and the variables that lead to a cloud role are out of the environment until it is done. It sees `PATH`, `HOME` and the like, the profile's `env` without role variables, and variables whose names start with `NODE_` or `NPM_`.
+
+The service account's token files are mounted for the pod's whole life, and on GKE and EKS Pod Identity a local endpoint answers any process in the pod. An install script that goes looking for them can find the role. A package the Op loads runs with the Op's credentials in any case.
+
 ### How a run can end
 
 | Ending | Reported as |
@@ -185,8 +229,10 @@ Ctrl-C, or `chant run cancel` from any checkout, sends the pod SIGTERM. The run 
 | The container ran out of memory | Failed, with `OOMKilled` |
 | The clone or `npm ci` failed | Failed, `setup-failed`, with the last lines of the log |
 | Stopped through chant | The run record, as failed with `The operation was aborted`, or cancelled when the Op had not started |
-| Past `deadlineSeconds`, evicted, node drained or lost, pod or Job deleted | The run record if the pod could still push one, else failed with `machine-lost` |
+| Past `deadlineSeconds`, evicted, node drained or lost, pod or Job deleted | Failed with `machine-lost` and the cluster's reason, with the steps of the run record if the pod could still push one |
 | The container did not start within 15 minutes | Failed with `machine-lost` and the cluster's reason, such as `ImagePullBackOff` |
+
+When the pod left no run record, the client writes one to `chant/lifecycle` with the reason. If the client is gone too, the next run of the Op writes it.
 
 A `machine-lost` run may have done part of its work. Check the target before running the Op again.
 

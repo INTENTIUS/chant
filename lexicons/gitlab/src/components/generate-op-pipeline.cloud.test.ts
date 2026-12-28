@@ -1,4 +1,5 @@
 /** #4631: a GitLab scheduled Op job trades first, and an update on drift is a job of its own on the run's dotenv. */
+import { applyTrade } from "@intentius/chant/ci-apply-stage";
 import { describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
@@ -41,7 +42,7 @@ describe("cloud identities on a GitLab scheduled Op (#4631)", () => {
     expect(update.needs).toEqual([{ job: "drift-dev", artifacts: true }]);
     expect(update.rules!.every((r) => r.when === "always")).toBe(true);
     expect(update.script[0]).toContain('"${CHANT_AGENT_DRIFT:-0}" != "1"');
-    expect(JSON.parse(update.variables!.CHANT_CLOUD_TRADE!)).toEqual(UPDATE);
+    expect(JSON.parse(update.variables!.CHANT_CLOUD_TRADE!)).toEqual(applyTrade("gitlab", UPDATE));
     expect(update.script.at(-1)).toBe("plywood up");
   });
 

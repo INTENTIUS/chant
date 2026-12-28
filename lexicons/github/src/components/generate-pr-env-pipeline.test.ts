@@ -69,19 +69,20 @@ function workflow(): { yaml: string; jobs: string[]; doc: { on: Record<string, u
 describe("the GitHub pull-request workflow with a pull request environment", () => {
   const { yaml, jobs, doc } = workflow();
 
-  test("the pull_request trigger fires on close too, and a schedule starts the sweep", () => {
-    expect(doc.on.pull_request).toEqual({ branches: ["main"], types: ["opened", "synchronize", "reopened", "closed"] });
+  test("pull_request_target starts the environment's jobs, on close too, and a schedule starts the sweep", () => {
+    expect(doc.on.pull_request).toEqual({ branches: ["main"] });
+    expect(doc.on.pull_request_target).toEqual({ branches: ["main"], types: ["opened", "synchronize", "reopened", "closed"] });
     expect(doc.on.schedule).toEqual([{ cron: PR_ENV_SWEEP_CRON }]);
-    expect(doc.jobs.plan!.if).toBe("github.event_name == 'pull_request' && github.event.action != 'closed'");
+    expect(doc.jobs.plan!.if).toBe("github.event_name == 'pull_request'");
     expect(jobs).toEqual(expect.arrayContaining(["env-up", "env-post", "env-down", "env-sweep"]));
   });
 
   test("env-up plans pr-<n> with no forge and no push; env-down tears it down from the base branch", () => {
     const up = doc.jobs["env-up"]!;
     const down = doc.jobs["env-down"]!;
-    expect(up.if).toBe("github.event_name == 'pull_request' && github.event.action != 'closed' && needs.env-check.outputs.CHANT_PR_ENV_APPROVED == 'true'");
+    expect(up.if).toBe("github.event_name == 'pull_request_target' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && needs.env-check.outputs.CHANT_PR_ENV_APPROVED == 'true'");
     expect(up.needs).toEqual(["env-check"]);
-    expect(down.if).toBe("github.event_name == 'pull_request' && github.event.action == 'closed'");
+    expect(down.if).toBe("github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository");
     const last = up.steps.at(-1)!;
     expect(last.run).toMatch(UP_LINE);
     expect(last.run!.match(UP_LINE)![0]).toBe('chant components pr-env up --base "$BASE_SHA" --pr "$PR_NUMBER" --approve-head "$HEAD_SHA" --output .chant/pr-env --no-push');
@@ -118,7 +119,7 @@ describe("env-up holds no forge token while the pull request's code runs (#4295)
   test("only the checkout step is given the job's token, and only for its fetches", () => {
     const [checkout, ...rest] = up.steps;
     expect(checkout!.uses).toBeUndefined();
-    expect(checkout!.env).toEqual({ CHANT_CHECKOUT_TOKEN: "${{ github.token }}" });
+    expect(checkout!.env).toEqual({ CHANT_CHECKOUT_TOKEN: "${{ github.token }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}" });
     for (const step of rest) {
       expect(JSON.stringify(step)).not.toContain("github.token");
       for (const name of FORGE_TOKEN_VARS) expect(step.env ?? {}).not.toHaveProperty(name);
@@ -259,7 +260,7 @@ describe("the environment's cloud identity (#4330)", () => {
     expect(direct["env-plan"]).toBeUndefined();
     expect(direct["env-check"]).toBeUndefined();
     expect(direct["env-up"]!.needs).toBeUndefined();
-    expect(direct["env-up"]!.if).toBe("github.event_name == 'pull_request' && github.event.action != 'closed'");
+    expect(direct["env-up"]!.if).toBe("github.event_name == 'pull_request_target' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository");
     expect(direct["env-up"]!.permissions["id-token"]).toBe("write");
     expect(direct["env-up"]!.steps.at(-1)!.run).toMatch(/pr-env up --base "\$BASE_SHA" --pr "\$PR_NUMBER" --output \.chant\/pr-env --no-push$/);
     expect(direct["env-post"]!.needs).toEqual(["env-up"]);

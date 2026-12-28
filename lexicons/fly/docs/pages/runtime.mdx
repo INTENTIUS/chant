@@ -11,7 +11,7 @@ prompt: |
 order: 1
 ---
 
-`chant run <op> --on fly` starts a Fly Machine for the run and removes it after. The machine clones the repository, runs the Op and pushes the run record to `chant/lifecycle`. It can take a role on AWS, Google Cloud or Azure with its own token, so no cloud key is stored.
+`chant run <op> --on fly` starts a Fly Machine for the run and removes it after. The machine clones the repository, runs the Op and pushes the run record to `chant/lifecycle`. It can take a role on AWS, Google Cloud or Azure with its own token, so no cloud key is stored. [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/) compares it with the other runtimes.
 
 ## Before the first run
 
@@ -19,8 +19,10 @@ Make an app for the machines. Keep it for Op runs alone:
 
 ```bash
 fly apps create acme-ops
-fly tokens create deploy -a acme-ops     # FLY_API_TOKEN
+fly tokens create deploy -a acme-ops --expiry 720h     # FLY_API_TOKEN
 ```
+
+A deploy token reaches this one app, and it is the narrowest token that starts a machine. Without `--expiry` it is valid for 20 years. Its holder can start any image with any command in the app, run commands in a machine that is up, read each machine's config, and so take every cloud role the app's machines can take. Keep it where one protected job reads it. For an [op wave](/chant/guide/op-waves/#apply-on-an-op-runtime) that is a secret of the applying job's environment on GitHub, or a variable scoped to it on GitLab: the wave's own, or `<product>-apply` when it names none. Forgejo has no environments, so there it is a repository secret, which any branch's workflow can read.
 
 Declare a profile in `chant.config.ts`. Secrets are named by environment variable, never written in the file:
 
@@ -73,7 +75,7 @@ chant run log prod-apply --on fly
 chant run cancel prod-apply --on fly --force
 ```
 
-1. The runtime creates a machine that is never restarted, with the run's id in its metadata.
+1. The runtime creates a machine that is never restarted, with the run's id in its metadata, and hands it the git token.
 2. The machine clones the repository at this checkout's commit and runs `npm ci`.
 3. It runs `chant run <op> --on local`. Each step shows here about two seconds after it settles.
 4. It pushes the run record to `chant/lifecycle` and ends.
@@ -113,7 +115,7 @@ The issuer is `https://oidc.fly.io/<org>`, and the token's subject is `<org>:<ap
 identity: { aws: { roleArn: "arn:aws:iam::123456789012:role/ops" } },
 ```
 
-Create an IAM OIDC provider for `https://oidc.fly.io/<org>` with the audience `sts.amazonaws.com`. Then let the app's machines assume the role:
+Create an IAM OIDC provider for `https://oidc.fly.io/<org>` with the audience `sts.amazonaws.com`. Then let the Op's machine assume the role:
 
 ```json
 {
@@ -123,12 +125,18 @@ Create an IAM OIDC provider for `https://oidc.fly.io/<org>` with the audience `s
     "Principal": { "Federated": "arn:aws:iam::123456789012:oidc-provider/oidc.fly.io/<org>" },
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
-      "StringEquals": { "oidc.fly.io/<org>:aud": "sts.amazonaws.com" },
-      "StringLike": { "oidc.fly.io/<org>:sub": "<org>:acme-ops:*" }
+      "StringEquals": {
+        "oidc.fly.io/<org>:aud": "sts.amazonaws.com",
+        "oidc.fly.io/<org>:sub": "<org>:acme-ops:<machine name>"
+      }
     }
   }]
 }
 ```
+
+Name one machine for each Op, and for each job that applies a share of an op wave, and give each its own role. `<org>:acme-ops:*` would let every machine in the app take the role, one that runs an unmerged commit included.
+
+The name is not a secret and the app's token can give it to any machine. So whoever holds that token can take each role the app's machines can.
 
 The run gets `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME` and `AWS_WEB_IDENTITY_TOKEN_FILE`. Set the region with the profile's `env`.
 
@@ -150,7 +158,13 @@ Create a workload identity pool and an OIDC provider in it:
 - attribute mapping: `google.subject=assertion.sub`
 - attribute condition: `assertion.app_name == "acme-ops"`
 
-Grant `roles/iam.workloadIdentityUser` on the service account to the pool's identities. Leave `serviceAccount` out to grant roles to the pool's identities themselves.
+Grant `roles/iam.workloadIdentityUser` on the service account to the one machine:
+
+```text
+principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/fly/subject/<org>:acme-ops:<machine name>
+```
+
+Leave `serviceAccount` out to grant roles to that principal itself.
 
 The run gets `GOOGLE_APPLICATION_CREDENTIALS`, a credential configuration that reads the token file.
 
@@ -170,11 +184,21 @@ Azure compares the whole subject, so each Op needs a federated credential.
 
 The run gets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`. The token file is `/run/chant-identity/azure-token`. For a tool that reads other names, set them in the profile's `env`. Terraform's azurerm provider reads `ARM_USE_OIDC`, `ARM_CLIENT_ID`, `ARM_TENANT_ID` and `ARM_OIDC_TOKEN_FILE_PATH`.
 
+### The install
+
+`npm ci` runs before the run has its credentials. A git token passed through `gitToken` and the cloud token files are absent from the install's environment until it is done. It sees `PATH`, `HOME` and the like, the profile's `env`, and variables whose names start with `NODE_` or `NPM_`.
+
+A secret set on the app is in the environment of every process Fly starts in the machine, so an install script that reads another process's environment can find it. That includes `CHANT_GIT_TOKEN` when it is set as an app secret. Pass the git token through `gitToken` to keep it from the install.
+
+Fly's token endpoint, `/.fly/api`, answers any process that runs as root, and the install runs as root when the image does. For an AWS role, Fly also writes a token file when the machine boots. An install script that goes looking for either can take the role. A package the Op loads runs with the Op's credentials in any case.
+
 ## The git token
 
-The runtime sends `gitToken` in the machine's config, and it goes when the machine does. A token that can read the app's machines can read it.
+The machine's config stays readable through Fly's API after the machine is destroyed, so the runtime keeps `gitToken` out of it. The machine starts without the token and waits. The runtime then passes the token on the standard input of a command it runs in the machine. A machine that gets no token within two minutes ends without running anything.
 
-To keep it out of the config, set it once as a secret on the app and leave `gitToken` out of the profile:
+The profile's `env` is part of the config. Keep secrets out of it.
+
+A secret on the app works too. Leave `gitToken` out of the profile then:
 
 ```bash
 fly secrets set CHANT_GIT_TOKEN=... -a acme-ops

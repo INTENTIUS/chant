@@ -82,7 +82,7 @@ describe("the control repo and the description check in the note jobs (#5709)", 
     }
     for (const name of ["plan", "replan"]) expect(JSON.stringify(jobs[name])).not.toContain("CTRL");
     const gl = gitlab({ control });
-    for (const name of ["plan", "replan"]) expect(gl[name]!.script.find((l) => l.startsWith("unset") && l.includes("CTRL_READ"))).toBeDefined();
+    for (const name of ["plan"]) expect(gl[name]!.script.find((l) => l.startsWith("unset") && l.includes("CTRL_READ"))).toBeDefined();
   });
 
   test("the description check asks its service from the note job alone", () => {
@@ -95,7 +95,7 @@ describe("the control repo and the description check in the note jobs (#5709)", 
 
 test("unit statuses are asked of every note job, on every forge", () => {
   const productPlan = { command, replan: true, unitStatuses: true };
-  for (const jobs of [github({ productPlan }), gitlab({ productPlan })]) for (const name of ["plan-note", "replan-note"]) expect(JSON.stringify(jobs[name])).toContain("--unit-statuses");
+  for (const [jobs, names] of [[github({ productPlan }), ["plan-note", "replan-note"]], [gitlab({ productPlan }), ["plan-note"]]] as const) for (const name of names) expect(JSON.stringify(jobs[name])).toContain("--unit-statuses");
   expect(generateForgejoProductPlanPipeline("default", { ...base, productPlan }).yaml).toContain("--unit-statuses");
   expect(JSON.stringify(github({}))).not.toContain("--unit-statuses");
 });
@@ -109,8 +109,8 @@ describe("a re-plan comment's flags (#5709)", () => {
   });
 
   test("the comment job leaves a flagged plan comment to the re-plan", () => {
-    expect(productPipelineJobs("github", "default", { ...base, commentJob: true }).comment!.jobs).toEqual({ preview: true });
-    expect(productPipelineJobs("github", "default", { words, productPlan: { command, replan: true }, commentJob: true }).comment!.jobs).toEqual({ preview: true, noPlanFlags: true });
+    expect(productPipelineJobs("github", "default", { ...base, commentJob: true }).comment!.jobs).toEqual({ preview: true, skipForks: true });
+    expect(productPipelineJobs("github", "default", { words, productPlan: { command, replan: true }, commentJob: true }).comment!.jobs).toEqual({ preview: true, skipForks: true, noPlanFlags: true });
   });
 
   const cases: Array<[string, string | undefined]> = [

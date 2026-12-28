@@ -55,6 +55,9 @@ migrations-approval-status:
   script:
     - npm ci
     - chant run wave --spec waves.json --approval-status --open --forge gitlab
+  environment:
+    name: chant-forge
+    action: access
 
 wave-1-dev:
   stage: wave-1-dev
@@ -78,6 +81,9 @@ wave-1-dev:
     paths:
       - .chant/op-waves/migrations/outcomes/
     expire_in: '30 days'
+  environment:
+    name: chant-forge
+    action: access
 
 wave-2-prod-decide:
   stage: wave-2-prod
@@ -104,6 +110,9 @@ wave-2-prod-decide:
       - .chant/op-waves/migrations/wave-2.json
       - .chant/op-waves/migrations/outcomes/
     expire_in: '30 days'
+  environment:
+    name: chant-forge
+    action: access
 
 wave-2-prod-share-1:
   stage: wave-2-prod
@@ -129,6 +138,9 @@ wave-2-prod-share-1:
     paths:
       - .chant/op-waves/migrations/outcomes/
     expire_in: '30 days'
+  environment:
+    name: chant-forge
+    action: access
 
 wave-2-prod-share-2:
   stage: wave-2-prod
@@ -154,6 +166,9 @@ wave-2-prod-share-2:
     paths:
       - .chant/op-waves/migrations/outcomes/
     expire_in: '30 days'
+  environment:
+    name: chant-forge
+    action: access
 
 migrations-resume:
   stage: resume
@@ -163,3 +178,6 @@ migrations-resume:
   script:
     - npm ci
     - chant run resume --op migrations
+  environment:
+    name: chant-forge
+    action: access

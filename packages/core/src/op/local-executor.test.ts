@@ -184,6 +184,19 @@ describe("runOpLocally — cancellation", () => {
     await expect(runOpLocally(config, activities, PROFILES, controller.signal)).rejects.toBeInstanceOf(OpRunFailure);
     expect(comp).not.toHaveBeenCalled();
   });
+
+  test("records an aborted run as cancelled, and a run that failed by itself without that code", async () => {
+    const controller = new AbortController();
+    const stopped: ActivityFn = async () => { controller.abort(); throw new Error("The operation was aborted"); };
+    const boom: ActivityFn = async () => { throw new Error("boom"); };
+    const run = (fn: ActivityFn, signal?: AbortSignal) =>
+      runOpLocally(op({ phases: [{ name: "P", steps: [{ kind: "activity", fn: "fn" }] }] }), new Map([["fn", fn]]), PROFILES, signal).then(
+        () => { throw new Error("the run did not fail"); },
+        (err: OpRunFailure) => err.result.record,
+      );
+    expect(await run(stopped, controller.signal)).toMatchObject({ status: "fail", failure: { code: "cancelled" } });
+    expect((await run(boom, new AbortController().signal))?.failure).toBeUndefined();
+  });
 });
 
 describe("runOpLocally — non-retryable errors", () => {

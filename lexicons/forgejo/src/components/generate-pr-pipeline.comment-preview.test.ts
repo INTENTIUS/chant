@@ -18,8 +18,10 @@ describe("the Forgejo workflow's preview comment", () => {
 
   test("the preview job reads is_pull, drops the tokens before the change's code runs, and the note job posts on forgejo", () => {
     const preview = doc.jobs["comment-preview"]!;
-    expect(preview.if).toContain("github.event.is_pull");
-    expect(preview.if).not.toContain("author_association");
+    const start = doc.jobs["comment-preview-start"]!;
+    expect(start.if).toContain("github.event.is_pull");
+    expect(JSON.stringify(start.steps[0])).toContain("CHANT_REPLAN_PERMISSION");
+    expect(start.if).not.toContain("author_association");
     // The Forgejo runner ignores `permissions`, so the dialect drops it (bar id-token), as for every job.
     expect(preview.permissions).toBeUndefined();
     const drop = preview.steps.findIndex((s) => s.run?.includes("-u CHANT_FORGE_TOKEN") ?? false);

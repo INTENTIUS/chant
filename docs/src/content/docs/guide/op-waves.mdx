@@ -1125,13 +1125,13 @@ A before-merge run checks out code the default branch has not accepted, and that
 | `wave-<k>-<name>`, or each share and job group's job | the change's code | none that can write | `--phase apply`: applies the saved plan. It plans nothing (a `step` spec plans its runs again, [Step specs before merge](#step-specs-before-merge)) and checks each run's plan file against the digest the decision holds; a run whose plan file moved is named and not applied (exit 4). It leaves its run record in the outcome directory, `run-record-wave-<k>[-group-<g>][-share-<i>].json`. |
 | `wave-<k>-<name>-record` | the default branch's code | `contents: write` (GitLab: `CHANT_FORGE_TOKEN`) | `--phase record`: writes the applying jobs' run records to the run ledger and ends as they did. It needs the gate job too and reads its decision. The next wave's plan job needs it. |
 
-On GitHub the plan and apply jobs ask for `contents: read` (and `id-token: write` for an OIDC token). They check out with git, not `actions/checkout`, so no credential is kept in `.git/config` and no post step takes the token at the job's end: the job's token reaches the checkout's fetches through that one step's environment, and every later step starts again without the token variables (`dropForgeTokens` in `@intentius/chant/ci-handover`). Forgejo ignores `permissions:`, so its job token can write; there the same checkout and the same restart keep it out of every step but the guard and the checkout. Neither job holds a signing identity: with `evidence`, each wave's evidence job signs `plan:<wave>` and `policy:<wave>` from the plan job's step results. On GitLab a CI/CD variable reaches every job, so the plan and apply jobs, and the plan's policy job, unset `CHANT_FORGE_TOKEN`, the job token and the other token variables, and drop the job token from origin's URL, right after the head is fetched; the `after_script` unsets them again. The gate and record jobs are the only ones with the notify secrets.
+On GitHub the plan and apply jobs ask for `contents: read` (and `id-token: write` for an OIDC token). They check out with git, not `actions/checkout`, so no credential is kept in `.git/config` and no post step takes the token at the job's end: the job's token reaches the checkout's fetches through that one step's environment, and every later step starts again without the token variables (`dropForgeTokens` in `@intentius/chant/ci-handover`). Forgejo ignores `permissions:`, so its job token can write; there the same checkout and the same restart keep it out of every step but the guard and the checkout. Neither job holds a signing identity: with `evidence`, each wave's evidence job signs `plan:<wave>` and `policy:<wave>` from the plan job's step results. On GitLab a CI/CD variable reaches every job, so the plan and apply jobs, and the plan's policy job, unset `CHANT_FORGE_TOKEN`, the job token and the other token variables, and drop the job token from origin's URL, right after the head is fetched; the `after_script` unsets them again. An unset leaves the value in the shell's first environment, so scope `CHANT_FORGE_TOKEN` and the pipeline's other secrets to the environment `<product>-forge`, which every job but the applying one names ([Scope each secret to its jobs](/chant/guide/security-forge-token-handover/#scope-each-secret-to-its-jobs)). An applying job one of them reaches exits 9 before it fetches the head. The gate and record jobs are the only ones with the notify secrets.
 
 The applying job runs only when its gate job succeeded. A gate that waits (exit 3) leaves the applying and record jobs unrun; approve the digest and run the gate job again (re-run the failed jobs on GitHub, retry it on GitLab, or `--resume`), and the jobs after it run. On GitLab an applying job's moved, held or stood-down apply is an allowed failure, so its record job writes the run record and then ends with that exit, which stops the waves after it.
 
 The plan job runs the change's code before anyone approved it, so it takes the plan identity, `planCloud`. The applying job takes `cloud`, the identity that applies, and starts only after the gate job approved that commit and plan. A wave that sets `cloud` alone is refused before merge. `cloudIdentityWave` gives both. With `jobs` or `runtime`, `cloud` is already a plan identity, and the plan job takes it. A login that reads a token of its own names the plan identity's audience in `planIdTokens`. `waveJobs[<wave>].plan` sets the plan job's own `before` and `prelude`.
 
-The wave's runner, variables, setup and the product's `waveJobs` inputs go on the plan and apply jobs. The wave's `environment` goes on the applying job alone ([#4992](https://github.com/INTENTIUS/chant/issues/4992)): it is the deployment, so a reviewer the environment asks for is asked once a wave. On GitHub the plan job names no environment, or the wave's `planEnvironment` when it sets one: an environment with no required reviewers, for a plan that needs an environment's secrets or the `environment:<name>` claim of its OIDC token. Trust that claim for the plan's identity, or the branch's when the plan job names none. On GitLab the plan job names `planEnvironment`, else `environment`, with `action: prepare`, which deploys nothing and asks no approval. The gate and record jobs run on the spec's `runner` with the wave's setup and `beforeScript`, and the gate job carries the job's timeout and `CHANT_LOCK_WAIT`, since it may wait for rows.
+The wave's runner, variables, setup and the product's `waveJobs` inputs go on the plan and apply jobs. The wave's `environment` goes on the applying job alone ([#4992](https://github.com/INTENTIUS/chant/issues/4992)): it is the deployment, so a reviewer the environment asks for is asked once a wave. On GitHub the plan job names no environment, or the wave's `planEnvironment` when it sets one: an environment with no required reviewers, for a plan that needs an environment's secrets or the `environment:<name>` claim of its OIDC token. Trust that claim for the plan's identity, or the branch's when the plan job names none. On GitLab the plan job names `planEnvironment`, else `<product>-forge`, with `action: prepare`, which deploys nothing and asks no approval. It starts the merge request's pipeline with `CHANT_FORGE_TOKEN`, so a `planEnvironment` needs that token in its scope too. The gate and record jobs run on the spec's `runner` with the wave's setup and `beforeScript`, and the gate job carries the job's timeout and `CHANT_LOCK_WAIT`, since it may wait for rows.
 
 ```json
 { "name": "prod", "runs": [{ "target": "prod" }], "environment": { "name": "prod" }, "planEnvironment": { "name": "prod-plan" } }
@@ -1256,7 +1256,7 @@ A job that applies with an identity is only as separate as the forge and the clo
 
 ## Apply on an op runtime
 
-A wave with `runtime` applies on a machine of your own in place of the forge's runner. The forge still plans, decides the gate and posts. The machine holds the apply identity.
+A wave with `runtime` applies on a machine of your own in place of the forge's runner. The forge still plans, decides the gate and posts. The machine holds the apply identity. [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/) compares the threats each place stops and leaves open.
 
 ```json
 {
@@ -1292,16 +1292,17 @@ Environments that apply with separate identities take a job group each, with a `
 
 1. The deciding job plans the wave and settles its gate. It takes the wave's `cloud`, so give the wave a plan identity.
 2. The applying job runs `chant run wave --share 1 --on fly --profile prod`. It starts a machine, sends it the decision and waits.
-3. The machine checks out the same commit and plans again with its own identity. It applies each run whose plan digest is in the decision. A plan that moved is refused, and the job exits 4.
-4. The machine writes the run record to `chant/lifecycle` and prints it. The applying job reads its result from that record. A record for another run, commit or decision is refused.
+3. The machine fetches `chant/lifecycle` itself and checks the decision with the target branch's chant, before it has the cloud identity. A deciding job has to have recorded that decision for this wave and commit, and an approval the wave needs has to stand under its approval mode. Otherwise the job exits 3, or 4 when the decision differs from the recorded one.
+4. The machine plans again with its own identity. It applies each run whose plan digest is in the decision. A plan that moved is refused, and the job exits 4.
+5. The machine writes the run record to `chant/lifecycle` and prints it. The applying job reads its result from that record. A record for another run, commit or decision is refused.
 
 The machine's output shows in the applying job's log, and the job exits with the wave's own code. Cancelling the job stops the machine. If the machine is lost, the job fails with `machine-lost`, and the runs that depend on it are blocked. Look at the target before you run it again, since part of the apply may have happened.
 
-The machine takes the same locks as any wave, under its own run. After a merge, the git token must be able to push `chant/lifecycle`.
+The machine takes the same locks as any wave, under its own run. After a merge, the git token must be able to push `chant/lifecycle`. The deciding job has to keep its run record, so leave `--no-record` and `CHANT_NO_RECORD` off it.
 
 The machine gets its environment from the runtime's profile. The wave's `variables` and `setup` stay on the forge's jobs. Put the tool in the profile's image, and set in the profile each variable that changes a plan.
 
-Hooks around the apply run on the machine. An `after.apply` hook with `"runsOn": "forge"` runs on the applying job instead, with that job's token, once the machine exits 0. The release cut of a pipeline's first stage is one, since it reads the commit's checks. If the hook fails, the job fails and the runs stay applied.
+Hooks around the apply run on the machine. An `after.apply` hook with `"runsOn": "forge"` runs on the applying job instead, with that job's token, once the machine exits 0. On GitLab, a hook that reads the forge needs `CHANT_FORGE_TOKEN` scoped to the applying job's environment. The release cut of a pipeline's first stage is one, since it reads the commit's checks. If the hook fails, the job fails and the runs stay applied.
 
 ### A promoted stage
 
@@ -1314,7 +1315,7 @@ A stage a [promotion](/chant/reference/pipeline/#promote) reaches takes `runtime
 | `promote-<stage>-wave-<k>-<name>-share-<i>` | Starts the machine and waits for it | The runtime's `variables` and `cloud` |
 | `promote-<stage>-finish` | Writes the stage log, publishes the stage's artifacts and gives the promotion its result | The job token. The plan identity as well when the stage has `publish` |
 
-Every job can push `chant/lifecycle`. A wave with no `runtime` in the same stage applies in the forge's job, with the stage's apply identity. The stage's `forgeEnvironment` is on each job that plans or applies, so a protection rule asks for each of them.
+Every job can push `chant/lifecycle`. A wave with no `runtime` in the same stage applies in the forge's job, with the stage's apply identity. The stage's `forgeEnvironment` is on each job that plans or applies, so a protection rule asks for each of them. On GitLab the `share` job names `<forgeEnvironment>-apply` in its place, or `<product>-apply` for a stage without one, and the credential that starts the machine is scoped there.
 
 The promotion file names the release, its commit, the commit the pipeline is read at and the stage's approval. With `promote.approval: "promotion"` it also holds the digest approved for each wave. A wave's decision records the file it was made for, and the machine gets both. An apply under another promotion's decision starts no machine and exits 4.
 
@@ -1338,7 +1339,7 @@ A [wave before merge](#waves-before-merge) takes `runtime` too. It keeps its fou
 | the machine | the change's code | one that reads, for the clone | the profile's |
 | `wave-<k>-<name>-record` | the default branch's code | the forge's | none |
 
-The machine checks out the approved commit from the pull request's ref, plans it again with its own identity and applies each run whose plan digest the gate approved. A plan that moved exits 4. A wave with no approval exits 3 at the gate, and no machine starts.
+The machine checks the decision and its approval first, with the target branch's chant and dependencies. Then it checks out the approved commit from the pull request's ref, plans it again with its own identity and applies each run whose plan digest the gate approved. A plan that moved exits 4. A wave with no approval exits 3 at the gate, and no machine starts.
 
 The machine writes nothing to `chant/lifecycle`. It prints its run record, the applying job checks that the record is for its own run, commit and decision, and the record job writes it.
 
@@ -1346,7 +1347,11 @@ The machine writes nothing to `chant/lifecycle`. It prints its run record, the a
 
 ### Who can apply
 
-A person or job that can start a machine can use its identity. Protect the wave's `environment`, and give the start token to that environment alone. Keep an app, a namespace or a CodeBuild project for these runs.
+A person or job that can start a machine can run any command with its identity. The applying job runs in the wave's `environment` on GitHub and GitLab, or in `<product>-apply` when the wave names none. Protect that environment, and give the start token to it alone. A `planEnvironment` with the same name is refused, since the plan runs before the approval.
+
+GitLab gives an environment's variables to every job that names it. So on GitLab the deciding job of a wave with `runtime` names `planEnvironment`, else `<product>-forge`, and the variables it plans with need that scope. A plan identity that trusts GitLab's `environment` claim has to name it too. Every other generated job that gets a variable from the runtime's `variables` exits 9 and names the environment to scope it to. Write plain settings in `variables` as literal values.
+
+On Forgejo the token is a repository secret, which any branch's workflow can read. [The reach of a stolen start credential](/chant/reference/security-apply-locations/#a-stolen-start-credential) is listed per runtime. Keep an app, a namespace or a CodeBuild project for these runs.
 
 Each runtime presents its own identity to the cloud:
 

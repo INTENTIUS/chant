@@ -10,6 +10,7 @@
 
 import { gzipSync } from "node:zlib";
 import { GIT_READ_TOKEN_ENV } from "../../ci-handover";
+import { FORGE_TOKEN_VARS } from "../../forge-token-vars";
 import type { OpRunCommand, OpRunStartOptions } from "../runtime";
 
 export { GIT_READ_TOKEN_ENV };
@@ -124,9 +125,10 @@ export function ledgerSyncFn(names: LedgerSyncNames): string {
 const INSTALL_LINES = (names: HostScriptNames): string[] => [
   "git clean -fdq",
   "if [ -f package-lock.json ]; then",
-  "  sum=$(sha256sum package-lock.json | cut -d' ' -f1)",
-  `  if [ "$(cat .git/${names.lockFile} 2>/dev/null)" != "$sum" ] || [ ! -d node_modules ]; then`,
-  `    npm ci --no-audit --no-fund --loglevel=error >&2 && echo "$sum" > .git/${names.lockFile}`,
+  // `.git` is a file in a second worktree, so git says where its directory is.
+  `  sum=$(sha256sum package-lock.json | cut -d' ' -f1); seen="$(git rev-parse --git-dir)/${names.lockFile}"`,
+  `  if [ "$(cat "$seen" 2>/dev/null)" != "$sum" ] || [ ! -d node_modules ]; then`,
+  '    npm ci --no-audit --no-fund --loglevel=error >&2 && echo "$sum" > "$seen"',
   "  fi",
   "elif [ -f package.json ] && [ ! -d node_modules ]; then",
   "  npm install --no-audit --no-fund --loglevel=error >&2",
@@ -143,6 +145,26 @@ const INSTALL_LINES = (names: HostScriptNames): string[] => [
  * environment, so it is never written to the machine's disk.
  */
 export function prepareScript(names: HostScriptNames, repo: string, commit: string, opts: { chant?: boolean } = {}): string {
+  return [
+    fetchScript(names, repo, commit),
+    checkoutScript(names, commit),
+    // A command line names its own binary, which may be the image's.
+    ...(opts.chant === false ? [] : [chantInstalled(names)]),
+  ].join("\n");
+}
+
+const chantInstalled = (names: HostScriptNames): string =>
+  `test -x node_modules/.bin/chant || { echo '${names.runtime}: the project does not install chant (add @intentius/chant to its dependencies)' >&2; exit 2; }`;
+
+const checkoutLine = (commit: string): string => `git checkout --quiet --force --detach ${commit}`;
+
+/** Check `commit` out over whatever is there and install its dependencies, in the clone. */
+function checkoutScript(names: HostScriptNames, commit: string): string {
+  return [checkoutLine(commit), ...INSTALL_LINES(names)].join("\n");
+}
+
+/** The first half of {@link prepareScript}: the clone, every branch and the ledger, with nothing checked out or installed. */
+function fetchScript(names: HostScriptNames, repo: string, commit: string): string {
   const dir = dirWord(names.dir);
   return [
     "set -euo pipefail",
@@ -156,25 +178,21 @@ export function prepareScript(names: HostScriptNames, repo: string, commit: stri
     "git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*'",
     "ledger_sync",
     `git cat-file -e ${commit}^{commit} 2>/dev/null || { echo "${names.runtime}: commit ${commit} is not on ${repo}; push it first" >&2; exit 2; }`,
-    `git checkout --quiet --force --detach ${commit}`,
-    ...INSTALL_LINES(names),
-    // A command line names its own binary, which may be the image's.
-    ...(opts.chant === false ? [] : [`test -x node_modules/.bin/chant || { echo '${names.runtime}: the project does not install chant (add @intentius/chant to its dependencies)' >&2; exit 2; }`]),
   ].join("\n");
 }
 
-/** A pull request's head as GitHub, Forgejo and GitLab keep it: the one kind of ref {@link prepareChangeScript} fetches by name. */
+/** A pull request's head as GitHub, Forgejo and GitLab keep it: the one kind of ref {@link fetchChangeScript} fetches by name. */
 const CHANGE_REF = /^refs\/(?:pull|merge-requests)\/[0-9]+\/head$/;
 
 /**
- * {@link prepareScript} for a commit that has not merged. The clone is the
+ * {@link fetchScript} for a commit that has not merged. The clone is the
  * same and three things differ: the head is fetched by its pull request's
  * `ref`, since it may be on no branch; the ledger branch is only read, never
  * pushed; and a token to read the repository with, when there is one, is in
  * the shell variable `git_token` and reaches the two commands that fetch and
  * nothing after them. The install that follows runs the change's own scripts.
  */
-export function prepareChangeScript(names: HostScriptNames, repo: string, change: { commit: string; ref?: string }): string {
+function fetchChangeScript(names: HostScriptNames, repo: string, change: { commit: string; ref?: string }, missing = 2): string {
   if (!/^[0-9a-f]{40,64}$/.test(change.commit)) throw new Error(`${JSON.stringify(change.commit)} is not a commit sha`);
   if (change.ref !== undefined && !CHANGE_REF.test(change.ref)) throw new Error(`${JSON.stringify(change.ref)} is not the ref of a pull request's head`);
   const dir = dirWord(names.dir);
@@ -190,11 +208,12 @@ export function prepareChangeScript(names: HostScriptNames, repo: string, change
     `git remote set-url origin ${shellQuote(repo)}`,
     `git_read fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*'${ref ? ` '+${ref}:refs/remotes/chant/before-merge-head'` : ""}`,
     "git_token=",
-    `git cat-file -e ${commit}^{commit} 2>/dev/null || { echo "${names.runtime}: commit ${commit} is not on ${repo}${ref ? ` at ${ref}` : ""}, so nothing is applied" >&2; exit 2; }`,
-    `git checkout --quiet --force --detach ${commit}`,
-    ...INSTALL_LINES(names),
+    `git cat-file -e ${commit}^{commit} 2>/dev/null || { echo "${names.runtime}: commit ${commit} is not on ${repo}${ref ? ` at ${ref}` : ""}, so nothing is applied" >&2; exit ${missing}; }`,
   ].join("\n");
 }
+
+/** How the clone's subshell says that a pull request's ref no longer has the commit to run. No git command and no `beforeClone` ends with it. */
+const HEAD_GONE_EXIT = 104;
 
 /** The most characters an entrypoint that carries files holds: one argument of a Linux command line is at most 128 KiB. */
 export const MACHINE_SCRIPT_LIMIT = 96 * 1024;
@@ -217,6 +236,58 @@ export function writeFilesScript(files: Record<string, string>): string {
 /** Fetch the repository's ledger branch into the clone's remote-tracking ref. */
 const FETCH_LEDGER = "git fetch --quiet origin '+refs/heads/chant/lifecycle:refs/remotes/origin/chant/lifecycle' 2>/dev/null || true";
 
+/** The run's record goes on top of the repository's ledger rather than on a branch of its own. */
+const LEDGER_FROM_ORIGIN = [
+  "if ! git rev-parse -q --verify refs/heads/chant/lifecycle >/dev/null && git rev-parse -q --verify refs/remotes/origin/chant/lifecycle >/dev/null; then",
+  "  git update-ref refs/heads/chant/lifecycle refs/remotes/origin/chant/lifecycle",
+  "fi",
+];
+
+/** The target branch's checkout beside the clone, when the commit is not on that branch. */
+const targetDir = (names: HostScriptNames): string => dirWord(`${names.dir}-target`);
+/** The commands an apply takes from the target branch's checkout rather than from the commit's. */
+const targetBin = (names: HostScriptNames): string => dirWord(`${names.dir}-target-bin`);
+
+/**
+ * After a fetch, in the clone: check out the code a command's check runs
+ * from. A commit on the target branch is that code. For any other, the
+ * branch's tip goes beside the clone, and nothing of the commit is checked
+ * out yet.
+ */
+function targetCheckoutScript(names: HostScriptNames, commit: string, target: string | undefined): string {
+  const origin = (name: string): string => shellQuote(`refs/remotes/origin/${name}^{commit}`);
+  return [
+    `tip=$(${target !== undefined ? `git rev-parse -q --verify ${origin(target)} || ` : ""}git rev-parse -q --verify ${origin("HEAD")}) || { echo '${names.runtime}: the repository has no default branch to check this run from' >&2; exit 2; }`,
+    `if git merge-base --is-ancestor ${commit} "$tip"; then`,
+    checkoutLine(commit),
+    "else",
+    `git worktree add --quiet --force --detach ${targetDir(names)} "$tip"`,
+    "fi",
+  ].join("\n");
+}
+
+/**
+ * After the check: when the commit is not on the target branch, check it out
+ * and install it in the clone, and keep each of `bins` as the check resolved
+ * it, so that the commit cannot bring its own copy of the command.
+ */
+function changeAfterCheckScript(names: HostScriptNames, commit: string, bins: readonly string[]): string {
+  const wrong = bins.find((b) => !/^[A-Za-z0-9._-]+$/.test(b));
+  if (wrong !== undefined) throw new Error(`${JSON.stringify(wrong)} is not the name of a command`);
+  return [
+    `[ -d ${targetDir(names)} ] || exit 0`,
+    `mkdir -p ${targetBin(names)}`,
+    `cd ${targetDir(names)}`,
+    `for name in ${bins.join(" ")}; do`,
+    `  at=$(${BIN_ON_PATH}; command -v "$name") || continue`,
+    `  printf '#!/bin/sh\\nexec "%s" "$@"\\n' "$at" > ${targetBin(names)}/"$name"; chmod 755 ${targetBin(names)}/"$name"`,
+    "done",
+    `cd ${dirWord(names.dir)}`,
+    checkoutScript(names, commit),
+    "write_files",
+  ].join("\n");
+}
+
 /** After a run: fetch and reconcile the ledger branch, so the run's record reaches the repository. */
 export function finishScript(names: HostScriptNames): string {
   return [
@@ -229,7 +300,7 @@ export function finishScript(names: HostScriptNames): string {
 }
 
 /** What a run's command line is made from. */
-export type RunCommandInput = Pick<OpRunStartOptions, "env" | "params" | "work">;
+export type RunCommandInput = Pick<OpRunStartOptions, "env" | "params" | "work" | "failOnDrift">;
 
 /** The command line one run is, relative to the clone: chant running the op on the machine itself, with JSON on stdout. */
 export function runCommand(op: string, opts: RunCommandInput): string {
@@ -240,13 +311,17 @@ export function runCommand(op: string, opts: RunCommandInput): string {
   }
   if (opts.work?.item) words.push("--work", opts.work.item);
   if (opts.work?.holder) words.push("--holder", opts.work.holder);
+  if (opts.failOnDrift) words.push("--fail-on-drift");
   words.push("--on", "local", "--json", "--progress-json");
   return `node_modules/.bin/${words.map(shellQuote).join(" ")}`;
 }
 
+/** The project's bins on the path, as `npx` has them: activities such as `lifecycleSnapshot` call `chant` by name. */
+const BIN_ON_PATH = 'export PATH="$PWD/node_modules/.bin:$PATH"';
+
 /** The run, in the clone. `exec` so the process the host lists is chant itself. */
 export function runScript(names: Pick<HostScriptNames, "dir">, op: string, opts: RunCommandInput): string {
-  return `cd ${dirWord(names.dir)} && exec ${runCommand(op, opts)}`;
+  return `cd ${dirWord(names.dir)} && ${BIN_ON_PATH} && exec ${runCommand(op, opts)}`;
 }
 
 /**
@@ -286,19 +361,50 @@ export function stopScript(pid: number): string {
  */
 export const HOSTED_RUN_ID_ENV = "CHANT_HOSTED_RUN_ID";
 
+/** The variable a command's check runs with: `<run id>:<commit>`. The command then checks and does nothing else. */
+export const HOSTED_CHECK_ENV = "CHANT_HOSTED_CHECK";
+
+/**
+ * The file chant's check writes `<run id>:<commit>` to when it passes. The
+ * machine applies nothing without it, so a product's own command that ends
+ * with 0 before chant checked anything lets no apply through.
+ */
+export const HOSTED_CHECK_ANSWER_ENV = "CHANT_HOSTED_CHECK_ANSWER";
+
 /** The environment variable the git credential helper reads the token from. */
 export const GIT_TOKEN_ENV = "CHANT_GIT_TOKEN";
 
 /**
- * The first line of a `bash -c` script that takes {@link GIT_READ_TOKEN_ENV}
- * out of its process's environment, which is readable for as long as the
- * process runs: the script starts again without the variable, with the value
- * on descriptor 9 and `CHANT_READ_FD` set. `args` are the script's own
- * arguments, `$0` first. A host that wraps the entrypoint starts its wrapper
- * with it, and closes the descriptor once the entrypoint runs.
+ * The variables a dependency install runs with, as bash patterns. `NODE_*` and
+ * `NPM_*` include the names npm's own registry tokens go by
+ * (`NODE_AUTH_TOKEN`, `NPM_TOKEN`), which an install from a private registry
+ * needs.
  */
-export function readTokenToFd(args = ""): string {
-  return `if [ -n "\${${GIT_READ_TOKEN_ENV}:-}" ]; then exec 9<<<"$${GIT_READ_TOKEN_ENV}"; exec env -u ${GIT_READ_TOKEN_ENV} CHANT_READ_FD=9 bash -c "$BASH_EXECUTION_STRING"${args ? ` ${args}` : ""}; fi`;
+export const INSTALL_ENV = [
+  "PATH", "HOME", "USER", "LOGNAME", "SHELL", "SHLVL", "PWD", "OLDPWD", "_", "HOSTNAME", "TERM", "TZ", "LANG", "LANGUAGE", "LC_*", "TMPDIR", "CI", "LD_LIBRARY_PATH",
+  "SHELLOPTS", "BASHOPTS", "NODE_*", "NPM_*", "npm_*", "COREPACK_*", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+  "SSL_CERT_FILE", "SSL_CERT_DIR", HOSTED_RUN_ID_ENV,
+] as const;
+
+/** The variable that says {@link holdEnvToFd} has run: the descriptor that has the rest of the environment. */
+export const HELD_FD_ENV = "CHANT_HELD_FD";
+
+/**
+ * The first line of a `bash -c` script that takes everything but
+ * {@link INSTALL_ENV} and `open` out of its process's environment, which is
+ * readable for as long as the process runs: the script starts again without
+ * those variables, with them on descriptor 9 as `export` lines and
+ * {@link HELD_FD_ENV} set. `args` are the script's own arguments, `$0` first.
+ * A host that wraps the entrypoint starts its wrapper with it and gives the
+ * entrypoint the same descriptor.
+ */
+export function holdEnvToFd(open: readonly string[] = [], args = ""): string {
+  const wrong = open.find((name) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name));
+  if (wrong !== undefined) throw new Error(`${JSON.stringify(wrong)} is not the name of an environment variable`);
+  // A role's or a token's variables wait, even when a profile sets them in the open.
+  const seen = open.filter((name) => !/^(AWS_ROLE_|AWS_WEB_IDENTITY_|AWS_CONTAINER_|GOOGLE_APPLICATION_CREDENTIALS$|AZURE_|ARM_)/.test(name) && name !== GIT_TOKEN_ENV && !(FORGE_TOKEN_VARS as readonly string[]).includes(name));
+  return `if [ -z "\${${HELD_FD_ENV}:-}" ]; then held= drop=(); while IFS= read -r name; do case "$name" in ${[...INSTALL_ENV, ...seen].join("|")}) ;; *) printf -v value %q "\${!name}"; held+="export $name=$value"$'\\n'; drop+=(-u "$name");; esac; done < <(compgen -e); `
+    + `exec 9<<<"$held"; exec env \${drop[@]+"\${drop[@]}"} ${HELD_FD_ENV}=9 bash -c "$BASH_EXECUTION_STRING"${args ? ` ${args}` : ""}; fi`;
 }
 
 /** What the entrypoint exits with when the run never started: the preamble, the clone or the install failed. */
@@ -325,14 +431,22 @@ export interface MachineEntrypointOptions extends RunCommandInput {
   commit: string;
   names: HostScriptNames;
   /** A command line run in place of `chant run <op>`, with the files it reads. */
-  command?: Pick<OpRunCommand, "line" | "files" | "change">;
+  command?: Pick<OpRunCommand, "line" | "files" | "change" | "check">;
   /**
-   * Bash run first, in the entrypoint's own shell under `set -euo pipefail`:
-   * what it exports, the op sees. A host fetches its identity token here. A
-   * failure ends the machine with {@link SETUP_FAILED_EXIT}. A stop is
-   * noticed when the preamble's running command returns.
+   * Bash run before the clone, in the subshell that clones, for what git needs
+   * to reach the repository. Its exports reach git and go no further.
+   */
+  beforeClone?: string;
+  /**
+   * Bash run when the dependencies are installed and the check has passed, in
+   * the entrypoint's own shell under `set -euo pipefail`: what it exports,
+   * the op sees. A host fetches its identity token here. A failure ends the
+   * machine with {@link SETUP_FAILED_EXIT}. A stop is noticed when the
+   * preamble's running command returns.
    */
   preamble?: string;
+  /** The variables stored in the open, which the install sees too. Every other one beyond {@link INSTALL_ENV} it does not. */
+  openEnv?: readonly string[];
   /**
    * A file on the machine that also gets everything the entrypoint prints,
    * stdout and stderr in one, for a host that reads output by running a
@@ -359,11 +473,16 @@ export function machineScriptNames(runtime: string, dir: string = MACHINE_CLONE_
 }
 
 /**
- * The whole life of a machine made for one run, as one bash script: run the
- * preamble, clone the repository at the commit, run the op, push the ledger
- * and exit as chant exited. The machine does all of it, so a client that goes
- * away loses nothing.
+ * The whole life of a machine made for one run, as one bash script: clone the
+ * repository at the commit, install its dependencies, run the preamble, run
+ * the op, push the ledger and exit as chant exited. The machine does all of
+ * it, so a client that goes away loses nothing.
  *
+ * - The install and the check run without the machine's credentials: the
+ *   variables beyond {@link INSTALL_ENV} and `openEnv` are in no process's
+ *   environment until both are done, except those of the git commands that
+ *   clone, and the preamble has not run. A process the install leaves behind, or a
+ *   file it changes, is still there when they arrive.
  * - Reads {@link HOSTED_RUN_ID_ENV}, {@link GIT_TOKEN_ENV} (optional) and
  *   `HOME` (`/tmp` when it is unset or cannot be written).
  * - Prints chant's `--progress-json` lines and then the run record on stdout,
@@ -384,17 +503,34 @@ export function machineScriptNames(runtime: string, dir: string = MACHINE_CLONE_
  * nothing, its record is the one it prints, and the token for the clone
  * ({@link GIT_READ_TOKEN_ENV}) is gone before the install runs the change's
  * first script.
+ *
+ * With `command.check` the line runs first as a check, from the target
+ * branch's checkout, before anything of a commit off that branch is checked
+ * out or installed. Its exit 3 or 4 is the machine's, and its 0 counts with
+ * chant's answer in {@link HOSTED_CHECK_ANSWER_ENV} alone. A pull request's ref
+ * that no longer has the commit is a head that moved, so that exits 4 too.
  */
 export function machineEntrypointScript(o: MachineEntrypointOptions): string {
   const dir = dirWord(o.names.dir);
   const change = o.command?.change;
+  const check = o.command?.check;
+  const commit = change?.commit ?? o.commit;
+  const files = o.command?.files ? writeFilesScript(o.command.files) : "";
+  /** Run `lines` in a subshell a stop reaches, and end the machine when it fails. */
+  const setUp = (...lines: string[]): string[] => ["(", ...lines, ") & child=$!", "await_child", '[ "$child_code" -eq 0 ] && [ -z "$stopped" ] || exit 1'];
+  const headGone = check !== undefined && change?.ref !== undefined;
+  const clone = setUp(
+    'eval "$held_env"',
+    ...(change ? [`git_token=\${${GIT_READ_TOKEN_ENV}:-}; unset ${GIT_READ_TOKEN_ENV}`] : []),
+    ...(o.beforeClone ? [o.beforeClone] : []),
+    change ? fetchChangeScript(o.names, o.repo, change, headGone ? HEAD_GONE_EXIT : undefined) : fetchScript(o.names, o.repo, commit),
+    ...LEDGER_FROM_ORIGIN,
+    check ? targetCheckoutScript(o.names, commit, check.target) : checkoutLine(commit),
+  );
+  if (headGone) clone.splice(-1, 0, `if [ "$child_code" -eq ${HEAD_GONE_EXIT} ] && [ -z "$stopped" ]; then setup=; exit 4; fi`);
   return [
-    ...(change
-      ? [
-          readTokenToFd(),
-          'git_token=; if [ -n "${CHANT_READ_FD:-}" ]; then IFS= read -r git_token <&9 || true; exec 9<&-; unset CHANT_READ_FD; fi',
-        ]
-      : []),
+    holdEnvToFd(o.openEnv),
+    `held_env=$(cat <&9); exec 9<&-; unset ${HELD_FD_ENV}`,
     "set -euo pipefail",
     'if [ -z "${HOME:-}" ] || [ ! -w "$HOME" ]; then export HOME=/tmp; fi',
     "stopped= child= tee_pid= setup=1",
@@ -423,25 +559,32 @@ export function machineEntrypointScript(o: MachineEntrypointOptions): string {
     "  done",
     "  child=",
     "}",
+    "write_files() {",
+    files || ":",
+    "}",
+    // The one step before the op that has the credentials. It runs git and `beforeClone`, and nothing of the repository's.
+    ...clone,
+    ...(change ? [`held_env=$(grep -v '^export ${GIT_READ_TOKEN_ENV}=' <<<"$held_env" || true)`] : []),
+    ...(check
+      ? [
+          ...setUp(`if [ -d ${targetDir(o.names)} ]; then cd ${targetDir(o.names)}; else cd ${dir}; fi`, ...INSTALL_LINES(o.names), "write_files"),
+          `checked=${dir}; if [ -d ${targetDir(o.names)} ]; then checked=${targetDir(o.names)}; fi`,
+          "check_answer=$(mktemp)",
+          `( cd "$checked"; ${BIN_ON_PATH}; exec env -u ${HOSTED_RUN_ID_ENV} ${HOSTED_CHECK_ENV}="$${HOSTED_RUN_ID_ENV}:${commit}" ${HOSTED_CHECK_ANSWER_ENV}="$check_answer" GIT_TERMINAL_PROMPT=0 ${o.command!.line} ) & child=$!`,
+          "await_child",
+          '[ -z "$stopped" ] || exit 1',
+          'case "$child_code" in 0) ;; 3|4) setup=; exit "$child_code";; *) exit 1;; esac',
+          `if [ "$(cat "$check_answer")" != "$${HOSTED_RUN_ID_ENV}:${commit}" ]; then echo '${o.names.runtime}: the check ended with 0 and chant did not make it, so this machine applies nothing; the command has to pass its line to chant while ${HOSTED_CHECK_ENV} is set' >&2; exit 1; fi`,
+          ...setUp("set -euo pipefail", changeAfterCheckScript(o.names, commit, check.bins ?? ["chant"])),
+        ]
+      : setUp(`cd ${dir}`, ...INSTALL_LINES(o.names), ...(o.command ? [] : [chantInstalled(o.names)]), "write_files")),
+    'eval "$held_env"; held_env=',
     ...(o.preamble ? [o.preamble] : []),
     '[ -z "$stopped" ] || exit 1',
-    "(",
-    change ? prepareChangeScript(o.names, o.repo, change) : prepareScript(o.names, o.repo, o.commit, o.command ? { chant: false } : {}),
-    ...(o.command?.files ? [writeFilesScript(o.command.files)] : []),
-    // The run's record goes on top of the repository's ledger rather than on a branch of its own.
-    "if ! git rev-parse -q --verify refs/heads/chant/lifecycle >/dev/null && git rev-parse -q --verify refs/remotes/origin/chant/lifecycle >/dev/null; then",
-    "  git update-ref refs/heads/chant/lifecycle refs/remotes/origin/chant/lifecycle",
-    "fi",
-    ") & child=$!",
-    ...(change ? ["git_token="] : []),
-    "await_child",
-    '[ "$child_code" -eq 0 ] && [ -z "$stopped" ] || exit 1',
     `cd ${dir}`,
     "setup=",
     "set +e",
-    o.command
-      ? `( export PATH="$PWD/node_modules/.bin:$PATH"; exec ${o.command.line} ) & child=$!`
-      : `( exec ${runCommand(o.op, o)} ) & child=$!`,
+    `( ${BIN_ON_PATH}; ${check ? `if [ -d ${targetBin(o.names)} ]; then export PATH=${targetBin(o.names)}:"$PATH"; fi; ` : ""}exec ${o.command ? o.command.line : runCommand(o.op, o)} ) & child=$!`,
     "await_child",
     // The run record of an unmerged commit is the line it printed: the forge's record job writes the ledger.
     ...(change ? ['exit "$child_code"'] : [

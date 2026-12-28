@@ -6,7 +6,7 @@ import { CHANT_NOTIFY_WAVE_TEMPLATE, PRODUCT_APPROVAL_DEFAULT, PRODUCT_CONFIG_WO
 import type { ForgeKind } from "../pr-forge";
 import { PRODUCT_CONFIG_DEFAULTS, PRODUCT_CONTRACT } from "./contract";
 import { REVIEW_INSTRUCTIONS } from "../op/activities/review-agent";
-import { MOVED_DEFAULT_IDS, movedProductDefaults, olderProductDefault, productApprovalSource, productDefault, ruleLeavesOutAuthor } from "./defaults";
+import { MOVED_DEFAULT_IDS, movedProductDefaults, noticesBeforeWriting, olderProductDefault, productApprovalSource, productDefault, ruleLeavesOutAuthor } from "./defaults";
 
 const words = { plywood: resolveProductWords(PLYWOOD), terragucci: resolveProductWords(TERRAGUCCI) };
 const moved = (product: "plywood" | "terragucci", config: Record<string, unknown>, forge: ForgeKind = "github") => movedProductDefaults(config, { words: words[product], forge });
@@ -30,6 +30,49 @@ describe("the shared defaults", () => {
 
   test("a config that uses nothing that moved has no notice", () => {
     for (const product of ["plywood", "terragucci"] as const) for (const m of moved(product, {})) expect(m.notice.startsWith(`${product}: `)).toBe(true);
+  });
+});
+
+describe("apply.when", () => {
+  test("is release with promotion, and both products' repositories that leave it out are told how to keep the merge", () => {
+    const id = "config.apply.when";
+    for (const product of ["plywood", "terragucci"] as const) {
+      expect(one(id, product, { promotion: ["dev", "prod"] })).toMatchObject({
+        key: "apply.when",
+        from: "merge",
+        to: "release",
+        notice: `${product}: with promotion set, each environment is applied from a release, and a merge applies nothing; a merge applied the first environment. Write the CI files again to take it; set apply.when: merge to keep it`,
+      });
+      expect(one(id, product, {})).toBeUndefined();
+      for (const when of ["merge", "release", "pull-request"]) expect(one(id, product, { promotion: ["dev", "prod"], apply: { when } })).toBeUndefined();
+    }
+  });
+});
+
+describe("noticesBeforeWriting", () => {
+  const STAGED = { environments: { dev: {}, prod: {} }, promotion: ["dev", "prod"] };
+  const before = (product: "plywood" | "terragucci", config: Record<string, unknown>, forge: ForgeKind = "github") => noticesBeforeWriting(config, { words: words[product], forge });
+  const says = (notices: string[], text: string) => notices.filter((n) => n.includes(text)).length;
+
+  test("says each default that moved for the config, once", () => {
+    const plywood = before("plywood", { ephemeral: { template: "shop/dev" } });
+    for (const text of ["waits for an approval of its own plan (per-wave)", "locks are taken at up", "taken down 24h"]) expect(says(plywood, text), text).toBe(1);
+    expect(says(before("plywood", STAGED), "applied from a release")).toBe(1);
+    const terragucci = before("terragucci", { ...STAGED, ...DRIFT, approval_rules: [{ count: 2 }] });
+    for (const text of ["applied from a release", "the pull request's review (pr-review)", "one issue per target", "exits 2; it exited 0", "kept as an issue"]) expect(says(terragucci, text), text).toBe(1);
+    expect(new Set(terragucci).size).toBe(terragucci.length);
+  });
+
+  test("reads a control repository's projects over its defaults, and names the projects of each notice", () => {
+    const config = { defaults: { ...STAGED, apply: { merge: "manual" } }, projects: { a: {}, b: { apply: { when: "merge" } }, c: null } };
+    const notices = before("terragucci", config);
+    expect(notices.filter((n) => n.includes("applied from a release"))).toEqual([expect.stringMatching(/ \(projects: a, c\)$/)]);
+    expect(notices.filter((n) => n.includes("orders the waves"))).toEqual([expect.stringMatching(/ \(projects: a, b, c\)$/)]);
+  });
+
+  test("takes the forge the config names over the one detected", () => {
+    for (const forge of ["gitlab", { kind: "gitlab" }]) expect(says(before("plywood", { forge }), "locks are taken")).toBe(0);
+    expect(says(before("plywood", { forge: "github" }, "gitlab"), "locks are taken")).toBe(1);
   });
 });
 

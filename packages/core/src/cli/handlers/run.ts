@@ -104,9 +104,11 @@ export function completedRunExitCode(
   config: Pick<OpConfig, "failOn">,
   failOnDriftFlag: boolean | undefined,
   records: readonly StepRecord[] | undefined,
+  /** What a hosted runtime says of the run (`OpRunStatus.drift`), which has no step records here. */
+  drift = false,
 ): number {
   if (!(failOnDriftFlag || config.failOn === "drift")) return 0;
-  if (!runFoundDrift(records)) return 0;
+  if (!drift && !runFoundDrift(records)) return 0;
   const why = failOnDriftFlag ? "--fail-on-drift" : `the Op declares failOn: "drift"`;
   console.error(formatWarning({
     message: `Op "${opName}" found drift; exiting ${DRIFT_EXIT_CODE} because ${why}`,
@@ -1083,6 +1085,21 @@ function refusesNoRecordOn(runtime: Pick<OpRuntimeProvider, "name">): boolean {
   return true;
 }
 
+/** `--json`, `--key` and `--events-json` on a hosted runtime that would drop them: refused before anything starts, true after saying why. */
+function refusesOutputFlagsOn(ctx: CommandContext, runtime: Pick<OpRuntimeProvider, "name" | "writesRunEvents">): boolean {
+  const { name } = runtime;
+  if (name === "local") return false;
+  const refused = ctx.args.json
+    ? { message: `--json prints the record of a run on the local runtime; the "${name}" runtime does not hand it over`, hint: `Drop --json. \`chant run log ${ctx.args.path} --on ${name}\` lists the runs it recorded, and --progress-json streams the steps.` }
+    : ctx.args.key !== undefined
+      ? { message: `--key signs a run on the local runtime; the "${name}" runtime writes the record where it executes the run`, hint: "Drop --key, or omit --on to run it here." }
+      : ctx.args.eventsJson && !runtime.writesRunEvents
+        ? { message: `the "${name}" runtime writes no run events, so --events-json would print nothing`, hint: "Use --progress-json for a line per settled step, or omit --on to run it here." }
+        : undefined;
+  if (refused) console.error(formatError(refused));
+  return refused !== undefined;
+}
+
 /**
  * Resolve the release `chant run --components --release` names (#4043), or the
  * reason it can't be used. The run's compositions are the checkout's, so the
@@ -1613,7 +1630,7 @@ async function runOpOnResolvedRuntime(ctx: CommandContext): Promise<number> {
   }
 
   const runtime = await resolveOpRuntime(ctx);
-  if (!runtime || refusesNoRecordOn(runtime)) {
+  if (!runtime || refusesNoRecordOn(runtime) || refusesOutputFlagsOn(ctx, runtime)) {
     await stewardGate?.release?.();
     return 1;
   }
@@ -1635,6 +1652,10 @@ async function runOpOnResolvedRuntime(ctx: CommandContext): Promise<number> {
   if (signRecord === null) {
     await stewardGate?.release?.();
     return 1;
+  }
+
+  if (signRecord && runtime.name !== "local") {
+    console.error(formatWarning({ message: `${RUNNER_KEY_ENV} signs runs on the local runtime only; the "${runtime.name}" runtime records this run without a signature from here` }));
   }
 
   // `--progress-json` streams one NDJSON StepRecord per settled step, fed by
@@ -1681,6 +1702,7 @@ async function runOpOnResolvedRuntime(ctx: CommandContext): Promise<number> {
       // since it is the one that knows the run's id and where it ran.
       ...(ctx.args.eventsJson ? { runEvents: stdoutLine } : {}),
       ...(signRecord ? { signRecord } : {}),
+      ...(ctx.args.failOnDrift ? { failOnDrift: true } : {}),
       signal: controller.signal,
       ...(work ? { work } : {}),
     });
@@ -1746,7 +1768,7 @@ async function runOpOnResolvedRuntime(ctx: CommandContext): Promise<number> {
     if (status.state !== "completed") return 1;
     // A completed run that found drift exits 2 when asked to (#3675), so a
     // scheduled drift job turns red without a script that reads the ledger.
-    return completedRunExitCode(opName, config, ctx.args.failOnDrift, status.result?.records ?? status.records);
+    return completedRunExitCode(opName, config, ctx.args.failOnDrift, status.result?.records ?? status.records, status.drift);
   } catch (err) {
     if (err instanceof OpRunFailure) {
       const sealed = err.result.gate ? await gateIsSealed(err.result.gate.gate) : false;

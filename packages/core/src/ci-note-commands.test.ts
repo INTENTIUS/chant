@@ -169,11 +169,11 @@ describe("pollNoteCommands: plan", () => {
     expect(got.log.outcomes.map((r) => [r.mr, r.note])).toEqual([[3, 41]]);
   });
 
-  test("with the comment preview, a pipeline of the default branch starts with CHANT_PREVIEW_PR and the comment", async () => {
+  test("with the comment preview too, a new merge request pipeline plans the whole change, whatever the comment narrows", async () => {
     await poll({ mrs: [mr(3)], notes: { 3: [note(41, "/plywood preview --target aws_s3_bucket.b")] }, members: { [uid("alice")]: 30 } }, { jobs: { preview: true } });
-    expect(posts(/\/pipeline$/).map((c) => c.body)).toEqual([
-      { ref: "main", variables: [{ key: "CHANT_PREVIEW_PR", value: "3", variable_type: "env_var" }, { key: "CHANT_PREVIEW_COMMENT", value: "/plywood preview --target aws_s3_bucket.b", variable_type: "env_var" }] },
-    ]);
+    expect(posts(/\/pipeline$/)).toEqual([]);
+    expect(posts(/\/merge_requests\/3\/pipelines$/)).toHaveLength(1);
+    expect(JSON.stringify(posts(/\/notes$|\/discussions/).map((c) => c.body))).toContain("the whole of it");
   });
 
   test("answers a note once: the ledger keeps it, and without the ledger the reply's marker does", async () => {

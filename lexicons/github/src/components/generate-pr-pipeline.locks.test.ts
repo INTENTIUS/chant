@@ -67,11 +67,11 @@ describe("a product's words (plywood#22)", () => {
 });
 
 describe("with a pull request environment too", () => {
-  test("the pull_request types and the plan condition are the same as with the environment alone", () => {
+  test("the pull_request types and the plan condition are the same as with the locks alone", () => {
     const both = gen({ locks: "plan", prEnvironment: true });
-    const env = gen({ prEnvironment: true });
-    expect(both.on.pull_request).toEqual(env.on.pull_request);
-    expect(both.jobs.plan!.if).toBe(env.jobs.plan!.if);
+    const locks = gen({ locks: "plan" });
+    expect(both.on.pull_request).toEqual(locks.on.pull_request);
+    expect(both.jobs.plan!.if).toBe(locks.jobs.plan!.if);
     expect(Object.keys(both.jobs)).toContain("lock");
     expect(Object.keys(both.jobs)).toContain("env-down");
   });

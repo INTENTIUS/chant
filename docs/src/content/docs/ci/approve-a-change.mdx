@@ -26,10 +26,10 @@ At a terminal chant shows the plan and asks for the target's name first. `--yes`
 
 ## Who counts
 
-By default any recorded approval of the digest counts, and that includes the author's. Three settings tighten it:
+A recorded approval of the digest counts when it comes from someone other than the people who wrote or pushed the change. A repository with one maintainer passes `--count-author-approvals` to count its own. Three settings tighten it:
 
 - `identity.gates` counts only approvals sealed with `--sign` by a key in `.chant/allowed_signers` at base. [Approve a plan](/chant/guide/pull-request-ci/#approve-a-plan).
-- `--require-review`, with apply on merge, needs an approving review on the forge and refuses the people who wrote the change.
+- `--require-review`, with apply on merge, needs an approving review on the forge.
 - `approvals.quorum` asks for more people or given roles. [Approval rules](/chant/guide/approval-rules/).
 
 [Every flag of `chant approve`](/chant/cli/operator/#approve-op-gate).

@@ -44,6 +44,12 @@ describe("envelope", () => {
     expect(envelope("c", 3, null, { names: { ...nested, exit: "both" } })).toMatchObject({ exit: 3, exitCode: 3 });
   });
 
+  test("what a command said before it wrote is under notices, and a command that said nothing prints an empty list", () => {
+    expect(envelope("init", 0, {}, { names: PRODUCT_ENVELOPE_NAMES, notices: ["a moved"] })).toMatchObject({ notices: ["a moved"], results: {} });
+    expect(envelope("init", 0, {}, { names: PRODUCT_ENVELOPE_NAMES, notices: [] }).notices).toEqual([]);
+    expect("notices" in envelope("init", 0, {}, { names: PRODUCT_ENVELOPE_NAMES })).toBe(false);
+  });
+
   test("a flat result cannot replace an envelope field, or be a list", () => {
     expect(() => envelope("ci", 0, { command: "x" }, { names: flat })).toThrow(/holds command/);
     expect(() => envelope("ci", 0, { status: "written", run: 1 }, { names: { ...flat, status: "ok" } })).toThrow(/holds run/);

@@ -11,12 +11,19 @@
  * on the directory a command runs in, so the run itself says it
  * (`findProductConfig`, `./config-lookup`).
  *
+ * A command that writes files or changes how the repository delivers, such as
+ * `init`, `ci`, `upgrade` and `control reconcile`, calls
+ * {@link noticesBeforeWriting} before its first write.
+ *
  * ```ts
  * const when = config.locks?.when ?? productDefault<"apply" | "plan">("config.locks.when", product);
- * for (const m of movedProductDefaults(config, { words, forge })) console.log(m.notice);
+ * const notices = noticesBeforeWriting(config, { words, forge });
+ * for (const n of notices) console.error(n);
+ * // write, then print envelope(command, code, results, { names, notices })
  * ```
  */
 
+import { isDeepStrictEqual } from "node:util";
 import { CLAUDE_SETTINGS_LOCAL, CLAUDE_SETTINGS_SHARED } from "../agent-guard";
 import { PRODUCT_CONFIG_WORDS, type CiProductWords } from "../ci-product-words";
 import type { ForgeKind } from "../pr-forge";
@@ -126,6 +133,12 @@ const guardMoved = ({ guard }: Reads): boolean => (Array.isArray(guard) ? guard.
 const driftPassed = ({ product }: Reads): boolean => olderProductDefault("exit.drift", product) === 0;
 
 const MOVES: readonly Move[] = [
+  {
+    id: "config.apply.when",
+    key: "apply.when",
+    // Without promotion the default is the one it was, which is no move.
+    says: "with promotion set, each environment is applied from a {to}, and a merge applies nothing; a {from} applied the first environment. Write the CI files again to take it",
+  },
   {
     id: "exit.drift",
     when: (r) => r.sets("drift.schedule"),
@@ -286,8 +299,49 @@ export function movedProductDefaults(config: Config, options: MovedDefaultsOptio
     // A stage's name is said in the product's own word.
     const said = (v: unknown): string => ((m.id === "config.locks.when" || m.id === "credential.plan before merge") && (v === "plan" || v === "apply") ? options.words.stages[v] : show(v));
     const to = heldValue(ruled, product, config);
+    // A default another key changes is where it was until that key is set.
+    if (isDeepStrictEqual(from, to)) return [];
     const keep = (typeof m.keep === "function" ? m.keep(options.words) : m.keep) ?? (m.key !== undefined ? `set ${m.key}: ${said(from)} to keep it` : undefined);
     const text = `${(typeof m.says === "string" ? m.says : m.says(r)).replaceAll("{from}", said(from)).replaceAll("{to}", said(to))}${keep ? `; ${keep}` : ""}`;
     return [{ id: m.id, ...(m.key !== undefined ? { key: m.key } : {}), from, to, notice: `${options.words.product}: ${text}` }];
   });
+}
+
+/** One project's settings over a control repository's `defaults`: a map in both is merged, and any other value is the project's. */
+function over(defaults: Config, project: Config): Config {
+  const out: Record<string, unknown> = { ...defaults };
+  for (const [k, v] of Object.entries(project)) out[k] = isMap(v) && isMap(out[k]) ? over(out[k], v) : v;
+  return out;
+}
+
+/** The forge a config names, as `forge: gitlab` or `forge: { kind: gitlab }`. */
+const forgeIn = (config: Config): ForgeKind | undefined => (isMap(config.forge) ? config.forge.kind : config.forge) as ForgeKind | undefined;
+
+/**
+ * What a command that writes files or changes delivery (`init`, `ci`,
+ * `upgrade`, `control reconcile`) says before its first write: the notice of
+ * each default that moved for `config`, once each. The product prints each on
+ * stderr and passes the list to `envelope` as `notices` under `--json`.
+ *
+ * `config` is the file as the person wrote it, before the product fills in
+ * its defaults, since a default is read from a key left out. A control
+ * repository's config, with `projects`, is read one project at a time over
+ * its `defaults`, and a notice there names the projects it is for. A forge the
+ * config names wins over `options.forge`.
+ *
+ * It reads the config alone and writes nothing. A repository with no config
+ * file yet had no default before, so the product does not call it there.
+ */
+export function noticesBeforeWriting(config: Config, options: MovedDefaultsOptions): string[] {
+  const read = (settings: Config): string[] => {
+    const forge = forgeIn(settings) ?? options.forge;
+    return movedProductDefaults(settings, { ...options, ...(forge !== undefined ? { forge } : {}) }).map((m) => m.notice);
+  };
+  if (!isMap(config.projects)) return [...new Set(read(config))];
+  const defaults = isMap(config.defaults) ? config.defaults : {};
+  const projects = new Map<string, string[]>();
+  for (const [name, project] of Object.entries(config.projects)) {
+    for (const notice of new Set(read(over(defaults, isMap(project) ? project : {})))) projects.set(notice, [...(projects.get(notice) ?? []), name]);
+  }
+  return [...projects].map(([notice, names]) => `${notice} (projects: ${names.join(", ")})`);
 }

@@ -122,13 +122,91 @@ describe("start", () => {
     expect(await client().status("deploy")).toMatchObject({ state: "completed" });
   });
 
+  it("records a run that ended without recording itself, so status does not answer with the one before", async () => {
+    const ends = [
+      [{ kind: "exited", exitCode: 137, reason: "OOMKilled" }, "failed", { code: "command-failed", exitCode: 137 }],
+      [{ kind: "exited", exitCode: 125 }, "failed", { code: "setup-failed", exitCode: 125 }],
+      [{ kind: "exited", exitCode: 143 }, "cancelled", { code: "cancelled" }],
+      [{ kind: "stopped" }, "cancelled", { code: "cancelled" }],
+    ] as const;
+    for (const [exit, state, failure] of ends) {
+      const { provider, client, ledger } = setup({
+        records: [record("yesterday", { started: "2026-11-30T10:00:00.000Z" })],
+        onStart: (m) => { m.print(`${JSON.stringify(STEP)}\nlast words\n`); m.end(exit); },
+      });
+      const handle = await provider.start(OP, {});
+      expect(await handle.result()).toMatchObject({ runId: handle.runId, state });
+      expect(ledger.records.slice(1)).toMatchObject([{ id: handle.runId, env: "prod", status: "fail", gitSha: "0123456789abcdef0123456789abcdef01234567", phases: [{ name: "Apply" }], failure }]);
+      expect(ledger.records[1].failure?.reason).not.toContain("last words");
+      expect(await client().status("deploy")).toMatchObject({ runId: handle.runId, state });
+      expect((await client().log("deploy")).map((r) => r.id)).toEqual([handle.runId, "yesterday"]);
+    }
+  });
+
+  it("goes by chant's exit code when the run passed, found drift or waits and its record reached nobody", async () => {
+    for (const [exitCode, state, status, drift] of [[0, "completed", "ok", undefined], [2, "completed", "ok", true], [3, "gated", "gated", undefined]] as const) {
+      const { provider, client, ledger, stderr } = setup({ output: false, onStart: (m) => m.end({ kind: "exited", exitCode }) });
+      const handle = await provider.start(OP, {});
+      const ended = await handle.result();
+      expect(ended).toMatchObject({ runId: handle.runId, state });
+      expect(ended.drift).toBe(drift);
+      expect(ended.error).toBeUndefined();
+      expect(ended.failure).toBeUndefined();
+      expect(stderr.join("")).toContain(`chant exited ${exitCode} on machine m-1 and its run record did not arrive`);
+      expect(ledger.records).toMatchObject([{ id: handle.runId, status }]);
+      expect(ledger.records[0].failure).toBeUndefined();
+      const later = await client().status("deploy");
+      expect(later).toMatchObject({ state });
+      expect(later?.drift).toBe(drift);
+    }
+    // A machine whose client died answers the same.
+    const { host, client } = setup();
+    await host.start({ run: { repo: REPO, op: "deploy", runId: "left", startedAt: "2026-12-01T09:00:00.000Z" }, name: "left", command: [], env: {}, secretEnv: {} });
+    host.started[0].end({ kind: "exited", exitCode: 0 });
+    expect(await client().status("deploy")).toMatchObject({ runId: "left", state: "completed" });
+  });
+
+  it("asks chant on the machine to fail on drift when the caller does", async () => {
+    const { provider, host } = setup();
+    await provider.start(OP, { failOnDrift: true });
+    expect(host.started[0].spec.command[2]).toContain("chant run deploy --fail-on-drift --on local");
+  });
+
+  it("lets a run's own record win over the one its client wrote for it, whichever came first", async () => {
+    for (const ownFirst of [true, false]) {
+      const { provider, client, ledger } = setup({ onStart: (m) => m.end({ kind: "exited", exitCode: 1 }) });
+      const handle = await provider.start(OP, {});
+      await handle.result();
+      const own = record(handle.runId, { status: "gated", gate: { name: "ok", since: "2026-12-01T10:00:30.000Z" } });
+      if (ownFirst) ledger.records.unshift(own);
+      else ledger.records.push(own);
+      expect(await client().status("deploy")).toMatchObject({ state: "gated", gate: { name: "ok" } });
+    }
+  });
+
+  it("keeps the reason a machine was lost for when the run still recorded its failure", async () => {
+    const { provider, ledger } = setup({
+      onStart: (m) => {
+        ledger.records.push(record(m.spec.run.runId, { status: "fail", phases: [{ name: "Apply", status: "fail", steps: [{ fn: "x", status: "fail", durationMs: 1, error: "The operation was aborted" }] }] }));
+        m.end({ kind: "lost", reason: "DeadlineExceeded: the run took\nlonger than 7200 s" });
+      },
+    });
+    const status = await (await provider.start(OP, {})).result();
+    expect(status).toMatchObject({
+      state: "failed",
+      failure: { code: "machine-lost", reason: "machine m-1 was lost: DeadlineExceeded: the run took longer than 7200 s" },
+      error: "Apply: The operation was aborted\nmachine m-1 was lost: DeadlineExceeded: the run took longer than 7200 s",
+    });
+    expect(ledger.records).toHaveLength(1);
+  });
+
   it("trusts the record of a machine that went away after the run had ended", async () => {
     const { provider, ledger } = setup({
       output: false,
-      onStart: (m) => { ledger.records.push(record(m.spec.run.runId, { status: "fail" })); m.end({ kind: "lost", reason: "gone" }); },
+      onStart: (m) => { ledger.records.push(record(m.spec.run.runId)); m.end({ kind: "lost", reason: "gone" }); },
     });
     const status = await (await provider.start(OP, {})).result();
-    expect(status.state).toBe("failed");
+    expect(status.state).toBe("completed");
     expect(status.failure).toBeUndefined();
   });
 
@@ -140,6 +218,25 @@ describe("start", () => {
     const steps: StepRecord[] = [];
     await (await provider.start(OP, { progress: (s) => void steps.push(s) })).result();
     expect(steps).toEqual([STEP]);
+  });
+
+  it("says a completed run found drift, from its output, from its record and from the ledger", async () => {
+    const outcome = { name: "Drift", value: true };
+    const found = (id: string) => record(id, { outcomes: { Drift: true }, phases: [{ name: "Watch", status: "ok", steps: [{ fn: "lifecycleDiff", status: "ok", durationMs: 5, outcome }] }] });
+    for (const output of [true, false]) {
+      const { provider, client, ledger } = setup({
+        output,
+        onStart: (m) => {
+          if (output) m.print(`${JSON.stringify(found(m.spec.run.runId))}\n`);
+          else ledger.records.push(found(m.spec.run.runId));
+          m.end({ kind: "exited", exitCode: 2 });
+        },
+      });
+      expect(await (await provider.start(OP, {})).result()).toMatchObject({ state: "completed", drift: true });
+      expect(await client().status("deploy")).toMatchObject({ state: "completed", drift: true });
+    }
+    const { provider } = setup({ onStart: (m) => { m.print(`${JSON.stringify(record(m.spec.run.runId))}\n`); m.end({ kind: "exited", exitCode: 0 }); } });
+    expect((await (await provider.start(OP, {})).result()).drift).toBeUndefined();
   });
 
   it("pushes the record itself when the machine could not", async () => {
@@ -236,6 +333,18 @@ describe("a client that died", () => {
     expect(host.started[0].calls).toEqual(["remove"]);
     expect(ledger.records).toMatchObject([{ id: "dead", failure: { code: "machine-lost" } }]);
   });
+
+  it("leaves a crashed machine that the next run records and clears, once", async () => {
+    const { host, client, ledger } = setup({ records: [record("done", { started: "2026-12-01T08:00:00.000Z" })] });
+    for (const [runId, exitCode] of [["done", 0], ["dead", 137]] as const) {
+      const at = host.started.length;
+      await host.start({ run: { repo: REPO, op: "deploy", runId, startedAt: `2026-12-01T0${8 + at}:00:00.000Z` }, name: `left-${at}`, command: [], env: {}, secretEnv: {} });
+      host.started[at].end({ kind: "exited", exitCode });
+    }
+    await client().start(OP, {});
+    expect(host.started.slice(0, 2).map((m) => m.calls)).toEqual([["remove"], ["remove"]]);
+    expect(ledger.records).toMatchObject([{ id: "done" }, { id: "dead", status: "fail", failure: { code: "command-failed", exitCode: 137 } }]);
+  });
 });
 
 describe("a command in place of the op's own run", () => {
@@ -294,6 +403,12 @@ describe("a command in place of the op's own run", () => {
     const { provider, ledger } = setup({ onStart: (m) => m.end({ kind: "lost", reason: "host failure" }) });
     const handle = await provider.start(OP, { command: command("share-1") });
     expect(await handle.result()).toMatchObject({ state: "failed", failure: { code: "machine-lost" } });
+    expect(ledger.records).toEqual([]);
+  });
+
+  it("does not take a command's exit 0 for a result without its record", async () => {
+    const { provider, ledger } = setup({ onStart: (m) => m.end({ kind: "exited", exitCode: 0 }) });
+    expect(await (await provider.start(OP, { command: command("share-1") })).result()).toMatchObject({ state: "failed", failure: { code: "command-failed", exitCode: 0 } });
     expect(ledger.records).toEqual([]);
   });
 

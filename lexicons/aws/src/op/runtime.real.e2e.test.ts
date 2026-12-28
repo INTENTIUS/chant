@@ -159,7 +159,7 @@ describe.skipIf(!PACKS || !(REAL || FLOCI))(`runs in CodeBuild (${REAL ? "AWS" :
       ...(REAL ? {
         secrets: { TEST_SECRET: { secretsManager: NAME } },
         // CodeCommit takes the role's own credentials for git.
-        preamble: `git config --global credential.${CODECOMMIT}.helper '!aws codecommit credential-helper $@'\ngit config --global credential.${CODECOMMIT}.UseHttpPath true`,
+        beforeClone: `git config --global credential.${CODECOMMIT}.helper '!aws codecommit credential-helper $@'\ngit config --global credential.${CODECOMMIT}.UseHttpPath true`,
       } : {}),
     };
     const profiles = { ops: base, short: { ...base, timeoutMinutes: 5 }, nosecret: { ...base, secrets: { TEST_SECRET: { secretsManager: `${NAME}-missing` } } } };
@@ -201,7 +201,10 @@ describe.skipIf(!PACKS || !(REAL || FLOCI))(`runs in CodeBuild (${REAL ? "AWS" :
     /** Delete, then look: the look has to fail with "not found". */
     const gone = async (what: string, remove: string[], look: string[]) => {
       const removed = await aws(...remove).then(() => "deleted", (e: Error) => e.message);
-      const still = await aws(...look).then((r) => !(Array.isArray(r) && r.length === 0), (e: Error) => !/NotFound|NoSuchEntity|DoesNotExist|cannot be found|can't find/i.test(e.message));
+      const there = () => aws(...look).then((r) => !(Array.isArray(r) && r.length === 0), (e: Error) => !/NotFound|NoSuchEntity|DoesNotExist|cannot be found|can't find/i.test(e.message));
+      let still = await there();
+      // Secrets Manager takes a while to delete a secret, forced or not.
+      for (let left = 12; still && left > 0; left--) { await new Promise((r) => setTimeout(r, 5_000)); still = await there(); }
       console.log(`${what}: ${removed}, ${still ? "STILL THERE" : "gone"}`);
       if (still) left.push(what);
     };
@@ -210,7 +213,7 @@ describe.skipIf(!PACKS || !(REAL || FLOCI))(`runs in CodeBuild (${REAL ? "AWS" :
     await gone("role policy", ["iam", "delete-role-policy", "--role-name", NAME, "--policy-name", NAME], ["iam", "get-role-policy", "--role-name", NAME, "--policy-name", NAME]);
     await gone("role", ["iam", "delete-role", "--role-name", NAME], ["iam", "get-role", "--role-name", NAME]);
     if (REAL) {
-      await gone("secret", ["secretsmanager", "delete-secret", "--secret-id", NAME, "--force-delete-without-recovery"], ["secretsmanager", "list-secrets", "--filters", `Key=name,Values=${NAME}`, "--query", "SecretList"]);
+      await gone("secret", ["secretsmanager", "delete-secret", "--secret-id", NAME, "--force-delete-without-recovery"], ["secretsmanager", "describe-secret", "--secret-id", NAME]);
       await gone("repository", ["codecommit", "delete-repository", "--repository-name", NAME], ["codecommit", "get-repository", "--repository-name", NAME]);
     }
     await gone("log group", ["logs", "delete-log-group", "--log-group-name", LOG_GROUP], ["logs", "describe-log-groups", "--log-group-name-prefix", LOG_GROUP, "--query", "logGroups"]);

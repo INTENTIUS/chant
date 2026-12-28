@@ -11,7 +11,8 @@
 
 import { CI_IMAGE, GITLAB_FULL_HISTORY } from "@intentius/chant/ci-jobs";
 import { controlPipelineSpec } from "@intentius/chant/control/dispatch";
-import type { CiProductWords, CiProductWordsInput } from "@intentius/chant/ci-product-words";
+import { withGitlabForgeEnvironment } from "@intentius/chant/ci-gitlab-secrets";
+import { pipelineProduct, type CiProductWords, type CiProductWordsInput } from "@intentius/chant/ci-product-words";
 import { emitGitlabFile } from "./ci-jobs";
 
 /** A control repo's pipeline file: where it goes, its text, and what a person still sets up. */
@@ -34,5 +35,5 @@ export function generateControlPipeline(options: { words?: CiProductWordsInput |
     resource_group: spec.group,
     script: [`bash <<'DEPENDENTS' || exit $?\n${spec.script}\nDEPENDENTS`],
   };
-  return { path: spec.path, content: emitGitlabFile([["dependents", job]], spec.header), notes: spec.notes };
+  return { path: spec.path, content: emitGitlabFile(withGitlabForgeEnvironment([["dependents", job]], pipelineProduct(options.words ? { words: options.words } : {})), spec.header), notes: spec.notes };
 }

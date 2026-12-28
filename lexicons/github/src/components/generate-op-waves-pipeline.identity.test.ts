@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
+import { withProductWords } from "@intentius/chant/ci-product-words";
 import type { OpWavesSpec } from "@intentius/chant/op/op-waves";
 import { CLOUD_TARGETS_ENV, cloudIdentityWave, OIDC_REQUEST_VARS, resolveCloudIdentity, TRADE_SPEC_ENV, tradeIdentities, type CloudIdentityDeclaration } from "@intentius/chant/ci-identity";
 import { emulatedCredentials, EMULATED_JWT_PREFIX, startOidcEmulator, type OidcEmulator } from "@intentius/chant/__fixtures__/oidc-emulator";
@@ -103,6 +104,26 @@ describe("an Op wave's jobs by cloud identity (#4332)", () => {
       expect(job.permissions?.["id-token"]).toBeUndefined();
       expect(JSON.stringify(job)).not.toContain(TRADE_SPEC_ENV);
     }
+  });
+});
+
+describe("the environment an applying job declares", () => {
+  const wave = specFor(DECL, ["envs/prod/net"]);
+  const environments = (options: Record<string, unknown>, own?: { name: string }): string[] => {
+    const spec = own ? { ...wave, waves: wave.waves.map((w) => ({ ...w, environment: own })) } : wave;
+    const { jobs } = parseYAML(generateGithubOpWavesPipeline(spec, { specFile: "waves.json", ...options }).files[0]!.yaml) as { jobs: Record<string, { environment?: string | { name: string } }> };
+    return [...new Set(Object.values(jobs).flatMap((j) => (j.environment ? [typeof j.environment === "string" ? j.environment : j.environment.name] : [])))];
+  };
+
+  test("is named after the product: its words, else the running command's, else the one its bin is, else chant", async () => {
+    expect(environments({})).toEqual(["chant-apply"]);
+    for (const [bin, name] of [["terragucci", "terragucci-apply"], ["npx plywood", "plywood-apply"], ["./node_modules/.bin/plywood", "plywood-apply"], ["other", "chant-apply"]]) expect(environments({ bin }), bin).toEqual([name]);
+    expect(environments({ bin: "plywood", words: { product: "acme" } })).toEqual(["acme-apply"]);
+    await withProductWords({ product: "acme" }, async () => expect(environments({})).toEqual(["acme-apply"]));
+  });
+
+  test("is the wave's own when it names one", () => {
+    expect(environments({ bin: "terragucci" }, { name: "production" })).toEqual(["production"]);
   });
 });
 

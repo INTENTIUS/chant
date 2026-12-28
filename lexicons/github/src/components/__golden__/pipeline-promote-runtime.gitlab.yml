@@ -68,14 +68,15 @@ promote-prod-wave-1-eu-share-1:
   image: node:22
   timeout: '180 minutes'
   environment:
-    name: production
+    name: production-apply
+    action: access
   id_tokens:
     CHANT_ID_TOKEN_AWS:
-      aud: sts.amazonaws.com
+      aud: sts.amazonaws.com/apply
   variables:
     GIT_DEPTH: '0'
     FLY_API_TOKEN: start-token
-    CHANT_CLOUD_TRADE: '{"aws":{"role":"arn:aws:iam::1:role/start","region":"eu-west-1","audience":"sts.amazonaws.com"}}'
+    CHANT_CLOUD_TRADE: '{"aws":{"role":"arn:aws:iam::1:role/start","region":"eu-west-1","audience":"sts.amazonaws.com/apply"}}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $CHANT_PROMOTE_STAGE == "prod"'
   script:
@@ -110,3 +111,6 @@ promote-prod-finish:
   script:
     - if [ ! -f .chant/op-waves/shop-prod/outcomes/promotion.json ]; then echo "no release entered prod in this pipeline"; exit 0; fi
     - chant components promote --to prod --finish
+  environment:
+    name: chant-forge
+    action: access

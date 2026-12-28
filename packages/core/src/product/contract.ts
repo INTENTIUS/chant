@@ -68,7 +68,7 @@ export interface Settled<T> {
   unsaid?: PerProduct<T>;
   /** A config default that another key changes. */
   where?: DefaultWhere<T>;
-  /** For a default: the one a product had before. `movedProductDefaults` (`./defaults`) says so to a repository it changes. */
+  /** For a default: the one a product had before, which may still be `value` where only `where` changed. `movedProductDefaults` (`./defaults`) says so to a repository it changes. */
   moved?: PerProduct<T>;
   /** For a default: the other values a product may offer, which the suite renders when `choices` names them. */
   also?: readonly T[];
@@ -177,6 +177,8 @@ export interface Capability {
   forges?: readonly ForgeKind[];
   /** For a capability one engine has: the engine concept that forces it. */
   engineConcept?: string;
+  /** For a capability every engine could have and a product may still refuse: why. With neither this nor `engineConcept`, a product supports it or tracks it as a gap. */
+  optional?: string;
   /** The value when a config sets nothing. A config default sits on its key's capability. */
   default?: Ruled<unknown>;
   /** The name people type or read: a command, a flag, a config key, a JSON field, a job or a path. `{plan}` and `{apply}` stand for the product's stage words, `{product}` for its name. */
@@ -202,8 +204,10 @@ export interface Capability {
 
 /**
  * How a product stands on a capability. A gap names the issue that tracks it,
- * as `owner/repo#1` or `#1`. `except` names a forge a supported capability is
- * missing on, with the reason or the issue.
+ * as `owner/repo#1` or `#1`. A refusal gives the reason, and is for a
+ * capability with an `engineConcept` or an `optional` alone. `except` names a
+ * forge a supported capability is missing on, with the reason; where the
+ * suite's check fails there, the reason names the issue.
  */
 export type Support = { supported: true; except?: Readonly<Partial<Record<ForgeKind, string>>> } | { refused: string } | { gap: string };
 
@@ -492,8 +496,8 @@ export const PRODUCT_CONFIG_DEFAULTS: Readonly<Record<string, Ruled<unknown>>> =
   approval: value("ledger"),
   "approval_rules.<rule>.count": value(1),
   "approval_rules.<rule>.not_author": decided(true, { moved: { terragucci: false } }),
-  // A release moves through the environments `promotion` lists, so a config without it applies on the merge.
-  "apply.when": { value: "merge", where: { key: "promotion", value: "release", config: STAGED } },
+  // A release moves through the environments `promotion` lists, so a config without it applies on the merge, as every config did before.
+  "apply.when": { value: "merge", moved: { terragucci: "merge", plywood: "merge" }, where: { key: "promotion", value: "release", config: STAGED } },
   "apply.merge": value("manual"),
   "promote.approval": value("per-wave"),
   "locks.when": decided("apply", { moved: { plywood: "plan" }, also: ["plan"] }),
@@ -515,6 +519,42 @@ export const PRODUCT_CONFIG_DEFAULTS: Readonly<Record<string, Ruled<unknown>>> =
 export const PRODUCT_CONFIG_ENGINE_CONCEPTS: Readonly<Record<string, string>> = Object.freeze({
   "locks.grain": "the unit the engine's state store locks",
   "cost.format": "the output of the estimator the engine has",
+});
+
+/** The config keys a product may refuse with no engine's concept behind it, each with the reason ({@link Capability.optional}). */
+export const PRODUCT_CONFIG_OPTIONAL: Readonly<Record<string, string>> = Object.freeze({
+  forges: "a repository has one forge, which `forge` names; a product that renders for several at once lists them",
+});
+
+/**
+ * The commands the conformance suite runs, by capability id, with the words
+ * that follow the command's name. Each reads, or stops at its usage error, in
+ * an empty directory outside a repository, and ends by itself. A command that
+ * serves, writes files or reaches a registry is left out, and the suite reads
+ * it from the help alone.
+ */
+export const PRODUCT_COMMAND_PROBES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  "command.config check": [],
+  "command.config identities": [],
+  "command.override": [],
+  "command.reject": [],
+  "command.pause": [],
+  "command.promote": [],
+  "command.rollback": [],
+  "command.action": [],
+  "command.control put": [],
+  "command.control retire": [],
+  "command.control list": [],
+  "command.import": [],
+  "command.state export": [],
+  "command.state unlock": [],
+  "command.query": ["gates"],
+  "command.audit": ["gates"],
+  "command.guard": [],
+  "command.packages": [],
+  "command.templates": [],
+  "command.request": [],
+  "command.rollout": [],
 });
 
 /** A name with `{plan}`, `{apply}` and `{product}` filled from a product's words. */

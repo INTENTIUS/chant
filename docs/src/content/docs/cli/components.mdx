@@ -510,6 +510,7 @@ The [generated pull-request pipeline](/chant/guide/apply-on-merge/#finish-an-app
 | `--gate <name>` | The gate's name. Defaults to `pr-apply`. |
 | `--forge <kind>` | `github`, `gitlab` or `forgejo`. Post the note and the status, with the client read from the CI job's environment. |
 | `--require-review` | `pr-apply` only. Count an approval only from someone with a standing approving review on the pull request, named the way the forge names them (`github:<login>`, `gitlab:<login>`, `forgejo@<host>:<login>`). Needs `--forge`. |
+| `--count-author-approvals` | `pr-apply` only. Count an approval by someone who wrote or pushed the change. Without it, `pr-apply` with `--forge` refuses such an approval as `author-approved`. `--require-review` and the `review-rules` group override it. |
 | `--member <name>` | A workspace member's loop, run in the member's directory. The gate is recorded under `pr-<n>-<member>`, the note and the statuses carry the member's name, and the report gains `member`. The name must be the member that owns the current directory. The member's generated pipeline passes it. |
 | `--resume <file>` | `pr-apply` only. Write the attempt record here, and finish an earlier attempt it records under the same approval. See above. |
 | `--wave-gate <name>` | `pr-apply` only. Apply a wave at a time, each planned after the one before it applied. A wave whose plan the approved change set covers applies under the pull request's approval, and one whose plan moved waits at `<name>-wave-<k>`. See [a gate per wave on merge](#a-gate-per-wave-on-merge). |

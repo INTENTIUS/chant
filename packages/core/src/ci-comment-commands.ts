@@ -95,7 +95,7 @@ export interface CommentJobs extends Omit<ChantNoteJobs, "members"> {
    * job replies with the words' `member` sentence.
    */
   targets?: readonly string[];
-  /** The product plan's re-plan skips a fork's pull request (`forks: "skip"`) without a word, so the comment job replies with the words' `fork` sentence. */
+  /** The re-plan and the comment preview skip a fork's pull request without a word, so the comment job replies with the words' `fork` sentence. */
   skipForks?: boolean;
   /**
    * The plan comment's job is the product plan's re-plan (#4979), which
@@ -330,7 +330,7 @@ export async function answerProductComment(o: AnswerCommentOptions): Promise<Com
       return decision.fail ? { ...done, fail: true } : done;
     }
   }
-  // The product plan's re-plan skips these without a word: a target that is none of its own, and a fork with forks: "skip".
+  // The product plan's re-plan skips these without a word: a target that is none of its own, and a fork's pull request.
   if (parsed.kind === "plan" && o.jobs.preview) {
     // #4979: the product plan's re-plan plans what its verb plans, and takes no flag the grammar reads.
     if (o.jobs.noPlanFlags && (parsed.targets?.length || parsed.refresh || parsed.targetDependents)) return reply(planFlagsReply(o.words));

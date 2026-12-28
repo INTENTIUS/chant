@@ -299,12 +299,14 @@ export function createLocalMachines(options: LocalMachinesOptions = {}): LocalMa
     }
   }
 
-  async function exec(app: string, m: FakeMachine, command: string[], timeoutSecs: number): Promise<FakeExecResult> {
+  async function exec(app: string, m: FakeMachine, command: string[], timeoutSecs: number, stdin?: string): Promise<FakeExecResult> {
     const map = mapperOf(m.config);
     const argv = command.map(map);
     const port = running.get(`${app}/${m.id}`)?.port;
     return new Promise((done) => {
-      const child = spawn(argv[0], argv.slice(1), { cwd: root ?? "/", env: envOf(m.config, port), stdio: ["ignore", "pipe", "pipe"], detached: true });
+      const child = spawn(argv[0], argv.slice(1), { cwd: root ?? "/", env: envOf(m.config, port), stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
+      // A command that ends without reading its input closes the pipe.
+      child.stdin?.on("error", () => {}).end(stdin);
       let stdout = "";
       let stderr = "";
       child.stdout!.on("data", (d) => (stdout += d));
@@ -328,7 +330,7 @@ export function createLocalMachines(options: LocalMachinesOptions = {}): LocalMa
   let execTimeout = 120;
   const fake = createMachinesFake({
     settle: options.settle,
-    exec: (app, m, command) => exec(app, m, command, execTimeout),
+    exec: (app, m, command, stdin) => exec(app, m, command, execTimeout, stdin),
   });
 
   /** Make what runs match the fake's Machines after a call; `restarted` names a Machine (`app/id`) whose process starts again. */

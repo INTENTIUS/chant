@@ -268,7 +268,9 @@ export interface ProductPlanOptions {
    * GitHub and Forgejo it carries no token and no OIDC; on GitLab, a fork's
    * merge request pipeline runs in the fork). The product's check job,
    * which holds no credentials, still runs for it. Default: every pull
-   * request plans.
+   * request plans when it opens or moves, a fork's without credentials. A
+   * comment or a dispatch plans no fork's pull request again on either
+   * setting, since that run would hold this repository's credentials.
    */
   forks?: "skip";
   /** The artifact the plan-note job keeps the directory as. Default `chant-pr-plan`, or `chant-pr-plan-<target>`. */
@@ -626,6 +628,14 @@ export interface ProductPlanJob {
   /** With `artifacts` (#5004), GitLab: the plan job's own paths and reports beside the report directory, `{target}` and `{output}` filled. */
   artifacts?: PrCheckArtifacts;
 }
+
+/**
+ * The job on GitHub and Forgejo that starts a plan or a re-plan job and
+ * holds the scopes that write in its place: it posts the pending status and,
+ * for a re-plan, decides what the comment asks, replies, and reads the head
+ * commit the re-plan job checks out. It checks nothing out.
+ */
+export const productPlanStartJobName = (job: string): string => `${job}-start`;
 
 /** The plan status's context of one plan job (#5003): its own, else the words'. */
 export function productPlanContext(p: Pick<ProductPlanJob, "context" | "target" | "member">, words: CiProductWords): string {
@@ -1032,7 +1042,7 @@ export function gitlabReplanCommentIf(replan: Pick<ProductPlanReplanJob, "commen
  * token in its environment alone, before anything is checked out: it reads
  * the comment from the event file (never as an expression in a script),
  * decides whether it asks this job to plan, asks the forge for the pull
- * request (open; from this repository with `forks: "skip"`) and, with
+ * request (open, and from this repository) and, with
  * `CHANT_REPLAN_PERMISSION` set (Forgejo, whose payload says nothing of the
  * commenter), whether the commenter can write. It writes `go=1`, `pr`,
  * `head`, `base` and `argument` to the step's outputs.
@@ -1049,16 +1059,18 @@ export const REPLAN_DECIDE_JS = replanDecideJs();
  *   word, fails the job. No permission is asked: only a writer dispatches.
  * - `reply`: a comment that starts with `CHANT_REPLAN_PRODUCT` and is not
  *   the plan command, nor one of `CHANT_REPLAN_OTHERS`, a target that is
- *   none of the plan's, and a fork's pull request with `forks: "skip"`
+ *   none of the plan's, and a fork's pull request
  *   get a reply comment with the reason, once the commenter's permission
  *   is known (Forgejo). A dispatch's reason goes to the log alone.
  * - `flags` (#5709): the comment may carry `--target <address>`,
  *   `--target-dependents` and `--refresh` beside the one word. The plan
  *   verb reads them from the comment; here they are only held to their
  *   grammar, so a comment that does not follow it checks nothing out.
+ * - `anyWords`: the words after the command are the plan verb's to read
+ *   (the pull request loop's comment preview), so any are taken.
  */
-export function replanDecideJs(opts: { dispatch?: boolean; reply?: boolean; allow?: boolean; flags?: boolean } = {}): string {
-  const { dispatch = false, reply = false, allow = false, flags = false } = opts;
+export function replanDecideJs(opts: { dispatch?: boolean; reply?: boolean; allow?: boolean; flags?: boolean; anyWords?: boolean } = {}): string {
+  const { dispatch = false, reply = false, allow = false, flags = false, anyWords = false } = opts;
   // INTENTIUS/terragucci#1461: the pipeline's list for the plan comment, after the permission check; a dispatch asks none.
   // With `reply` the re-plan speaks for itself (the comment job cannot be there beside it); without, it says nothing and the comment job replies.
   const allowLine = allow
@@ -1088,7 +1100,9 @@ export function replanDecideJs(opts: { dispatch?: boolean; reply?: boolean; allo
         ]
       : []),
     // #4984: a word that starts with `-` is a flag (`--target=x`), which the re-plan does not take.
-    flags
+    anyWords
+      ? 'for(const c of cmds)if(body===c||(body.startsWith(c)&&/\\s/.test(body[c.length])))arg="";'
+      : flags
       ? `for(const c of cmds){if(body===c){arg="";break}if(!body.startsWith(c+" "))continue;const ws=body.slice(c.length).trim().split(/[ \\t]+/);let word="",on=0,dep=false,ok=true;for(let i=0;i<ws.length&&ok&&flag===undefined;i++){const w=ws[i];if(w==="--refresh")continue;if(w==="--target-dependents")dep=true;else if(w==="--target"){const a=ws[++i];if(a===undefined||!/^${REPLAN_ADDRESS_SOURCE}$/.test(a)||a.length>500)flag="needs a resource address after --target";else on++}else if(w.startsWith("-"))flag="takes --target <address>, --target-dependents and --refresh, and "+w.split(/\\s/)[0]+" is none of them";else if(word)flag="takes one word beside its flags";else if(/${REPLAN_WORD_JS}/.test(w))word=w;else ok=false}if(flag===undefined&&dep&&!on)flag="takes --target-dependents with a --target";if(flag!==undefined)break;if(ok){arg=word;break}}`
       : `for(const c of cmds){if(body===c){arg="";break}if(body.startsWith(c+" ")){const r=body.slice(c.length).trim();if(r.startsWith("-")){flag=r.split(/\\s/)[0];break}if(/${REPLAN_WORD_JS}/.test(r)){arg=r;break}}}`,
     flags
@@ -1124,13 +1138,13 @@ export function replanDecideJs(opts: { dispatch?: boolean; reply?: boolean; allo
           'const pr=await get("/pulls/"+n);',
           'if(pr.state!=="open"){say("pull request "+n+" is not open, so it is not planned again");return}',
           'const same=Boolean(pr.head&&pr.head.repo&&pr.head.repo.full_name===repo);',
-          'if(!same&&process.env.CHANT_REPLAN_FORKS==="skip"){await post("pull request "+n+" is from a fork, and its code never runs with this repository\\u0027s credentials, so it is not planned again");return}',
+          'if(!same){await post("pull request "+n+" is from a fork, and its code never runs with this repository\\u0027s credentials, so it is not planned again");return}',
         ]
       : [
           'const pr=await get("/pulls/"+n);',
           'if(pr.state!=="open"){say("pull request "+n+" is not open, so it is not planned again");return}',
           'const same=Boolean(pr.head&&pr.head.repo&&pr.head.repo.full_name===repo);',
-          'if(!same&&process.env.CHANT_REPLAN_FORKS==="skip"){say("pull request "+n+" is from a fork, and its code never runs with this repository\\u0027s credentials");return}',
+          'if(!same){say("pull request "+n+" is from a fork, and its code never runs with this repository\\u0027s credentials");return}',
           `if(process.env.CHANT_REPLAN_PERMISSION${dispatch ? "&&!dispatch" : ""}){const who=e.comment&&e.comment.user&&e.comment.user.login;const p=who?await get("/collaborators/"+encodeURIComponent(who)+"/permission"):{};`,
           'if(!["owner","admin","maintain","write"].includes(p.permission)){say((who||"the commenter")+" cannot write to "+repo+", so nothing is planned again");return}}',
           ...(allowLine ? [allowLine] : []),

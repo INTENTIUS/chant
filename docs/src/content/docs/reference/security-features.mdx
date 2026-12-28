@@ -28,7 +28,7 @@ The table is printed from `SECURITY_FEATURES` in `packages/core/src/workspace/se
 | Signed green tags and runs | off: every tag counts | `ci.green.signedSince` | `who-ran-it` | `security-signed-since-unset` |
 | Trusted runner keys | off | `.chant/trust.json` with a runner role | `who-ran-it` | `security-runner-untrusted` |
 | Tick signs its tags | off: unsigned tags | `--key` or `CHANT_RUNNER_KEY` | `who-ran-it` | `security-tick-no-key` |
-| Forge review required, authors never count | off | `--require-review`, `requireReview: true` | `review-rules` | `security-review-not-required` |
+| Forge review required of an approver | off | `--require-review`, `requireReview: true` | `review-rules` | `security-review-not-required` |
 | Identified attribution | off: `any` | `identity.attribution: "identified"` | `review-rules` | `security-attribution-any` |
 | Signed approvals | off | `identity.gates.<gate>` | `review-rules` | `security-gate-unsigned` |
 | Apply jobs require a runner-start statement | off | `--require-runner-start` | `isolated-runners` | `security-runner-start-no-key`, `security-runner-start-no-role`, `security-trust-unreadable` |

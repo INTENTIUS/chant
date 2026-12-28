@@ -422,6 +422,10 @@ export interface PrForge {
    * Sorted, without repeats.
    */
   authors(pr: number): Promise<string[]>;
+  /** GitHub, Forgejo and GitLab: a call to the forge's API by path, for `./pr-involved.ts`, which reads. */
+  api?: { call(method: string, path: string): Promise<unknown> };
+  /** The path of this repository in {@link PrForge.api}. */
+  repo?: string;
   /** The merged pull request that produced `sha`, or null. */
   pullRequestFor(sha: string): Promise<number | null>;
   /**
@@ -1030,16 +1034,31 @@ function githubShaped(kind: "github" | "forgejo", opts: GithubForgeOptions): Git
   const authorsOf = async (pr: number): Promise<string[]> => {
     const logins = new Set<string>();
     const add = (v: unknown) => {
-      if (isObject(v) && typeof v.login === "string" && v.login !== "") logins.add(v.login);
+      if (isObject(v) && str(v.login)) logins.add(v.login as string);
     };
     const opened = await api.call("GET", `${repo}/pulls/${pr}`);
     if (isObject(opened)) add(opened.user);
     for (const c of await api.list(`${repo}/pulls/${pr}/commits`, pageParams, pageSize)) {
-      if (!isObject(c)) continue;
-      add(c.author);
-      add(c.committer);
+      if (isObject(c)) [c.author, c.committer].forEach(add);
     }
     return [...logins].sort();
+  };
+  /**
+   * Each reviewer's newest deciding review, which is their standing one. A
+   * comment review decides nothing; a dismissed one (GitHub's state,
+   * Forgejo's flag) no longer approves.
+   */
+  const standingReviews = async (pr: number) => {
+    const standing = new Map<string, { state: string; commit?: string; official?: boolean }>();
+    for (const r of await api.list(`${repo}/pulls/${pr}/reviews`, pageParams, pageSize)) {
+      const login = loginOf(r);
+      if (!login || !isObject(r) || typeof r.state !== "string") continue;
+      const state = r.dismissed === true ? "DISMISSED" : r.state.toUpperCase();
+      if (state === "COMMENTED" || state === "COMMENT" || state === "PENDING") continue;
+      const commit = str(r.commit_id);
+      standing.set(login, { state, ...(commit ? { commit } : {}), ...(typeof r.official === "boolean" ? { official: r.official } : {}) });
+    }
+    return standing;
   };
   const branchTip = async (branch: string): Promise<string | undefined> => {
     let b: unknown;
@@ -1067,42 +1086,24 @@ function githubShaped(kind: "github" | "forgejo", opts: GithubForgeOptions): Git
       await postStatus(sha, status.state, status.context, status.description, status.targetUrl);
     },
     async approvers(pr) {
-      // A reviewer's newest deciding review is their standing one. A comment
-      // review decides nothing; a dismissed one (GitHub's state, Forgejo's
-      // flag) no longer approves.
-      const reviews = await api.list(`${repo}/pulls/${pr}/reviews`, pageParams, pageSize);
-      const standing = new Map<string, string>();
-      for (const r of reviews) {
-        const login = loginOf(r);
-        if (!login || !isObject(r) || typeof r.state !== "string") continue;
-        const state = r.dismissed === true ? "DISMISSED" : r.state.toUpperCase();
-        if (state === "COMMENTED" || state === "COMMENT" || state === "PENDING") continue;
-        standing.set(login, state);
-      }
-      return [...standing].filter(([, state]) => state === "APPROVED").map(([login]) => login).sort();
+      return [...(await standingReviews(pr))].filter(([, r]) => r.state === "APPROVED").map(([login]) => login).sort();
     },
     authors: authorsOf,
+    api,
+    repo,
     async prApproved(pr, head, approvers) {
       const got = await api.call("GET", `${repo}/pulls/${pr}`);
       const at = headOf(got);
       if (at !== head) return notCounted(moved(`pull request ${pr}`, head, at));
-      // A reviewer's newest deciding review stands, as in approvers; an approval counts only of this head.
-      const standing = new Map<string, { state: string; commit?: string; official?: boolean }>();
-      for (const r of await api.list(`${repo}/pulls/${pr}/reviews`, pageParams, pageSize)) {
-        const login = loginOf(r);
-        if (!login || !isObject(r) || typeof r.state !== "string") continue;
-        const state = r.dismissed === true ? "DISMISSED" : r.state.toUpperCase();
-        if (state === "COMMENTED" || state === "COMMENT" || state === "PENDING") continue;
-        const commit = str(r.commit_id);
-        standing.set(login, { state, ...(commit ? { commit } : {}), ...(typeof r.official === "boolean" ? { official: r.official } : {}) });
-      }
+      // An approval counts only of this head.
+      const standing = await standingReviews(pr);
       const changes = [...standing].filter(([, r]) => r.state === "CHANGES_REQUESTED" || r.state === "REQUEST_CHANGES").map(([l]) => l).sort();
       if (changes.length > 0) return notCounted(refuse(`${changes.join(", ")} asked for changes`));
       const authors = new Set(await authorsOf(pr));
       const approved = [...standing].filter(([, r]) => r.state === "APPROVED" && r.commit === head).map(([l]) => l).sort();
       const rule = async (login: string): Promise<string | undefined> => {
-        // Forgejo marks a review official when its author may write; terragucci read a missing flag as official too.
-        if (kind === "forgejo") return standing.get(login)?.official === false ? `${login}'s review is not official` : undefined;
+        // Forgejo marks a review official when its author may write. A review with no mark says nothing about access, so it does not count.
+        if (kind === "forgejo") return standing.get(login)?.official === true ? undefined : `${login}'s review is not official`;
         let got: unknown;
         try {
           got = await api.call("GET", `${repo}/collaborators/${encodeURIComponent(login)}/permission`);
@@ -1531,6 +1532,8 @@ export function gitlabForge(opts: GitlabForgeOptions): PrForge {
       return [...new Set(logins)].sort();
     },
     authors: authorsOf,
+    api,
+    repo: project,
     async prApproved(mr, head, approvers) {
       const got = await api.call("GET", `${notes}/${mr}`);
       const at = isObject(got) ? str(got.sha) : undefined;
@@ -1969,7 +1972,8 @@ export interface ForgeTargetOptions {
 export const FORGE_TOKEN_ORDER: Record<ForgeKind, readonly string[]> = {
   github: ["CHANT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
   forgejo: ["CHANT_FORGEJO_TOKEN", "FORGEJO_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
-  gitlab: ["CHANT_GITLAB_TOKEN", "GITLAB_TOKEN", "CI_JOB_TOKEN"],
+  // The job token can do little, so the variable the GitLab jobs' own messages name comes before it.
+  gitlab: ["CHANT_GITLAB_TOKEN", "GITLAB_TOKEN", "CHANT_FORGE_TOKEN", "CI_JOB_TOKEN"],
   "azure-devops": ["CHANT_AZURE_DEVOPS_TOKEN", "SYSTEM_ACCESSTOKEN"],
 };
 

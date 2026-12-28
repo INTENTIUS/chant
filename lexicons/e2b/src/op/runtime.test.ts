@@ -190,6 +190,12 @@ describe("start", () => {
     expect(fake.calls).toEqual([]);
   });
 
+  it("says that a completed run found drift", async () => {
+    const found = record({ outcomes: { Drift: true }, phases: [{ name: "Watch", status: "ok", steps: [{ fn: "lifecycleDiff", status: "ok", durationMs: 5, outcome: { name: "Drift", value: true } }] }] });
+    const { provider } = runtime(fakeSandboxes({ answers: { run: { exitCode: 2, chunks: [`${JSON.stringify(found)}\n`] } } }));
+    expect(await (await provider.start(OP, {})).result()).toMatchObject({ state: "completed", drift: true });
+  });
+
   it("reports a gated run with its gate", async () => {
     const gate = { name: "approve", since: "2026-10-15T10:00:30.000Z" };
     const fake = fakeSandboxes({ answers: { run: { exitCode: 3, chunks: [`${JSON.stringify(record({ status: "gated", gate }))}\n`] } } });
@@ -240,6 +246,23 @@ describe("start", () => {
       expect(call.envs.CHANT_GIT_TOKEN).toBe("s3cret");
       expect(call.script).not.toContain("s3cret");
     }
+  });
+
+  it("keeps credentials in the origin URL off the sandbox's disk and uses them as the token", async () => {
+    const run = async (env: NodeJS.ProcessEnv, config?: ChantConfig) => {
+      const fake = fakeSandboxes({ answers: { run: { chunks: [`${JSON.stringify(record())}\n`] } } });
+      const { provider } = runtime(fake, { env, config, git: { "remote get-url origin": "https://ci:t0ken@github.com/acme/infra.git" } });
+      await (await provider.start(OP, {})).result();
+      expect(fake.calls.map((c) => c.script).join("\n")).not.toContain("t0ken");
+      expect(fake.calls[0].script).toContain("git remote set-url origin https://github.com/acme/infra.git");
+      return fake.calls[0].envs.CHANT_GIT_TOKEN;
+    };
+    expect(await run({})).toBe("t0ken");
+    expect(await run({ CHANT_GIT_TOKEN: "s3cret" })).toBe("s3cret");
+    const repo = "https://ci:t0ken@git.example.com/acme/infra.git";
+    const fake = fakeSandboxes();
+    await (await runtime(fake, { config: { e2b: { profiles: { p: { repo } }, defaultProfile: "p" } } as ChantConfig }).provider.start(OP, {})).result();
+    expect(fake.calls[0].script).not.toContain("t0ken");
   });
 
   it("hands the profile's env to the run's command only", async () => {
@@ -412,7 +435,7 @@ describe("helpers", () => {
 
   it("spells the run's command line", () => {
     expect(runScript("deploy", { work: { item: "w-1", holder: "ci" } })).toBe(
-      `cd "$HOME/chant-steward" && exec node_modules/.bin/chant run deploy --work w-1 --holder ci --on local --json --progress-json`,
+      `cd "$HOME/chant-steward" && export PATH="$PWD/node_modules/.bin:$PATH" && exec node_modules/.bin/chant run deploy --work w-1 --holder ci --on local --json --progress-json`,
     );
   });
 

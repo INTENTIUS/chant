@@ -24,7 +24,7 @@
  */
 
 import { forgeClient, ForgeApiError, type ForgeFetch, type ForgeTarget } from "../pr-forge";
-import type { ForgeCheckContract, ForgeCheckJob, LiveRepository } from "./contract";
+import { GITHUB_IMMUTABLE_SINCE, githubSubjectBase, type ForgeCheckContract, type ForgeCheckJob, type LiveRepository } from "./contract";
 import { ReadOnlyError } from "./read-only";
 import { couldNot, SCOPES, unique, type CheckRow, type CheckStatus, type Read } from "./types";
 
@@ -51,9 +51,39 @@ export async function read<T>(fetch: ForgeFetch, t: ForgeTarget, path: string): 
 /** The project path a GitLab call takes. */
 const projectPath = (t: ForgeTarget): string => `/projects/${encodeURIComponent(decodeURIComponent(t.repo))}`;
 
-/** The repository's default branch, full path and (Forgejo) numeric ids. */
+interface RepositoryAnswer {
+  default_branch?: string;
+  id?: number;
+  full_name?: string;
+  path_with_namespace?: string;
+  created_at?: string;
+  owner?: { id?: number };
+}
+
+/**
+ * A github.com repository's subjects: with the ids or without, and the claim
+ * keys of a template of its own. GitHub's answer says which; without it only
+ * a repository created after the change is sure, since a rename or a transfer
+ * of an earlier one leaves no date to read.
+ */
+async function githubSubject(fetch: ForgeFetch, t: ForgeTarget, v: RepositoryAnswer): Promise<Pick<LiveRepository, "ownerId" | "repoId" | "subject" | "subjectKeys">> {
+  if (t.host.toLowerCase() !== "github.com") return {};
+  const path = v.full_name ?? t.repo;
+  const ids = v.owner?.id !== undefined && v.id !== undefined ? { ownerId: String(v.owner.id), repoId: String(v.id) } : undefined;
+  const withIds = (): Pick<LiveRepository, "ownerId" | "repoId" | "subject"> =>
+    ids ? { ...ids, subject: { base: githubSubjectBase({ host: t.host, path, ...ids }) } } : { subject: { unknown: "the repository's subjects hold its numeric ids, and GitHub's answer has none" } };
+  const r = await read<{ use_default?: boolean; include_claim_keys?: string[]; use_immutable_subject?: boolean; sub_claim_prefix?: string }>(fetch, t, `/repos/${t.repo}/actions/oidc/customization/sub`);
+  const a = r.ok ? (r.value ?? {}) : {};
+  const own = a.use_default === false && a.include_claim_keys?.length ? { subjectKeys: a.include_claim_keys } : {};
+  if (a.use_immutable_subject === true || /@\d+/.test(a.sub_claim_prefix ?? "")) return { ...withIds(), ...own };
+  if (a.sub_claim_prefix) return { subject: { base: `repo:${path}` }, ...own };
+  if ((v.created_at ?? "").slice(0, 10) > GITHUB_IMMUTABLE_SINCE) return { ...withIds(), ...own };
+  return { subject: { unknown: r.ok ? "GitHub's answer does not say whether the repository's subjects hold its numeric ids" : couldNot(r, "Actions: read, or the repo scope of a classic token") }, ...own };
+}
+
+/** The repository's default branch, full path and the numeric ids its subjects hold (Forgejo's, and github.com's immutable ones). */
 export async function readRepository(fetch: ForgeFetch, t: ForgeTarget): Promise<Read<LiveRepository>> {
-  const r = await read<{ default_branch?: string; id?: number; full_name?: string; path_with_namespace?: string; owner?: { id?: number } }>(fetch, t, t.kind === "gitlab" ? projectPath(t) : `/repos/${t.repo}`);
+  const r = await read<RepositoryAnswer>(fetch, t, t.kind === "gitlab" ? projectPath(t) : `/repos/${t.repo}`);
   if (!r.ok) return r;
   const v = r.value ?? {};
   const path = t.kind === "gitlab" ? v.path_with_namespace : v.full_name;
@@ -64,12 +94,25 @@ export async function readRepository(fetch: ForgeFetch, t: ForgeTarget): Promise
       ...(path ? { path } : {}),
       ...(t.kind === "forgejo" && v.owner?.id !== undefined ? { ownerId: String(v.owner.id) } : {}),
       ...(t.kind === "forgejo" && v.id !== undefined ? { repoId: String(v.id) } : {}),
+      ...(t.kind === "github" ? await githubSubject(fetch, t, v) : {}),
     },
   };
 }
 
+/** github.com: the contract's subjects next to those GitHub gives the repository's jobs. Empty when no job trades for a cloud. */
+export function subjectRows(c: ForgeCheckContract, live: LiveRepository): CheckRow[] {
+  if (c.forge !== "github" || c.repository.host.toLowerCase() !== "github.com" || !live.subject || !c.jobs.some((j) => j.aws ?? j.gcp ?? j.azure ?? j.pulumi)) return [];
+  const row = (expected: string, found: string, status: CheckStatus): CheckRow => ({ where: "github", check: "oidc-subject", subject: c.repository.path, expected, found, status });
+  const base = githubSubjectBase(c.repository);
+  if (live.subjectKeys) return [row("the default subject template", `a template of the repository's own: ${live.subjectKeys.join(", ")}`, "mismatch")];
+  if ("unknown" in live.subject) return [row(`subjects start ${base}`, live.subject.unknown, "unknown")];
+  return [row(`subjects start ${base}`, `subjects start ${live.subject.base}`, live.subject.base === base ? "match" : "mismatch")];
+}
+
 const applyJobs = (c: ForgeCheckContract): ForgeCheckJob[] => c.jobs.filter((j) => j.identity === "apply");
 const forgeEnvironments = (c: ForgeCheckContract): string[] => unique(applyJobs(c).flatMap((j) => (j.forgeEnvironment ? [j.forgeEnvironment] : [])));
+/** The environments the forge should protect: the apply jobs', and the ones that hold what starts a machine. */
+const protectedEnvironments = (c: ForgeCheckContract): string[] => unique([...forgeEnvironments(c), ...(c.startSecrets ?? []).map((s) => s.environment)]);
 const protectedBranches = (c: ForgeCheckContract): string[] => unique(c.protectedBranches ?? [c.repository.defaultBranch]);
 
 /** A branch glob as GitLab and Forgejo write them: `*` any run of characters. */
@@ -94,7 +137,7 @@ async function githubBranch(fetch: ForgeFetch, t: ForgeTarget, b: string): Promi
 export async function githubRows(fetch: ForgeFetch, t: ForgeTarget, c: ForgeCheckContract): Promise<CheckRow[]> {
   const rows: CheckRow[] = [];
   const branch = c.repository.defaultBranch;
-  for (const env of forgeEnvironments(c)) {
+  for (const env of protectedEnvironments(c)) {
     const row = (check: string, expected: string, found: string, status: CheckStatus): number => rows.push({ where: "github", check, subject: env, expected, found, status });
     const r = await read<{ deployment_branch_policy?: { protected_branches?: boolean; custom_branch_policies?: boolean } | null }>(fetch, t, `/repos/${t.repo}/environments/${encodeURIComponent(env)}`);
     if (!r.ok) {
@@ -156,9 +199,10 @@ export async function gitlabRows(fetch: ForgeFetch, t: ForgeTarget, c: ForgeChec
   const rows: CheckRow[] = [];
   const pid = projectPath(t);
   const envs = forgeEnvironments(c);
-  if (envs.length) {
+  const guarded = protectedEnvironments(c);
+  if (guarded.length) {
     const r = await read<{ name: string }[]>(fetch, t, `${pid}/protected_environments?per_page=100`);
-    for (const env of envs) {
+    for (const env of guarded) {
       if (!r.ok) {
         const why = r.status === 404 || r.status === 403 ? `could not read (${r.status}); ${SCOPES.gitlabEdition}` : couldNot(r, SCOPES.gitlab);
         rows.push({ where: "gitlab", check: "protected-environment", subject: env, expected: "protected", found: why, status: "unknown" });
@@ -195,7 +239,8 @@ export async function gitlabRows(fetch: ForgeFetch, t: ForgeTarget, c: ForgeChec
     else rows.push({ where: "gitlab", check: "protected-runners", subject, expected, found: `${runners.length} runner(s), each ref_protected`, status: "match" });
   }
   const names = unique(c.gitlabVariables ?? []);
-  if (envs.length && names.length) {
+  const secrets = unique(c.gitlabSecrets ?? []);
+  if ((envs.length && names.length) || secrets.length) {
     const vars: { key: string; protected?: boolean; environment_scope?: string }[] = [];
     let failed: Read<unknown> | undefined;
     for (let page = 1; page <= 50; page++) {
@@ -206,6 +251,18 @@ export async function gitlabRows(fetch: ForgeFetch, t: ForgeTarget, c: ForgeChec
       }
       vars.push(...(r.value ?? []));
       if ((r.value ?? []).length < 100) break;
+    }
+    for (const name of secrets) {
+      const expected = "protected, and scoped to an environment";
+      if (failed && !failed.ok) {
+        rows.push({ where: "gitlab", check: "secret-variable", subject: name, expected, found: couldNot(failed, SCOPES.gitlab), status: "unknown" });
+        continue;
+      }
+      // A project that does not set the variable, or sets it on its group, has nothing here to compare.
+      const defs = vars.filter((v) => v.key === name);
+      if (defs.length === 0) continue;
+      const found = defs.map((v) => `scope ${v.environment_scope ?? "*"}, ${v.protected ? "protected" : "not protected"}`).join("; ");
+      rows.push({ where: "gitlab", check: "secret-variable", subject: name, expected, found, status: defs.every((v) => v.protected && (v.environment_scope ?? "*") !== "*") ? "match" : "mismatch" });
     }
     for (const env of envs) {
       for (const name of names) {

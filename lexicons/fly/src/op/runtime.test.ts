@@ -104,7 +104,7 @@ describe("the profile", () => {
 
   it("puts the clone and TMPDIR on the volume", () => {
     expect(flyRunTarget(profile(), ENV)).not.toHaveProperty("preamble");
-    expect(flyRunTarget(profile({ volume: { sizeGb: 20 } }), ENV)).toMatchObject({ dir: "/chant/run", preamble: "mkdir -p /chant/tmp && export TMPDIR=/chant/tmp" });
+    expect(flyRunTarget(profile({ volume: { sizeGb: 20 } }), ENV)).toMatchObject({ dir: "/chant/run", beforeClone: "mkdir -p /chant/tmp", env: { TMPDIR: "/chant/tmp" } });
   });
 
   it("sets AWS_ROLE_ARN in the machine's environment, beside its own", () => {

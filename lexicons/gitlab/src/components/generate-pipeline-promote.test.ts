@@ -126,7 +126,7 @@ describe("gitlab pipeline promote: idTokens", () => {
   test("beside a trade, both are declared, and a name the trade declares is refused", () => {
     const cloud = { aws: { role: "arn:aws:iam::1:role/apply", region: "us-east-1", audience: "sts.amazonaws.com" } };
     const out = doc({ ...input, stages: [{ name: "staging", cloud, idTokens: { DB_TOKEN: "rds" } }] });
-    expect(out["promote-staging"]!.id_tokens).toEqual({ CHANT_ID_TOKEN_AWS: { aud: "sts.amazonaws.com" }, DB_TOKEN: { aud: "rds" } });
+    expect(out["promote-staging"]!.id_tokens).toEqual({ CHANT_ID_TOKEN_AWS: { aud: "sts.amazonaws.com/apply" }, DB_TOKEN: { aud: "rds" } });
     expect(() => yaml({ ...input, stages: [{ name: "staging", cloud, idTokens: { CHANT_ID_TOKEN_AWS: "x" } }] })).toThrow(/declares for the stage's cloud trade/);
   });
 

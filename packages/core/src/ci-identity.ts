@@ -114,6 +114,8 @@ export interface AwsCloudIdentity {
   region?: string;
   /** The OIDC token's audience. Default `sts.amazonaws.com`. */
   audience?: string;
+  /** The audience of an apply job's token on GitLab and Forgejo. Default the audience with `/apply` after it. */
+  applyAudience?: string;
   /** The STS endpoint, for an emulator. Default the region's, or `AWS_ENDPOINT_URL_STS` in the job. */
   endpoint?: string;
   rules: CloudIdentityRule[];
@@ -124,6 +126,8 @@ export interface GcpCloudIdentity {
   provider: string;
   /** The OIDC token's audience. Default `https://iam.googleapis.com/<provider>`. */
   audience?: string;
+  /** The audience of an apply job's token on GitLab and Forgejo. Default the audience with `/apply` after it. */
+  applyAudience?: string;
   /**
    * Google's STS, for a regional endpoint or an emulator: its base URL, to
    * which `/v1/token` is added, or its full token URL, one that ends in
@@ -143,6 +147,8 @@ export interface AzureCloudIdentity {
   subscriptionId?: string;
   /** The OIDC token's audience. Default `api://AzureADTokenExchange`. */
   audience?: string;
+  /** The audience of an apply job's token on GitLab and Forgejo. Default the audience with `/apply` after it. */
+  applyAudience?: string;
   /** The Entra authority host, for an emulator. Default `https://login.microsoftonline.com`. */
   authority?: string;
   /**
@@ -183,12 +189,14 @@ export interface CloudIdentityDeclaration {
  * What one job trades for, per cloud: the job's own identity and where to
  * trade it, and with `targets` (#4332) the identities of the targets that
  * take another, first match wins. A cloud names its own identity, or
- * targets, or both.
+ * targets, or both. `applyAudience` is the audience of an apply job's token
+ * on GitLab and Forgejo, `<audience>/apply` when left out
+ * (./ci-apply-stage.ts).
  */
 export interface CloudTradeSpec {
-  aws?: { role?: string; targets?: Array<{ targets: string[]; role: string }>; region: string; audience: string; endpoint?: string };
-  gcp?: { serviceAccount?: string; targets?: Array<{ targets: string[]; serviceAccount: string }>; provider: string; audience: string; stsEndpoint?: string; iamEndpoint?: string };
-  azure?: { clientId?: string; targets?: Array<{ targets: string[]; clientId: string }>; tenantId: string; audience: string; subscriptionId?: string; authority?: string; database?: boolean };
+  aws?: { role?: string; targets?: Array<{ targets: string[]; role: string }>; region: string; audience: string; applyAudience?: string; endpoint?: string };
+  gcp?: { serviceAccount?: string; targets?: Array<{ targets: string[]; serviceAccount: string }>; provider: string; audience: string; applyAudience?: string; stsEndpoint?: string; iamEndpoint?: string };
+  azure?: { clientId?: string; targets?: Array<{ targets: string[]; clientId: string }>; tenantId: string; audience: string; applyAudience?: string; subscriptionId?: string; authority?: string; database?: boolean };
   /** Pulumi Cloud (#4549): `token` is the identity, such as `team:deployers`. */
   pulumi?: { token?: string; targets?: Array<{ targets: string[]; token: string }>; organization: string; audience: string; apiUrl?: string };
 }
@@ -294,7 +302,7 @@ const providerPath = (p: string): string => p.replace(/^(https:)?\/\/iam\.google
 function cloudPlace(decl: CloudIdentityDeclaration, cloud: IdentityCloud): Record<string, string | boolean> {
   if (cloud === "aws") {
     const a = decl.aws!;
-    return { region: a.region ?? "us-east-1", audience: a.audience ?? "sts.amazonaws.com", ...(a.endpoint ? { endpoint: a.endpoint } : {}) };
+    return { region: a.region ?? "us-east-1", audience: a.audience ?? "sts.amazonaws.com", ...(a.applyAudience ? { applyAudience: a.applyAudience } : {}), ...(a.endpoint ? { endpoint: a.endpoint } : {}) };
   }
   if (cloud === "gcp") {
     const g = decl.gcp!;
@@ -302,6 +310,7 @@ function cloudPlace(decl: CloudIdentityDeclaration, cloud: IdentityCloud): Recor
     return {
       provider,
       audience: g.audience ?? `https://iam.googleapis.com/${provider}`,
+      ...(g.applyAudience ? { applyAudience: g.applyAudience } : {}),
       ...(g.stsEndpoint ? { stsEndpoint: g.stsEndpoint } : {}),
       ...(g.iamEndpoint ? { iamEndpoint: g.iamEndpoint } : {}),
     };
@@ -314,6 +323,7 @@ function cloudPlace(decl: CloudIdentityDeclaration, cloud: IdentityCloud): Recor
   return {
     tenantId: z.tenantId,
     audience: z.audience ?? "api://AzureADTokenExchange",
+    ...(z.applyAudience ? { applyAudience: z.applyAudience } : {}),
     ...(z.subscriptionId ? { subscriptionId: z.subscriptionId } : {}),
     ...(z.authority ? { authority: z.authority } : {}),
     ...(z.database ? { database: true } : {}),

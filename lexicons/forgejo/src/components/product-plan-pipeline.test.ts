@@ -53,7 +53,7 @@ describe("the product plan's steps on Forgejo (#4899, #4931)", () => {
     });
     const plan = doc.jobsDoc["plan-staging"] as Record<string, unknown>;
     expect(plan["enable-openid-connect"]).toBe(true);
-    const replan = doc.jobsDoc["replan-staging"] as { if: string; steps: Array<{ env?: Record<string, string> }> };
+    const replan = doc.jobsDoc["replan-staging-start"] as { if: string; steps: Array<{ env?: Record<string, string> }> };
     expect(replan.if).toContain("(github.event.issue.pull_request || github.event.is_pull)");
     expect(replan.if).not.toContain("author_association");
     expect(replan.steps[0]!.env).toMatchObject({ CHANT_REPLAN_PERMISSION: "1" });
@@ -84,7 +84,7 @@ describe("terragucci's plan jobs on Forgejo (#4963)", () => {
     expect(plan["enable-openid-connect"]).toBe(true);
     expect(plan.steps[0]!.name).toBe("Trade the job's OIDC token for the plan identities");
     expect(doc.on).toHaveProperty("workflow_dispatch");
-    const replan = doc.jobsDoc["replan"] as Job;
+    const replan = doc.jobsDoc["replan-start"] as Job;
     expect(replan.steps[0]!.env).toMatchObject({ CHANT_REPLAN_PERMISSION: "1", CHANT_REPLAN_DISPATCH_ARGUMENT: "root", CHANT_REPLAN_PRODUCT: "/terragucci" });
     expect(replan.steps[0]!.run).toContain("CHANT_REPLAN_PERMISSION&&!dispatch");
   });

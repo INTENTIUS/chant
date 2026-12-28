@@ -98,13 +98,13 @@ describe("the action job (#5709)", () => {
 describe("the pull request environment (#5709)", () => {
   const base = { words: only("preview"), prEnvironment: true };
 
-  test("has the loop's jobs, and the plan skips the close that tears it down", () => {
+  test("has the loop's jobs, on an event of their own that fires on close too", () => {
     const { on, jobs } = github(base);
     const loop = loopGithub(base);
     for (const name of ["env-plan", "env-check", "env-up", "env-post", "env-down", "env-sweep"]) expect(jobs[name], name).toEqual(loop[name]);
     expect(on.schedule).toBeDefined();
-    expect((on.pull_request as { types: string[] }).types).toContain("closed");
-    expect(jobs.plan!.if).toContain("github.event.action != 'closed'");
+    expect((on.pull_request_target as { types: string[] }).types).toContain("closed");
+    expect(on.pull_request).toEqual({ branches: ["main"] });
     // env-up runs the change's code, so its permissions write nothing.
     expect(jobs["env-up"]!.permissions).toEqual({ contents: "read" });
     const gl = gitlab(base);
@@ -161,10 +161,10 @@ describe("a member at the repository's root (#5709)", () => {
   test("the note, the re-plan's note and the signed checks are the member's", () => {
     for (const [forge, jobs, prefix] of [["github", github({ ...all, member }).jobs, ""], ["gitlab", gitlab({ ...all, member }), "shop-"]] as const) {
       expect(lines(jobs[`${prefix}plan-note`]!), forge).toMatch(/pr-post .*--member shop/);
-      expect(lines(jobs[`${prefix}replan-note`]!), forge).toMatch(/pr-post .*--member shop/);
+      if (forge === "github") expect(lines(jobs["replan-note"]!), forge).toMatch(/pr-post .*--member shop/);
       expect(lines(jobs[forge === "github" ? "plan-note" : "shop-plan-evidence"]!), forge).toMatch(/ci evidence sign .*--member shop/);
     }
-    const pending = github({ ...all, member, productPlan: { ...productPlan, pending: true } }).jobs.plan!;
+    const pending = github({ ...all, member, productPlan: { ...productPlan, pending: true } }).jobs["plan-start"]!;
     expect(pending.steps.find((s) => s.env?.CHANT_PENDING_CONTEXT)!.env!.CHANT_PENDING_CONTEXT).toBe("plywood/plan/shop");
   });
 

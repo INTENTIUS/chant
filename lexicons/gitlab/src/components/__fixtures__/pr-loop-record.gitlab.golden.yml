@@ -38,6 +38,9 @@ plan-note:
     - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api|trigger)$/ && $CHANT_PLAN_NOTES == "1" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   script:
     - chant components pr-post --open --env prod --output .chant/pr --forge gitlab
+  environment:
+    name: chant-forge
+    action: access
 
 record:
   stage: record
@@ -56,3 +59,6 @@ record:
     when: always
     paths:
       - .chant/pr
+  environment:
+    name: chant-forge
+    action: access

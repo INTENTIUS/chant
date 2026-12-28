@@ -89,7 +89,7 @@ describe("the product plan's names on GitHub (#5003)", () => {
     await expect(yaml).toMatchFileSnapshot("./__golden__/product-plan-names.github.yml");
     expect(path).toBe(".github/workflows/terragucci.yml");
     expect(doc.name).toBe("terragucci");
-    expect(Object.keys(doc.jobsDoc).slice(0, 4)).toEqual(["plan", "plan-note", "replan", "replan-note"]);
+    expect(Object.keys(doc.jobsDoc).slice(0, 4)).toEqual(["plan-start", "plan", "plan-note", "replan-start"]);
     const note = doc.jobsDoc["plan-note"] as Job;
     expect(note.steps.find((s) => s.name === "Keep the plan report")!.with).toMatchObject({ name: "terragucci-report", path: "terragucci-report" });
     expect(note.steps.at(-1)!.name).toBe("Post the plan note and terragucci/plan");
@@ -105,12 +105,12 @@ describe("the product plan's names on GitHub (#5003)", () => {
     const { yaml, doc, path, jobs } = generateProductPlanPipeline("default", named);
     await expect(yaml).toMatchFileSnapshot("./__golden__/product-plan-names-targets.github.yml");
     expect(path).toBe(".github/workflows/yodel-pr.yml");
-    expect(Object.keys(doc.jobsDoc)).toEqual(["yodel-plan-staging", "yodel-note-staging", "yodel-plan-prod", "yodel-note-prod", "yodel-replan-staging", "yodel-replan-note-staging", "yodel-replan-prod", "yodel-replan-note-prod"]);
+    expect(Object.keys(doc.jobsDoc)).toEqual(["yodel-plan-staging-start", "yodel-plan-staging", "yodel-note-staging", "yodel-plan-prod-start", "yodel-plan-prod", "yodel-note-prod", "yodel-replan-staging-start", "yodel-replan-staging", "yodel-replan-note-staging", "yodel-replan-prod-start", "yodel-replan-prod", "yodel-replan-note-prod"]);
     const note = doc.jobsDoc["yodel-note-prod"] as Job;
-    expect(note.needs).toEqual(["yodel-plan-prod"]);
+    expect(note.needs).toEqual(["yodel-plan-prod", "yodel-plan-prod-start"]);
     expect(note.steps.at(-1)!.env!.PLAN_RESULT).toBe("${{ needs.yodel-plan-prod.result }}");
     expect(note.steps.at(-1)!.run).toContain("--output out/yodel --forge github --member prod --result \"$PLAN_RESULT\" --context yodel/prod/plan");
-    expect((doc.jobsDoc["yodel-plan-prod"] as Job).steps[0]!.env!.CHANT_PENDING_CONTEXT).toBe("yodel/prod/plan");
+    expect((doc.jobsDoc["yodel-plan-prod-start"] as Job).steps[0]!.env!.CHANT_PENDING_CONTEXT).toBe("yodel/prod/plan");
     expect((doc.jobsDoc["yodel-replan-note-prod"] as Job).needs).toEqual(["yodel-replan-prod"]);
     expect((doc.jobsDoc["yodel-replan-note-prod"] as Job).steps.at(-1)!.run).toContain("--context yodel/prod/plan");
     expect(jobs.productPlan!.map((p) => [p.jobName, p.context, p.reportDir])).toEqual([["yodel-plan-staging", "yodel/staging/plan", "out/yodel"], ["yodel-plan-prod", "yodel/prod/plan", "out/yodel"]]);

@@ -487,7 +487,7 @@ export interface CiDeclaration {
    * Pulumi Cloud's preview and up tokens under `pulumi` (#4549).
    * Absent when unset.
    */
-  identity?: { cloud: CloudIdentityDeclaration };
+  identity?: { cloud: CloudIdentityDeclaration; applyTrust?: "separate" };
   /**
    * `ci.prEnvironment` (#4298): an environment per open pull request,
    * derived from `template`, torn down on close or after `ttl`
@@ -1551,7 +1551,7 @@ function environmentSetsOf(raw: unknown, at: (pointer: string, key?: boolean) =>
 
 function ciOf(raw: unknown, at: (pointer: string, key?: boolean) => ErrorLocation, settings: SettingsChecks | undefined): CiDeclaration | null {
   if (raw === undefined) return null;
-  const block = raw as { forge?: ForgeKind; system?: CiSystem; reportUrl?: string; workflow?: CiWorkflow; hooks?: unknown; identity?: { cloud?: CloudIdentityDeclaration }; environmentSets?: unknown; branches?: Record<string, string[]>; labels?: Record<string, string[]>; locks?: CiLocks; lockGrain?: CiLockGrain; policy?: unknown; cost?: unknown; risk?: unknown; prEnvironment?: { template: string; ttl?: string; identity?: PrEnvIdentityMode; teardown?: { name?: string; command: string[]; lexicons?: string[] } }; green?: { branch: string | string[]; window?: string; phases: Record<string, string[] | { runs: string[]; skipped?: CiSkipped; build?: CiBuild }>; require: string[]; preMerge?: string[]; signedSince?: string; source?: CiSource; lanes?: Record<string, { require: string[] }>; notify?: CiNotify; mergeQueue?: boolean | { retries?: unknown; only?: unknown }; quarantine?: { maxDays?: number; phases: Record<string, { test: string; file?: string; issue: string; until: string; why: string }[]> } } };
+  const block = raw as { forge?: ForgeKind; system?: CiSystem; reportUrl?: string; workflow?: CiWorkflow; hooks?: unknown; identity?: { cloud?: CloudIdentityDeclaration; applyTrust?: "separate" }; environmentSets?: unknown; branches?: Record<string, string[]>; labels?: Record<string, string[]>; locks?: CiLocks; lockGrain?: CiLockGrain; policy?: unknown; cost?: unknown; risk?: unknown; prEnvironment?: { template: string; ttl?: string; identity?: PrEnvIdentityMode; teardown?: { name?: string; command: string[]; lexicons?: string[] } }; green?: { branch: string | string[]; window?: string; phases: Record<string, string[] | { runs: string[]; skipped?: CiSkipped; build?: CiBuild }>; require: string[]; preMerge?: string[]; signedSince?: string; source?: CiSource; lanes?: Record<string, { require: string[] }>; notify?: CiNotify; mergeQueue?: boolean | { retries?: unknown; only?: unknown }; quarantine?: { maxDays?: number; phases: Record<string, { test: string; file?: string; issue: string; until: string; why: string }[]> } } };
   const hooks = ciHooksOf(block.hooks, "/ci/hooks", at, settings);
   const policy = ciPolicyOf(block.policy, at, settings);
   const cost = ciCostOf(block.cost, at, settings);
@@ -1576,7 +1576,7 @@ function ciOf(raw: unknown, at: (pointer: string, key?: boolean) => ErrorLocatio
     ...(policy ? { policy } : {}),
     ...(cost ? { cost } : {}),
     ...(risk ? { risk } : {}),
-    ...(block.identity?.cloud !== undefined ? { identity: { cloud: cloudIdentityOf(block.identity.cloud, at, settings) } } : {}),
+    ...(block.identity?.cloud !== undefined ? { identity: { cloud: cloudIdentityOf(block.identity.cloud, at, settings), ...(block.identity.applyTrust ? { applyTrust: block.identity.applyTrust } : {}) } } : {}),
     ...(block.environmentSets !== undefined ? { environmentSets: environmentSetsOf(block.environmentSets, at) } : {}),
     ...(block.prEnvironment !== undefined
       ? {

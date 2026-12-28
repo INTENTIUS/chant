@@ -62,6 +62,7 @@ import { GATED_WAVE_RECORD, gatedWaveJobs } from "@intentius/chant/components/ga
 import { CI_IMAGE, ciJobName, dirnameOf, fillCommand, GITHUB_JOB_TOKEN, GITHUB_RUNNER, githubRunsOn } from "@intentius/chant/ci-jobs";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { type CloudTradeSpec } from "@intentius/chant/ci-identity";
+import { PLAN_IDENTITY_KEY } from "@intentius/chant/ci-identity-handover";
 import {
   GREEN_TAG_PATTERN,
   GREEN_TICK_WORKFLOW,
@@ -94,11 +95,11 @@ import { memberRepoPath } from "@intentius/chant/lexicon";
 import { productStatusContext, resolveProductWords } from "@intentius/chant/ci-product-words";
 import { controlDispatchJob, controlNoteCheckout } from "@intentius/chant/control/dispatch";
 import { checkJobOptions } from "@intentius/chant/components/pr-pipeline";
-import { planEvidenceOf } from "@intentius/chant/components/product-plan";
+import { planEvidenceOf, productPlanStartJobName, replanDecideJs } from "@intentius/chant/components/product-plan";
 import { prCheckJob, prRefGateJob } from "@intentius/chant/components/pr-checks";
 import { REFUSED_MODEL_JOB } from "@intentius/chant/components/refused-wave-jobs";
 import { githubCheckJobs } from "./pr-check-jobs";
-import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs, tradeStep as cloudTradeStep } from "./pr-side-jobs";
+import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs, prEnvTrigger, tradeStep as cloudTradeStep } from "./pr-side-jobs";
 import type {
   ComponentPipelineJob as GeneratedJob,
   ComponentPipelineOptions as GenerateGithubOptions,
@@ -150,8 +151,6 @@ export interface GithubPipelineDoc {
 
 /** The plan job's last step, whose outputs carry its report to the plan-note job (#4295). */
 const PLAN_STEP_ID = "plan";
-/** The comment preview's checkout step (#4620), whose output names the head it checked out. */
-const PREVIEW_HEAD_STEP_ID = "head";
 
 /** The output a gated apply wave hands the green commit it applies through, and the step that sets it (#4221). */
 const WAVE_GREEN_OUTPUT = "green-sha";
@@ -398,13 +397,13 @@ function prLoopGithubDoc(
     ...(rooted ? {} : { memberDir: member!.dir }),
   });
   const checkNames = Object.keys(checkJobs);
-  // #4298: with a pull request environment the pull_request trigger fires on close too, and the plan skips that event.
+  // #4298: a pull request environment's jobs run on close too, in a run of their own (`prEnvTrigger`).
   const prEnv = loop.prEnvironment ? prEnvGithubJobs(loop.forge ?? "github", image, beforeScript, extraScript, loop, member) : undefined;
   // #4327: with ci.locks: plan the pull_request trigger fires on close too, for the unlock job, and the plan skips that event.
   const locks = loop.locks === "plan";
   // plywood#22: the lock lines run through the product's bin, as its other job lines do.
   const lockBin = resolveProductWords(loop.words).bin;
-  const closes = Boolean(prEnv) || locks;
+  const closes = locks;
   const lockJobs: Record<string, unknown> = locks
     ? {
         [PR_LOCK_JOB]: {
@@ -464,9 +463,11 @@ function prLoopGithubDoc(
   );
   // #4620: `/<product> <plan word>` plans the pull request's head again with a read token; the job after it posts the note.
   const preview = prCommentPreviewJob(forgeName, env, loop, member?.name);
+  const previewHead = preview ? `\${{ needs.${productPlanStartJobName(preview.jobName)}.outputs.head }}` : "";
   const previewJobs: Record<string, unknown> = preview
     ? {
-        [preview.jobName]: {
+        // It decides before any of the change's code is checked out: the pull request is open and from this repository, and its head.
+        [productPlanStartJobName(preview.jobName)]: {
           if: [
             "github.event_name == 'issue_comment'",
             forgejo ? "(github.event.issue.pull_request || github.event.is_pull)" : "github.event.issue.pull_request",
@@ -475,17 +476,35 @@ function prLoopGithubDoc(
           ].join(" && "),
           "runs-on": GITHUB_RUNNER,
           container: image,
+          permissions: { contents: "read", "pull-requests": "read" },
+          outputs: { go: "${{ steps.decide.outputs.go }}", head: "${{ steps.decide.outputs.head }}" },
+          steps: [
+            {
+              name: "Read the comment and decide whether it plans again",
+              id: "decide",
+              ...(rooted ? {} : { "working-directory": "." }),
+              env: { CHANT_REPLAN_TOKEN: GITHUB_JOB_TOKEN, CHANT_REPLAN_COMMANDS: JSON.stringify([preview.comment]), ...(forgejo ? { CHANT_REPLAN_PERMISSION: "1" } : {}) },
+              run: `(cd / && node -e '${replanDecideJs({ anyWords: true })}')`,
+            },
+          ],
+        },
+        [preview.jobName]: {
+          needs: [productPlanStartJobName(preview.jobName)],
+          if: `needs.${productPlanStartJobName(preview.jobName)}.outputs.go == '1'`,
+          "runs-on": GITHUB_RUNNER,
+          container: image,
           permissions: withIdToken({ contents: "read" }),
-          outputs: { ...handoverOutputs(PLAN_STEP_ID, forgeName), [PREVIEW_HEAD_OUTPUT]: `\${{ steps.${PREVIEW_HEAD_STEP_ID}.outputs.${PREVIEW_HEAD_OUTPUT} }}` },
+          // A comment's run has the target branch's subject, so on Forgejo another job trades for this one.
+          ...(identity && forgejo ? { [PLAN_IDENTITY_KEY]: {} } : {}),
+          outputs: { ...handoverOutputs(PLAN_STEP_ID, forgeName), [PREVIEW_HEAD_OUTPUT]: previewHead },
           steps: [
             ...(identity ? [tradeStep(identity.plan, "plan")] : []),
-            // The head is read here, before any of the change's code runs, so the post job names the commit this job planned.
+            // The commit the start job read, so the post job names the commit this job planned and a later push is not planned under it.
             {
               name: "Check out the pull request's head",
-              id: PREVIEW_HEAD_STEP_ID,
               ...(rooted ? {} : { "working-directory": "." }),
-              env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN, [PREVIEW_REF_ENV]: "ref" in preview.head ? preview.head.ref : "" },
-              run: [checkoutScript(true, true, { refEnv: PREVIEW_REF_ENV }), `echo "${PREVIEW_HEAD_OUTPUT}=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"`].join("\n"),
+              env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN, [PREVIEW_REF_ENV]: previewHead },
+              run: checkoutScript(true, true, { refEnv: PREVIEW_REF_ENV }),
             },
             ...[...prLoopSetup(image, loop.engineSetup), ...beforeScript].map((line) => headStep(line)),
             ...(preview.plan.build ? [headStep(preview.plan.build[0]!, "Build the templates"), headStep(preview.plan.build[1]!, "Lint the project")] : []),
@@ -555,7 +574,7 @@ function prLoopGithubDoc(
       : { pull_request: { branches: [branch] }, push: { branches: [branch] }, workflow_run: { workflows: [GREEN_TICK_WORKFLOW], types: ["completed"] }, workflow_dispatch: {} };
   if (closes) on.pull_request = { branches: [branch], types: ["opened", "synchronize", "reopened", "closed"] };
   if (prEnv) {
-    on.pull_request = { branches: [branch], types: ["opened", "synchronize", "reopened", "closed"] };
+    Object.assign(on, prEnvTrigger(branch));
     on.schedule = [{ cron: PR_ENV_SWEEP_CRON }];
   }
   // #4301: a /chant apply comment starts the apply before merge. #4588: and a lock or unlock comment its job.
@@ -575,7 +594,7 @@ function prLoopGithubDoc(
     ...(rooted ? {} : { defaults: { run: { "working-directory": member!.dir } } }),
     env: { ...options.variables, CHANT_ENV: env },
     jobsDoc,
-    stages: ["plan", PR_PLAN_NOTE_JOB, ...checkNames, ...(locks ? [PR_LOCK_JOB, PR_UNLOCK_JOB] : []), ...commentLocks.map((j) => j.jobName), ...(preview ? [preview.jobName, preview.noteJobName] : []), ...(action ? [action.jobName] : []), ...(stale ? [PR_STALE_JOB] : []), ...applyNames, ...refusedJobs.map(([name]) => name), ...controlJobs.map(([name]) => name), ...(prEnv ? Object.keys(prEnv.jobs) : [])],
+    stages: ["plan", PR_PLAN_NOTE_JOB, ...checkNames, ...(locks ? [PR_LOCK_JOB, PR_UNLOCK_JOB] : []), ...commentLocks.map((j) => j.jobName), ...(preview ? [productPlanStartJobName(preview.jobName), preview.jobName, preview.noteJobName] : []), ...(action ? [action.jobName] : []), ...(stale ? [PR_STALE_JOB] : []), ...applyNames, ...refusedJobs.map(([name]) => name), ...controlJobs.map(([name]) => name), ...(prEnv ? Object.keys(prEnv.jobs) : [])],
     jobs: [
       { jobName: "plan", component: "pull request plan", stage: "plan", needs: [] },
       { jobName: PR_PLAN_NOTE_JOB, component: "pull request plan note", stage: PR_PLAN_NOTE_JOB, needs: ["plan"] },
@@ -590,7 +609,8 @@ function prLoopGithubDoc(
       ...commentLocks.map((j) => ({ jobName: j.jobName, component: `pull request ${j.command} comment`, stage: j.jobName, needs: [] })),
       ...(preview
         ? [
-            { jobName: preview.jobName, component: "pull request preview comment", stage: preview.jobName, needs: [] },
+            { jobName: productPlanStartJobName(preview.jobName), component: "pull request preview comment start", stage: productPlanStartJobName(preview.jobName), needs: [] },
+            { jobName: preview.jobName, component: "pull request preview comment", stage: preview.jobName, needs: [productPlanStartJobName(preview.jobName)] },
             { jobName: preview.noteJobName, component: "pull request preview comment note", stage: preview.noteJobName, needs: [preview.jobName] },
           ]
         : []),

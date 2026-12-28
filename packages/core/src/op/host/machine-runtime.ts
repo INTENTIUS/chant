@@ -22,6 +22,7 @@ import { buildRunRecord } from "../../lifecycle/run-ledger";
 import type { StepRecord } from "../local-executor";
 import {
   MACHINE_LOST,
+  RUN_CANCELLED,
   type OpRunFailureReason,
   type OpRunHandle,
   type OpRunRecord,
@@ -32,6 +33,7 @@ import {
 import type { OpConfig } from "../types";
 import { lineSplitter, parseRunLine, statusFromRecord } from "./records";
 import { repositoryRunLedger, type HostedRunLedger } from "./repository-ledger";
+import { CHANT_EXIT } from "../../exit-codes";
 import { FORGE_TOKEN_VARS } from "../../forge-token-vars";
 import { GIT_READ_TOKEN_ENV, GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV, httpsRemote, machineEntrypointScript, MACHINE_SCRIPT_LIMIT, machineScriptNames, SETUP_FAILED_EXIT, STOPPED_EXIT } from "./scripts";
 
@@ -161,7 +163,9 @@ export interface MachinePerRunTarget {
   repo?: string;
   /** The environment variable holding a token for the repository. Default `CHANT_GIT_TOKEN`, which may be unset; a named one must be set. */
   gitToken?: { env: string };
-  /** Bash run before the clone; what it exports, the op sees. */
+  /** Bash run before the clone, for what git needs to reach the repository. Its exports reach the clone only. */
+  beforeClone?: string;
+  /** Bash run once the dependencies are installed; what it exports, the op sees. */
   preamble?: string;
   /** Where the clone goes on the machine: an absolute path, or one under the user's home. */
   dir?: string;
@@ -220,7 +224,7 @@ interface Resolved extends MachinePerRunTarget {
 }
 
 /** An http(s) URL without its user and password, which a CI checkout's `origin` often has: the URL goes into the script and the metadata. */
-function withoutCredentials(repo: string): { repo: string; password?: string } {
+export function withoutCredentials(repo: string): { repo: string; password?: string } {
   const m = /^(https?:\/\/)(?:[^/@:]*(?::([^/@]*))?@)(.+)$/.exec(repo);
   return m ? { repo: m[1] + m[3], ...(m[2] ? { password: decodeURIComponent(m[2]) } : {}) } : { repo };
 }
@@ -248,10 +252,22 @@ function unseenSteps(record: OpRunRecord, seen: readonly StepRecord[]): StepReco
   return out;
 }
 
-/** The status of a run that ended and left no record. */
+/**
+ * What `chant run` says by its exit code alone, for a run whose record reached
+ * nobody: the machine could not push it and its output could not be read.
+ */
+const STATE_OF_EXIT: ReadonlyMap<number, Pick<OpRunStatus, "state" | "drift">> = new Map([
+  [CHANT_EXIT.done, { state: "completed" }],
+  [CHANT_EXIT.drift, { state: "completed", drift: true }],
+  [CHANT_EXIT.waiting, { state: "gated" }],
+]);
+
+/** The status of a run that ended and left no record. A command (a run with a `unit`) gives its result in its record alone. */
 function statusWithoutRecord(run: RunIdentity, exit: RunMachineExit, machine: string, endedAt: string | undefined, tail = ""): OpRunStatus {
   const base = { op: run.op, runId: run.runId, startedAt: run.startedAt, ...(endedAt ? { endedAt } : {}) };
   if (exit.kind === "stopped" || (exit.kind === "exited" && exit.exitCode === STOPPED_EXIT)) return { ...base, state: "cancelled" };
+  const known = exit.kind === "exited" && run.unit === undefined ? STATE_OF_EXIT.get(exit.exitCode) : undefined;
+  if (known) return { ...base, ...known };
   const failed = (failure: OpRunFailureReason): OpRunStatus => ({ ...base, state: "failed", error: `${failure.reason}${tail ? `:\n${tail}` : ""}`, failure });
   if (exit.kind === "lost") return failed(lostFailure(machine, exit.reason));
   const why = exit.reason ? ` (${exit.reason})` : "";
@@ -262,8 +278,10 @@ function statusWithoutRecord(run: RunIdentity, exit: RunMachineExit, machine: st
 }
 
 function lostFailure(machine: string, reason: string): OpRunFailureReason {
-  return { code: MACHINE_LOST, reason: `machine ${machine} was lost before the run ended: ${reason.replace(/\s+/g, " ").trim()}` };
+  return { code: MACHINE_LOST, reason: `machine ${machine} was lost before the run ended: ${oneLine(reason)}` };
 }
+
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /**
  * The runtime of a host that starts a machine for each run.
@@ -351,21 +369,38 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
     }
   };
 
+  /** The ids of the op's runs the ledger holds, read once. */
+  const recordedRuns = async (op: string): Promise<Set<string>> => {
+    try {
+      return new Set((await ledger.read([op])).map((rec) => rec.id));
+    } catch (err) {
+      note(`reading the run ledger failed: ${message(err)}`);
+      return new Set();
+    }
+  };
+
   const append = async (record: OpRunRecord): Promise<void> => {
     await ledger.append(record).catch((err) => note(`recording run ${record.id} failed: ${message(err)}`));
   };
 
-  /** Record a run that cannot record itself any more. */
-  const recordLost = async (op: OpConfig, machine: RunMachine, reason: string, steps: readonly StepRecord[], commit?: string): Promise<OpRunRecord> => {
-    const { run } = machine;
-    const record: OpRunRecord = {
+  /** Record a run that ended without recording itself, as `status` has it. */
+  const recordFor = async (op: OpConfig, status: OpRunStatus, steps: readonly StepRecord[], commit?: string): Promise<void> => {
+    const outcome = status.state === "completed" ? "ok" : status.state === "gated" ? "gated" : "fail";
+    const failure = outcome === "fail" ? status.failure ?? { code: RUN_CANCELLED, reason: "the run was stopped before it recorded itself" } : undefined;
+    const built = buildRunRecord(op, steps, { started: status.startedAt, ended: status.endedAt ?? now().toISOString(), status: outcome, ...(commit ? { gitSha: commit } : {}) });
+    await append({
       version: 1,
-      ...buildRunRecord(op, steps, { started: run.startedAt, ended: now().toISOString(), status: "fail", ...(commit ? { gitSha: commit } : {}) }),
-      id: run.runId,
-      failure: lostFailure(machine.id, reason),
-    };
-    await append(record);
-    return record;
+      ...built,
+      ...(status.drift ? { outcomes: { ...built.outcomes, Drift: true } } : {}),
+      id: status.runId,
+      ...(failure ? { failure } : {}),
+    });
+  };
+
+  /** Say that a run's state is read off its exit code. */
+  const noteExit = (exit: RunMachineExit, status: OpRunStatus, machine: string): void => {
+    if (exit.kind !== "exited" || (status.state !== "completed" && status.state !== "gated")) return;
+    note(`chant exited ${exit.exitCode} on machine ${machine} and its run record did not arrive, so the run is ${status.state} by its exit code`);
   };
 
   /** The machine's state as the ledger does not have it, or `undefined` when the ledger does. */
@@ -424,10 +459,13 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
       const busy = existing.find((m) => !m.exit);
       if (busy) throw busyError(busy, op.name);
       // Runs whose client went away before it could clean up.
+      const recorded = existing.length > 0 && !change ? await recordedRuns(op.name) : new Set<string>();
       for (const left of existing) {
-        if (left.exit?.kind === "lost" && !change && !(await recordOf(left.run))) {
-          note(`run ${left.run.runId} of "${op.name}" was lost with machine ${left.id}: ${left.exit.reason}`);
-          await recordLost(op, left, left.exit.reason, []);
+        // A command's record is its caller's to write, which may still be at it: only a lost one is recorded here.
+        if (left.exit && !change && (!command || left.exit.kind === "lost") && !recorded.has(left.run.runId)) {
+          const ended = statusWithoutRecord(left.run, left.exit, left.id, now().toISOString());
+          note(`run ${left.run.runId} of "${op.name}" left no record: ${ended.failure?.reason ?? ended.state}`);
+          await recordFor(op, ended, []);
         }
         await remove(r, left);
       }
@@ -438,6 +476,9 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         return { op: op.name, runId: run.runId, result: async () => cancelled };
       }
 
+      // A machine that runs an unmerged commit gets no forge token, the profile's own variables included: the job hands
+      // it at most one that reads the repository, which the entrypoint drops once it has cloned.
+      const openEnv = change ? withoutTokens(r.env) : r.env ?? {};
       const script = machineEntrypointScript({
         op: op.name,
         repo: r.repo,
@@ -446,9 +487,12 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         env: startOpts.env,
         params: startOpts.params,
         work: startOpts.work,
+        failOnDrift: startOpts.failOnDrift,
+        beforeClone: r.beforeClone,
         preamble: r.preamble,
+        openEnv: Object.keys(openEnv),
         outputFile: r.outputFile,
-        ...(command ? { command: { line: command.line, ...(command.files ? { files: command.files } : {}), ...(change ? { change } : {}) } } : {}),
+        ...(command ? { command: { line: command.line, ...(command.files ? { files: command.files } : {}), ...(change ? { change } : {}), ...(command.check ? { check: command.check } : {}) } } : {}),
       });
       if (command && script.length > MACHINE_SCRIPT_LIMIT) {
         throw new Error(`${name} runtime: the files handed to the machine make a script of ${script.length} characters, over the ${MACHINE_SCRIPT_LIMIT} a machine's command line holds.`);
@@ -459,9 +503,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
           run,
           name: runMachineName(r.repo, op.name, command?.unit),
           command: ["bash", "-c", script],
-          // A machine that runs an unmerged commit gets no forge token, the profile's own variables included: the job hands
-          // it at most one that reads the repository, which the entrypoint drops once it has cloned.
-          env: { ...(change ? withoutTokens(r.env) : r.env), [HOSTED_RUN_ID_ENV]: run.runId },
+          env: { ...openEnv, [HOSTED_RUN_ID_ENV]: run.runId },
           secretEnv: change
             ? { ...withoutTokens(r.secretEnv), ...(env[GIT_READ_TOKEN_ENV] ? { [GIT_READ_TOKEN_ENV]: env[GIT_READ_TOKEN_ENV]! } : {}) }
             : { ...r.secretEnv, ...(r.token ? { [GIT_TOKEN_ENV]: r.token } : {}) },
@@ -531,13 +573,16 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
           for (const step of unseenSteps(record, steps)) startOpts.progress?.(step);
           command?.record?.(record);
           status = statusFromRecord(record);
-        } else if (exit.kind === "lost" && !cancelled && command) {
-          // The caller of a command records it: it knows which part of the op was lost.
-          status = statusWithoutRecord(run, exit, machine.id, now().toISOString(), tail.join("\n"));
-        } else if (exit.kind === "lost" && !cancelled) {
-          status = statusFromRecord(await recordLost(op, machine, exit.reason, steps, commit));
+          if (exit.kind === "lost" && !cancelled && status.state === "failed" && !status.failure) {
+            // Cut off, and it still recorded the step that was aborted: the host knows why.
+            const reason = `machine ${machine.id} was lost: ${oneLine(exit.reason)}`;
+            status = { ...status, error: status.error ? `${status.error}\n${reason}` : reason, failure: { code: MACHINE_LOST, reason } };
+          }
         } else {
           status = statusWithoutRecord(run, cancelled ? { kind: "stopped" } : exit, machine.id, now().toISOString(), tail.join("\n"));
+          if (!cancelled) noteExit(exit, status, machine.id);
+          // The caller of a command records it: it knows which part of the op was lost.
+          if (!command) await recordFor(op, status, steps, commit);
         }
         await remove(r, machine);
         return status;

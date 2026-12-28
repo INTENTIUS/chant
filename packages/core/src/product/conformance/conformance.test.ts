@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { PRODUCT_CONTRACT, ruling, type ProductDeclaration, type RenderedProduct } from "../contract";
+import { PRODUCT_COMMAND_PROBES, PRODUCT_CONTRACT, ruling, type ProductDeclaration, type RenderedProduct } from "../contract";
 import { fixtureProduct, schemaOf } from "./__fixtures__/product";
 import { checkProductConformance, helpEntries, helpExitProblems, importProblems, namesFlag, pinProblems, productCapabilities, runningChant, schemaTakesKey, type ProductCheck } from "./index";
 import { describeProductConformance } from "./vitest";
@@ -109,7 +109,52 @@ describe("one broken part per check", () => {
   test("support: a gap whose check passes, and a refused key or command the product still takes", async () => {
     const d = fixtureProduct();
     expect(await brokenIn("support", { ...d, support: { ...d.support, "command.view": { gap: "#1" } } })).toEqual(["command.view is a gap (#1), and its check passes; declare it supported"]);
-    expect((await brokenIn("support", { ...d, support: { ...d.support, "command.view": { refused: "no viewer" }, "config.gate": { refused: "always gated" } } })).length).toBe(2);
+    expect(await brokenIn("support", { ...d, support: { ...d.support, "command.image recipe": { refused: "no providers" }, "config.locks.grain": { refused: "whole" } } })).toEqual([
+      "command.image recipe is refused (no providers), and the product still takes it",
+      "config.locks.grain is refused (whole), and the product still takes it",
+    ]);
+  });
+
+  test("support: a capability no engine concept forces is not refused, whatever the reason", async () => {
+    const d = fixtureProduct("plywood", { help: (h) => h.replace(/^ {2}(view|image recipe).*\n/gm, "") });
+    const flags = Object.keys(d.support).filter((id) => id.startsWith("command.view "));
+    const support = { ...d.support, ...Object.fromEntries(["command.view", ...flags].map((id) => [id, { refused: "not here" }])), "command.image recipe": { refused: "no providers" }, "config.forges": { refused: "one forge" } };
+    const problems = await brokenIn("support", { ...d, support });
+    expect(problems).toHaveLength(1 + flags.length);
+    expect(problems[0]).toBe("command.view (the members as one graph) is refused (not here), and no engine concept forces it: support it, or name the issue that tracks it as a gap");
+  });
+
+  test("support: a product that refuses everything does not conform", async () => {
+    const d = fixtureProduct();
+    const refused: ProductDeclaration = { ...d, support: Object.fromEntries(Object.keys(d.support).map((id) => [id, { refused: "not here" }])), configSchema: { type: "object", additionalProperties: false }, defaults: () => ({}), cli: async () => ({ code: 42, stdout: "", stderr: "" }), render: () => Promise.reject(new Error("nothing")) };
+    const { support } = (await checkProductConformance(pinned(refused))).checks;
+    for (const c of productCapabilities()) expect(support.some((p) => p.startsWith(`${c.id} `)), c.id).toBe(!c.engineConcept && !c.optional);
+  });
+
+  test.each([
+    ["refused", { refused: "not here" }],
+    ["a gap", { gap: "#1" }],
+  ] as const)("pipeline: with every forge %s, a job declared supported is checked on none, which is a problem", async (_, stand) => {
+    const d = fixtureProduct("plywood", {});
+    const none: ProductDeclaration = { ...d, support: { ...d.support, "forge.github": stand, "forge.gitlab": stand, "forge.forgejo": stand }, render: () => Promise.reject(new Error("nothing")) };
+    const r = await checkProductConformance(pinned(none));
+    expect(r.checks.pipeline).toContain("job.plan: the product supports no forge, so there is no pipeline to check it on");
+    expect(r.checks.pipeline).toContain("artifact.github workflow: the product supports none of github, so there is no pipeline to check it on");
+    for (const c of productCapabilities()) if (["job", "status", "credential"].includes(c.area)) expect(r.checks.pipeline.some((p) => p.startsWith(`${c.id}:`)), c.id).toBe(true);
+    // Every forge in a gap leaves nothing in `support`: the gap names its issue.
+    expect(r.checks.support.length).toBe("gap" in stand ? 0 : 3);
+  });
+
+  test("support: an exception that covers a failed check names an issue", async () => {
+    const d = fixtureProduct("plywood", { rendered: (r) => ({ ...r, credentials: { ...r.credentials, plan: "apply" } }) });
+    const excused = (reason: string): ProductDeclaration => pinned({ ...d, support: { ...d.support, "credential.plan": { supported: true, except: { github: reason, gitlab: reason, forgejo: reason } } } });
+    const r = await checkProductConformance(excused("later"));
+    expect(r.problems).toEqual(
+      ["github", "gitlab", "forgejo"].flatMap((f) => [`credential.plan: the identity of the plan job on ${f} is apply; the contract says plan`, `credential.plan: the exception for ${f} covers a failed check and names no issue: "later"`]),
+    );
+    const tracked = await checkProductConformance(excused("INTENTIUS/plywood#1"));
+    expect(tracked.problems).toEqual([]);
+    expect(tracked.gaps.filter((g) => g.startsWith("credential.plan on"))).toHaveLength(3);
   });
 
   test("support: an exception for a forge whose check passes, or with no reason", async () => {
@@ -171,6 +216,18 @@ describe("one broken part per check", () => {
     expect(problems.every((p) => p.startsWith("command.packages") && p.includes(`${product} ${own}`))).toBe(true);
     const r = await checkProductConformance(pinned(fixtureProduct(product)));
     expect(r.waiting.filter((l) => l.includes("packages"))).toEqual([]);
+  });
+
+  test("commands: each command the suite runs exits with a code of chant's table", async () => {
+    const probes = ["--help", "", "no-such-command", "config check --json"];
+    const problems = await brokenIn("commands", fixtureProduct("plywood", { exit: (argv) => (probes.includes(argv.join(" ")) ? undefined : 99) }));
+    expect(problems).toHaveLength(Object.keys(PRODUCT_COMMAND_PROBES).length);
+    expect(problems).toContain("command.query: plywood query gates exits 99, which chant's table does not hold");
+    const seen: string[] = [];
+    const d = fixtureProduct("terragucci");
+    await checkProductConformance(pinned({ ...d, cli: (argv, o) => (seen.push(argv.join(" ")), d.cli(argv, o)) }));
+    expect(seen).toContain("modules");
+    expect(seen).not.toContain("init");
   });
 
   test("exit codes: one outside chant's table, a usage error that is not 1, and help that misnames a code", async () => {

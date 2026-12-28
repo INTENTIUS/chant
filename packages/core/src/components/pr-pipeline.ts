@@ -251,6 +251,12 @@ export function assertAzurePrLoop(options: PrLoopPipelineOptions): void {
  */
 export const AZURE_PR_BASE = 'BASE_SHA="$(git rev-parse --verify "HEAD^1^{commit}")" && export BASE_SHA';
 
+/** The apply's flags about whose approval counts. */
+const reviewFlags = (o: Pick<PrLoopPipelineOptions, "requireReview" | "countAuthorApprovals">): string[] => [
+  ...(o.requireReview === true ? ["--require-review"] : []),
+  ...(o.countAuthorApprovals === true ? ["--count-author-approvals"] : []),
+];
+
 /** The `prLoop` generator option (`ComponentPipelineOptions.prLoop`). */
 export interface PrLoopPipelineOptions {
   /** The gate the apply waits on. Default `pr-apply`. */
@@ -262,6 +268,8 @@ export interface PrLoopPipelineOptions {
   branch?: string;
   /** Count an approval only from someone who approved the pull request on the forge. Default false (#4168): review rules are opt-in. */
   requireReview?: boolean;
+  /** Count an approval of the plan by someone who wrote or pushed the change. Default false. `requireReview` overrides it. */
+  countAuthorApprovals?: boolean;
   /** The job on merge (apply, or record since #4168) has `chant ci run` refuse to start without a runner-start statement for it (`--require-runner-start`, #4147), as under the `isolated-runners` security group (#4168). Default false. */
   requireRunnerStart?: boolean;
   /**
@@ -968,7 +976,7 @@ export function prCommentPreviewJob(forge: ForgeKind, env: string, options: PrLo
   const comment = commentLine(words, "plan");
   if (!comment) throw new Error(`--preview-comment answers /${words.product} <plan command>, and the words name no plan command; name one in the words' commands, or drop --preview-comment`);
   // The plan job's own command: the apply side's options never reach it, so they are left out here.
-  const { applyBeforeMerge: _early, applyRequires: _requires, applyMerge: _merge, applyOnMerge: _onMerge, respond: _respond, decide: _decide, ...planSide } = options;
+  const { applyBeforeMerge: _early, applyRuntime: _runtime, applyRequires: _requires, applyMerge: _merge, applyOnMerge: _onMerge, respond: _respond, decide: _decide, ...planSide } = options;
   // #4626: the comment's --target addresses narrow the preview, read from the comment in a variable.
   const [plan] = prLoopJobs(forge, env, { ...planSide, commentTargets: true }, member);
   const github = forge !== "gitlab";
@@ -1170,7 +1178,7 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
     "--env", env, "--gate", gate, "--forge", forge,
     ...(job !== "record" && options.waveGate ? ["--wave-gate", options.waveGate] : []),
     ...(job !== "plan" && options.branch ? ["--branch", JSON.stringify(options.branch)] : []),
-    ...(job === "apply" && options.requireReview === true ? ["--require-review"] : []),
+    ...(job === "apply" ? reviewFlags(options) : []),
     ...(job !== "plan" && options.requireRunnerStart === true ? ["--require-runner-start"] : []),
     ...(options.events ? ["--events-json"] : []),
     ...(options.reportUrl ? ["--report-url", JSON.stringify(options.reportUrl)] : []),
@@ -1204,7 +1212,7 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
     jobName: "apply",
     command: [
       "chant", "components", "pr-apply", "--green", ...common,
-      ...(options.requireReview === true ? ["--require-review"] : []),
+      ...reviewFlags(options),
       ...(options.waveGate ? ["--wave-gate", options.waveGate] : []),
       "--resume", PR_APPLY_RECORD,
     ].join(" "),
@@ -1221,7 +1229,7 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
     jobName: "apply",
     command: [
       "chant", "components", "pr-apply", "--before-merge", ...requires, ...merge, "--base", '"$BASE_SHA"', "--pr", '"$PR_NUMBER"', ...common,
-      ...(options.requireReview === true ? ["--require-review"] : []),
+      ...reviewFlags(options),
       "--resume", PR_APPLY_RECORD,
     ].join(" "),
     env: earlyEnv,
@@ -1268,7 +1276,7 @@ export function prLoopJobs(forge: ForgeKind, env: string, options: PrLoopPipelin
       }),
       job("gate", {
         runsChange: false,
-        command: [...phaseArgs("gate"), ...forgeArgs, ...requires, "--head", '"$HEAD_SHA"', ...(options.requireReview === true ? ["--require-review"] : []), ...reportUrl].join(" "),
+        command: [...phaseArgs("gate"), ...forgeArgs, ...requires, "--head", '"$HEAD_SHA"', ...reviewFlags(options), ...reportUrl].join(" "),
         env: { ...at, ...head, ...targetEnv, ...respondEnv },
         ...forReport,
       }),

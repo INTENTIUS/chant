@@ -906,6 +906,20 @@ const CRON = "^\\S+(\\s+\\S+){4}$";
 /** The CI products this vocabulary was settled across. */
 export const CI_PRODUCTS: readonly string[] = ["terragucci", "plywood", "sql-yodeler"];
 
+/**
+ * The product a pipeline is generated for: the one its `words` name, else the
+ * running command's ({@link activeProductWords}), else the one of
+ * {@link CI_PRODUCTS} whose command `bin` is, else chant. An apply job's
+ * deployment environment is named after it (`<product>-apply`,
+ * ./ci-apply-stage.ts).
+ */
+export function pipelineProduct(o: { words?: Pick<CiProductWordsInput, "product">; bin?: string } = {}): string {
+  if (o.words?.product !== undefined) return o.words.product;
+  if (active.product !== CHANT_WORDS.product) return active.product;
+  const command = (o.bin ?? "").split(/\s+/).map((w) => w.split("/").at(-1)!);
+  return CI_PRODUCTS.find((p) => command.includes(p)) ?? CHANT_WORDS.product;
+}
+
 /** The vocabulary, in page order. */
 export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ */ Object.freeze([
   // Environments

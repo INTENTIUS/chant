@@ -6,6 +6,7 @@
  * header note naming it, since Forgejo Actions has no environments.
  */
 
+import { splitPlanIdentity } from "@intentius/chant/ci-identity-handover";
 import { githubSecret } from "@intentius/chant/ci-jobs";
 import type { GithubOpPipelineDoc } from "@intentius/chant-lexicon-github/components/generate-op-pipeline";
 import { transformWorkflowObject, type ForgejoDialectOptions } from "../dialect";
@@ -38,15 +39,21 @@ export function withoutEnvironment(jobsDoc: Record<string, unknown>): Record<str
  * `enable-openid-connect: true` (#4753); it does not read `id-token: write`.
  * Each job that asks for the token, by its own `permissions` or, with none of
  * its own, by the workflow's, gets the key.
+ *
+ * A job that runs a pull request's code in a run of the target branch gets
+ * none: a job of its own trades for the plan identity
+ * (`@intentius/chant/ci-identity-handover`).
  */
 export function withOpenIdConnect(jobsDoc: Record<string, unknown>, workflowPermissions: unknown): Record<string, unknown> {
   const wants = (p: unknown): boolean => typeof p === "object" && p !== null && (p as Record<string, unknown>)["id-token"] === "write";
   const workflow = wants(workflowPermissions);
   return Object.fromEntries(
-    Object.entries(jobsDoc).map(([jobName, job]) => {
+    Object.entries(splitPlanIdentity(jobsDoc)).map(([jobName, job]) => {
       if (typeof job !== "object" || job === null) return [jobName, job];
-      const own = (job as Record<string, unknown>).permissions;
-      return wants(own) || (own === undefined && workflow) ? [jobName, { ...(job as Record<string, unknown>), "enable-openid-connect": true }] : [jobName, job];
+      const { permissions: own, ...rest } = job as Record<string, unknown>;
+      if (wants(own) || (own === undefined && workflow)) return [jobName, { ...(job as Record<string, unknown>), "enable-openid-connect": true }];
+      // The dialect left nothing of the job's permissions, or the split took the last one.
+      return [jobName, typeof own === "object" && own !== null && Object.keys(own).length === 0 ? rest : job];
     }),
   );
 }

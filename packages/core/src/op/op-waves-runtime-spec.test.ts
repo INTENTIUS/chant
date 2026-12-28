@@ -76,6 +76,9 @@ describe("the spec", () => {
     refuses({ runtime: { name: "fly", image: "x" } }, /runtime\.image is not a setting/);
     refuses({ runtime: { name: "fly", variables: { "a-b": "x" } } }, /runtime\.variables must be/);
     refuses({ runtime, jobs: [{ name: "all", runs: ["*"], cloud: plan }] }, /job group "all" has cloud/);
+    refuses({ runtime, environment: { name: "prod" }, planEnvironment: { name: "prod" } }, /planEnvironment is "prod", the environment its applying job starts the machine from/);
+    refuses({ runtime, planEnvironment: { name: "eu" }, jobs: [{ name: "all", runs: ["*"], environment: { name: "eu" } }] }, /planEnvironment is "eu"/);
+    expect(() => assertOpWavesSpec(spec({ runtime, environment: { name: "prod" }, planEnvironment: { name: "prod-plan" } }))).not.toThrow();
     const rest = { ...spec({ runtime, runs: [], discover: true, rest: true }), plan: undefined, planWave: ["tool", "{runs}", "{plans}"] } as OpWavesSpec;
     expect(() => assertOpWavesSpec(rest)).toThrow(/has runtime and rest/);
   });

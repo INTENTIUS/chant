@@ -25,6 +25,9 @@ export type TrustToken = Pick<JobToken, "issuer" | "subject" | "pattern" | "clai
 /** The issuer as AWS names its OIDC provider and condition keys: the URL without its scheme. */
 export const issuerKey = (issuer: string): string => issuer.replace(/^https?:\/\//, "").replace(/\/+$/, "");
 
+/** Whether AWS has a condition key for the `ref` claim of the provider's tokens: github.com's alone. */
+export const awsReadsRef = (provider: string): boolean => provider === "token.actions.githubusercontent.com";
+
 /** The partition and account of an IAM role ARN; placeholders when `arn` is not one. */
 function arnParts(arn: string | null | undefined): { partition: string; account: string } {
   const m = arn?.match(/^arn:([^:]+):iam::(\d{12}):/);
@@ -35,8 +38,10 @@ function arnParts(arn: string | null | undefined): { partition: string; account:
  * An IAM role's trust policy for the jobs that take it, as a JSON string: a
  * statement per job, AssumeRoleWithWebIdentity from the forge's OIDC
  * provider in the role's account when the token's `aud` and `sub` are that
- * job's (StringLike for a subject pattern). AWS reads no other claim of a
- * GitLab token. With no `role` the account is written `<account-id>`.
+ * job's (StringLike for a subject pattern). A job in a github.com environment
+ * also needs the `ref` of its branch, since any branch's workflow can name an
+ * environment; AWS reads that claim for github.com alone, and no other claim
+ * of another forge's token. With no `role` the account is written `<account-id>`.
  */
 export function awsTrustPolicy(jobs: readonly { token: TrustToken; audience: string }[], role?: string | null): string {
   const { partition, account } = arnParts(role);
@@ -44,9 +49,10 @@ export function awsTrustPolicy(jobs: readonly { token: TrustToken; audience: str
   const statements: unknown[] = [];
   for (const { token, audience } of jobs) {
     const key = issuerKey(token.issuer);
+    const ref = awsReadsRef(key) ? token.claims.ref : undefined;
     const condition: Record<string, Record<string, string>> = token.pattern
       ? { StringEquals: { [`${key}:aud`]: audience }, StringLike: { [`${key}:sub`]: token.subject } }
-      : { StringEquals: { [`${key}:aud`]: audience, [`${key}:sub`]: token.subject } };
+      : { StringEquals: { [`${key}:aud`]: audience, [`${key}:sub`]: token.subject, ...(ref !== undefined ? { [`${key}:ref`]: ref } : {}) } };
     const statement = { Effect: "Allow", Principal: { Federated: `arn:${partition}:iam::${account}:oidc-provider/${key}` }, Action: "sts:AssumeRoleWithWebIdentity", Condition: condition };
     const id = JSON.stringify(statement);
     if (seen.has(id)) continue;
@@ -61,8 +67,8 @@ const cel = (s: string): string => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\
 /**
  * A Workload Identity Federation provider's attribute condition (CEL over
  * `assertion`, the token's claims) for the jobs that take it: each job's
- * subject, or the subject's prefix for a pattern, and on GitLab its
- * environment, which must be protected, on a protected ref. Several jobs
+ * subject, or the subject's prefix for a pattern, on GitHub the branch of a
+ * job in an environment, and on GitLab its environment, which must be protected, on a protected ref. Several jobs
  * are joined with ||. No job at all is `false`: GCP reads an empty
  * condition as every token of the issuer.
  */
@@ -70,12 +76,39 @@ export function gcpCondition(tokens: readonly TrustToken[]): string {
   const one = (token: TrustToken): string => {
     const sub = token.pattern ? `assertion.sub.startsWith(${cel(token.subject.replace(/\*$/, ""))})` : `assertion.sub == ${cel(token.subject)}`;
     const env = token.claims.environment;
+    if (token.claims.ref !== undefined) return `${sub} && assertion.ref == ${cel(token.claims.ref)}`;
     return env === undefined ? sub : `${sub} && assertion.environment == ${cel(env)} && assertion.environment_protected == 'true' && assertion.ref_protected == 'true'`;
   };
   const each = unique(tokens.map(one));
   if (each.length === 0) return "false";
   return each.length === 1 ? each[0]! : each.map((c) => `(${c})`).join(" || ");
 }
+
+/** The provider attribute that says which stage a token is of: `plan`, `apply` or `review`. */
+export const GCP_STAGE_ATTRIBUTE = "attribute.chant_stage";
+
+/** A stage of {@link GCP_STAGE_ATTRIBUTE}. */
+export type GcpStage = "plan" | "apply" | "review";
+
+/**
+ * The mapping of {@link GCP_STAGE_ATTRIBUTE} (CEL over `assertion`):
+ * `apply` for a token with an apply job's own subject, branch and audience,
+ * `review` for a pull request environment's, and `plan` for every other.
+ * A service account's binding names one value of it, since every job of a
+ * provider passes the provider's one condition.
+ */
+export function gcpStageMapping(jobs: ReadonlyArray<{ token: TrustToken; audience: string; stage: GcpStage }>): string {
+  const of = (stage: GcpStage): string => unique(jobs.filter((j) => j.stage === stage).map((j) => `${gcpCondition([j.token])} && assertion.aud == ${cel(j.audience)}`)).map((c, _i, all) => (all.length === 1 ? c : `(${c})`)).join(" || ");
+  const [apply, review] = [of("apply"), of("review")];
+  return `${apply ? `(${apply}) ? 'apply' : ` : ""}${review ? `(${review}) ? 'review' : ` : ""}'plan'`;
+}
+
+/** The member a service account's `roles/iam.workloadIdentityUser` binding names for `stage`. */
+export const gcpStageMember = (provider: string, stage: GcpStage): string =>
+  `principalSet://iam.googleapis.com/${provider.replace(/\/providers\/[^/]+$/, "")}/${GCP_STAGE_ATTRIBUTE}/${stage}`;
+
+/** The stage of a contract's job. */
+export const gcpStageOf = (job: { identity: "plan" | "apply"; review?: boolean }): GcpStage => (job.review ? "review" : job.identity);
 
 export interface FederatedCredential {
   issuer: string;
@@ -93,16 +126,28 @@ export function federatedCredential(token: TrustToken, audience: string): Federa
 export const sameCredential = (a: FederatedCredential, b: FederatedCredential): boolean =>
   a.issuer === b.issuer && a.subject === b.subject && a.expression === b.expression && [...a.audiences].sort().join("\n") === [...b.audiences].sort().join("\n");
 
+/** Each GCP job's token, audience and stage, as {@link gcpStageMapping} takes them. */
+export const gcpStages = (jobs: ForgeCheckContract["jobs"]): Array<{ token: JobToken; audience: string; stage: GcpStage }> =>
+  jobs.flatMap((j) => (j.gcp ? [{ token: j.token, audience: j.gcp.audience, stage: gcpStageOf(j) }] : []));
+
+function gcpBindings(provider: string, jobs: ForgeCheckContract["jobs"]): Array<{ serviceAccount: string; members: string[] }> {
+  const by = new Map<string, string[]>();
+  for (const j of jobs) for (const sa of j.gcp?.serviceAccounts ?? []) by.set(sa, unique([...(by.get(sa) ?? []), gcpStageMember(provider, gcpStageOf(j))]));
+  return [...by].map(([serviceAccount, members]) => ({ serviceAccount, members }));
+}
+
 /** What each cloud must hold for a contract's jobs. `jobs` names the contract's jobs a trust admits. */
 export interface ContractTrust {
   /** Each IAM role, with its whole trust policy as a JSON string. */
   aws: Array<{ role: string; jobs: string[]; policy: string }>;
   /**
    * Each workload identity provider, with its whole attribute condition. A
-   * provider that the plan and the apply jobs share admits both; which of
-   * them may act as a service account is that account's IAM binding.
+   * provider that the plan and the apply jobs share admits both, and maps
+   * {@link GCP_STAGE_ATTRIBUTE} to tell them apart (`mapping`). Each service
+   * account grants `roles/iam.workloadIdentityUser` to `members` and to no
+   * other member of the pool.
    */
-  gcp: Array<{ provider: string; audiences: string[]; jobs: string[]; condition: string }>;
+  gcp: Array<{ provider: string; audiences: string[]; jobs: string[]; condition: string; mapping: Record<string, string>; bindings: Array<{ serviceAccount: string; members: string[] }> }>;
   /** Each app's federated credentials. */
   azure: Array<{ clientId: string; jobs: string[]; credentials: FederatedCredential[] }>;
   /** Each Pulumi Cloud access token, with the issuer, subject and audience its policies allow; `*` in a subject stands for any text. */
@@ -130,7 +175,7 @@ export function contractTrust(contract: Pick<ForgeCheckContract, "jobs">): Contr
   };
   return {
     aws: grouped((j) => j.aws?.roles ?? [], (role, jobs) => ({ role, jobs: names(jobs), policy: awsTrustPolicy(jobs.map((j) => ({ token: j.token, audience: j.aws!.audience })), role) })),
-    gcp: grouped((j) => (j.gcp ? [j.gcp.provider] : []), (provider, jobs) => ({ provider, audiences: unique(jobs.map((j) => j.gcp!.audience)), jobs: names(jobs), condition: gcpCondition(jobs.map((j) => j.token)) })),
+    gcp: grouped((j) => (j.gcp ? [j.gcp.provider] : []), (provider, jobs) => ({ provider, audiences: unique(jobs.map((j) => j.gcp!.audience)), jobs: names(jobs), condition: gcpCondition(jobs.map((j) => j.token)), mapping: { "google.subject": "assertion.sub", [GCP_STAGE_ATTRIBUTE]: gcpStageMapping(gcpStages(jobs)) }, bindings: gcpBindings(provider, jobs) })),
     azure: grouped((j) => j.azure?.clientIds ?? [], (clientId, jobs) => {
       const credentials: FederatedCredential[] = [];
       for (const j of jobs) {

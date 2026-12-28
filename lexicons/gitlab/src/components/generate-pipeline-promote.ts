@@ -48,7 +48,8 @@
  * and keep the promotion file, the wave jobs plan, wait for approvals and
  * start the machines, and `promote-<stage>-finish` writes the stage log. A
  * job that starts a machine holds the runtime's start credentials alone,
- * beside the job token that pushes the ledger.
+ * beside the job token that pushes the ledger, in an environment no other job
+ * names ({@link gitlabStartEnvironment}).
  */
 
 import { assertGitlabEnvironment, assertRunnerLabels, CI_IMAGE, environmentDoc, GITLAB_FULL_HISTORY, gitlabIdTokensDoc, gitlabTags, idTokensProblem } from "@intentius/chant/ci-jobs";
@@ -56,8 +57,11 @@ import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitP
 import { assertPromoteJobNames, promoteChain, promoteJobFlags, type PromoteChain } from "@intentius/chant/pipeline/promote-chain";
 import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, CONTROL_TOKEN_VARS, controlDispatchJob } from "@intentius/chant/control/dispatch";
 import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
+import { gitlabAccess, gitlabModelEnvironment, withGitlabForgeEnvironment, withGitlabStartCredentials } from "@intentius/chant/ci-gitlab-secrets";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import { emitGitlabFile } from "./ci-jobs";
 import { gitlabRecheckRule } from "./workflow-rules";
+import { applyEnvironmentName, applyStage, startCredentialNames } from "@intentius/chant/ci-apply-stage";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
@@ -98,17 +102,22 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     if (clash) throw new Error(`${subject}: stage "${stage.name}" idTokens names ${clash}, which chant declares for the stage's cloud trade already.`);
   }
   const timeout = opWaveJobTimeout(input.jobTimeoutMinutes);
+  const control = input.control;
   const bin = opWaveBinArgv(input.bin).join(" ");
+  const product = pipelineProduct({ ...(control?.words ? { words: control.words } : {}), bin });
   const tags = gitlabTags(input.runner);
   // #5425: the product's image and install lines, as the wave jobs take them.
   const image = input.image ?? CI_IMAGE;
   const install = input.beforeScript ?? [];
   // #5339: with agentFacts, a failed verify or a soak check that starts failing records a fact for the verify-failed agent.
   const facts = input.agentFacts ? (opWavesAgentFactsEnv("gitlab", { ...input.agentFacts, triggers: ["verify-failed"] }) ?? {}) : {};
-  const control = input.control;
   const target = control ? opWavesControlTarget(control.settings) : undefined;
   const dropControl = target ? [`unset ${[...new Set([...CONTROL_TOKEN_VARS, target.tokenSecret, target.readTokenSecret])].join(" ")}`] : [];
   const outcomes = control ? { artifacts: { when: "always", paths: [opWaveOutcomeDir({ name: control.waves }), control.specFile], expire_in: "7 days" } } : {};
+  /** The jobs that start a machine, each with the variables that start it. */
+  const starting = new Map<string, readonly string[]>();
+  /** A stage's trade: with waves on a runtime its job decides, with the plan identity; else it applies. */
+  const stageCloud = (stage: PipelinePromoteInput["stages"][number]): CloudTradeSpec | undefined => (stage.waves ? stage.cloud : applyStage("gitlab", stage.cloud).cloud);
   const job = (stage: PipelinePromoteInput["stages"][number], rule: string, command: string, after: { job: string; record: string } | undefined = undefined) => ({
     ...(after ? { needs: [{ job: after.job, artifacts: true }] } : {}),
     image,
@@ -117,8 +126,8 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     ...(stage.environment ? { environment: environmentDoc(stage.environment) } : {}),
     resource_group: `${input.pipeline}-promote-${stage.name}`,
     // #5348: the stage's own identity and its config and secret set; #5427: the tokens its command requests itself, with or without a trade.
-    ...(stage.cloud || stage.idTokens ? { id_tokens: { ...(stage.cloud ? gitlabTradeIdTokens(stage.cloud) : {}), ...(gitlabIdTokensDoc(stage.idTokens) ?? {}) } } : {}),
-    variables: { ...GITLAB_FULL_HISTORY, ...(stage.variables ?? {}), ...reviewReadEnv(stage.reviewRead, "gitlab"), ...(stage.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(stage.cloud) } : {}), ...facts },
+    ...(stage.cloud || stage.idTokens ? { id_tokens: { ...(stage.cloud ? gitlabTradeIdTokens(stageCloud(stage)!) : {}), ...(gitlabIdTokensDoc(stage.idTokens) ?? {}) } } : {}),
+    variables: { ...GITLAB_FULL_HISTORY, ...(stage.variables ?? {}), ...reviewReadEnv(stage.reviewRead, "gitlab"), ...(stage.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(stageCloud(stage)) } : {}), ...facts },
     // With agent steps, the promote runs when a step failed too, so it records why and holds.
     rules: [{ if: rule, ...(after ? { when: "always" } : {}) }],
     script: [...dropControl, ...(stage.cloud ? gitlabTradeLines() : []), ...install, ...(stage.setup ?? []), ...(after ? [after.record] : []), command],
@@ -142,6 +151,9 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
       assertRunnerLabels(subject, `job "${job.name}" runner`, job.runner, "GitLab");
       const earlier = chain.jobs.slice(0, i).filter((j) => j.name === job.decidedBy || (j.kind !== "decide" && j.wave < job.wave));
       const own = gitlabTags(job.runner);
+      const traded = job.kind === "decide" ? job.cloud : applyStage("gitlab", job.cloud).cloud;
+      const environment = job.onRuntime ? gitlabAccess(gitlabStartEnvironment(product, job.environment?.name)) : job.environment ? { environment: environmentDoc(job.environment) } : {};
+      if (job.onRuntime) starting.set(job.name, startCredentialNames(job.variables));
       return [
         job.name,
         {
@@ -149,11 +161,11 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
           image,
           ...(own ? { tags: own } : {}),
           timeout: `${timeout.minutes} minutes`,
-          ...(job.environment ? { environment: environmentDoc(job.environment) } : {}),
+          ...environment,
           // The applying jobs of one wave run side by side.
           ...(job.kind === "share" ? {} : group),
-          ...tokens(job.cloud, job.idTokens),
-          variables: { ...GITLAB_FULL_HISTORY, ...job.variables, ...reviewReadEnv(job.reviewRead, "gitlab"), ...(job.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(job.cloud) } : {}) },
+          ...tokens(traded, job.idTokens),
+          variables: { ...GITLAB_FULL_HISTORY, ...job.variables, ...reviewReadEnv(job.reviewRead, "gitlab"), ...(traded ? { [TRADE_SPEC_ENV]: JSON.stringify(traded) } : {}) },
           rules: rules(),
           script: [...dropControl, guard, ...(job.cloud ? gitlabTradeLines() : []), ...install, ...job.setup, job.command],
           artifacts: { when: "always", paths: [...(job.kind === "decide" ? [job.record!] : []), job.outcome], expire_in: "7 days" },
@@ -200,6 +212,8 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
               image,
               ...(tags ? { tags } : {}),
               timeout: `${timeout.minutes} minutes`,
+              // The steps' commands read a model's key.
+              ...gitlabAccess(gitlabModelEnvironment(product)),
               variables: { ...GITLAB_FULL_HISTORY },
               rules: [{ if: rule(stage.name) }],
               script: [...dropControl, LEDGER_FETCH, PLAIN_REMOTE, GITLAB_DROP_JOB_TOKENS, ...(stage.reviewRead?.tokenSecret ? [`unset ${stage.reviewRead.tokenSecret}`] : []), ...install, `${bin} pipeline agent run --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --output ${dir}`],
@@ -254,5 +268,16 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     "# (one of " + input.stages.map((s) => s.name).join(", ") + ") and CHANT_PROMOTE_RELEASE (the release's label or digest).",
     ...(input.recheck ? [`# A pipeline schedule with the cron line "${input.recheck.schedule}" runs the recheck jobs; each promotes the release a soak holds.`] : []),
   ];
-  return [{ name: `${input.pipeline}-promote.gitlab-ci.yml`, yaml: emitGitlabFile(entries, header) }];
+  return [{ name: `${input.pipeline}-promote.gitlab-ci.yml`, yaml: emitGitlabFile(withGitlabStartCredentials(withGitlabForgeEnvironment(entries, product), product, starting), header) }];
+}
+
+/**
+ * The environment of a promote job that starts a machine. The stage's own is
+ * on the jobs that decide and finish, which read the stage's variables, and
+ * GitLab hands an environment's variables to every job that names it. So the
+ * starting job names `<environment>-apply`, or `<product>-apply` for a stage
+ * with none.
+ */
+export function gitlabStartEnvironment(product: string, stage: string | undefined): string {
+  return stage === undefined ? applyEnvironmentName(product) : `${stage}-apply`;
 }

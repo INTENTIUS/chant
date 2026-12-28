@@ -97,6 +97,9 @@ function githubSetup(contract: ForgeCheckContract, policies: Partial<Record<stri
     [`${GH}/repos/acme/infra/branches/main`]: ok({ name: "main", commit: { sha: "abc123def4567890" }, protected: true, protection: { enabled: true, required_status_checks: { contexts: ["chant/plan"], checks: [{ context: "chant/plan" }] } } }),
     [`${GH}/repos/acme/infra/rules/branches/main`]: ok([{ type: "pull_request" }]),
     [`${GH}/repos/acme/infra/commits/abc123def4567890/statuses`]: ok([{ id: 1, context: "chant/plan", state: "success" }]),
+    // The environment the generated apply job declares, deploying from main alone.
+    [`${GH}/repos/acme/infra/environments/chant-apply`]: ok({ name: "chant-apply", deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } }),
+    [`${GH}/repos/acme/infra/environments/chant-apply/deployment-branch-policies`]: ok({ branch_policies: [{ name: "main", type: "branch" }] }),
     "role:plan": getRole("plan", policies.plan ?? awsTrustPolicy(tokens("plan"), PLAN_ROLE)),
     "role:apply": getRole("apply", policies.apply ?? awsTrustPolicy(tokens("apply"), APPLY_ROLE)),
   };
@@ -152,7 +155,7 @@ describe("the contract chant's pipelines make (#4608)", () => {
     expect(c.jobs.map((j) => [j.name, j.identity, j.token.subject, j.aws?.roles])).toEqual([
       ["production plan", "plan", "repo:acme/infra:pull_request", [PLAN_ROLE]],
       ["production record", "plan", "repo:acme/infra:ref:refs/heads/main", [PLAN_ROLE]],
-      ["production apply", "apply", "repo:acme/infra:ref:refs/heads/main", [APPLY_ROLE]],
+      ["production apply", "apply", "repo:acme/infra:environment:chant-apply", [APPLY_ROLE]],
     ]);
     expect(c.protectedBranches).toEqual(["main"]);
     expect(c.requiredStatuses).toEqual(["chant/plan"]);
@@ -224,6 +227,26 @@ describe("GitHub and AWS (#4608)", () => {
     expect(forgeCheckExit(r)).toBe(1);
   });
 
+  test("an apply role that asks for the environment from any ref is a mismatch naming the condition to add", async () => {
+    const contract = contractFor(awsIdentity)({});
+    const token = { ...contract.jobs[2]!.token, claims: {} };
+    const { fetch } = recorded(githubSetup(contract, { apply: awsTrustPolicy([{ token, audience: "sts.amazonaws.com" }], APPLY_ROLE) }));
+    const r = await forgeCheck({ target: GH_TARGET, contract: contractFor(awsIdentity) }, { fetch, env: AWS_ENV, readFile: () => undefined });
+    expect(row(r.rows, "aws", "trust", APPLY_ROLE)).toMatchObject({ status: "mismatch", found: expect.stringContaining("from any ref; add the condition token.actions.githubusercontent.com:ref = refs/heads/main") });
+  });
+
+  test("the check fails until the config confirms the apply trust, and one identity for two stages fails it too", async () => {
+    const contract = contractFor(awsIdentity)({});
+    const { fetch } = recorded(githubSetup(contract));
+    const run = (applyTrust: string | null, build = contractFor(awsIdentity)) => forgeCheck({ target: GH_TARGET, contract: build, applyTrust }, { fetch, env: AWS_ENV, readFile: () => undefined });
+    const open = await run(null);
+    expect(row(open.rows, "github", "apply-trust", "identity.applyTrust")).toMatchObject({ status: "mismatch", expected: "separate", found: "not set" });
+    expect(open.ok).toBe(false);
+    expect((await run("separate")).ok).toBe(true);
+    const one = await run("separate", contractFor({ plan: awsIdentity.apply, apply: awsIdentity.apply }));
+    expect(row(one.rows, "aws", "separate-identity", APPLY_ROLE)).toMatchObject({ status: "mismatch", found: "plan, apply" });
+  });
+
   test("an unprotected branch with no required status is two mismatches, and a status not posted yet is unknown", async () => {
     const contract = contractFor(awsIdentity)({});
     const setup = githubSetup(contract);
@@ -280,6 +303,47 @@ describe("GitHub and AWS (#4608)", () => {
   });
 });
 
+describe("a GitHub repository's subject, with its numeric ids or without", () => {
+  const SUB = `${GH}/repos/acme/infra/actions/oidc/customization/sub`;
+  const REPOSITORY = { id: 42, full_name: "acme/infra", default_branch: "main", owner: { id: 7 }, created_at: "2025-01-02T03:04:05Z" };
+  const withIds = (live: LiveRepository): ForgeCheckRepository => ({ ...repo(live), ...(live.ownerId ? { ownerId: live.ownerId } : {}), ...(live.repoId ? { repoId: live.repoId } : {}) });
+  const check = async (answer: Answer | undefined, over: Record<string, unknown> = {}, build: (live: LiveRepository) => ForgeCheckRepository = withIds) => {
+    let contract: ForgeCheckContract | undefined;
+    const setup = githubSetup(contractFor(awsIdentity)({}));
+    const { fetch, calls } = recorded({ ...setup, [`${GH}/repos/acme/infra`]: ok({ ...REPOSITORY, ...over }), ...(answer ? { [SUB]: answer } : {}) });
+    const r = await forgeCheck({ target: GH_TARGET, contract: (live) => (contract = pipelineContract({ forge: "github", repository: build(live), pipelines: [{ name: "production", identity: awsIdentity }] })) }, { fetch, env: NO_CREDS, readFile: () => undefined });
+    expect(allReads(calls)).toBe(true);
+    return { subject: contract!.jobs[2]!.token.subject, row: row(r.rows, "github", "oidc-subject", "acme/infra") };
+  };
+  const NAMES = "repo:acme/infra:environment:chant-apply";
+  const IDS = "repo:acme@7/infra@42:environment:chant-apply";
+
+  test("GitHub's answer says which form the contract's subjects take", async () => {
+    expect(await check(ok({ use_default: true, use_immutable_subject: false, sub_claim_prefix: "repo:acme/infra" }))).toMatchObject({ subject: NAMES, row: { status: "match" } });
+    expect(await check(ok({ use_default: true, sub_claim_prefix: "repo:acme@7/infra@42" }))).toMatchObject({ subject: IDS, row: { status: "match", found: "subjects start repo:acme@7/infra@42" } });
+    expect(await check(ok({ use_default: true, use_immutable_subject: true }))).toMatchObject({ subject: IDS, row: { status: "match" } });
+  });
+
+  test("with no answer, a repository created after the change has the ids, and an earlier one is unknown, since a rename leaves no date", async () => {
+    expect(await check(undefined, { created_at: "2026-07-16T00:00:00Z" })).toMatchObject({ subject: IDS, row: { status: "match" } });
+    expect(await check(undefined)).toMatchObject({ subject: NAMES, row: { status: "unknown", expected: "subjects start repo:acme/infra" } });
+    expect((await check(ok({ use_default: true }))).row).toMatchObject({ status: "unknown", found: "GitHub's answer does not say whether the repository's subjects hold its numeric ids" });
+  });
+
+  test("a contract without the ids the subjects hold, and a subject template of the repository's own, are mismatches", async () => {
+    expect((await check(ok({ sub_claim_prefix: "repo:acme@7/infra@42" }), {}, repo)).row).toMatchObject({ status: "mismatch", expected: "subjects start repo:acme/infra", found: "subjects start repo:acme@7/infra@42" });
+    expect((await check(ok({ use_default: false, include_claim_keys: ["repo", "context"], sub_claim_prefix: "repo:acme/infra" }))).row).toMatchObject({ status: "mismatch", found: "a template of the repository's own: repo, context" });
+  });
+
+  test("GitHub Enterprise Server has the names alone, and is not asked", async () => {
+    const host = "ghe.example.com";
+    expect(jobToken("github", { ...repo(), host, ownerId: "7", repoId: "42" }, { on: "branch" }).subject).toBe("repo:acme/infra:ref:refs/heads/main");
+    const { fetch, calls } = recorded({ [`https://${host}/api/v3/repos/acme/infra`]: ok(REPOSITORY) });
+    await forgeCheck({ target: { ...GH_TARGET, host, apiBase: `https://${host}/api/v3` }, contract: contractFor(awsIdentity) }, { fetch, env: NO_CREDS, readFile: () => undefined });
+    expect(calls.filter((c) => c.includes("oidc"))).toEqual([]);
+  });
+});
+
 describe("Pulumi Cloud (#4608, #4549)", () => {
   const issuers = ok({ oidcIssuers: [{ id: "iss-1", name: "github", url: "https://token.actions.githubusercontent.com" }] });
   const policies = (extra: unknown[] = []) =>
@@ -287,7 +351,7 @@ describe("Pulumi Cloud (#4608, #4549)", () => {
       policies: [
         { decision: "allow", tokenType: "team", teamName: "previewers", rules: { sub: "repo:acme/infra:pull_request" } },
         { decision: "allow", tokenType: "team", teamName: "previewers", rules: { sub: "repo:acme/infra:ref:refs/heads/main" } },
-        { decision: "allow", tokenType: "team", teamName: "deployers", rules: { sub: "repo:acme/infra:ref:refs/heads/main", aud: "urn:pulumi:org:acme" } },
+        { decision: "allow", tokenType: "team", teamName: "deployers", rules: { sub: "repo:acme/infra:environment:plywood-apply", aud: "urn:pulumi:org:acme" } },
         ...extra,
       ],
     });
@@ -296,6 +360,7 @@ describe("Pulumi Cloud (#4608, #4549)", () => {
     const s = githubSetup(contractFor(pulumiIdentity, words)({}));
     s[`${GH}/repos/acme/infra/branches/main`] = ok({ name: "main", commit: { sha: "abc123def4567890" }, protected: true, protection: { required_status_checks: { contexts: ["plywood/preview"] } } });
     s[`${GH}/repos/acme/infra/commits/abc123def4567890/statuses`] = ok([{ id: 1, context: "plywood/preview", state: "success" }]);
+    s[`${GH}/repos/acme/infra/environments/plywood-apply`] = ok({ name: "plywood-apply", deployment_branch_policy: { protected_branches: true } });
     return { ...s, [`${PULUMI_API}/api/orgs/acme/oidc/issuers`]: list, [`${PULUMI_API}/api/orgs/acme/auth/policies/oidcissuers/iss-1`]: p };
   };
 
@@ -369,6 +434,18 @@ describe("GitLab (#4608)", () => {
     expect(allReads(calls)).toBe(true);
   });
 
+  test("a secret that reaches every job, or an unprotected one, is a mismatch, and one the project does not set has no row", async () => {
+    const secret = async (...defs: Array<Record<string, unknown>>) => {
+      const { fetch } = recorded({ [P]: ok({ path_with_namespace: "group/infra", default_branch: "main" }), [`${P}/variables`]: ok(defs.map((d) => ({ key: "CHANT_FORGE_TOKEN", ...d }))) });
+      const r = await forgeCheck({ target, contract: (live) => pipelineContract({ forge: "gitlab", repository: build(live).repository, pipelines: [{ name: "prod", identity: awsIdentity }], gitlabSecrets: ["MODEL_KEY"] }) }, { fetch, env: NO_CREDS, readFile: () => undefined });
+      return r.rows.filter((x) => x.check === "secret-variable").map((x) => [x.subject, x.status, x.found]);
+    };
+    expect(await secret({ protected: true, environment_scope: "chant-forge" }, { protected: true, environment_scope: "agent-push" })).toEqual([["CHANT_FORGE_TOKEN", "match", "scope chant-forge, protected; scope agent-push, protected"]]);
+    expect(await secret({ protected: true, environment_scope: "*" })).toEqual([["CHANT_FORGE_TOKEN", "mismatch", "scope *, protected"]]);
+    expect(await secret({ protected: false, environment_scope: "chant-forge" })).toEqual([["CHANT_FORGE_TOKEN", "mismatch", "scope chant-forge, not protected"]]);
+    expect(await secret()).toEqual([]);
+  });
+
   test("a project that merges on a failed pipeline does not hold the required status", async () => {
     const { fetch } = recorded({ [P]: ok({ path_with_namespace: "group/infra", default_branch: "main", only_allow_merge_if_pipeline_succeeds: false }), [`${P}/protected_branches`]: ok([{ name: "ma*" }]) });
     const r = await forgeCheck({ target, contract: build }, { fetch, env: NO_CREDS, readFile: () => undefined });
@@ -392,7 +469,7 @@ describe("Forgejo (#4608)", () => {
       [`${API}/repos/acme/infra/branches/main`]: ok({ commit: { id: "0123456789abcdef" } }),
       [`${API}/repos/acme/infra/commits/0123456789abcdef/statuses`]: ok([{ id: 1, context: "chant/plan", status: "success" }]),
       "role:plan": getRole("plan", awsTrustPolicy(contract.jobs.filter((j) => j.identity === "plan").map((j) => ({ token: j.token, audience: "sts.amazonaws.com" })), PLAN_ROLE)),
-      "role:apply": getRole("apply", awsTrustPolicy(contract.jobs.filter((j) => j.identity === "apply").map((j) => ({ token: j.token, audience: "sts.amazonaws.com" })), APPLY_ROLE)),
+      "role:apply": getRole("apply", awsTrustPolicy(contract.jobs.filter((j) => j.identity === "apply").map((j) => ({ token: j.token, audience: j.aws!.audience })), APPLY_ROLE)),
     });
     const r = await forgeCheck({ target, contract: build }, { fetch, env: AWS_ENV, readFile: () => undefined });
     expect(row(r.rows, "forgejo", "protected-branch", "main").status).toBe("match");

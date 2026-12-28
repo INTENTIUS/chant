@@ -50,6 +50,9 @@ deploy-approval-status:
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_APPROVAL_STATUS == "1"'
   script:
     - chant run wave --spec .chant/op-waves/deploy.spec.json --approval-status --open --forge gitlab
+  environment:
+    name: chant-forge
+    action: access
 
 wave-1-prod:
   stage: wave-1-prod
@@ -73,3 +76,6 @@ wave-1-prod:
     paths:
       - .chant/op-waves/deploy/outcomes/
     expire_in: '30 days'
+  environment:
+    name: chant-forge
+    action: access

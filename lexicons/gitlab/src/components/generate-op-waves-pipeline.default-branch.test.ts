@@ -39,7 +39,7 @@ const push: OpWavesPipelineOptions = {
 };
 const beforeMerge: OpWavesPipelineOptions = { ...push, beforeMerge: { merge: "auto", mergeTokenSecret: "TG_MERGE_TOKEN" } };
 
-type Job = { rules?: Array<{ if?: string; when?: string }>; variables?: Record<string, string>; script?: string[] };
+type Job = { rules?: Array<{ if?: string; when?: string }>; variables?: Record<string, string>; environment?: { name: string }; script?: string[] };
 const jobsOf = (s: OpWavesSpec, o: OpWavesPipelineOptions): Record<string, Job> => {
   const doc = parseYAML(generateGitlabOpWavesPipeline(s, o).files[0]!.yaml) as Record<string, Job>;
   return Object.fromEntries(Object.entries(doc).filter(([k]) => k !== "stages" && k !== "variables"));
@@ -48,7 +48,7 @@ const jobsOf = (s: OpWavesSpec, o: OpWavesPipelineOptions): Record<string, Job> 
 /** The job's guard, its script's first line, run as the runner runs it on `ref`. */
 const runGuard = (job: Job, ref: string) =>
   spawnSync("sh", ["-c", job.script![0]!], {
-    env: { PATH: process.env.PATH ?? "", CI_COMMIT_REF_NAME: ref, CI_COMMIT_REF_PROTECTED: "true", CI_DEFAULT_BRANCH: "trunk", [JOB_GUARD_ENV]: job.variables![JOB_GUARD_ENV]! },
+    env: { PATH: process.env.PATH ?? "", CI_COMMIT_REF_NAME: ref, CI_COMMIT_REF_PROTECTED: "true", CI_DEFAULT_BRANCH: "trunk", ...(job.environment ? { CI_ENVIRONMENT_NAME: job.environment.name } : {}), [JOB_GUARD_ENV]: job.variables![JOB_GUARD_ENV]! },
     encoding: "utf-8",
   });
 
@@ -58,6 +58,11 @@ describe("Op waves from the default branch on GitLab (#5032)", () => {
       for (const [name, job] of Object.entries(jobsOf(spec, options))) {
         const running = (job.rules ?? []).filter((r) => r.when !== "never" && r.if !== undefined);
         expect(running.length, name).toBeGreaterThan(0);
+        // The merge request pipeline's own jobs, which a job of the default branch plays.
+        if (name.endsWith("-run")) {
+          expect(running, name).toEqual([{ if: '$CI_PIPELINE_SOURCE == "merge_request_event"', when: "manual", allow_failure: true }]);
+          continue;
+        }
         for (const rule of running) {
           expect(rule.if, name).toMatch(/\$CI_COMMIT_BRANCH == \$CI_DEFAULT_BRANCH$/);
           expect(rule.if, name).not.toContain('"main"');

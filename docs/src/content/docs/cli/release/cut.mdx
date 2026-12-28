@@ -177,7 +177,7 @@ release: {
 | `forge-checks` | Its checks on the forge passed. The default otherwise. |
 | `none` | Always. The cut prints a warning and records that it had no gate. |
 
-Under `forge-checks` the cut asks the forge the CI job runs on, or, outside CI, the one the `origin` remote names, with the token from `CHANT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` on GitHub, `CHANT_FORGEJO_TOKEN`, `FORGEJO_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` on Forgejo, and `CHANT_GITLAB_TOKEN`, `GITLAB_TOKEN` or `CI_JOB_TOKEN` on GitLab. On a workstation, `GH_TOKEN=$(gh auth token) chant release cut 1.4.0` is enough for GitHub. What counts as a check:
+Under `forge-checks` the cut asks the forge the CI job runs on, or, outside CI, the one the `origin` remote names, with the token from `CHANT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` on GitHub, `CHANT_FORGEJO_TOKEN`, `FORGEJO_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` on Forgejo, and `CHANT_GITLAB_TOKEN`, `GITLAB_TOKEN`, `CHANT_FORGE_TOKEN` or `CI_JOB_TOKEN` on GitLab. On a workstation, `GH_TOKEN=$(gh auth token) chant release cut 1.4.0` is enough for GitHub. What counts as a check:
 
 | Forge | Checks | Required |
 |---|---|---|

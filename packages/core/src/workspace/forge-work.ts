@@ -111,7 +111,7 @@ function locate(top: string, opts: ForgeWorkOptions): { target: ForgeTarget } | 
   if (!at) return { source: null, reason: `origin (${url}) is not on a forge chant reads issues from: GitHub, GitLab or Forgejo` };
   const { kind, host, repo } = at;
   const source = { kind, host, repo };
-  const names = ["CHANT_FORGE_TOKEN", ...FORGE_TOKEN_ORDER[kind]];
+  const names = [...new Set(["CHANT_FORGE_TOKEN", ...FORGE_TOKEN_ORDER[kind]])];
   const tokenSource = names.find((n) => env[n]?.trim());
   const token = tokenSource ? env[tokenSource]!.trim() : kind === "github" ? (opts.ghToken ?? ghAuthToken)(host) : undefined;
   if (!token) return { source, reason: `no token for ${host}: set ${names.join(", ")}${kind === "github" ? ", or log in with gh auth login" : ""}` };

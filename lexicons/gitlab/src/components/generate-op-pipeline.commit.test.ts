@@ -19,10 +19,12 @@ describe("commit jobs on GitLab (#4722)", () => {
     const { doc, yaml } = gen(COMMENT);
     const commit = doc["chant-fmt"]!;
     expect(commit.rules![0]!.if).toBe('$CI_PIPELINE_SOURCE =~ /^(web|api|trigger|chat)$/ && $CHANT_COMMIT_PR =~ /^[0-9]+$/ && $CHANT_COMMIT == "fmt" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH');
-    // The decision reads the note's author, and no forge token is left for the command.
-    expect(commit.script.at(-3)).toContain("chant commit prepare");
-    expect(commit.script.at(-2)).toMatch(/^unset .*\bCHANT_GITLAB_TOKEN\b.*\bGITLAB_TOKEN\b.*\bCI_JOB_TOKEN\b/);
-    expect(commit.script.at(-1)).toContain("chant commit run");
+    // The decision reads the note's author; the command runs in the merge request's pipeline, with no forge token.
+    expect(commit.script.at(-2)).toContain("chant commit prepare");
+    expect(commit.script.at(-1)).toContain("chant commit start");
+    const run = doc["chant-fmt-run"]!;
+    expect(run.script.some((l) => /^unset .*\bCHANT_GITLAB_TOKEN\b.*\bGITLAB_TOKEN\b.*\bCI_JOB_TOKEN\b/.test(l))).toBe(true);
+    expect(run.script.at(-1)).toContain("chant commit run");
     const push = doc["chant-fmt-push"]!;
     expect(push.environment).toEqual({ name: "chant-fmt-push", action: "access" });
     expect(push.script.join("\n")).toContain('export CHANT_GITLAB_TOKEN="$CHANT_FORGE_TOKEN"');
@@ -42,9 +44,14 @@ describe("commit jobs on GitLab (#4722)", () => {
     const [commit, push] = [doc["plywood-fmt"]!, doc["plywood-fmt-push"]!];
     expect(commit.rules).toHaveLength(1);
     expect(commit.rules![0]!.if).toContain("$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH");
-    // Every forge token is unset between the decision and the command, and the push token's environment is the push job's.
-    expect(commit.script.at(-2)).toMatch(/^unset .*\bCHANT_FORGE_TOKEN\b/);
-    expect(commit.environment).toBeUndefined();
+    // The command runs in the merge request's pipeline, started once the decision is made; the push token's environment is the push job's.
+    expect(commit.script.at(-1)).toMatch(/commit start --forge gitlab/);
+    const run = doc["plywood-fmt-run"]!;
+    expect(run.rules).toEqual([{ if: '$CI_PIPELINE_SOURCE == "merge_request_event"', when: "manual", allow_failure: true }]);
+    expect(run.script.findIndex((l) => /^unset .*\bCHANT_FORGE_TOKEN\b/.test(l))).toBeLessThan(run.script.findIndex((l) => /commit run --forge gitlab/.test(l)));
+    expect(commit.environment).toMatchObject({ action: "access" });
+    expect((commit.environment as { name: string }).name).toMatch(/-forge$/);
+    expect(run.environment).toBeUndefined();
     expect(push.environment).toEqual({ name: "plywood-fmt-push", action: "access" });
     expect(JSON.stringify([commit, push])).not.toContain("id_tokens");
   });

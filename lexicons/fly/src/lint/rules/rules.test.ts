@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, test, expect } from "vitest";
 import * as ts from "typescript";
 import { validRegionRule } from "./valid-region";
@@ -33,6 +34,13 @@ describe("Fly lint rules", () => {
       expect(diags).toHaveLength(1);
       expect(diags[0].severity).toBe("warning");
       expect(diags[0].message).toMatch(/is deprecated/);
+    });
+
+    test("the skill names the regions the rule warns about, and no other", () => {
+      const row = readFileSync(new URL("../../skills/chant-fly.md", import.meta.url), "utf-8").split("\n").find((l) => l.startsWith("| FLY001 |"))!;
+      const named = [...row.matchAll(/`([a-z]{3})`/g)].map((m) => m[1]);
+      expect(named).toEqual(["ams", "arn", "cdg", "dfw", "ewr", "gru", "jnb", "lax", "ord", "syd", "yyz"]);
+      for (const region of named) expect(validRegionRule.check(createContext(`new Machine({ region: "${region}" });`))[0]?.severity).toBe("warning");
     });
 
     test("passes a known region", () => {

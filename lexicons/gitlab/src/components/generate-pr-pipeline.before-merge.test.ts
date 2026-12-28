@@ -50,9 +50,15 @@ describe("the GitLab pipeline with --apply-before-merge", () => {
   });
 
   test("the plan and the apply fetch the head, then drop every credential, then check it out", () => {
-    for (const name of ["apply-plan", "apply"]) {
+    // The plan runs in the merge request's pipeline, with the values the target branch's job plays it with.
+    expect(doc["apply-plan"]!.variables).toMatchObject({ BASE_SHA: "$CI_COMMIT_SHA", PR_NUMBER: "$CHANT_APPLY_PR" });
+    expect(JSON.parse(doc["apply-plan"]!.variables!.CHANT_MERGE_REQUEST_JOB!)).toEqual({ job: "apply-plan-run", pr: "PR_NUMBER", vars: ["BASE_SHA", "PR_NUMBER", "CHANT_APPLY_HEAD"], files: { CHANT_APPLY_RECORD_FILE: expect.any(String) }, out: [".chant/pr-apply/plan"] });
+    expect(doc["apply-plan"]!.script.at(-1)).toBe("chant ci merge-request-job");
+    expect(doc["apply-plan-run"]!.rules).toEqual([{ if: '$CI_PIPELINE_SOURCE == "merge_request_event"', when: "manual", allow_failure: true }]);
+    expect(doc["apply-plan-run"]!.variables ?? {}).not.toHaveProperty("BASE_SHA");
+    for (const name of ["apply-plan-run", "apply"]) {
       const { script, variables } = doc[name]!;
-      expect(variables, name).toMatchObject({ BASE_SHA: "$CI_COMMIT_SHA", PR_NUMBER: "$CHANT_APPLY_PR" });
+      if (name === "apply") expect(variables, name).toMatchObject({ BASE_SHA: "$CI_COMMIT_SHA", PR_NUMBER: "$CHANT_APPLY_PR" });
       const at = (line: string | RegExp) => script.findIndex((l) => (typeof line === "string" ? l === line : line.test(l)));
       const checkout = at(HEAD_CHECKOUT);
       expect(checkout, name).toBeGreaterThan(0);
@@ -75,7 +81,7 @@ describe("the GitLab pipeline with --apply-before-merge", () => {
 
   test("the merge token is dropped where the merge request's code runs", () => {
     const early = render({ applyMerge: { tokenEnv: "MERGE_TOKEN" }, agentFacts: { relayKeyEnv: "RELAY" } });
-    for (const name of ["apply-plan", "apply"]) expect(early[name]!.script, name).toContain("unset CHANT_RUNNER_KEY MERGE_TOKEN CHANT_RELAY_KEY RELAY");
+    for (const name of ["apply-plan-run", "apply"]) expect(early[name]!.script, name).toContain("unset CHANT_RUNNER_KEY MERGE_TOKEN CHANT_RELAY_KEY RELAY");
   });
 
   test("on a runtime the apply job runs the target branch's code and starts the machine", () => {

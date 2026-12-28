@@ -4,16 +4,19 @@
  * The pull request loop (`./generate-pipeline.ts`) and the product plan
  * (`./product-plan-pipeline.ts`) both render them.
  */
-import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_PLAN_NOTES_VAR, prLoopSetup, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, APPLY_HEAD_FETCH, assertApplyRuntimeAtRoot, PR_APPLY_HEAD_VAR, PR_APPLY_PHASE_JOBS, prApplyPhaseDir, pullRequestFetch, type PrActionJob, type PrApplyPhase, type PrApplyPhaseJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
+import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_PLAN_NOTES_VAR, prLoopSetup, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, APPLY_HEAD_FETCH, assertApplyRuntimeAtRoot, PR_APPLY_HEAD_VAR, PR_APPLY_PHASE_JOBS, prApplyPhaseDir, pullRequestFetch, withProductBin, type PrActionJob, type PrApplyPhase, type PrApplyPhaseJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { REFUSED_WAVE_DIR } from "@intentius/chant/ci-respond-summary-env";
 import { REPO_APPLY_GROUP }from "@intentius/chant/components/repo-lock";
 import { memberRepoPath } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { EVIDENCE_KEY_ENV } from "@intentius/chant/ci-evidence-jobs";
+import { applyEnvironmentName, applyStage, startCredentialNames } from "@intentius/chant/ci-apply-stage";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
+import { MERGE_REQUEST_JOB_ENV, mergeRequestFileLines, mergeRequestJobName, type MergeRequestJobSpec } from "@intentius/chant/ci-merge-request-job";
 import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
+import { gitlabAccess, gitlabRefuseSecrets, withGitlabForgeEnvironment, withGitlabStartCredentials } from "@intentius/chant/ci-gitlab-secrets";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
-import { PRODUCT_ACTION_ENV } from "@intentius/chant/ci-product-words";
+import { pipelineProduct, PRODUCT_ACTION_ENV } from "@intentius/chant/ci-product-words";
 import { gitlabNotNotePoll } from "./workflow-rules";
 
 type PrLoop = NonNullable<GenerateGitlabOptions["prLoop"]>;
@@ -30,7 +33,7 @@ export function gitlabApplyJob(
   o: { env: string; stage: string; image: string; needs?: string[]; rules: Array<Record<string, unknown>>; loop: PrLoop; member?: GenerateGitlabOptions["member"]; script: string[] },
 ): Record<string, unknown> {
   const { env, loop, member } = o;
-  const spec = loop.identity ? (job.jobName === "record" ? loop.identity.plan : loop.identity.apply) : undefined;
+  const spec = loop.identity ? (job.jobName === "record" ? loop.identity.plan : applyStage("gitlab", loop.identity.apply).cloud) : undefined;
   return {
     stage: o.stage,
     image: o.image,
@@ -75,14 +78,17 @@ const LEDGER_FETCH = "git fetch -q --no-tags origin '+refs/heads/chant/lifecycle
  * branch's commit. With a runtime `apply` is one of them, and its machine
  * runs the merge request's code.
  *
- * GitLab gives each job every CI/CD variable its branch may read, and the
- * runner's own process keeps them. A variable scoped to a GitLab environment
- * reaches no job here, and with a runtime none of them reaches the merge
- * request's code that applies.
+ * GitLab gives each job every CI/CD variable its branch and its environment
+ * may read, and the runner's own process keeps them. So `apply`, which runs
+ * the approved commit, names no environment and ends before that code when a
+ * forge token, a model key or another secret chant knows of reaches it
+ * (`@intentius/chant/ci-gitlab-secrets`). With a runtime no job here runs
+ * the merge request's code beside the identity that applies, and `apply`
+ * names `<product>-apply`, where what starts the machine is scoped.
  */
 export function beforeMergeGitlabJobs(
   phases: readonly PrApplyPhaseJob[],
-  o: { env: string; stage: string; image: string; rule: string; loop: PrLoop; member?: GenerateGitlabOptions["member"]; named: (job: string) => string; enter: string[]; beforeScript: string[]; extraScript: string[] },
+  o: { env: string; stage: string; image: string; rule: string; loop: PrLoop; member?: GenerateGitlabOptions["member"]; named: (job: string) => string; onMergeRequest: string; enter: string[]; beforeScript: string[]; extraScript: string[] },
 ): Array<{ name: string; bare: string; needs: string[]; job: Record<string, unknown> }> {
   const { env, loop, member, enter, beforeScript } = o;
   assertApplyRuntimeAtRoot(loop, member);
@@ -93,18 +99,78 @@ export function beforeMergeGitlabJobs(
   const onlyDecided = `if [ ! -f "$CI_PROJECT_DIR/${dirOf("gate")}/decision.json" ]; then echo "the gate decided nothing to apply"; exit 0; fi`;
   const onlyChecked = `if [ -z "\${${PR_APPLY_HEAD_VAR}:-}" ]; then echo "the merge request is not ready to apply"; exit 0; fi`;
   const starts: Record<PrApplyPhase, string[]> = { check: [], plan: [], gate: [onlyChecked], apply: [onlyDecided], record: [onlyDecided] };
-  const drops = `unset ${[...new Set([EVIDENCE_KEY_ENV, loop.evidence?.runnerKeySecret, loop.applyMerge?.tokenEnv, ...(loop.agentFacts ? ["CHANT_RELAY_KEY", loop.agentFacts.relayKeyEnv] : [])].filter((v): v is string => !!v))].join(" ")}`;
+  const secrets = [...new Set([EVIDENCE_KEY_ENV, loop.evidence?.runnerKeySecret, loop.applyMerge?.tokenEnv, ...(loop.agentFacts ? ["CHANT_RELAY_KEY", loop.agentFacts.relayKeyEnv] : [])].filter((v): v is string => !!v))];
+  const drops = `unset ${secrets.join(" ")}`;
   const modelKeys = gitlabDropModelKeys(pipelineModelKeys(loop));
+  const refuse = gitlabRefuseSecrets({ product: pipelineProduct({ words: loop.words }), secrets, models: pipelineModelKeys(loop) });
   const cache = (policy: "pull" | "pull-push") => ({ cache: { key: prApplyRecordKey(env, "$CI_COMMIT_SHA", member?.name), paths: [inRepo(PR_APPLY_RECORD)], when: "always", policy } });
   const report = [PR_LOOP_REPORT_DIR, ...(loop.respond?.["wave-refused"] === "summary" ? [REFUSED_WAVE_DIR] : [])].map(inRepo);
   const paths: Record<PrApplyPhase, string[]> = { check: [], plan: [dirOf("plan")], gate: [dirOf("gate"), ...report], apply: [dirOf("apply")], record: report };
   const head = `export HEAD_SHA="$${PR_APPLY_HEAD_VAR}"`;
 
-  return phases.map((p) => {
+  /**
+   * The plan phase runs the change's code with nothing decided yet, so it runs
+   * in the merge request's own pipeline, as a manual job the default branch's
+   * `apply-plan` plays with the values it read, and hands its files back.
+   */
+  const planRun = (p: PrApplyPhaseJob): Array<{ name: string; bare: string; needs: string[]; job: Record<string, unknown> }> => {
+    const { BASE_SHA: base, PR_NUMBER: pr, ...env } = p.env;
+    const files = { CHANT_APPLY_RECORD_FILE: inRepo(PR_APPLY_RECORD) };
+    const start: MergeRequestJobSpec = { job: mergeRequestJobName(o.named(p.jobName)), pr: "PR_NUMBER", vars: ["BASE_SHA", "PR_NUMBER", PR_APPLY_HEAD_VAR], files, out: [dirOf("plan")] };
+    const run = {
+      stage: o.stage,
+      image: o.image,
+      needs: [],
+      rules: [{ if: o.onMergeRequest, when: "manual", allow_failure: true }],
+      ...idTokens(p.identity?.spec),
+      variables: { ...env, ...tradeVars(p.identity?.spec) },
+      script: [
+        onlyChecked,
+        ...(p.identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]),
+        ...modelKeys,
+        drops,
+        ...mergeRequestFileLines(files),
+        pullRequestFetch("gitlab"),
+        head,
+        APPLY_HEAD_FETCH,
+        'git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --quiet origin "$BASE_SHA"',
+        LEDGER_FETCH,
+        GITLAB_SCRUB_ORIGIN,
+        'git checkout --quiet --detach "$HEAD_SHA"',
+        ...prLoopSetup(o.image, loop.engineSetup),
+        ...enter,
+        ...beforeScript,
+        ...(p.setup ?? []),
+        p.command,
+      ],
+      artifacts: { when: "always", paths: paths.plan },
+    };
+    const job = {
+      stage: o.stage,
+      image: o.image,
+      needs: needs.plan.map((n) => ({ job: o.named(PR_APPLY_PHASE_JOBS[n]), artifacts: true })),
+      rules: [{ if: o.rule }],
+      variables: { BASE_SHA: base, PR_NUMBER: pr, [MERGE_REQUEST_JOB_ENV]: JSON.stringify(start) },
+      script: [onlyChecked, ...modelKeys, ...enter, ...beforeScript, withProductBin("chant ci merge-request-job", loop.words?.bin)],
+      ...cache("pull"),
+      artifacts: { when: "always", paths: paths.plan },
+    };
+    return [
+      { name: start.job, bare: mergeRequestJobName(p.jobName), needs: [], job: run },
+      { name: o.named(p.jobName), bare: p.jobName, needs: needs.plan.map((n) => o.named(PR_APPLY_PHASE_JOBS[n])), job },
+    ];
+  };
+
+  return phases.flatMap((p) => {
+    if (p.phase === "plan") return planRun(p);
+    const spec = p.identity?.which === "apply" ? applyStage("gitlab", p.identity.spec).cloud : p.identity?.spec;
+    // The job that starts a machine is in the environment what starts it is scoped to.
+    const environment = p.phase === "apply" && loop.applyRuntime ? gitlabAccess(applyEnvironmentName(pipelineProduct({ words: loop.words }))) : {};
     const trade = p.identity ? gitlabTradeLines(p.runsChange ? FORGE_TOKEN_VARS : []) : [];
     const script = p.runsChange
       ? [
           ...starts[p.phase],
+          refuse,
           ...(trade.length > 0 ? trade : [GITLAB_DROP_JOB_TOKENS]),
           ...modelKeys,
           drops,
@@ -131,7 +197,7 @@ export function beforeMergeGitlabJobs(
           p.command,
           ...(p.phase === "apply" ? o.extraScript : []),
         ];
-    return {
+    return [{
       name: o.named(p.jobName),
       bare: p.jobName,
       needs: needs[p.phase].map((n) => o.named(PR_APPLY_PHASE_JOBS[n])),
@@ -143,14 +209,22 @@ export function beforeMergeGitlabJobs(
         ...(p.phase === "apply" ? { resource_group: loop.lockGrain === "repo" ? REPO_APPLY_GROUP : prApplyGroup(env, member?.name) } : {}),
         // The gate reports a plan job that failed, and the record an apply that did.
         rules: [{ if: o.rule, ...(p.phase === "gate" || p.phase === "record" ? { when: "always" } : {}) }],
-        ...idTokens(p.identity?.spec),
-        variables: { ...p.env, ...tradeVars(p.identity?.spec) },
+        ...environment,
+        ...idTokens(spec),
+        variables: { ...p.env, ...tradeVars(spec) },
         script,
-        ...(p.phase === "plan" ? cache("pull") : p.phase === "apply" && p.runsChange ? cache("pull-push") : {}),
+        ...(p.phase === "apply" && p.runsChange ? cache("pull-push") : {}),
         artifacts: p.phase === "check" ? { reports: { dotenv: `${dirOf("check")}/vars.env` } } : { when: "always", paths: paths[p.phase] },
       },
-    };
+    }];
   });
+}
+
+/** A loop's jobs as its file holds them: each of the target branch in an environment, and what starts the apply's machine in the apply job alone. */
+export function placedGitlabJobs(entries: ReadonlyArray<readonly [string, unknown]>, loop: Pick<PrLoop, "words" | "applyBeforeMerge" | "applyRuntime">, named: (job: string) => string): Array<readonly [string, unknown]> {
+  const product = pipelineProduct({ words: loop.words });
+  const starting = new Map(loop.applyBeforeMerge && loop.applyRuntime ? [[named(PR_APPLY_PHASE_JOBS.apply), startCredentialNames(loop.applyRuntime.variables)] as const] : []);
+  return withGitlabStartCredentials(withGitlabForgeEnvironment(entries, product), product, starting);
 }
 
 /** The rule of the action job (#5709): a pipeline of `branch` started with a member and an action, by the note poll or a person. */
@@ -161,7 +235,7 @@ export function gitlabActionRule(branch: string): string {
 /** The action job (#4654, #5709), at the target branch's commit under the action's gated request. One action of a pipeline at a time. */
 export function gitlabActionJob(action: PrActionJob, o: { env: string; image: string; beforeScript: string[]; loop: PrLoop; member?: GenerateGitlabOptions["member"]; rule: string }): Record<string, unknown> {
   const { loop } = o;
-  const spec = loop.identity?.apply;
+  const spec = applyStage("gitlab", loop.identity?.apply).cloud;
   return {
     stage: action.jobName,
     image: o.image,
@@ -237,7 +311,7 @@ export function prEnvGitlabJobs(
   const script = (j: typeof up): string[] => [...prLoopSetup(image, loop.engineSetup), ...enter, ...beforeScript, ...(j.build ?? []), j.command, ...extraScript];
   const artifacts = { when: "always", paths: [reportPath] };
   // #4330: env-up, env-down and env-sweep trade the job's OIDC token for the pull request environments' identity first.
-  const identity = loop.prEnvIdentity;
+  const identity = applyStage("gitlab", loop.prEnvIdentity, { review: true }).cloud;
   const trading = identity ? { id_tokens: gitlabTradeIdTokens(identity) } : {};
   const tradeVars: Record<string, string> = identity ? { [TRADE_SPEC_ENV]: JSON.stringify(identity) } : {};
   const baseCheckout = 'git checkout --quiet --detach "$BASE_SHA"';

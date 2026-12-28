@@ -28,10 +28,7 @@ export function flyRunTarget(profile: FlyProfile, env: NodeJS.ProcessEnv, { http
   if (!token && (profile.apiToken || base === DEFAULT_FLAPS_BASE_URL)) {
     throw new Error(`fly runtime: the Fly API token variable ${tokenVar} is not set. \`fly tokens create deploy -a ${profile.app}\` makes a token.`);
   }
-  const preamble = [
-    ...(profile.volume ? [`mkdir -p ${VOLUME_PATH}/tmp && export TMPDIR=${VOLUME_PATH}/tmp`] : []),
-    identityPreamble(profile.identity) ?? "",
-  ].filter(Boolean).join("\n");
+  const preamble = identityPreamble(profile.identity);
   const cpuKind = profile.size?.cpuKind ?? "shared";
   const cpus = profile.size?.cpus ?? 2;
   return {
@@ -47,11 +44,11 @@ export function flyRunTarget(profile: FlyProfile, env: NodeJS.ProcessEnv, { http
       ...(profile.volume ? { volume: profile.volume } : {}),
     }),
     outputFile: OUTPUT_FILE,
-    ...(profile.volume ? { dir: `${VOLUME_PATH}/run` } : {}),
+    ...(profile.volume ? { dir: `${VOLUME_PATH}/run`, beforeClone: `mkdir -p ${VOLUME_PATH}/tmp` } : {}),
     ...(preamble ? { preamble } : {}),
     ...(profile.repo ? { repo: profile.repo } : {}),
     ...(profile.gitToken ? { gitToken: profile.gitToken } : {}),
-    env: { ...profile.env, ...(profile.identity?.aws ? { AWS_ROLE_ARN: profile.identity.aws.roleArn } : {}) },
+    env: { ...(profile.volume ? { TMPDIR: `${VOLUME_PATH}/tmp` } : {}), ...profile.env, ...(profile.identity?.aws ? { AWS_ROLE_ARN: profile.identity.aws.roleArn } : {}) },
   };
 }
 

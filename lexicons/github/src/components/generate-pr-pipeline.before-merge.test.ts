@@ -138,7 +138,10 @@ describe("the apply before merge on a runtime", () => {
   test("no job of the pipeline holds the apply identity, and the other phases are as they are without one", () => {
     expect(JSON.stringify(jobs)).not.toContain("role/apply");
     const plain = render({ identity: IDENTITY }).jobs;
-    for (const name of ["apply-check", "apply-plan", "apply-gate", "apply-record"]) expect(jobs[name], name).toEqual(plain[name]);
+    for (const name of ["apply-check", "apply-plan", "apply-gate"]) expect(jobs[name], name).toEqual(plain[name]);
+    // A machine hands back no attempt, so the record job has none to save.
+    const steps = (of: typeof jobs) => of["apply-record"]!.steps.filter((s) => !/cache\/save@/.test(s.uses ?? "")).map((s) => ({ ...s, ...(s.run ? { run: s.run.replace(/\n?if \[ -f \S+pr-apply\.json \]; then .*$/m, "") } : {}) }));
+    expect(steps(jobs)).toEqual(steps(plain));
   });
 
   test("Forgejo's job token can write, so the job passes none to the machine", () => {

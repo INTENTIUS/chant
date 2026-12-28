@@ -5,7 +5,7 @@ import * as func0Module from "ajv/dist/runtime/equal.js";
 import * as func3Module from "ajv/dist/runtime/ucs2length.js";
 
 export const validateDeclaration = validate20;
-const schema31 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://intentius.io/chant/schemas/workspace/declaration/v1/chant.workspace.schema.json","title":"chant.workspace.json","type":"object","required":["name","schema","members"],"properties":{"$schema":{"type":"string"},"$comment":{"type":"string"},"name":{"$ref":"#/$defs/name"},"schema":{"const":1},"minReader":{"$ref":"#/$defs/version"},"scope":{"enum":["repo","org"]},"members":{"type":"array","items":{"$ref":"#/$defs/entry"}},"pins":{"type":"array","items":{"$ref":"#/$defs/pin"}},"quorum":{"type":"integer","minimum":0},"records":{"type":"array","items":{"$ref":"#/$defs/recordKind"}},"hosts":{"type":"array","items":{"$ref":"#/$defs/host"}},"diagrams":{"type":"array","items":{"$ref":"#/$defs/diagram"}},"checks":{"type":"object","propertyNames":{"pattern":"^WSP[0-9]{3}$"},"additionalProperties":{"$ref":"#/$defs/severity"}},"changes":{"type":"object","additionalProperties":false,"properties":{"severity":{"enum":["off","warn","fail"]},"ignore":{"type":"array","items":{"$ref":"#/$defs/fileGlob"}}}},"writeScope":{"type":"object","propertyNames":{"$ref":"#/$defs/className"},"additionalProperties":{"$ref":"#/$defs/classScope"},"properties":{"human":{"$ref":"#/$defs/classScope"},"agent":{"$ref":"#/$defs/agentScope"},"runner":{"$ref":"#/$defs/classScope"},"service":{"$ref":"#/$defs/classScope"}}},"agents":{"type":"array","items":{"$ref":"#/$defs/agent"}},"identity":{"type":"object","additionalProperties":false,"properties":{"attribution":{"enum":["any","identified"]},"gates":{"type":"object","propertyNames":{"type":"string","minLength":1},"additionalProperties":{"type":"object","additionalProperties":false,"properties":{"class":{"$ref":"#/$defs/className"},"quorum":{"oneOf":[{"$ref":"#/$defs/gateQuorumRule"},{"type":"array","minItems":1,"items":{"$ref":"#/$defs/gateQuorumRule"}}]},"policy":{"$ref":"#/$defs/gatePolicyRef"},"mode":{"enum":["log-only","enforce"]},"agentPassesAlone":{"type":"boolean"},"context":{"type":"object","additionalProperties":{"oneOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"array","items":{"type":"string"}}]}}}}}}},"ci":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"forge":{"enum":["github","gitlab","forgejo"]},"system":{"enum":["github","gitlab","forgejo","prow"]},"green":{"$ref":"#/$defs/ciGreen"},"workflow":{"$ref":"#/$defs/ciWorkflow"},"hooks":{"$ref":"#/$defs/ciHooks"},"lockGrain":{"$ref":"#/$defs/ciLockGrain"},"locks":{"enum":["apply","plan"]},"policy":{"$ref":"#/$defs/ciPolicy"},"cost":{"$ref":"#/$defs/ciCost"},"risk":{"$ref":"#/$defs/ciRisk"},"reportUrl":{"type":"string","minLength":1},"branches":{"type":"object","patternProperties":{"^x-":true,"^(?!x-)[^\\s]+$":{"$ref":"#/$defs/ciMemberGlobs"}},"additionalProperties":false},"labels":{"type":"object","patternProperties":{"^x-":true,"^(?!x-).+$":{"$ref":"#/$defs/ciMemberGlobs"}},"additionalProperties":false},"identity":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"cloud":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"aws":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"required":["rules"],"properties":{"region":{"type":"string","minLength":1},"audience":{"type":"string","minLength":1},"endpoint":{"type":"string","pattern":"^https?://"},"rules":{"$ref":"#/$defs/ciCloudIdentityRules"}}},"gcp":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"required":["provider","rules"],"properties":{"provider":{"type":"string","pattern":"^(//iam\\.googleapis\\.com/)?projects/[^/]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$"},"audience":{"type":"string","minLength":1},"stsEndpoint":{"type":"string","pattern":"^https?://"},"iamEndpoint":{"type":"string","pattern":"^https?://"},"rules":{"$ref":"#/$defs/ciCloudIdentityRules"}}},"azure":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"required":["tenantId","rules"],"properties":{"tenantId":{"type":"string","minLength":1},"subscriptionId":{"type":"string","minLength":1},"audience":{"type":"string","minLength":1},"authority":{"type":"string","pattern":"^https?://"},"database":{"type":"boolean"},"rules":{"$ref":"#/$defs/ciCloudIdentityRules"}}},"pulumi":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"required":["organization","rules"],"properties":{"organization":{"type":"string","minLength":1},"audience":{"type":"string","minLength":1},"apiUrl":{"type":"string","pattern":"^https?://"},"rules":{"$ref":"#/$defs/ciCloudIdentityRules"}}}}}}},"environmentSets":{"type":"object","required":["environments"],"additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"environments":{"type":"object"},"configSets":{"type":"object"}}},"prEnvironment":{"type":"object","required":["template"],"additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"template":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)?$"},"ttl":{"type":"string","pattern":"^[1-9][0-9]*(m|h|d)$"},"identity":{"enum":["plan-then-apply","apply"]},"teardown":{"type":"object","required":["command"],"additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"name":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]*$"},"command":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}},"lexicons":{"type":"array","items":{"type":"string","minLength":1}}}}}}}},"retention":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"changeSets":{"type":"object","additionalProperties":false,"properties":{"days":{"$ref":"#/$defs/retentionDays"}}},"releases":{"type":"object","additionalProperties":false,"properties":{"days":{"$ref":"#/$defs/retentionDays"},"keep":{"$ref":"#/$defs/retentionKeep"}}},"runEvents":{"type":"object","additionalProperties":false,"properties":{"days":{"$ref":"#/$defs/retentionDays"},"keep":{"$ref":"#/$defs/retentionKeep"}}}}},"metrics":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"failureWindowDays":{"type":"integer","minimum":1,"maximum":365}}},"security":{"type":"array","uniqueItems":true,"items":{"enum":["verified-releases","supply-chain","who-ran-it","review-rules","isolated-runners","fedramp-moderate","cccs-medium"]}}},"patternProperties":{"^x-":true},"additionalProperties":false,"$defs":{"ciCloudIdentityRules":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"required":["plan","apply"],"properties":{"environments":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}},"members":{"$ref":"#/$defs/ciMemberGlobs"},"targets":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}},"name":{"type":"string","pattern":"^[a-z0-9_-]+$"},"plan":{"type":"string","minLength":1},"apply":{"type":"string","minLength":1}}}},"ciMemberGlobs":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1,"pattern":"^[a-z0-9*?\\[\\]{},!-]+$"}},"retentionDays":{"type":"integer","minimum":0,"maximum":36500},"retentionKeep":{"type":"integer","minimum":0,"maximum":100000},"name":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,39}$"},"kindName":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,39}$"},"gatePolicyRef":{"type":"object","additionalProperties":false,"required":["kind","lexicon","name","version","text"],"properties":{"kind":{"const":"gate-policy"},"lexicon":{"type":"string","minLength":1},"name":{"type":"string","minLength":1},"version":{"type":"string","minLength":1},"text":{"type":"string","minLength":1}}},"gateQuorumRule":{"type":"object","additionalProperties":false,"required":["count"],"properties":{"targets":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}},"count":{"type":"integer","minimum":1},"roles":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}},"notAuthor":{"type":"boolean"}}},"className":{"type":"string","pattern":"^(?!x-)[a-z][a-z0-9-]{0,39}$"},"version":{"type":"string","pattern":"^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"},"dir":{"type":"string","pattern":"^(\\.|(?!\\.\\.?(/|$))[^/\\\\]+(/(?!\\.\\.?(/|$))[^/\\\\]+)*)$"},"glob":{"type":"string","pattern":"^(?!\\.\\.?(/|$))[^/\\\\]+(/(?!\\.\\.?(/|$))[^/\\\\]+)*$"},"severity":{"enum":["error","warning","info","off"]},"suppress":{"type":"array","items":{"type":"object","required":["check","because"],"properties":{"check":{"type":"string","pattern":"^WSP[0-9]{3}$"},"because":{"type":"string","minLength":1}},"patternProperties":{"^x-":true},"additionalProperties":false}},"outputName":{"type":"string","minLength":1,"maxLength":255,"pattern":"^[^\\u0000-\\u001f]+$"},"link":{"type":"object","required":["member","output"],"properties":{"member":{"$ref":"#/$defs/name"},"output":{"$ref":"#/$defs/outputName"},"kind":{"$ref":"#/$defs/kindName"},"protocol":{"enum":["grpc","http/protobuf","http/json"]}},"patternProperties":{"^x-":true},"additionalProperties":false},"entry":{"type":"object","required":["kind"],"properties":{"kind":{"$ref":"#/$defs/kindName"}},"if":{"type":"object","properties":{"kind":{"const":"examples"}},"required":["kind"]},"then":{"$ref":"#/$defs/group"},"else":{"$ref":"#/$defs/member"}},"member":{"type":"object","required":["name","kind"],"properties":{"name":{"$ref":"#/$defs/name"},"dir":{"$ref":"#/$defs/dir"},"kind":{"$ref":"#/$defs/kindName"},"kindPackage":{"type":"string","minLength":1},"repo":{"$ref":"#/$defs/repoRef"},"roles":{"type":"array","items":{"oneOf":[{"$ref":"#/$defs/kindName"},{"type":"object","required":["name"],"properties":{"name":{"$ref":"#/$defs/kindName"},"path":{"$ref":"#/$defs/dir"}},"patternProperties":{"^x-":true},"additionalProperties":false}]}},"generated":{"type":"array","items":{"$ref":"#/$defs/generatedFile"}},"outputs":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/outputName"}},"fields":{"$ref":"#/$defs/memberFields"},"runsOn":{"type":"string","minLength":1,"pattern":"^[^/\\s]+/\\S+$"},"links":{"type":"array","items":{"$ref":"#/$defs/link"}},"records":{"type":"array","items":{"$ref":"#/$defs/recordKind"}},"diagrams":{"type":"array","items":{"$ref":"#/$defs/diagram"}},"box":{"$ref":"#/$defs/box"},"upstream":{"type":"string","minLength":1},"ci":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"workflow":{"$ref":"#/$defs/ciWorkflow"},"hooks":{"$ref":"#/$defs/ciHooks"},"lockGrain":{"$ref":"#/$defs/ciLockGrain"}}},"travel":{"type":"boolean"},"acceptWorkspaceGates":{"type":"boolean"},"security":{"type":"array","uniqueItems":true,"items":{"enum":["verified-releases","supply-chain","who-ran-it","review-rules","isolated-runners"]}},"because":{"type":"string","minLength":1},"suppress":{"$ref":"#/$defs/suppress"}},"patternProperties":{"^x-":true},"additionalProperties":false,"allOf":[{"if":{"type":"object","properties":{"kind":{"const":"other"}},"required":["kind"]},"then":{"type":"object","properties":{"because":{"type":"string"}},"required":["because"]}},{"if":{"type":"object","properties":{"kind":{"const":"repo"}},"required":["kind"]},"then":{"required":["repo"],"properties":{"repo":true,"dir":false}},"else":{"required":["dir"],"properties":{"dir":true,"repo":false}}}]},"repoRef":{"type":"object","required":["url","rev"],"properties":{"url":{"type":"string","pattern":"^[^\\s]+$"},"rev":{"type":"string","pattern":"^([0-9a-f]{40}|[0-9a-f]{64})$"},"workspace":{"$ref":"#/$defs/dir"}},"patternProperties":{"^x-":true},"additionalProperties":false},"memberFields":{"type":"object","propertyNames":{"pattern":"^[a-z][A-Za-z0-9]{0,39}$"},"additionalProperties":{"oneOf":[{"type":"string"},{"type":"integer"},{"type":"boolean"},{"type":"object","propertyNames":{"pattern":"^[a-z][A-Za-z0-9]{0,39}$"},"additionalProperties":{"oneOf":[{"type":"string"},{"type":"integer"},{"type":"boolean"}]}}]}},"group":{"type":"object","required":["name","kind","glob"],"properties":{"name":{"$ref":"#/$defs/name"},"kind":{"const":"examples"},"glob":{"oneOf":[{"$ref":"#/$defs/glob"},{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/glob"}}]},"suppress":{"$ref":"#/$defs/suppress"}},"patternProperties":{"^x-":true},"additionalProperties":false},"path":{"type":"string","pattern":"^(?!\\.\\.?(/|$))[^/\\\\]+(/(?!\\.\\.?(/|$))[^/\\\\]+)*$"},"box":{"type":"object","properties":{"intent":{"type":"string","minLength":1},"services":{"type":"array","items":{"$ref":"#/$defs/boxService"}},"factory":{"$ref":"#/$defs/boxFactory"},"listing":{"$ref":"#/$defs/boxListing"},"publisher":{"type":"string","minLength":1,"pattern":"\\S"},"replicate":{"$ref":"#/$defs/boxReplicate"},"ship":{"$ref":"#/$defs/boxShip"},"capabilities":{"type":"array","items":{"$ref":"#/$defs/capability"}},"host":{"$ref":"#/$defs/name"},"slot":{"type":"integer","minimum":0},"ports":{"type":"object","propertyNames":{"$ref":"#/$defs/kindName"},"additionalProperties":{"type":"integer","minimum":0,"maximum":65534}},"state":{"type":"object","propertyNames":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_-]{0,63}$"},"additionalProperties":{"type":"string","minLength":1}},"cookies":{"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9_-]{0,63}$"}}},"dependentRequired":{"host":["slot"],"slot":["host"],"ports":["host"],"state":["host"],"cookies":["host"]},"patternProperties":{"^x-":true},"additionalProperties":false},"boxFactory":{"type":"object","required":["builds"],"properties":{"builds":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/name"}},"check":{"oneOf":[{"type":"string","minLength":1},{"type":"object","required":["run"],"properties":{"run":{"type":"string","minLength":1},"kind":{"enum":["test","build","lint","plan","conformance"]}},"patternProperties":{"^x-":true},"additionalProperties":false}]},"checks":{"$ref":"#/$defs/path"},"builders":{"$ref":"#/$defs/name"},"tiers":{"type":"array","minItems":1,"items":{"type":"object","required":["tier","agent"],"properties":{"tier":{"$ref":"#/$defs/kindName"},"agent":{"type":"string","minLength":1,"pattern":"^[^\\u0000-\\u001f]+$"},"kinds":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/kindName"}},"session":{"$ref":"#/$defs/name"}},"patternProperties":{"^x-":true},"additionalProperties":false}},"publish":{"type":"object","required":["repo"],"properties":{"forge":{"enum":["github"]},"repo":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$"},"base":{"type":"string","minLength":1},"branchPrefix":{"type":"string","minLength":1,"pattern":"^[A-Za-z0-9._/-]+$"},"head":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$"}},"patternProperties":{"^x-":true},"additionalProperties":false}},"patternProperties":{"^x-":true},"additionalProperties":false},"boxListing":{"type":"object","properties":{"published":{"type":"boolean"},"title":{"type":"string","maxLength":60,"pattern":"^[^\\u0000-\\u001f\\u007f-\\u009f]*$"},"line":{"type":"string","maxLength":140,"pattern":"^[^\\u0000-\\u001f\\u007f-\\u009f]*$"},"cover":{"$ref":"#/$defs/path"}},"patternProperties":{"^x-":true},"additionalProperties":false},"boxReplicate":{"type":"object","properties":{"remote":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},"refs":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["work","kept","wip","ledger"]}},"on":{"type":"array","uniqueItems":true,"items":{"enum":["save","release"]}},"every":{"type":"string","pattern":"^[1-9][0-9]*(s|m|h)$"}},"patternProperties":{"^x-":true},"additionalProperties":false},"boxShip":{"type":"object","required":["op"],"properties":{"op":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},"gate":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},"env":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},"bookkeeping":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"pattern":"^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\n]+$"}}},"patternProperties":{"^x-":true},"additionalProperties":false},"boxService":{"type":"object","required":["name","cmd"],"properties":{"name":{"$ref":"#/$defs/kindName"},"cmd":{"type":"string","minLength":1},"needs":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/kindName"}},"httpPort":{"$ref":"#/$defs/port"},"duration":{"type":"string","pattern":"^[0-9]+(\\.[0-9]+)?(ms|s|m)$"},"health":{"type":"string","pattern":"^https?://"},"optional":{"type":"boolean"}},"patternProperties":{"^x-":true},"additionalProperties":false},"capability":{"type":"object","required":["name"],"properties":{"name":{"$ref":"#/$defs/kindName"},"broker":{"type":"string","minLength":1},"scope":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"pattern":"^[^\\u0000-\\u001f]+$"}}},"patternProperties":{"^x-":true},"additionalProperties":false},"recordKind":{"type":"object","required":["kind"],"properties":{"kind":{"$ref":"#/$defs/path"},"name":{"$ref":"#/$defs/kindName"}},"patternProperties":{"^x-":true},"additionalProperties":false},"diagram":{"type":"object","required":["name","title","renderer"],"if":{"type":"object","properties":{"renderer":{"type":"object","properties":{"tool":{"enum":["mermaid","excalidraw"]}},"required":["tool"]}},"required":["renderer"]},"then":{"type":"object","properties":{"source":{"$ref":"#/$defs/path"}},"required":["source"]},"else":{"type":"object","properties":{"render":{"$ref":"#/$defs/path"}},"required":["render"]},"properties":{"name":{"$ref":"#/$defs/name"},"title":{"type":"string","minLength":1},"source":{"oneOf":[{"$ref":"#/$defs/path"},{"type":"null"}]},"render":{"oneOf":[{"$ref":"#/$defs/path"},{"type":"null"}]},"renderer":{"$ref":"#/$defs/diagramRenderer"},"sourceHash":{"type":["string","null"],"pattern":"^[0-9a-f]{64}$"}},"patternProperties":{"^x-":true},"additionalProperties":false},"diagramRenderer":{"type":"object","required":["tool","version"],"properties":{"tool":{"enum":["d2","mermaid","graphviz","excalidraw"]},"version":{"$ref":"#/$defs/version"},"args":{"type":"array","items":{"type":"string"}}},"patternProperties":{"^x-":true},"additionalProperties":false},"generatedFile":{"type":"object","required":["path","generator"],"properties":{"path":{"$ref":"#/$defs/path"},"generator":{"type":"string","minLength":1},"sources":{"type":"array","items":{"$ref":"#/$defs/path"}},"handWritten":{"type":"object","required":["because"],"properties":{"because":{"type":"string","minLength":1}},"patternProperties":{"^x-":true},"additionalProperties":false}},"patternProperties":{"^x-":true},"additionalProperties":false},"pin":{"oneOf":[{"type":"object","required":["package","version"],"properties":{"package":{"type":"string","pattern":"^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*$"},"version":{"$ref":"#/$defs/version"},"integrity":{"type":"string","pattern":"^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$"}},"patternProperties":{"^x-":true},"additionalProperties":false},{"type":"object","required":["path"],"properties":{"path":{"$ref":"#/$defs/dir"},"integrity":{"type":"string","pattern":"^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$"}},"patternProperties":{"^x-":true},"additionalProperties":false}]},"host":{"type":"object","required":["name","ports"],"properties":{"name":{"$ref":"#/$defs/name"},"ports":{"type":"object","required":["from","to","perBox"],"properties":{"from":{"$ref":"#/$defs/port"},"to":{"$ref":"#/$defs/port"},"perBox":{"type":"integer","minimum":1,"maximum":65535}},"additionalProperties":false},"stateRoot":{"type":"string","minLength":1}},"patternProperties":{"^x-":true},"additionalProperties":false},"port":{"type":"integer","minimum":1,"maximum":65535},"fileGlob":{"type":"string","pattern":"^(?!\\.\\.?(/|$))[^/\\\\]+(/(?!\\.\\.?(/|$))[^/\\\\]+)*$"},"recordScope":{"type":"object","propertyNames":{"$ref":"#/$defs/kindName"},"additionalProperties":{"type":"array","uniqueItems":true,"items":{"enum":["new","amend","review","close"]}}},"protectedPath":{"oneOf":[{"$ref":"#/$defs/fileGlob"},{"type":"object","required":["path"],"properties":{"path":{"$ref":"#/$defs/fileGlob"},"except":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}}},"patternProperties":{"^x-":true},"additionalProperties":false}]},"classScope":{"type":"object","properties":{"members":{"oneOf":[{"const":"*"},{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/name"}}]},"protected":{"type":"array","items":{"$ref":"#/$defs/protectedPath"}},"records":{"$ref":"#/$defs/recordScope"}},"patternProperties":{"^x-":true},"additionalProperties":false},"agentScope":{"type":"object","properties":{"protected":{"type":"array","items":{"$ref":"#/$defs/protectedPath"}},"records":{"$ref":"#/$defs/recordScope"}},"patternProperties":{"^x-":true},"additionalProperties":false},"agent":{"type":"object","required":["name"],"oneOf":[{"properties":{"member":true},"required":["member"]},{"properties":{"members":true},"required":["members"]}],"properties":{"name":{"$ref":"#/$defs/name"},"member":{"$ref":"#/$defs/name"},"members":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/name"}},"principals":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1}}},"patternProperties":{"^x-":true},"additionalProperties":false},"ciGreen":{"type":"object","required":["branch","phases","require"],"properties":{"branch":{"oneOf":[{"type":"string","minLength":1,"pattern":"^[^\\s~^:?*\\[\\\\]+$"},{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1,"pattern":"^[^\\s~^:?*\\[\\\\]+$"}}]},"window":{"type":"string","pattern":"^[1-9][0-9]*(m|h|d)$"},"phases":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/ciPhaseName"},"additionalProperties":{"$ref":"#/$defs/ciPhase"}},"require":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/ciPhaseName"}},"preMerge":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/ciPhaseName"}},"signedSince":{"type":"string","pattern":"^[0-9a-f]{40}([0-9a-f]{24})?$"},"mergeQueue":{"oneOf":[{"type":"boolean"},{"type":"object","additionalProperties":false,"minProperties":1,"properties":{"only":{"type":"boolean"},"retries":{"type":"integer","minimum":0,"maximum":5}}}]},"notify":{"type":"object","properties":{"webhook":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]*$"},"key":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]*$"},"slack":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]*$"},"teams":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]*$"},"events":{"type":"array","uniqueItems":true,"items":{"enum":["ci.red","ci.culprit","ci.green","ci.quarantine-passed","ci.stale"]}},"staleAfter":{"type":"number","exclusiveMinimum":0}},"additionalProperties":false},"quarantine":{"type":"object","required":["phases"],"properties":{"maxDays":{"type":"integer","minimum":1},"phases":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/ciPhaseName"},"additionalProperties":{"type":"array","minItems":1,"items":{"type":"object","required":["test","issue","until","why"],"properties":{"test":{"type":"string","minLength":1},"file":{"type":"string","minLength":1},"issue":{"type":"string","pattern":"^(#?[0-9]+|https?://\\S+)$"},"until":{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},"why":{"type":"string","minLength":1}},"patternProperties":{"^x-":true},"additionalProperties":false}}}},"patternProperties":{"^x-":true},"additionalProperties":false},"lanes":{"type":"object","minProperties":1,"propertyNames":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]*$"},"additionalProperties":{"type":"object","required":["require"],"properties":{"require":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/ciPhaseName"}}},"patternProperties":{"^x-":true},"additionalProperties":false}},"source":{"enum":["checks","runs"]}},"patternProperties":{"^x-":true},"additionalProperties":false},"ciWorkflow":{"enum":["trunk-curated","trunk-curated+apply-on-merge","apply-before-merge"]},"ciLockGrain":{"enum":["target","resource","repo"]},"ciHooks":{"type":"object"},"ciPolicy":{"type":"object"},"ciCost":{"type":"object","additionalProperties":false,"required":["command"],"properties":{"command":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}},"format":{"enum":["infracost","chant"]},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"approveAbove":{"type":"number","minimum":0}}},"ciRisk":{"type":"object","additionalProperties":false,"properties":{"approveAbove":{"type":"number","minimum":0,"maximum":1},"questions":{"type":"array","items":{"type":"object","required":["id","text","weight"],"additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[a-z0-9][a-z0-9_-]{0,63}$"},"text":{"type":"string","minLength":1},"weight":{"type":"number","minimum":0,"maximum":1},"approveAbove":{"type":"number","minimum":0,"maximum":1}}}}}},"ciPhaseName":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},"ciPhase":{"oneOf":[{"$ref":"#/$defs/ciRunPatterns"},{"type":"object","required":["runs"],"properties":{"runs":{"$ref":"#/$defs/ciRunPatterns"},"skipped":{"enum":["pass","fail"]},"build":{"enum":["every","newest"]}},"patternProperties":{"^x-":true},"additionalProperties":false}]},"ciRunPatterns":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}}}};
+const schema31 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://intentius.io/chant/schemas/workspace/declaration/v1/chant.workspace.schema.json","title":"chant.workspace.json","type":"object","required":["name","schema","members"],"properties":{"$schema":{"type":"string"},"$comment":{"type":"string"},"name":{"$ref":"#/$defs/name"},"schema":{"const":1},"minReader":{"$ref":"#/$defs/version"},"scope":{"enum":["repo","org"]},"members":{"type":"array","items":{"$ref":"#/$defs/entry"}},"pins":{"type":"array","items":{"$ref":"#/$defs/pin"}},"quorum":{"type":"integer","minimum":0},"records":{"type":"array","items":{"$ref":"#/$defs/recordKind"}},"hosts":{"type":"array","items":{"$ref":"#/$defs/host"}},"diagrams":{"type":"array","items":{"$ref":"#/$defs/diagram"}},"checks":{"type":"object","propertyNames":{"pattern":"^WSP[0-9]{3}$"},"additionalProperties":{"$ref":"#/$defs/severity"}},"changes":{"type":"object","additionalProperties":false,"properties":{"severity":{"enum":["off","warn","fail"]},"ignore":{"type":"array","items":{"$ref":"#/$defs/fileGlob"}}}},"writeScope":{"type":"object","propertyNames":{"$ref":"#/$defs/className"},"additionalProperties":{"$ref":"#/$defs/classScope"},"properties":{"human":{"$ref":"#/$defs/classScope"},"agent":{"$ref":"#/$defs/agentScope"},"runner":{"$ref":"#/$defs/classScope"},"service":{"$ref":"#/$defs/classScope"}}},"agents":{"type":"array","items":{"$ref":"#/$defs/agent"}},"identity":{"type":"object","additionalProperties":false,"properties":{"attribution":{"enum":["any","identified"]},"gates":{"type":"object","propertyNames":{"type":"string","minLength":1},"additionalProperties":{"type":"object","additionalProperties":false,"properties":{"class":{"$ref":"#/$defs/className"},"quorum":{"oneOf":[{"$ref":"#/$defs/gateQuorumRule"},{"type":"array","minItems":1,"items":{"$ref":"#/$defs/gateQuorumRule"}}]},"policy":{"$ref":"#/$defs/gatePolicyRef"},"mode":{"enum":["log-only","enforce"]},"agentPassesAlone":{"type":"boolean"},"context":{"type":"object","additionalProperties":{"oneOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"array","items":{"type":"string"}}]}}}}}}},"ci":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"forge":{"enum":["github","gitlab","forgejo"]},"system":{"enum":["github","gitlab","forgejo","prow"]},"green":{"$ref":"#/$defs/ciGreen"},"workflow":{"$ref":"#/$defs/ciWorkflow"},"hooks":{"$ref":"#/$defs/ciHooks"},"lockGrain":{"$ref":"#/$defs/ciLockGrain"},"locks":{"enum":["apply","plan"]},"policy":{"$ref":"#/$defs/ciPolicy"},"cost":{"$ref":"#/$defs/ciCost"},"risk":{"$ref":"#/$defs/ciRisk"},"reportUrl":{"type":"string","minLength":1},"branches":{"type":"object","patternProperties":{"^x-":true,"^(?!x-)[^\\s]+$":{"$ref":"#/$defs/ciMemberGlobs"}},"additionalProperties":false},"labels":{"type":"object","patternProperties":{"^x-":true,"^(?!x-).+$":{"$ref":"#/$defs/ciMemberGlobs"}},"additionalProperties":false},"identity":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"applyTrust":{"const":"separate"},"cloud":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"aws":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"required":["rules"],"properties":{"region":{"type":"string","minLength":1},"audience":{"type":"string","minLength":1},"applyAudience":{"type":"string","minLength":1},"endpoint":{"type":"string","pattern":"^https?://"},"rules":{"$ref":"#/$defs/ciCloudIdentityRules"}}},"gcp":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"required":["provider","rules"],"properties":{"provider":{"type":"string","pattern":"^(//iam\\.googleapis\\.com/)?projects/[^/]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$"},"audience":{"type":"string","minLength":1},"applyAudience":{"type":"string","minLength":1},"stsEndpoint":{"type":"string","pattern":"^https?://"},"iamEndpoint":{"type":"string","pattern":"^https?://"},"rules":{"$ref":"#/$defs/ciCloudIdentityRules"}}},"azure":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"required":["tenantId","rules"],"properties":{"tenantId":{"type":"string","minLength":1},"subscriptionId":{"type":"string","minLength":1},"audience":{"type":"string","minLength":1},"applyAudience":{"type":"string","minLength":1},"authority":{"type":"string","pattern":"^https?://"},"database":{"type":"boolean"},"rules":{"$ref":"#/$defs/ciCloudIdentityRules"}}},"pulumi":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"required":["organization","rules"],"properties":{"organization":{"type":"string","minLength":1},"audience":{"type":"string","minLength":1},"apiUrl":{"type":"string","pattern":"^https?://"},"rules":{"$ref":"#/$defs/ciCloudIdentityRules"}}}}}}},"environmentSets":{"type":"object","required":["environments"],"additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"environments":{"type":"object"},"configSets":{"type":"object"}}},"prEnvironment":{"type":"object","required":["template"],"additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"template":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)?$"},"ttl":{"type":"string","pattern":"^[1-9][0-9]*(m|h|d)$"},"identity":{"enum":["plan-then-apply","apply"]},"teardown":{"type":"object","required":["command"],"additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"name":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]*$"},"command":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}},"lexicons":{"type":"array","items":{"type":"string","minLength":1}}}}}}}},"retention":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"changeSets":{"type":"object","additionalProperties":false,"properties":{"days":{"$ref":"#/$defs/retentionDays"}}},"releases":{"type":"object","additionalProperties":false,"properties":{"days":{"$ref":"#/$defs/retentionDays"},"keep":{"$ref":"#/$defs/retentionKeep"}}},"runEvents":{"type":"object","additionalProperties":false,"properties":{"days":{"$ref":"#/$defs/retentionDays"},"keep":{"$ref":"#/$defs/retentionKeep"}}}}},"metrics":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"failureWindowDays":{"type":"integer","minimum":1,"maximum":365}}},"security":{"type":"array","uniqueItems":true,"items":{"enum":["verified-releases","supply-chain","who-ran-it","review-rules","isolated-runners","fedramp-moderate","cccs-medium"]}}},"patternProperties":{"^x-":true},"additionalProperties":false,"$defs":{"ciCloudIdentityRules":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"required":["plan","apply"],"properties":{"environments":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}},"members":{"$ref":"#/$defs/ciMemberGlobs"},"targets":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}},"name":{"type":"string","pattern":"^[a-z0-9_-]+$"},"plan":{"type":"string","minLength":1},"apply":{"type":"string","minLength":1}}}},"ciMemberGlobs":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1,"pattern":"^[a-z0-9*?\\[\\]{},!-]+$"}},"retentionDays":{"type":"integer","minimum":0,"maximum":36500},"retentionKeep":{"type":"integer","minimum":0,"maximum":100000},"name":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,39}$"},"kindName":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,39}$"},"gatePolicyRef":{"type":"object","additionalProperties":false,"required":["kind","lexicon","name","version","text"],"properties":{"kind":{"const":"gate-policy"},"lexicon":{"type":"string","minLength":1},"name":{"type":"string","minLength":1},"version":{"type":"string","minLength":1},"text":{"type":"string","minLength":1}}},"gateQuorumRule":{"type":"object","additionalProperties":false,"required":["count"],"properties":{"targets":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}},"count":{"type":"integer","minimum":1},"roles":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}},"notAuthor":{"type":"boolean"}}},"className":{"type":"string","pattern":"^(?!x-)[a-z][a-z0-9-]{0,39}$"},"version":{"type":"string","pattern":"^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"},"dir":{"type":"string","pattern":"^(\\.|(?!\\.\\.?(/|$))[^/\\\\]+(/(?!\\.\\.?(/|$))[^/\\\\]+)*)$"},"glob":{"type":"string","pattern":"^(?!\\.\\.?(/|$))[^/\\\\]+(/(?!\\.\\.?(/|$))[^/\\\\]+)*$"},"severity":{"enum":["error","warning","info","off"]},"suppress":{"type":"array","items":{"type":"object","required":["check","because"],"properties":{"check":{"type":"string","pattern":"^WSP[0-9]{3}$"},"because":{"type":"string","minLength":1}},"patternProperties":{"^x-":true},"additionalProperties":false}},"outputName":{"type":"string","minLength":1,"maxLength":255,"pattern":"^[^\\u0000-\\u001f]+$"},"link":{"type":"object","required":["member","output"],"properties":{"member":{"$ref":"#/$defs/name"},"output":{"$ref":"#/$defs/outputName"},"kind":{"$ref":"#/$defs/kindName"},"protocol":{"enum":["grpc","http/protobuf","http/json"]}},"patternProperties":{"^x-":true},"additionalProperties":false},"entry":{"type":"object","required":["kind"],"properties":{"kind":{"$ref":"#/$defs/kindName"}},"if":{"type":"object","properties":{"kind":{"const":"examples"}},"required":["kind"]},"then":{"$ref":"#/$defs/group"},"else":{"$ref":"#/$defs/member"}},"member":{"type":"object","required":["name","kind"],"properties":{"name":{"$ref":"#/$defs/name"},"dir":{"$ref":"#/$defs/dir"},"kind":{"$ref":"#/$defs/kindName"},"kindPackage":{"type":"string","minLength":1},"repo":{"$ref":"#/$defs/repoRef"},"roles":{"type":"array","items":{"oneOf":[{"$ref":"#/$defs/kindName"},{"type":"object","required":["name"],"properties":{"name":{"$ref":"#/$defs/kindName"},"path":{"$ref":"#/$defs/dir"}},"patternProperties":{"^x-":true},"additionalProperties":false}]}},"generated":{"type":"array","items":{"$ref":"#/$defs/generatedFile"}},"outputs":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/outputName"}},"fields":{"$ref":"#/$defs/memberFields"},"runsOn":{"type":"string","minLength":1,"pattern":"^[^/\\s]+/\\S+$"},"links":{"type":"array","items":{"$ref":"#/$defs/link"}},"records":{"type":"array","items":{"$ref":"#/$defs/recordKind"}},"diagrams":{"type":"array","items":{"$ref":"#/$defs/diagram"}},"box":{"$ref":"#/$defs/box"},"upstream":{"type":"string","minLength":1},"ci":{"type":"object","additionalProperties":false,"patternProperties":{"^x-":true},"properties":{"workflow":{"$ref":"#/$defs/ciWorkflow"},"hooks":{"$ref":"#/$defs/ciHooks"},"lockGrain":{"$ref":"#/$defs/ciLockGrain"}}},"travel":{"type":"boolean"},"acceptWorkspaceGates":{"type":"boolean"},"security":{"type":"array","uniqueItems":true,"items":{"enum":["verified-releases","supply-chain","who-ran-it","review-rules","isolated-runners"]}},"because":{"type":"string","minLength":1},"suppress":{"$ref":"#/$defs/suppress"}},"patternProperties":{"^x-":true},"additionalProperties":false,"allOf":[{"if":{"type":"object","properties":{"kind":{"const":"other"}},"required":["kind"]},"then":{"type":"object","properties":{"because":{"type":"string"}},"required":["because"]}},{"if":{"type":"object","properties":{"kind":{"const":"repo"}},"required":["kind"]},"then":{"required":["repo"],"properties":{"repo":true,"dir":false}},"else":{"required":["dir"],"properties":{"dir":true,"repo":false}}}]},"repoRef":{"type":"object","required":["url","rev"],"properties":{"url":{"type":"string","pattern":"^[^\\s]+$"},"rev":{"type":"string","pattern":"^([0-9a-f]{40}|[0-9a-f]{64})$"},"workspace":{"$ref":"#/$defs/dir"}},"patternProperties":{"^x-":true},"additionalProperties":false},"memberFields":{"type":"object","propertyNames":{"pattern":"^[a-z][A-Za-z0-9]{0,39}$"},"additionalProperties":{"oneOf":[{"type":"string"},{"type":"integer"},{"type":"boolean"},{"type":"object","propertyNames":{"pattern":"^[a-z][A-Za-z0-9]{0,39}$"},"additionalProperties":{"oneOf":[{"type":"string"},{"type":"integer"},{"type":"boolean"}]}}]}},"group":{"type":"object","required":["name","kind","glob"],"properties":{"name":{"$ref":"#/$defs/name"},"kind":{"const":"examples"},"glob":{"oneOf":[{"$ref":"#/$defs/glob"},{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/glob"}}]},"suppress":{"$ref":"#/$defs/suppress"}},"patternProperties":{"^x-":true},"additionalProperties":false},"path":{"type":"string","pattern":"^(?!\\.\\.?(/|$))[^/\\\\]+(/(?!\\.\\.?(/|$))[^/\\\\]+)*$"},"box":{"type":"object","properties":{"intent":{"type":"string","minLength":1},"services":{"type":"array","items":{"$ref":"#/$defs/boxService"}},"factory":{"$ref":"#/$defs/boxFactory"},"listing":{"$ref":"#/$defs/boxListing"},"publisher":{"type":"string","minLength":1,"pattern":"\\S"},"replicate":{"$ref":"#/$defs/boxReplicate"},"ship":{"$ref":"#/$defs/boxShip"},"capabilities":{"type":"array","items":{"$ref":"#/$defs/capability"}},"host":{"$ref":"#/$defs/name"},"slot":{"type":"integer","minimum":0},"ports":{"type":"object","propertyNames":{"$ref":"#/$defs/kindName"},"additionalProperties":{"type":"integer","minimum":0,"maximum":65534}},"state":{"type":"object","propertyNames":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_-]{0,63}$"},"additionalProperties":{"type":"string","minLength":1}},"cookies":{"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9_-]{0,63}$"}}},"dependentRequired":{"host":["slot"],"slot":["host"],"ports":["host"],"state":["host"],"cookies":["host"]},"patternProperties":{"^x-":true},"additionalProperties":false},"boxFactory":{"type":"object","required":["builds"],"properties":{"builds":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/name"}},"check":{"oneOf":[{"type":"string","minLength":1},{"type":"object","required":["run"],"properties":{"run":{"type":"string","minLength":1},"kind":{"enum":["test","build","lint","plan","conformance"]}},"patternProperties":{"^x-":true},"additionalProperties":false}]},"checks":{"$ref":"#/$defs/path"},"builders":{"$ref":"#/$defs/name"},"tiers":{"type":"array","minItems":1,"items":{"type":"object","required":["tier","agent"],"properties":{"tier":{"$ref":"#/$defs/kindName"},"agent":{"type":"string","minLength":1,"pattern":"^[^\\u0000-\\u001f]+$"},"kinds":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/kindName"}},"session":{"$ref":"#/$defs/name"}},"patternProperties":{"^x-":true},"additionalProperties":false}},"publish":{"type":"object","required":["repo"],"properties":{"forge":{"enum":["github"]},"repo":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$"},"base":{"type":"string","minLength":1},"branchPrefix":{"type":"string","minLength":1,"pattern":"^[A-Za-z0-9._/-]+$"},"head":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$"}},"patternProperties":{"^x-":true},"additionalProperties":false}},"patternProperties":{"^x-":true},"additionalProperties":false},"boxListing":{"type":"object","properties":{"published":{"type":"boolean"},"title":{"type":"string","maxLength":60,"pattern":"^[^\\u0000-\\u001f\\u007f-\\u009f]*$"},"line":{"type":"string","maxLength":140,"pattern":"^[^\\u0000-\\u001f\\u007f-\\u009f]*$"},"cover":{"$ref":"#/$defs/path"}},"patternProperties":{"^x-":true},"additionalProperties":false},"boxReplicate":{"type":"object","properties":{"remote":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},"refs":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["work","kept","wip","ledger"]}},"on":{"type":"array","uniqueItems":true,"items":{"enum":["save","release"]}},"every":{"type":"string","pattern":"^[1-9][0-9]*(s|m|h)$"}},"patternProperties":{"^x-":true},"additionalProperties":false},"boxShip":{"type":"object","required":["op"],"properties":{"op":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},"gate":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},"env":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},"bookkeeping":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"pattern":"^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\n]+$"}}},"patternProperties":{"^x-":true},"additionalProperties":false},"boxService":{"type":"object","required":["name","cmd"],"properties":{"name":{"$ref":"#/$defs/kindName"},"cmd":{"type":"string","minLength":1},"needs":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/kindName"}},"httpPort":{"$ref":"#/$defs/port"},"duration":{"type":"string","pattern":"^[0-9]+(\\.[0-9]+)?(ms|s|m)$"},"health":{"type":"string","pattern":"^https?://"},"optional":{"type":"boolean"}},"patternProperties":{"^x-":true},"additionalProperties":false},"capability":{"type":"object","required":["name"],"properties":{"name":{"$ref":"#/$defs/kindName"},"broker":{"type":"string","minLength":1},"scope":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"pattern":"^[^\\u0000-\\u001f]+$"}}},"patternProperties":{"^x-":true},"additionalProperties":false},"recordKind":{"type":"object","required":["kind"],"properties":{"kind":{"$ref":"#/$defs/path"},"name":{"$ref":"#/$defs/kindName"}},"patternProperties":{"^x-":true},"additionalProperties":false},"diagram":{"type":"object","required":["name","title","renderer"],"if":{"type":"object","properties":{"renderer":{"type":"object","properties":{"tool":{"enum":["mermaid","excalidraw"]}},"required":["tool"]}},"required":["renderer"]},"then":{"type":"object","properties":{"source":{"$ref":"#/$defs/path"}},"required":["source"]},"else":{"type":"object","properties":{"render":{"$ref":"#/$defs/path"}},"required":["render"]},"properties":{"name":{"$ref":"#/$defs/name"},"title":{"type":"string","minLength":1},"source":{"oneOf":[{"$ref":"#/$defs/path"},{"type":"null"}]},"render":{"oneOf":[{"$ref":"#/$defs/path"},{"type":"null"}]},"renderer":{"$ref":"#/$defs/diagramRenderer"},"sourceHash":{"type":["string","null"],"pattern":"^[0-9a-f]{64}$"}},"patternProperties":{"^x-":true},"additionalProperties":false},"diagramRenderer":{"type":"object","required":["tool","version"],"properties":{"tool":{"enum":["d2","mermaid","graphviz","excalidraw"]},"version":{"$ref":"#/$defs/version"},"args":{"type":"array","items":{"type":"string"}}},"patternProperties":{"^x-":true},"additionalProperties":false},"generatedFile":{"type":"object","required":["path","generator"],"properties":{"path":{"$ref":"#/$defs/path"},"generator":{"type":"string","minLength":1},"sources":{"type":"array","items":{"$ref":"#/$defs/path"}},"handWritten":{"type":"object","required":["because"],"properties":{"because":{"type":"string","minLength":1}},"patternProperties":{"^x-":true},"additionalProperties":false}},"patternProperties":{"^x-":true},"additionalProperties":false},"pin":{"oneOf":[{"type":"object","required":["package","version"],"properties":{"package":{"type":"string","pattern":"^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*$"},"version":{"$ref":"#/$defs/version"},"integrity":{"type":"string","pattern":"^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$"}},"patternProperties":{"^x-":true},"additionalProperties":false},{"type":"object","required":["path"],"properties":{"path":{"$ref":"#/$defs/dir"},"integrity":{"type":"string","pattern":"^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$"}},"patternProperties":{"^x-":true},"additionalProperties":false}]},"host":{"type":"object","required":["name","ports"],"properties":{"name":{"$ref":"#/$defs/name"},"ports":{"type":"object","required":["from","to","perBox"],"properties":{"from":{"$ref":"#/$defs/port"},"to":{"$ref":"#/$defs/port"},"perBox":{"type":"integer","minimum":1,"maximum":65535}},"additionalProperties":false},"stateRoot":{"type":"string","minLength":1}},"patternProperties":{"^x-":true},"additionalProperties":false},"port":{"type":"integer","minimum":1,"maximum":65535},"fileGlob":{"type":"string","pattern":"^(?!\\.\\.?(/|$))[^/\\\\]+(/(?!\\.\\.?(/|$))[^/\\\\]+)*$"},"recordScope":{"type":"object","propertyNames":{"$ref":"#/$defs/kindName"},"additionalProperties":{"type":"array","uniqueItems":true,"items":{"enum":["new","amend","review","close"]}}},"protectedPath":{"oneOf":[{"$ref":"#/$defs/fileGlob"},{"type":"object","required":["path"],"properties":{"path":{"$ref":"#/$defs/fileGlob"},"except":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}}},"patternProperties":{"^x-":true},"additionalProperties":false}]},"classScope":{"type":"object","properties":{"members":{"oneOf":[{"const":"*"},{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/name"}}]},"protected":{"type":"array","items":{"$ref":"#/$defs/protectedPath"}},"records":{"$ref":"#/$defs/recordScope"}},"patternProperties":{"^x-":true},"additionalProperties":false},"agentScope":{"type":"object","properties":{"protected":{"type":"array","items":{"$ref":"#/$defs/protectedPath"}},"records":{"$ref":"#/$defs/recordScope"}},"patternProperties":{"^x-":true},"additionalProperties":false},"agent":{"type":"object","required":["name"],"oneOf":[{"properties":{"member":true},"required":["member"]},{"properties":{"members":true},"required":["members"]}],"properties":{"name":{"$ref":"#/$defs/name"},"member":{"$ref":"#/$defs/name"},"members":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/name"}},"principals":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1}}},"patternProperties":{"^x-":true},"additionalProperties":false},"ciGreen":{"type":"object","required":["branch","phases","require"],"properties":{"branch":{"oneOf":[{"type":"string","minLength":1,"pattern":"^[^\\s~^:?*\\[\\\\]+$"},{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1,"pattern":"^[^\\s~^:?*\\[\\\\]+$"}}]},"window":{"type":"string","pattern":"^[1-9][0-9]*(m|h|d)$"},"phases":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/ciPhaseName"},"additionalProperties":{"$ref":"#/$defs/ciPhase"}},"require":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/ciPhaseName"}},"preMerge":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/ciPhaseName"}},"signedSince":{"type":"string","pattern":"^[0-9a-f]{40}([0-9a-f]{24})?$"},"mergeQueue":{"oneOf":[{"type":"boolean"},{"type":"object","additionalProperties":false,"minProperties":1,"properties":{"only":{"type":"boolean"},"retries":{"type":"integer","minimum":0,"maximum":5}}}]},"notify":{"type":"object","properties":{"webhook":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]*$"},"key":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]*$"},"slack":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]*$"},"teams":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]*$"},"events":{"type":"array","uniqueItems":true,"items":{"enum":["ci.red","ci.culprit","ci.green","ci.quarantine-passed","ci.stale"]}},"staleAfter":{"type":"number","exclusiveMinimum":0}},"additionalProperties":false},"quarantine":{"type":"object","required":["phases"],"properties":{"maxDays":{"type":"integer","minimum":1},"phases":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/ciPhaseName"},"additionalProperties":{"type":"array","minItems":1,"items":{"type":"object","required":["test","issue","until","why"],"properties":{"test":{"type":"string","minLength":1},"file":{"type":"string","minLength":1},"issue":{"type":"string","pattern":"^(#?[0-9]+|https?://\\S+)$"},"until":{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},"why":{"type":"string","minLength":1}},"patternProperties":{"^x-":true},"additionalProperties":false}}}},"patternProperties":{"^x-":true},"additionalProperties":false},"lanes":{"type":"object","minProperties":1,"propertyNames":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]*$"},"additionalProperties":{"type":"object","required":["require"],"properties":{"require":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/ciPhaseName"}}},"patternProperties":{"^x-":true},"additionalProperties":false}},"source":{"enum":["checks","runs"]}},"patternProperties":{"^x-":true},"additionalProperties":false},"ciWorkflow":{"enum":["trunk-curated","trunk-curated+apply-on-merge","apply-before-merge"]},"ciLockGrain":{"enum":["target","resource","repo"]},"ciHooks":{"type":"object"},"ciPolicy":{"type":"object"},"ciCost":{"type":"object","additionalProperties":false,"required":["command"],"properties":{"command":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}},"format":{"enum":["infracost","chant"]},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"approveAbove":{"type":"number","minimum":0}}},"ciRisk":{"type":"object","additionalProperties":false,"properties":{"approveAbove":{"type":"number","minimum":0,"maximum":1},"questions":{"type":"array","items":{"type":"object","required":["id","text","weight"],"additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[a-z0-9][a-z0-9_-]{0,63}$"},"text":{"type":"string","minLength":1},"weight":{"type":"number","minimum":0,"maximum":1},"approveAbove":{"type":"number","minimum":0,"maximum":1}}}}}},"ciPhaseName":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},"ciPhase":{"oneOf":[{"$ref":"#/$defs/ciRunPatterns"},{"type":"object","required":["runs"],"properties":{"runs":{"$ref":"#/$defs/ciRunPatterns"},"skipped":{"enum":["pass","fail"]},"build":{"enum":["every","newest"]}},"patternProperties":{"^x-":true},"additionalProperties":false}]},"ciRunPatterns":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}}}};
 const schema32 = {"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,39}$"};
 const schema33 = {"type":"string","pattern":"^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"};
 const schema101 = {"enum":["error","warning","info","off"]};
@@ -11046,7 +11046,7 @@ if(data61.identity !== undefined){
 let data91 = data61.identity;
 if(data91 && typeof data91 == "object" && !Array.isArray(data91)){
 for(const key24 in data91){
-if(!((key24 === "cloud") || (pattern4.test(key24)))){
+if(!(((key24 === "applyTrust") || (key24 === "cloud")) || (pattern4.test(key24)))){
 const err160 = {instancePath:instancePath+"/ci/identity",schemaPath:"#/properties/ci/properties/identity/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key24},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err160];
@@ -11057,12 +11057,9 @@ vErrors.push(err160);
 errors++;
 }
 }
-if(data91.cloud !== undefined){
-let data92 = data91.cloud;
-if(data92 && typeof data92 == "object" && !Array.isArray(data92)){
-for(const key25 in data92){
-if(!(((((key25 === "aws") || (key25 === "gcp")) || (key25 === "azure")) || (key25 === "pulumi")) || (pattern4.test(key25)))){
-const err161 = {instancePath:instancePath+"/ci/identity/cloud",schemaPath:"#/properties/ci/properties/identity/properties/cloud/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key25},message:"must NOT have additional properties"};
+if(data91.applyTrust !== undefined){
+if("separate" !== data91.applyTrust){
+const err161 = {instancePath:instancePath+"/ci/identity/applyTrust",schemaPath:"#/properties/ci/properties/identity/properties/applyTrust/const",keyword:"const",params:{allowedValue: "separate"},message:"must be equal to constant"};
 if(vErrors === null){
 vErrors = [err161];
 }
@@ -11072,11 +11069,12 @@ vErrors.push(err161);
 errors++;
 }
 }
-if(data92.aws !== undefined){
-let data93 = data92.aws;
+if(data91.cloud !== undefined){
+let data93 = data91.cloud;
 if(data93 && typeof data93 == "object" && !Array.isArray(data93)){
-if(data93.rules === undefined){
-const err162 = {instancePath:instancePath+"/ci/identity/cloud/aws",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/required",keyword:"required",params:{missingProperty: "rules"},message:"must have required property '"+"rules"+"'"};
+for(const key25 in data93){
+if(!(((((key25 === "aws") || (key25 === "gcp")) || (key25 === "azure")) || (key25 === "pulumi")) || (pattern4.test(key25)))){
+const err162 = {instancePath:instancePath+"/ci/identity/cloud",schemaPath:"#/properties/ci/properties/identity/properties/cloud/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key25},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err162];
 }
@@ -11085,9 +11083,12 @@ vErrors.push(err162);
 }
 errors++;
 }
-for(const key26 in data93){
-if(!(((((key26 === "region") || (key26 === "audience")) || (key26 === "endpoint")) || (key26 === "rules")) || (pattern4.test(key26)))){
-const err163 = {instancePath:instancePath+"/ci/identity/cloud/aws",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key26},message:"must NOT have additional properties"};
+}
+if(data93.aws !== undefined){
+let data94 = data93.aws;
+if(data94 && typeof data94 == "object" && !Array.isArray(data94)){
+if(data94.rules === undefined){
+const err163 = {instancePath:instancePath+"/ci/identity/cloud/aws",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/required",keyword:"required",params:{missingProperty: "rules"},message:"must have required property '"+"rules"+"'"};
 if(vErrors === null){
 vErrors = [err163];
 }
@@ -11096,12 +11097,9 @@ vErrors.push(err163);
 }
 errors++;
 }
-}
-if(data93.region !== undefined){
-let data94 = data93.region;
-if(typeof data94 === "string"){
-if(func3(data94) < 1){
-const err164 = {instancePath:instancePath+"/ci/identity/cloud/aws/region",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/region/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+for(const key26 in data94){
+if(!((((((key26 === "region") || (key26 === "audience")) || (key26 === "applyAudience")) || (key26 === "endpoint")) || (key26 === "rules")) || (pattern4.test(key26)))){
+const err164 = {instancePath:instancePath+"/ci/identity/cloud/aws",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key26},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err164];
 }
@@ -11111,8 +11109,11 @@ vErrors.push(err164);
 errors++;
 }
 }
-else {
-const err165 = {instancePath:instancePath+"/ci/identity/cloud/aws/region",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/region/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data94.region !== undefined){
+let data95 = data94.region;
+if(typeof data95 === "string"){
+if(func3(data95) < 1){
+const err165 = {instancePath:instancePath+"/ci/identity/cloud/aws/region",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/region/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err165];
 }
@@ -11122,11 +11123,8 @@ vErrors.push(err165);
 errors++;
 }
 }
-if(data93.audience !== undefined){
-let data95 = data93.audience;
-if(typeof data95 === "string"){
-if(func3(data95) < 1){
-const err166 = {instancePath:instancePath+"/ci/identity/cloud/aws/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/audience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+else {
+const err166 = {instancePath:instancePath+"/ci/identity/cloud/aws/region",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/region/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err166];
 }
@@ -11136,8 +11134,11 @@ vErrors.push(err166);
 errors++;
 }
 }
-else {
-const err167 = {instancePath:instancePath+"/ci/identity/cloud/aws/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/audience/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data94.audience !== undefined){
+let data96 = data94.audience;
+if(typeof data96 === "string"){
+if(func3(data96) < 1){
+const err167 = {instancePath:instancePath+"/ci/identity/cloud/aws/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/audience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err167];
 }
@@ -11147,11 +11148,8 @@ vErrors.push(err167);
 errors++;
 }
 }
-if(data93.endpoint !== undefined){
-let data96 = data93.endpoint;
-if(typeof data96 === "string"){
-if(!pattern54.test(data96)){
-const err168 = {instancePath:instancePath+"/ci/identity/cloud/aws/endpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/endpoint/pattern",keyword:"pattern",params:{pattern: "^https?://"},message:"must match pattern \""+"^https?://"+"\""};
+else {
+const err168 = {instancePath:instancePath+"/ci/identity/cloud/aws/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/audience/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err168];
 }
@@ -11161,8 +11159,11 @@ vErrors.push(err168);
 errors++;
 }
 }
-else {
-const err169 = {instancePath:instancePath+"/ci/identity/cloud/aws/endpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/endpoint/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data94.applyAudience !== undefined){
+let data97 = data94.applyAudience;
+if(typeof data97 === "string"){
+if(func3(data97) < 1){
+const err169 = {instancePath:instancePath+"/ci/identity/cloud/aws/applyAudience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/applyAudience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err169];
 }
@@ -11172,15 +11173,8 @@ vErrors.push(err169);
 errors++;
 }
 }
-if(data93.rules !== undefined){
-if(!(validate74(data93.rules, {instancePath:instancePath+"/ci/identity/cloud/aws/rules",parentData:data93,parentDataProperty:"rules",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate74.errors : vErrors.concat(validate74.errors);
-errors = vErrors.length;
-}
-}
-}
 else {
-const err170 = {instancePath:instancePath+"/ci/identity/cloud/aws",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err170 = {instancePath:instancePath+"/ci/identity/cloud/aws/applyAudience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/applyAudience/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err170];
 }
@@ -11190,11 +11184,11 @@ vErrors.push(err170);
 errors++;
 }
 }
-if(data92.gcp !== undefined){
-let data98 = data92.gcp;
-if(data98 && typeof data98 == "object" && !Array.isArray(data98)){
-if(data98.provider === undefined){
-const err171 = {instancePath:instancePath+"/ci/identity/cloud/gcp",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/required",keyword:"required",params:{missingProperty: "provider"},message:"must have required property '"+"provider"+"'"};
+if(data94.endpoint !== undefined){
+let data98 = data94.endpoint;
+if(typeof data98 === "string"){
+if(!pattern54.test(data98)){
+const err171 = {instancePath:instancePath+"/ci/identity/cloud/aws/endpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/endpoint/pattern",keyword:"pattern",params:{pattern: "^https?://"},message:"must match pattern \""+"^https?://"+"\""};
 if(vErrors === null){
 vErrors = [err171];
 }
@@ -11203,8 +11197,9 @@ vErrors.push(err171);
 }
 errors++;
 }
-if(data98.rules === undefined){
-const err172 = {instancePath:instancePath+"/ci/identity/cloud/gcp",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/required",keyword:"required",params:{missingProperty: "rules"},message:"must have required property '"+"rules"+"'"};
+}
+else {
+const err172 = {instancePath:instancePath+"/ci/identity/cloud/aws/endpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/properties/endpoint/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err172];
 }
@@ -11213,9 +11208,16 @@ vErrors.push(err172);
 }
 errors++;
 }
-for(const key27 in data98){
-if(!((((((key27 === "provider") || (key27 === "audience")) || (key27 === "stsEndpoint")) || (key27 === "iamEndpoint")) || (key27 === "rules")) || (pattern4.test(key27)))){
-const err173 = {instancePath:instancePath+"/ci/identity/cloud/gcp",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key27},message:"must NOT have additional properties"};
+}
+if(data94.rules !== undefined){
+if(!(validate74(data94.rules, {instancePath:instancePath+"/ci/identity/cloud/aws/rules",parentData:data94,parentDataProperty:"rules",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate74.errors : vErrors.concat(validate74.errors);
+errors = vErrors.length;
+}
+}
+}
+else {
+const err173 = {instancePath:instancePath+"/ci/identity/cloud/aws",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/aws/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err173];
 }
@@ -11225,11 +11227,11 @@ vErrors.push(err173);
 errors++;
 }
 }
-if(data98.provider !== undefined){
-let data99 = data98.provider;
-if(typeof data99 === "string"){
-if(!pattern159.test(data99)){
-const err174 = {instancePath:instancePath+"/ci/identity/cloud/gcp/provider",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/provider/pattern",keyword:"pattern",params:{pattern: "^(//iam\\.googleapis\\.com/)?projects/[^/]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$"},message:"must match pattern \""+"^(//iam\\.googleapis\\.com/)?projects/[^/]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$"+"\""};
+if(data93.gcp !== undefined){
+let data100 = data93.gcp;
+if(data100 && typeof data100 == "object" && !Array.isArray(data100)){
+if(data100.provider === undefined){
+const err174 = {instancePath:instancePath+"/ci/identity/cloud/gcp",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/required",keyword:"required",params:{missingProperty: "provider"},message:"must have required property '"+"provider"+"'"};
 if(vErrors === null){
 vErrors = [err174];
 }
@@ -11238,9 +11240,8 @@ vErrors.push(err174);
 }
 errors++;
 }
-}
-else {
-const err175 = {instancePath:instancePath+"/ci/identity/cloud/gcp/provider",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/provider/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data100.rules === undefined){
+const err175 = {instancePath:instancePath+"/ci/identity/cloud/gcp",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/required",keyword:"required",params:{missingProperty: "rules"},message:"must have required property '"+"rules"+"'"};
 if(vErrors === null){
 vErrors = [err175];
 }
@@ -11249,12 +11250,9 @@ vErrors.push(err175);
 }
 errors++;
 }
-}
-if(data98.audience !== undefined){
-let data100 = data98.audience;
-if(typeof data100 === "string"){
-if(func3(data100) < 1){
-const err176 = {instancePath:instancePath+"/ci/identity/cloud/gcp/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/audience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+for(const key27 in data100){
+if(!(((((((key27 === "provider") || (key27 === "audience")) || (key27 === "applyAudience")) || (key27 === "stsEndpoint")) || (key27 === "iamEndpoint")) || (key27 === "rules")) || (pattern4.test(key27)))){
+const err176 = {instancePath:instancePath+"/ci/identity/cloud/gcp",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key27},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err176];
 }
@@ -11264,8 +11262,11 @@ vErrors.push(err176);
 errors++;
 }
 }
-else {
-const err177 = {instancePath:instancePath+"/ci/identity/cloud/gcp/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/audience/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data100.provider !== undefined){
+let data101 = data100.provider;
+if(typeof data101 === "string"){
+if(!pattern159.test(data101)){
+const err177 = {instancePath:instancePath+"/ci/identity/cloud/gcp/provider",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/provider/pattern",keyword:"pattern",params:{pattern: "^(//iam\\.googleapis\\.com/)?projects/[^/]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$"},message:"must match pattern \""+"^(//iam\\.googleapis\\.com/)?projects/[^/]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$"+"\""};
 if(vErrors === null){
 vErrors = [err177];
 }
@@ -11275,11 +11276,8 @@ vErrors.push(err177);
 errors++;
 }
 }
-if(data98.stsEndpoint !== undefined){
-let data101 = data98.stsEndpoint;
-if(typeof data101 === "string"){
-if(!pattern54.test(data101)){
-const err178 = {instancePath:instancePath+"/ci/identity/cloud/gcp/stsEndpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/stsEndpoint/pattern",keyword:"pattern",params:{pattern: "^https?://"},message:"must match pattern \""+"^https?://"+"\""};
+else {
+const err178 = {instancePath:instancePath+"/ci/identity/cloud/gcp/provider",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/provider/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err178];
 }
@@ -11289,8 +11287,11 @@ vErrors.push(err178);
 errors++;
 }
 }
-else {
-const err179 = {instancePath:instancePath+"/ci/identity/cloud/gcp/stsEndpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/stsEndpoint/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data100.audience !== undefined){
+let data102 = data100.audience;
+if(typeof data102 === "string"){
+if(func3(data102) < 1){
+const err179 = {instancePath:instancePath+"/ci/identity/cloud/gcp/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/audience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err179];
 }
@@ -11300,11 +11301,8 @@ vErrors.push(err179);
 errors++;
 }
 }
-if(data98.iamEndpoint !== undefined){
-let data102 = data98.iamEndpoint;
-if(typeof data102 === "string"){
-if(!pattern54.test(data102)){
-const err180 = {instancePath:instancePath+"/ci/identity/cloud/gcp/iamEndpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/iamEndpoint/pattern",keyword:"pattern",params:{pattern: "^https?://"},message:"must match pattern \""+"^https?://"+"\""};
+else {
+const err180 = {instancePath:instancePath+"/ci/identity/cloud/gcp/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/audience/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err180];
 }
@@ -11314,8 +11312,11 @@ vErrors.push(err180);
 errors++;
 }
 }
-else {
-const err181 = {instancePath:instancePath+"/ci/identity/cloud/gcp/iamEndpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/iamEndpoint/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data100.applyAudience !== undefined){
+let data103 = data100.applyAudience;
+if(typeof data103 === "string"){
+if(func3(data103) < 1){
+const err181 = {instancePath:instancePath+"/ci/identity/cloud/gcp/applyAudience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/applyAudience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err181];
 }
@@ -11325,15 +11326,8 @@ vErrors.push(err181);
 errors++;
 }
 }
-if(data98.rules !== undefined){
-if(!(validate74(data98.rules, {instancePath:instancePath+"/ci/identity/cloud/gcp/rules",parentData:data98,parentDataProperty:"rules",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate74.errors : vErrors.concat(validate74.errors);
-errors = vErrors.length;
-}
-}
-}
 else {
-const err182 = {instancePath:instancePath+"/ci/identity/cloud/gcp",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err182 = {instancePath:instancePath+"/ci/identity/cloud/gcp/applyAudience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/applyAudience/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err182];
 }
@@ -11343,11 +11337,11 @@ vErrors.push(err182);
 errors++;
 }
 }
-if(data92.azure !== undefined){
-let data104 = data92.azure;
-if(data104 && typeof data104 == "object" && !Array.isArray(data104)){
-if(data104.tenantId === undefined){
-const err183 = {instancePath:instancePath+"/ci/identity/cloud/azure",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/required",keyword:"required",params:{missingProperty: "tenantId"},message:"must have required property '"+"tenantId"+"'"};
+if(data100.stsEndpoint !== undefined){
+let data104 = data100.stsEndpoint;
+if(typeof data104 === "string"){
+if(!pattern54.test(data104)){
+const err183 = {instancePath:instancePath+"/ci/identity/cloud/gcp/stsEndpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/stsEndpoint/pattern",keyword:"pattern",params:{pattern: "^https?://"},message:"must match pattern \""+"^https?://"+"\""};
 if(vErrors === null){
 vErrors = [err183];
 }
@@ -11356,8 +11350,9 @@ vErrors.push(err183);
 }
 errors++;
 }
-if(data104.rules === undefined){
-const err184 = {instancePath:instancePath+"/ci/identity/cloud/azure",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/required",keyword:"required",params:{missingProperty: "rules"},message:"must have required property '"+"rules"+"'"};
+}
+else {
+const err184 = {instancePath:instancePath+"/ci/identity/cloud/gcp/stsEndpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/stsEndpoint/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err184];
 }
@@ -11366,9 +11361,12 @@ vErrors.push(err184);
 }
 errors++;
 }
-for(const key28 in data104){
-if(!(((((((key28 === "tenantId") || (key28 === "subscriptionId")) || (key28 === "audience")) || (key28 === "authority")) || (key28 === "database")) || (key28 === "rules")) || (pattern4.test(key28)))){
-const err185 = {instancePath:instancePath+"/ci/identity/cloud/azure",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key28},message:"must NOT have additional properties"};
+}
+if(data100.iamEndpoint !== undefined){
+let data105 = data100.iamEndpoint;
+if(typeof data105 === "string"){
+if(!pattern54.test(data105)){
+const err185 = {instancePath:instancePath+"/ci/identity/cloud/gcp/iamEndpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/iamEndpoint/pattern",keyword:"pattern",params:{pattern: "^https?://"},message:"must match pattern \""+"^https?://"+"\""};
 if(vErrors === null){
 vErrors = [err185];
 }
@@ -11378,11 +11376,8 @@ vErrors.push(err185);
 errors++;
 }
 }
-if(data104.tenantId !== undefined){
-let data105 = data104.tenantId;
-if(typeof data105 === "string"){
-if(func3(data105) < 1){
-const err186 = {instancePath:instancePath+"/ci/identity/cloud/azure/tenantId",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/tenantId/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+else {
+const err186 = {instancePath:instancePath+"/ci/identity/cloud/gcp/iamEndpoint",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/properties/iamEndpoint/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err186];
 }
@@ -11392,8 +11387,15 @@ vErrors.push(err186);
 errors++;
 }
 }
+if(data100.rules !== undefined){
+if(!(validate74(data100.rules, {instancePath:instancePath+"/ci/identity/cloud/gcp/rules",parentData:data100,parentDataProperty:"rules",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate74.errors : vErrors.concat(validate74.errors);
+errors = vErrors.length;
+}
+}
+}
 else {
-const err187 = {instancePath:instancePath+"/ci/identity/cloud/azure/tenantId",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/tenantId/type",keyword:"type",params:{type: "string"},message:"must be string"};
+const err187 = {instancePath:instancePath+"/ci/identity/cloud/gcp",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/gcp/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err187];
 }
@@ -11403,11 +11405,11 @@ vErrors.push(err187);
 errors++;
 }
 }
-if(data104.subscriptionId !== undefined){
-let data106 = data104.subscriptionId;
-if(typeof data106 === "string"){
-if(func3(data106) < 1){
-const err188 = {instancePath:instancePath+"/ci/identity/cloud/azure/subscriptionId",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/subscriptionId/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+if(data93.azure !== undefined){
+let data107 = data93.azure;
+if(data107 && typeof data107 == "object" && !Array.isArray(data107)){
+if(data107.tenantId === undefined){
+const err188 = {instancePath:instancePath+"/ci/identity/cloud/azure",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/required",keyword:"required",params:{missingProperty: "tenantId"},message:"must have required property '"+"tenantId"+"'"};
 if(vErrors === null){
 vErrors = [err188];
 }
@@ -11416,9 +11418,8 @@ vErrors.push(err188);
 }
 errors++;
 }
-}
-else {
-const err189 = {instancePath:instancePath+"/ci/identity/cloud/azure/subscriptionId",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/subscriptionId/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data107.rules === undefined){
+const err189 = {instancePath:instancePath+"/ci/identity/cloud/azure",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/required",keyword:"required",params:{missingProperty: "rules"},message:"must have required property '"+"rules"+"'"};
 if(vErrors === null){
 vErrors = [err189];
 }
@@ -11427,12 +11428,9 @@ vErrors.push(err189);
 }
 errors++;
 }
-}
-if(data104.audience !== undefined){
-let data107 = data104.audience;
-if(typeof data107 === "string"){
-if(func3(data107) < 1){
-const err190 = {instancePath:instancePath+"/ci/identity/cloud/azure/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/audience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+for(const key28 in data107){
+if(!((((((((key28 === "tenantId") || (key28 === "subscriptionId")) || (key28 === "audience")) || (key28 === "applyAudience")) || (key28 === "authority")) || (key28 === "database")) || (key28 === "rules")) || (pattern4.test(key28)))){
+const err190 = {instancePath:instancePath+"/ci/identity/cloud/azure",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key28},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err190];
 }
@@ -11442,8 +11440,11 @@ vErrors.push(err190);
 errors++;
 }
 }
-else {
-const err191 = {instancePath:instancePath+"/ci/identity/cloud/azure/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/audience/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data107.tenantId !== undefined){
+let data108 = data107.tenantId;
+if(typeof data108 === "string"){
+if(func3(data108) < 1){
+const err191 = {instancePath:instancePath+"/ci/identity/cloud/azure/tenantId",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/tenantId/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err191];
 }
@@ -11453,11 +11454,8 @@ vErrors.push(err191);
 errors++;
 }
 }
-if(data104.authority !== undefined){
-let data108 = data104.authority;
-if(typeof data108 === "string"){
-if(!pattern54.test(data108)){
-const err192 = {instancePath:instancePath+"/ci/identity/cloud/azure/authority",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/authority/pattern",keyword:"pattern",params:{pattern: "^https?://"},message:"must match pattern \""+"^https?://"+"\""};
+else {
+const err192 = {instancePath:instancePath+"/ci/identity/cloud/azure/tenantId",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/tenantId/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err192];
 }
@@ -11467,8 +11465,11 @@ vErrors.push(err192);
 errors++;
 }
 }
-else {
-const err193 = {instancePath:instancePath+"/ci/identity/cloud/azure/authority",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/authority/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data107.subscriptionId !== undefined){
+let data109 = data107.subscriptionId;
+if(typeof data109 === "string"){
+if(func3(data109) < 1){
+const err193 = {instancePath:instancePath+"/ci/identity/cloud/azure/subscriptionId",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/subscriptionId/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err193];
 }
@@ -11478,9 +11479,8 @@ vErrors.push(err193);
 errors++;
 }
 }
-if(data104.database !== undefined){
-if(typeof data104.database !== "boolean"){
-const err194 = {instancePath:instancePath+"/ci/identity/cloud/azure/database",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/database/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
+else {
+const err194 = {instancePath:instancePath+"/ci/identity/cloud/azure/subscriptionId",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/subscriptionId/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err194];
 }
@@ -11490,15 +11490,11 @@ vErrors.push(err194);
 errors++;
 }
 }
-if(data104.rules !== undefined){
-if(!(validate74(data104.rules, {instancePath:instancePath+"/ci/identity/cloud/azure/rules",parentData:data104,parentDataProperty:"rules",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate74.errors : vErrors.concat(validate74.errors);
-errors = vErrors.length;
-}
-}
-}
-else {
-const err195 = {instancePath:instancePath+"/ci/identity/cloud/azure",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data107.audience !== undefined){
+let data110 = data107.audience;
+if(typeof data110 === "string"){
+if(func3(data110) < 1){
+const err195 = {instancePath:instancePath+"/ci/identity/cloud/azure/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/audience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err195];
 }
@@ -11508,11 +11504,8 @@ vErrors.push(err195);
 errors++;
 }
 }
-if(data92.pulumi !== undefined){
-let data111 = data92.pulumi;
-if(data111 && typeof data111 == "object" && !Array.isArray(data111)){
-if(data111.organization === undefined){
-const err196 = {instancePath:instancePath+"/ci/identity/cloud/pulumi",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/required",keyword:"required",params:{missingProperty: "organization"},message:"must have required property '"+"organization"+"'"};
+else {
+const err196 = {instancePath:instancePath+"/ci/identity/cloud/azure/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/audience/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err196];
 }
@@ -11521,8 +11514,12 @@ vErrors.push(err196);
 }
 errors++;
 }
-if(data111.rules === undefined){
-const err197 = {instancePath:instancePath+"/ci/identity/cloud/pulumi",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/required",keyword:"required",params:{missingProperty: "rules"},message:"must have required property '"+"rules"+"'"};
+}
+if(data107.applyAudience !== undefined){
+let data111 = data107.applyAudience;
+if(typeof data111 === "string"){
+if(func3(data111) < 1){
+const err197 = {instancePath:instancePath+"/ci/identity/cloud/azure/applyAudience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/applyAudience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err197];
 }
@@ -11531,9 +11528,9 @@ vErrors.push(err197);
 }
 errors++;
 }
-for(const key29 in data111){
-if(!(((((key29 === "organization") || (key29 === "audience")) || (key29 === "apiUrl")) || (key29 === "rules")) || (pattern4.test(key29)))){
-const err198 = {instancePath:instancePath+"/ci/identity/cloud/pulumi",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key29},message:"must NOT have additional properties"};
+}
+else {
+const err198 = {instancePath:instancePath+"/ci/identity/cloud/azure/applyAudience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/applyAudience/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err198];
 }
@@ -11543,11 +11540,11 @@ vErrors.push(err198);
 errors++;
 }
 }
-if(data111.organization !== undefined){
-let data112 = data111.organization;
+if(data107.authority !== undefined){
+let data112 = data107.authority;
 if(typeof data112 === "string"){
-if(func3(data112) < 1){
-const err199 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/organization",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/organization/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+if(!pattern54.test(data112)){
+const err199 = {instancePath:instancePath+"/ci/identity/cloud/azure/authority",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/authority/pattern",keyword:"pattern",params:{pattern: "^https?://"},message:"must match pattern \""+"^https?://"+"\""};
 if(vErrors === null){
 vErrors = [err199];
 }
@@ -11558,7 +11555,7 @@ errors++;
 }
 }
 else {
-const err200 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/organization",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/organization/type",keyword:"type",params:{type: "string"},message:"must be string"};
+const err200 = {instancePath:instancePath+"/ci/identity/cloud/azure/authority",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/authority/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err200];
 }
@@ -11568,11 +11565,9 @@ vErrors.push(err200);
 errors++;
 }
 }
-if(data111.audience !== undefined){
-let data113 = data111.audience;
-if(typeof data113 === "string"){
-if(func3(data113) < 1){
-const err201 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/audience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+if(data107.database !== undefined){
+if(typeof data107.database !== "boolean"){
+const err201 = {instancePath:instancePath+"/ci/identity/cloud/azure/database",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/properties/database/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
 if(vErrors === null){
 vErrors = [err201];
 }
@@ -11582,8 +11577,15 @@ vErrors.push(err201);
 errors++;
 }
 }
+if(data107.rules !== undefined){
+if(!(validate74(data107.rules, {instancePath:instancePath+"/ci/identity/cloud/azure/rules",parentData:data107,parentDataProperty:"rules",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate74.errors : vErrors.concat(validate74.errors);
+errors = vErrors.length;
+}
+}
+}
 else {
-const err202 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/audience/type",keyword:"type",params:{type: "string"},message:"must be string"};
+const err202 = {instancePath:instancePath+"/ci/identity/cloud/azure",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/azure/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err202];
 }
@@ -11593,11 +11595,11 @@ vErrors.push(err202);
 errors++;
 }
 }
-if(data111.apiUrl !== undefined){
-let data114 = data111.apiUrl;
-if(typeof data114 === "string"){
-if(!pattern54.test(data114)){
-const err203 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/apiUrl",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/apiUrl/pattern",keyword:"pattern",params:{pattern: "^https?://"},message:"must match pattern \""+"^https?://"+"\""};
+if(data93.pulumi !== undefined){
+let data115 = data93.pulumi;
+if(data115 && typeof data115 == "object" && !Array.isArray(data115)){
+if(data115.organization === undefined){
+const err203 = {instancePath:instancePath+"/ci/identity/cloud/pulumi",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/required",keyword:"required",params:{missingProperty: "organization"},message:"must have required property '"+"organization"+"'"};
 if(vErrors === null){
 vErrors = [err203];
 }
@@ -11606,9 +11608,8 @@ vErrors.push(err203);
 }
 errors++;
 }
-}
-else {
-const err204 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/apiUrl",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/apiUrl/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data115.rules === undefined){
+const err204 = {instancePath:instancePath+"/ci/identity/cloud/pulumi",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/required",keyword:"required",params:{missingProperty: "rules"},message:"must have required property '"+"rules"+"'"};
 if(vErrors === null){
 vErrors = [err204];
 }
@@ -11617,16 +11618,9 @@ vErrors.push(err204);
 }
 errors++;
 }
-}
-if(data111.rules !== undefined){
-if(!(validate74(data111.rules, {instancePath:instancePath+"/ci/identity/cloud/pulumi/rules",parentData:data111,parentDataProperty:"rules",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate74.errors : vErrors.concat(validate74.errors);
-errors = vErrors.length;
-}
-}
-}
-else {
-const err205 = {instancePath:instancePath+"/ci/identity/cloud/pulumi",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/type",keyword:"type",params:{type: "object"},message:"must be object"};
+for(const key29 in data115){
+if(!(((((key29 === "organization") || (key29 === "audience")) || (key29 === "apiUrl")) || (key29 === "rules")) || (pattern4.test(key29)))){
+const err205 = {instancePath:instancePath+"/ci/identity/cloud/pulumi",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key29},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err205];
 }
@@ -11636,9 +11630,11 @@ vErrors.push(err205);
 errors++;
 }
 }
-}
-else {
-const err206 = {instancePath:instancePath+"/ci/identity/cloud",schemaPath:"#/properties/ci/properties/identity/properties/cloud/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data115.organization !== undefined){
+let data116 = data115.organization;
+if(typeof data116 === "string"){
+if(func3(data116) < 1){
+const err206 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/organization",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/organization/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err206];
 }
@@ -11648,9 +11644,8 @@ vErrors.push(err206);
 errors++;
 }
 }
-}
 else {
-const err207 = {instancePath:instancePath+"/ci/identity",schemaPath:"#/properties/ci/properties/identity/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err207 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/organization",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/organization/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err207];
 }
@@ -11660,11 +11655,11 @@ vErrors.push(err207);
 errors++;
 }
 }
-if(data61.environmentSets !== undefined){
-let data116 = data61.environmentSets;
-if(data116 && typeof data116 == "object" && !Array.isArray(data116)){
-if(data116.environments === undefined){
-const err208 = {instancePath:instancePath+"/ci/environmentSets",schemaPath:"#/properties/ci/properties/environmentSets/required",keyword:"required",params:{missingProperty: "environments"},message:"must have required property '"+"environments"+"'"};
+if(data115.audience !== undefined){
+let data117 = data115.audience;
+if(typeof data117 === "string"){
+if(func3(data117) < 1){
+const err208 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/audience/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err208];
 }
@@ -11673,9 +11668,9 @@ vErrors.push(err208);
 }
 errors++;
 }
-for(const key30 in data116){
-if(!(((key30 === "environments") || (key30 === "configSets")) || (pattern4.test(key30)))){
-const err209 = {instancePath:instancePath+"/ci/environmentSets",schemaPath:"#/properties/ci/properties/environmentSets/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key30},message:"must NOT have additional properties"};
+}
+else {
+const err209 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/audience",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/audience/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err209];
 }
@@ -11685,10 +11680,11 @@ vErrors.push(err209);
 errors++;
 }
 }
-if(data116.environments !== undefined){
-let data117 = data116.environments;
-if(!(data117 && typeof data117 == "object" && !Array.isArray(data117))){
-const err210 = {instancePath:instancePath+"/ci/environmentSets/environments",schemaPath:"#/properties/ci/properties/environmentSets/properties/environments/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data115.apiUrl !== undefined){
+let data118 = data115.apiUrl;
+if(typeof data118 === "string"){
+if(!pattern54.test(data118)){
+const err210 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/apiUrl",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/apiUrl/pattern",keyword:"pattern",params:{pattern: "^https?://"},message:"must match pattern \""+"^https?://"+"\""};
 if(vErrors === null){
 vErrors = [err210];
 }
@@ -11698,10 +11694,8 @@ vErrors.push(err210);
 errors++;
 }
 }
-if(data116.configSets !== undefined){
-let data118 = data116.configSets;
-if(!(data118 && typeof data118 == "object" && !Array.isArray(data118))){
-const err211 = {instancePath:instancePath+"/ci/environmentSets/configSets",schemaPath:"#/properties/ci/properties/environmentSets/properties/configSets/type",keyword:"type",params:{type: "object"},message:"must be object"};
+else {
+const err211 = {instancePath:instancePath+"/ci/identity/cloud/pulumi/apiUrl",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/properties/apiUrl/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err211];
 }
@@ -11711,9 +11705,15 @@ vErrors.push(err211);
 errors++;
 }
 }
+if(data115.rules !== undefined){
+if(!(validate74(data115.rules, {instancePath:instancePath+"/ci/identity/cloud/pulumi/rules",parentData:data115,parentDataProperty:"rules",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate74.errors : vErrors.concat(validate74.errors);
+errors = vErrors.length;
+}
+}
 }
 else {
-const err212 = {instancePath:instancePath+"/ci/environmentSets",schemaPath:"#/properties/ci/properties/environmentSets/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err212 = {instancePath:instancePath+"/ci/identity/cloud/pulumi",schemaPath:"#/properties/ci/properties/identity/properties/cloud/properties/pulumi/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err212];
 }
@@ -11723,11 +11723,9 @@ vErrors.push(err212);
 errors++;
 }
 }
-if(data61.prEnvironment !== undefined){
-let data119 = data61.prEnvironment;
-if(data119 && typeof data119 == "object" && !Array.isArray(data119)){
-if(data119.template === undefined){
-const err213 = {instancePath:instancePath+"/ci/prEnvironment",schemaPath:"#/properties/ci/properties/prEnvironment/required",keyword:"required",params:{missingProperty: "template"},message:"must have required property '"+"template"+"'"};
+}
+else {
+const err213 = {instancePath:instancePath+"/ci/identity/cloud",schemaPath:"#/properties/ci/properties/identity/properties/cloud/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err213];
 }
@@ -11736,9 +11734,10 @@ vErrors.push(err213);
 }
 errors++;
 }
-for(const key31 in data119){
-if(!(((((key31 === "template") || (key31 === "ttl")) || (key31 === "identity")) || (key31 === "teardown")) || (pattern4.test(key31)))){
-const err214 = {instancePath:instancePath+"/ci/prEnvironment",schemaPath:"#/properties/ci/properties/prEnvironment/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key31},message:"must NOT have additional properties"};
+}
+}
+else {
+const err214 = {instancePath:instancePath+"/ci/identity",schemaPath:"#/properties/ci/properties/identity/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err214];
 }
@@ -11748,11 +11747,11 @@ vErrors.push(err214);
 errors++;
 }
 }
-if(data119.template !== undefined){
-let data120 = data119.template;
-if(typeof data120 === "string"){
-if(!pattern168.test(data120)){
-const err215 = {instancePath:instancePath+"/ci/prEnvironment/template",schemaPath:"#/properties/ci/properties/prEnvironment/properties/template/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)?$"},message:"must match pattern \""+"^[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)?$"+"\""};
+if(data61.environmentSets !== undefined){
+let data120 = data61.environmentSets;
+if(data120 && typeof data120 == "object" && !Array.isArray(data120)){
+if(data120.environments === undefined){
+const err215 = {instancePath:instancePath+"/ci/environmentSets",schemaPath:"#/properties/ci/properties/environmentSets/required",keyword:"required",params:{missingProperty: "environments"},message:"must have required property '"+"environments"+"'"};
 if(vErrors === null){
 vErrors = [err215];
 }
@@ -11761,9 +11760,9 @@ vErrors.push(err215);
 }
 errors++;
 }
-}
-else {
-const err216 = {instancePath:instancePath+"/ci/prEnvironment/template",schemaPath:"#/properties/ci/properties/prEnvironment/properties/template/type",keyword:"type",params:{type: "string"},message:"must be string"};
+for(const key30 in data120){
+if(!(((key30 === "environments") || (key30 === "configSets")) || (pattern4.test(key30)))){
+const err216 = {instancePath:instancePath+"/ci/environmentSets",schemaPath:"#/properties/ci/properties/environmentSets/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key30},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err216];
 }
@@ -11773,11 +11772,10 @@ vErrors.push(err216);
 errors++;
 }
 }
-if(data119.ttl !== undefined){
-let data121 = data119.ttl;
-if(typeof data121 === "string"){
-if(!pattern121.test(data121)){
-const err217 = {instancePath:instancePath+"/ci/prEnvironment/ttl",schemaPath:"#/properties/ci/properties/prEnvironment/properties/ttl/pattern",keyword:"pattern",params:{pattern: "^[1-9][0-9]*(m|h|d)$"},message:"must match pattern \""+"^[1-9][0-9]*(m|h|d)$"+"\""};
+if(data120.environments !== undefined){
+let data121 = data120.environments;
+if(!(data121 && typeof data121 == "object" && !Array.isArray(data121))){
+const err217 = {instancePath:instancePath+"/ci/environmentSets/environments",schemaPath:"#/properties/ci/properties/environmentSets/properties/environments/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err217];
 }
@@ -11787,8 +11785,10 @@ vErrors.push(err217);
 errors++;
 }
 }
-else {
-const err218 = {instancePath:instancePath+"/ci/prEnvironment/ttl",schemaPath:"#/properties/ci/properties/prEnvironment/properties/ttl/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data120.configSets !== undefined){
+let data122 = data120.configSets;
+if(!(data122 && typeof data122 == "object" && !Array.isArray(data122))){
+const err218 = {instancePath:instancePath+"/ci/environmentSets/configSets",schemaPath:"#/properties/ci/properties/environmentSets/properties/configSets/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err218];
 }
@@ -11798,10 +11798,9 @@ vErrors.push(err218);
 errors++;
 }
 }
-if(data119.identity !== undefined){
-let data122 = data119.identity;
-if(!((data122 === "plan-then-apply") || (data122 === "apply"))){
-const err219 = {instancePath:instancePath+"/ci/prEnvironment/identity",schemaPath:"#/properties/ci/properties/prEnvironment/properties/identity/enum",keyword:"enum",params:{allowedValues: schema31.properties.ci.properties.prEnvironment.properties.identity.enum},message:"must be equal to one of the allowed values"};
+}
+else {
+const err219 = {instancePath:instancePath+"/ci/environmentSets",schemaPath:"#/properties/ci/properties/environmentSets/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err219];
 }
@@ -11811,11 +11810,11 @@ vErrors.push(err219);
 errors++;
 }
 }
-if(data119.teardown !== undefined){
-let data123 = data119.teardown;
+if(data61.prEnvironment !== undefined){
+let data123 = data61.prEnvironment;
 if(data123 && typeof data123 == "object" && !Array.isArray(data123)){
-if(data123.command === undefined){
-const err220 = {instancePath:instancePath+"/ci/prEnvironment/teardown",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/required",keyword:"required",params:{missingProperty: "command"},message:"must have required property '"+"command"+"'"};
+if(data123.template === undefined){
+const err220 = {instancePath:instancePath+"/ci/prEnvironment",schemaPath:"#/properties/ci/properties/prEnvironment/required",keyword:"required",params:{missingProperty: "template"},message:"must have required property '"+"template"+"'"};
 if(vErrors === null){
 vErrors = [err220];
 }
@@ -11824,9 +11823,9 @@ vErrors.push(err220);
 }
 errors++;
 }
-for(const key32 in data123){
-if(!((((key32 === "name") || (key32 === "command")) || (key32 === "lexicons")) || (pattern4.test(key32)))){
-const err221 = {instancePath:instancePath+"/ci/prEnvironment/teardown",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key32},message:"must NOT have additional properties"};
+for(const key31 in data123){
+if(!(((((key31 === "template") || (key31 === "ttl")) || (key31 === "identity")) || (key31 === "teardown")) || (pattern4.test(key31)))){
+const err221 = {instancePath:instancePath+"/ci/prEnvironment",schemaPath:"#/properties/ci/properties/prEnvironment/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key31},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err221];
 }
@@ -11836,11 +11835,11 @@ vErrors.push(err221);
 errors++;
 }
 }
-if(data123.name !== undefined){
-let data124 = data123.name;
+if(data123.template !== undefined){
+let data124 = data123.template;
 if(typeof data124 === "string"){
-if(!pattern136.test(data124)){
-const err222 = {instancePath:instancePath+"/ci/prEnvironment/teardown/name",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/name/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9][a-z0-9-]*$"},message:"must match pattern \""+"^[a-z0-9][a-z0-9-]*$"+"\""};
+if(!pattern168.test(data124)){
+const err222 = {instancePath:instancePath+"/ci/prEnvironment/template",schemaPath:"#/properties/ci/properties/prEnvironment/properties/template/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)?$"},message:"must match pattern \""+"^[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)?$"+"\""};
 if(vErrors === null){
 vErrors = [err222];
 }
@@ -11851,7 +11850,7 @@ errors++;
 }
 }
 else {
-const err223 = {instancePath:instancePath+"/ci/prEnvironment/teardown/name",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"};
+const err223 = {instancePath:instancePath+"/ci/prEnvironment/template",schemaPath:"#/properties/ci/properties/prEnvironment/properties/template/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err223];
 }
@@ -11861,11 +11860,11 @@ vErrors.push(err223);
 errors++;
 }
 }
-if(data123.command !== undefined){
-let data125 = data123.command;
-if(Array.isArray(data125)){
-if(data125.length < 1){
-const err224 = {instancePath:instancePath+"/ci/prEnvironment/teardown/command",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/command/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+if(data123.ttl !== undefined){
+let data125 = data123.ttl;
+if(typeof data125 === "string"){
+if(!pattern121.test(data125)){
+const err224 = {instancePath:instancePath+"/ci/prEnvironment/ttl",schemaPath:"#/properties/ci/properties/prEnvironment/properties/ttl/pattern",keyword:"pattern",params:{pattern: "^[1-9][0-9]*(m|h|d)$"},message:"must match pattern \""+"^[1-9][0-9]*(m|h|d)$"+"\""};
 if(vErrors === null){
 vErrors = [err224];
 }
@@ -11874,12 +11873,9 @@ vErrors.push(err224);
 }
 errors++;
 }
-const len17 = data125.length;
-for(let i19=0; i19<len17; i19++){
-let data126 = data125[i19];
-if(typeof data126 === "string"){
-if(func3(data126) < 1){
-const err225 = {instancePath:instancePath+"/ci/prEnvironment/teardown/command/" + i19,schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/command/items/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+}
+else {
+const err225 = {instancePath:instancePath+"/ci/prEnvironment/ttl",schemaPath:"#/properties/ci/properties/prEnvironment/properties/ttl/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err225];
 }
@@ -11889,8 +11885,10 @@ vErrors.push(err225);
 errors++;
 }
 }
-else {
-const err226 = {instancePath:instancePath+"/ci/prEnvironment/teardown/command/" + i19,schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/command/items/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data123.identity !== undefined){
+let data126 = data123.identity;
+if(!((data126 === "plan-then-apply") || (data126 === "apply"))){
+const err226 = {instancePath:instancePath+"/ci/prEnvironment/identity",schemaPath:"#/properties/ci/properties/prEnvironment/properties/identity/enum",keyword:"enum",params:{allowedValues: schema31.properties.ci.properties.prEnvironment.properties.identity.enum},message:"must be equal to one of the allowed values"};
 if(vErrors === null){
 vErrors = [err226];
 }
@@ -11900,9 +11898,11 @@ vErrors.push(err226);
 errors++;
 }
 }
-}
-else {
-const err227 = {instancePath:instancePath+"/ci/prEnvironment/teardown/command",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/command/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data123.teardown !== undefined){
+let data127 = data123.teardown;
+if(data127 && typeof data127 == "object" && !Array.isArray(data127)){
+if(data127.command === undefined){
+const err227 = {instancePath:instancePath+"/ci/prEnvironment/teardown",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/required",keyword:"required",params:{missingProperty: "command"},message:"must have required property '"+"command"+"'"};
 if(vErrors === null){
 vErrors = [err227];
 }
@@ -11911,16 +11911,9 @@ vErrors.push(err227);
 }
 errors++;
 }
-}
-if(data123.lexicons !== undefined){
-let data127 = data123.lexicons;
-if(Array.isArray(data127)){
-const len18 = data127.length;
-for(let i20=0; i20<len18; i20++){
-let data128 = data127[i20];
-if(typeof data128 === "string"){
-if(func3(data128) < 1){
-const err228 = {instancePath:instancePath+"/ci/prEnvironment/teardown/lexicons/" + i20,schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/lexicons/items/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+for(const key32 in data127){
+if(!((((key32 === "name") || (key32 === "command")) || (key32 === "lexicons")) || (pattern4.test(key32)))){
+const err228 = {instancePath:instancePath+"/ci/prEnvironment/teardown",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key32},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err228];
 }
@@ -11930,8 +11923,11 @@ vErrors.push(err228);
 errors++;
 }
 }
-else {
-const err229 = {instancePath:instancePath+"/ci/prEnvironment/teardown/lexicons/" + i20,schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/lexicons/items/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data127.name !== undefined){
+let data128 = data127.name;
+if(typeof data128 === "string"){
+if(!pattern136.test(data128)){
+const err229 = {instancePath:instancePath+"/ci/prEnvironment/teardown/name",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/name/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9][a-z0-9-]*$"},message:"must match pattern \""+"^[a-z0-9][a-z0-9-]*$"+"\""};
 if(vErrors === null){
 vErrors = [err229];
 }
@@ -11941,9 +11937,8 @@ vErrors.push(err229);
 errors++;
 }
 }
-}
 else {
-const err230 = {instancePath:instancePath+"/ci/prEnvironment/teardown/lexicons",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/lexicons/type",keyword:"type",params:{type: "array"},message:"must be array"};
+const err230 = {instancePath:instancePath+"/ci/prEnvironment/teardown/name",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err230];
 }
@@ -11953,9 +11948,11 @@ vErrors.push(err230);
 errors++;
 }
 }
-}
-else {
-const err231 = {instancePath:instancePath+"/ci/prEnvironment/teardown",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data127.command !== undefined){
+let data129 = data127.command;
+if(Array.isArray(data129)){
+if(data129.length < 1){
+const err231 = {instancePath:instancePath+"/ci/prEnvironment/teardown/command",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/command/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
 if(vErrors === null){
 vErrors = [err231];
 }
@@ -11964,10 +11961,12 @@ vErrors.push(err231);
 }
 errors++;
 }
-}
-}
-else {
-const err232 = {instancePath:instancePath+"/ci/prEnvironment",schemaPath:"#/properties/ci/properties/prEnvironment/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const len17 = data129.length;
+for(let i19=0; i19<len17; i19++){
+let data130 = data129[i19];
+if(typeof data130 === "string"){
+if(func3(data130) < 1){
+const err232 = {instancePath:instancePath+"/ci/prEnvironment/teardown/command/" + i19,schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/command/items/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err232];
 }
@@ -11977,9 +11976,8 @@ vErrors.push(err232);
 errors++;
 }
 }
-}
 else {
-const err233 = {instancePath:instancePath+"/ci",schemaPath:"#/properties/ci/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err233 = {instancePath:instancePath+"/ci/prEnvironment/teardown/command/" + i19,schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/command/items/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err233];
 }
@@ -11989,12 +11987,9 @@ vErrors.push(err233);
 errors++;
 }
 }
-if(data.retention !== undefined){
-let data129 = data.retention;
-if(data129 && typeof data129 == "object" && !Array.isArray(data129)){
-for(const key33 in data129){
-if(!((((key33 === "changeSets") || (key33 === "releases")) || (key33 === "runEvents")) || (pattern4.test(key33)))){
-const err234 = {instancePath:instancePath+"/retention",schemaPath:"#/properties/retention/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key33},message:"must NOT have additional properties"};
+}
+else {
+const err234 = {instancePath:instancePath+"/ci/prEnvironment/teardown/command",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/command/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err234];
 }
@@ -12004,12 +11999,15 @@ vErrors.push(err234);
 errors++;
 }
 }
-if(data129.changeSets !== undefined){
-let data130 = data129.changeSets;
-if(data130 && typeof data130 == "object" && !Array.isArray(data130)){
-for(const key34 in data130){
-if(!(key34 === "days")){
-const err235 = {instancePath:instancePath+"/retention/changeSets",schemaPath:"#/properties/retention/properties/changeSets/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key34},message:"must NOT have additional properties"};
+if(data127.lexicons !== undefined){
+let data131 = data127.lexicons;
+if(Array.isArray(data131)){
+const len18 = data131.length;
+for(let i20=0; i20<len18; i20++){
+let data132 = data131[i20];
+if(typeof data132 === "string"){
+if(func3(data132) < 1){
+const err235 = {instancePath:instancePath+"/ci/prEnvironment/teardown/lexicons/" + i20,schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/lexicons/items/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err235];
 }
@@ -12019,10 +12017,8 @@ vErrors.push(err235);
 errors++;
 }
 }
-if(data130.days !== undefined){
-let data131 = data130.days;
-if(!(((typeof data131 == "number") && (!(data131 % 1) && !isNaN(data131))) && (isFinite(data131)))){
-const err236 = {instancePath:instancePath+"/retention/changeSets/days",schemaPath:"#/$defs/retentionDays/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+else {
+const err236 = {instancePath:instancePath+"/ci/prEnvironment/teardown/lexicons/" + i20,schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/lexicons/items/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err236];
 }
@@ -12031,9 +12027,10 @@ vErrors.push(err236);
 }
 errors++;
 }
-if((typeof data131 == "number") && (isFinite(data131))){
-if(data131 > 36500 || isNaN(data131)){
-const err237 = {instancePath:instancePath+"/retention/changeSets/days",schemaPath:"#/$defs/retentionDays/maximum",keyword:"maximum",params:{comparison: "<=", limit: 36500},message:"must be <= 36500"};
+}
+}
+else {
+const err237 = {instancePath:instancePath+"/ci/prEnvironment/teardown/lexicons",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/properties/lexicons/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err237];
 }
@@ -12042,8 +12039,10 @@ vErrors.push(err237);
 }
 errors++;
 }
-if(data131 < 0 || isNaN(data131)){
-const err238 = {instancePath:instancePath+"/retention/changeSets/days",schemaPath:"#/$defs/retentionDays/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+}
+}
+else {
+const err238 = {instancePath:instancePath+"/ci/prEnvironment/teardown",schemaPath:"#/properties/ci/properties/prEnvironment/properties/teardown/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err238];
 }
@@ -12054,9 +12053,8 @@ errors++;
 }
 }
 }
-}
 else {
-const err239 = {instancePath:instancePath+"/retention/changeSets",schemaPath:"#/properties/retention/properties/changeSets/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err239 = {instancePath:instancePath+"/ci/prEnvironment",schemaPath:"#/properties/ci/properties/prEnvironment/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err239];
 }
@@ -12066,12 +12064,9 @@ vErrors.push(err239);
 errors++;
 }
 }
-if(data129.releases !== undefined){
-let data132 = data129.releases;
-if(data132 && typeof data132 == "object" && !Array.isArray(data132)){
-for(const key35 in data132){
-if(!((key35 === "days") || (key35 === "keep"))){
-const err240 = {instancePath:instancePath+"/retention/releases",schemaPath:"#/properties/retention/properties/releases/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key35},message:"must NOT have additional properties"};
+}
+else {
+const err240 = {instancePath:instancePath+"/ci",schemaPath:"#/properties/ci/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err240];
 }
@@ -12081,10 +12076,12 @@ vErrors.push(err240);
 errors++;
 }
 }
-if(data132.days !== undefined){
-let data133 = data132.days;
-if(!(((typeof data133 == "number") && (!(data133 % 1) && !isNaN(data133))) && (isFinite(data133)))){
-const err241 = {instancePath:instancePath+"/retention/releases/days",schemaPath:"#/$defs/retentionDays/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+if(data.retention !== undefined){
+let data133 = data.retention;
+if(data133 && typeof data133 == "object" && !Array.isArray(data133)){
+for(const key33 in data133){
+if(!((((key33 === "changeSets") || (key33 === "releases")) || (key33 === "runEvents")) || (pattern4.test(key33)))){
+const err241 = {instancePath:instancePath+"/retention",schemaPath:"#/properties/retention/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key33},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err241];
 }
@@ -12093,9 +12090,13 @@ vErrors.push(err241);
 }
 errors++;
 }
-if((typeof data133 == "number") && (isFinite(data133))){
-if(data133 > 36500 || isNaN(data133)){
-const err242 = {instancePath:instancePath+"/retention/releases/days",schemaPath:"#/$defs/retentionDays/maximum",keyword:"maximum",params:{comparison: "<=", limit: 36500},message:"must be <= 36500"};
+}
+if(data133.changeSets !== undefined){
+let data134 = data133.changeSets;
+if(data134 && typeof data134 == "object" && !Array.isArray(data134)){
+for(const key34 in data134){
+if(!(key34 === "days")){
+const err242 = {instancePath:instancePath+"/retention/changeSets",schemaPath:"#/properties/retention/properties/changeSets/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key34},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err242];
 }
@@ -12104,8 +12105,11 @@ vErrors.push(err242);
 }
 errors++;
 }
-if(data133 < 0 || isNaN(data133)){
-const err243 = {instancePath:instancePath+"/retention/releases/days",schemaPath:"#/$defs/retentionDays/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+}
+if(data134.days !== undefined){
+let data135 = data134.days;
+if(!(((typeof data135 == "number") && (!(data135 % 1) && !isNaN(data135))) && (isFinite(data135)))){
+const err243 = {instancePath:instancePath+"/retention/changeSets/days",schemaPath:"#/$defs/retentionDays/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err243];
 }
@@ -12114,12 +12118,9 @@ vErrors.push(err243);
 }
 errors++;
 }
-}
-}
-if(data132.keep !== undefined){
-let data134 = data132.keep;
-if(!(((typeof data134 == "number") && (!(data134 % 1) && !isNaN(data134))) && (isFinite(data134)))){
-const err244 = {instancePath:instancePath+"/retention/releases/keep",schemaPath:"#/$defs/retentionKeep/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+if((typeof data135 == "number") && (isFinite(data135))){
+if(data135 > 36500 || isNaN(data135)){
+const err244 = {instancePath:instancePath+"/retention/changeSets/days",schemaPath:"#/$defs/retentionDays/maximum",keyword:"maximum",params:{comparison: "<=", limit: 36500},message:"must be <= 36500"};
 if(vErrors === null){
 vErrors = [err244];
 }
@@ -12128,9 +12129,8 @@ vErrors.push(err244);
 }
 errors++;
 }
-if((typeof data134 == "number") && (isFinite(data134))){
-if(data134 > 100000 || isNaN(data134)){
-const err245 = {instancePath:instancePath+"/retention/releases/keep",schemaPath:"#/$defs/retentionKeep/maximum",keyword:"maximum",params:{comparison: "<=", limit: 100000},message:"must be <= 100000"};
+if(data135 < 0 || isNaN(data135)){
+const err245 = {instancePath:instancePath+"/retention/changeSets/days",schemaPath:"#/$defs/retentionDays/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err245];
 }
@@ -12139,8 +12139,11 @@ vErrors.push(err245);
 }
 errors++;
 }
-if(data134 < 0 || isNaN(data134)){
-const err246 = {instancePath:instancePath+"/retention/releases/keep",schemaPath:"#/$defs/retentionKeep/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+}
+}
+}
+else {
+const err246 = {instancePath:instancePath+"/retention/changeSets",schemaPath:"#/properties/retention/properties/changeSets/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err246];
 }
@@ -12150,10 +12153,12 @@ vErrors.push(err246);
 errors++;
 }
 }
-}
-}
-else {
-const err247 = {instancePath:instancePath+"/retention/releases",schemaPath:"#/properties/retention/properties/releases/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data133.releases !== undefined){
+let data136 = data133.releases;
+if(data136 && typeof data136 == "object" && !Array.isArray(data136)){
+for(const key35 in data136){
+if(!((key35 === "days") || (key35 === "keep"))){
+const err247 = {instancePath:instancePath+"/retention/releases",schemaPath:"#/properties/retention/properties/releases/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key35},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err247];
 }
@@ -12163,12 +12168,10 @@ vErrors.push(err247);
 errors++;
 }
 }
-if(data129.runEvents !== undefined){
-let data135 = data129.runEvents;
-if(data135 && typeof data135 == "object" && !Array.isArray(data135)){
-for(const key36 in data135){
-if(!((key36 === "days") || (key36 === "keep"))){
-const err248 = {instancePath:instancePath+"/retention/runEvents",schemaPath:"#/properties/retention/properties/runEvents/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key36},message:"must NOT have additional properties"};
+if(data136.days !== undefined){
+let data137 = data136.days;
+if(!(((typeof data137 == "number") && (!(data137 % 1) && !isNaN(data137))) && (isFinite(data137)))){
+const err248 = {instancePath:instancePath+"/retention/releases/days",schemaPath:"#/$defs/retentionDays/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err248];
 }
@@ -12177,11 +12180,9 @@ vErrors.push(err248);
 }
 errors++;
 }
-}
-if(data135.days !== undefined){
-let data136 = data135.days;
-if(!(((typeof data136 == "number") && (!(data136 % 1) && !isNaN(data136))) && (isFinite(data136)))){
-const err249 = {instancePath:instancePath+"/retention/runEvents/days",schemaPath:"#/$defs/retentionDays/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+if((typeof data137 == "number") && (isFinite(data137))){
+if(data137 > 36500 || isNaN(data137)){
+const err249 = {instancePath:instancePath+"/retention/releases/days",schemaPath:"#/$defs/retentionDays/maximum",keyword:"maximum",params:{comparison: "<=", limit: 36500},message:"must be <= 36500"};
 if(vErrors === null){
 vErrors = [err249];
 }
@@ -12190,9 +12191,8 @@ vErrors.push(err249);
 }
 errors++;
 }
-if((typeof data136 == "number") && (isFinite(data136))){
-if(data136 > 36500 || isNaN(data136)){
-const err250 = {instancePath:instancePath+"/retention/runEvents/days",schemaPath:"#/$defs/retentionDays/maximum",keyword:"maximum",params:{comparison: "<=", limit: 36500},message:"must be <= 36500"};
+if(data137 < 0 || isNaN(data137)){
+const err250 = {instancePath:instancePath+"/retention/releases/days",schemaPath:"#/$defs/retentionDays/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err250];
 }
@@ -12201,8 +12201,12 @@ vErrors.push(err250);
 }
 errors++;
 }
-if(data136 < 0 || isNaN(data136)){
-const err251 = {instancePath:instancePath+"/retention/runEvents/days",schemaPath:"#/$defs/retentionDays/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+}
+}
+if(data136.keep !== undefined){
+let data138 = data136.keep;
+if(!(((typeof data138 == "number") && (!(data138 % 1) && !isNaN(data138))) && (isFinite(data138)))){
+const err251 = {instancePath:instancePath+"/retention/releases/keep",schemaPath:"#/$defs/retentionKeep/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err251];
 }
@@ -12211,12 +12215,9 @@ vErrors.push(err251);
 }
 errors++;
 }
-}
-}
-if(data135.keep !== undefined){
-let data137 = data135.keep;
-if(!(((typeof data137 == "number") && (!(data137 % 1) && !isNaN(data137))) && (isFinite(data137)))){
-const err252 = {instancePath:instancePath+"/retention/runEvents/keep",schemaPath:"#/$defs/retentionKeep/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+if((typeof data138 == "number") && (isFinite(data138))){
+if(data138 > 100000 || isNaN(data138)){
+const err252 = {instancePath:instancePath+"/retention/releases/keep",schemaPath:"#/$defs/retentionKeep/maximum",keyword:"maximum",params:{comparison: "<=", limit: 100000},message:"must be <= 100000"};
 if(vErrors === null){
 vErrors = [err252];
 }
@@ -12225,9 +12226,8 @@ vErrors.push(err252);
 }
 errors++;
 }
-if((typeof data137 == "number") && (isFinite(data137))){
-if(data137 > 100000 || isNaN(data137)){
-const err253 = {instancePath:instancePath+"/retention/runEvents/keep",schemaPath:"#/$defs/retentionKeep/maximum",keyword:"maximum",params:{comparison: "<=", limit: 100000},message:"must be <= 100000"};
+if(data138 < 0 || isNaN(data138)){
+const err253 = {instancePath:instancePath+"/retention/releases/keep",schemaPath:"#/$defs/retentionKeep/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err253];
 }
@@ -12236,8 +12236,11 @@ vErrors.push(err253);
 }
 errors++;
 }
-if(data137 < 0 || isNaN(data137)){
-const err254 = {instancePath:instancePath+"/retention/runEvents/keep",schemaPath:"#/$defs/retentionKeep/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+}
+}
+}
+else {
+const err254 = {instancePath:instancePath+"/retention/releases",schemaPath:"#/properties/retention/properties/releases/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err254];
 }
@@ -12247,10 +12250,12 @@ vErrors.push(err254);
 errors++;
 }
 }
-}
-}
-else {
-const err255 = {instancePath:instancePath+"/retention/runEvents",schemaPath:"#/properties/retention/properties/runEvents/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data133.runEvents !== undefined){
+let data139 = data133.runEvents;
+if(data139 && typeof data139 == "object" && !Array.isArray(data139)){
+for(const key36 in data139){
+if(!((key36 === "days") || (key36 === "keep"))){
+const err255 = {instancePath:instancePath+"/retention/runEvents",schemaPath:"#/properties/retention/properties/runEvents/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key36},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err255];
 }
@@ -12260,9 +12265,10 @@ vErrors.push(err255);
 errors++;
 }
 }
-}
-else {
-const err256 = {instancePath:instancePath+"/retention",schemaPath:"#/properties/retention/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data139.days !== undefined){
+let data140 = data139.days;
+if(!(((typeof data140 == "number") && (!(data140 % 1) && !isNaN(data140))) && (isFinite(data140)))){
+const err256 = {instancePath:instancePath+"/retention/runEvents/days",schemaPath:"#/$defs/retentionDays/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err256];
 }
@@ -12271,13 +12277,9 @@ vErrors.push(err256);
 }
 errors++;
 }
-}
-if(data.metrics !== undefined){
-let data138 = data.metrics;
-if(data138 && typeof data138 == "object" && !Array.isArray(data138)){
-for(const key37 in data138){
-if(!((key37 === "failureWindowDays") || (pattern4.test(key37)))){
-const err257 = {instancePath:instancePath+"/metrics",schemaPath:"#/properties/metrics/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key37},message:"must NOT have additional properties"};
+if((typeof data140 == "number") && (isFinite(data140))){
+if(data140 > 36500 || isNaN(data140)){
+const err257 = {instancePath:instancePath+"/retention/runEvents/days",schemaPath:"#/$defs/retentionDays/maximum",keyword:"maximum",params:{comparison: "<=", limit: 36500},message:"must be <= 36500"};
 if(vErrors === null){
 vErrors = [err257];
 }
@@ -12286,11 +12288,8 @@ vErrors.push(err257);
 }
 errors++;
 }
-}
-if(data138.failureWindowDays !== undefined){
-let data139 = data138.failureWindowDays;
-if(!(((typeof data139 == "number") && (!(data139 % 1) && !isNaN(data139))) && (isFinite(data139)))){
-const err258 = {instancePath:instancePath+"/metrics/failureWindowDays",schemaPath:"#/properties/metrics/properties/failureWindowDays/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+if(data140 < 0 || isNaN(data140)){
+const err258 = {instancePath:instancePath+"/retention/runEvents/days",schemaPath:"#/$defs/retentionDays/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err258];
 }
@@ -12299,9 +12298,12 @@ vErrors.push(err258);
 }
 errors++;
 }
-if((typeof data139 == "number") && (isFinite(data139))){
-if(data139 > 365 || isNaN(data139)){
-const err259 = {instancePath:instancePath+"/metrics/failureWindowDays",schemaPath:"#/properties/metrics/properties/failureWindowDays/maximum",keyword:"maximum",params:{comparison: "<=", limit: 365},message:"must be <= 365"};
+}
+}
+if(data139.keep !== undefined){
+let data141 = data139.keep;
+if(!(((typeof data141 == "number") && (!(data141 % 1) && !isNaN(data141))) && (isFinite(data141)))){
+const err259 = {instancePath:instancePath+"/retention/runEvents/keep",schemaPath:"#/$defs/retentionKeep/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err259];
 }
@@ -12310,8 +12312,9 @@ vErrors.push(err259);
 }
 errors++;
 }
-if(data139 < 1 || isNaN(data139)){
-const err260 = {instancePath:instancePath+"/metrics/failureWindowDays",schemaPath:"#/properties/metrics/properties/failureWindowDays/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"};
+if((typeof data141 == "number") && (isFinite(data141))){
+if(data141 > 100000 || isNaN(data141)){
+const err260 = {instancePath:instancePath+"/retention/runEvents/keep",schemaPath:"#/$defs/retentionKeep/maximum",keyword:"maximum",params:{comparison: "<=", limit: 100000},message:"must be <= 100000"};
 if(vErrors === null){
 vErrors = [err260];
 }
@@ -12320,11 +12323,8 @@ vErrors.push(err260);
 }
 errors++;
 }
-}
-}
-}
-else {
-const err261 = {instancePath:instancePath+"/metrics",schemaPath:"#/properties/metrics/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data141 < 0 || isNaN(data141)){
+const err261 = {instancePath:instancePath+"/retention/runEvents/keep",schemaPath:"#/$defs/retentionKeep/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err261];
 }
@@ -12334,14 +12334,10 @@ vErrors.push(err261);
 errors++;
 }
 }
-if(data.security !== undefined){
-let data140 = data.security;
-if(Array.isArray(data140)){
-const len19 = data140.length;
-for(let i21=0; i21<len19; i21++){
-let data141 = data140[i21];
-if(!(((((((data141 === "verified-releases") || (data141 === "supply-chain")) || (data141 === "who-ran-it")) || (data141 === "review-rules")) || (data141 === "isolated-runners")) || (data141 === "fedramp-moderate")) || (data141 === "cccs-medium"))){
-const err262 = {instancePath:instancePath+"/security/" + i21,schemaPath:"#/properties/security/items/enum",keyword:"enum",params:{allowedValues: schema31.properties.security.items.enum},message:"must be equal to one of the allowed values"};
+}
+}
+else {
+const err262 = {instancePath:instancePath+"/retention/runEvents",schemaPath:"#/properties/retention/properties/runEvents/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err262];
 }
@@ -12351,14 +12347,9 @@ vErrors.push(err262);
 errors++;
 }
 }
-let i22 = data140.length;
-let j2;
-if(i22 > 1){
-outer0:
-for(;i22--;){
-for(j2 = i22; j2--;){
-if(func0(data140[i22], data140[j2])){
-const err263 = {instancePath:instancePath+"/security",schemaPath:"#/properties/security/uniqueItems",keyword:"uniqueItems",params:{i: i22, j: j2},message:"must NOT have duplicate items (items ## "+j2+" and "+i22+" are identical)"};
+}
+else {
+const err263 = {instancePath:instancePath+"/retention",schemaPath:"#/properties/retention/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err263];
 }
@@ -12366,14 +12357,14 @@ else {
 vErrors.push(err263);
 }
 errors++;
-break outer0;
 }
 }
-}
-}
-}
-else {
-const err264 = {instancePath:instancePath+"/security",schemaPath:"#/properties/security/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data.metrics !== undefined){
+let data142 = data.metrics;
+if(data142 && typeof data142 == "object" && !Array.isArray(data142)){
+for(const key37 in data142){
+if(!((key37 === "failureWindowDays") || (pattern4.test(key37)))){
+const err264 = {instancePath:instancePath+"/metrics",schemaPath:"#/properties/metrics/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key37},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err264];
 }
@@ -12383,14 +12374,110 @@ vErrors.push(err264);
 errors++;
 }
 }
-}
-else {
-const err265 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data142.failureWindowDays !== undefined){
+let data143 = data142.failureWindowDays;
+if(!(((typeof data143 == "number") && (!(data143 % 1) && !isNaN(data143))) && (isFinite(data143)))){
+const err265 = {instancePath:instancePath+"/metrics/failureWindowDays",schemaPath:"#/properties/metrics/properties/failureWindowDays/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err265];
 }
 else {
 vErrors.push(err265);
+}
+errors++;
+}
+if((typeof data143 == "number") && (isFinite(data143))){
+if(data143 > 365 || isNaN(data143)){
+const err266 = {instancePath:instancePath+"/metrics/failureWindowDays",schemaPath:"#/properties/metrics/properties/failureWindowDays/maximum",keyword:"maximum",params:{comparison: "<=", limit: 365},message:"must be <= 365"};
+if(vErrors === null){
+vErrors = [err266];
+}
+else {
+vErrors.push(err266);
+}
+errors++;
+}
+if(data143 < 1 || isNaN(data143)){
+const err267 = {instancePath:instancePath+"/metrics/failureWindowDays",schemaPath:"#/properties/metrics/properties/failureWindowDays/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"};
+if(vErrors === null){
+vErrors = [err267];
+}
+else {
+vErrors.push(err267);
+}
+errors++;
+}
+}
+}
+}
+else {
+const err268 = {instancePath:instancePath+"/metrics",schemaPath:"#/properties/metrics/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err268];
+}
+else {
+vErrors.push(err268);
+}
+errors++;
+}
+}
+if(data.security !== undefined){
+let data144 = data.security;
+if(Array.isArray(data144)){
+const len19 = data144.length;
+for(let i21=0; i21<len19; i21++){
+let data145 = data144[i21];
+if(!(((((((data145 === "verified-releases") || (data145 === "supply-chain")) || (data145 === "who-ran-it")) || (data145 === "review-rules")) || (data145 === "isolated-runners")) || (data145 === "fedramp-moderate")) || (data145 === "cccs-medium"))){
+const err269 = {instancePath:instancePath+"/security/" + i21,schemaPath:"#/properties/security/items/enum",keyword:"enum",params:{allowedValues: schema31.properties.security.items.enum},message:"must be equal to one of the allowed values"};
+if(vErrors === null){
+vErrors = [err269];
+}
+else {
+vErrors.push(err269);
+}
+errors++;
+}
+}
+let i22 = data144.length;
+let j2;
+if(i22 > 1){
+outer0:
+for(;i22--;){
+for(j2 = i22; j2--;){
+if(func0(data144[i22], data144[j2])){
+const err270 = {instancePath:instancePath+"/security",schemaPath:"#/properties/security/uniqueItems",keyword:"uniqueItems",params:{i: i22, j: j2},message:"must NOT have duplicate items (items ## "+j2+" and "+i22+" are identical)"};
+if(vErrors === null){
+vErrors = [err270];
+}
+else {
+vErrors.push(err270);
+}
+errors++;
+break outer0;
+}
+}
+}
+}
+}
+else {
+const err271 = {instancePath:instancePath+"/security",schemaPath:"#/properties/security/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err271];
+}
+else {
+vErrors.push(err271);
+}
+errors++;
+}
+}
+}
+else {
+const err272 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err272];
+}
+else {
+vErrors.push(err272);
 }
 errors++;
 }

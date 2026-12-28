@@ -947,7 +947,7 @@ export interface GitlabNoteToken {
 export function gitlabNoteTokenFrom(
   env: Record<string, string | undefined>,
 ): GitlabNoteToken | undefined {
-  for (const source of ["CHANT_GITLAB_TOKEN", "GITLAB_TOKEN"]) {
+  for (const source of ["CHANT_GITLAB_TOKEN", "GITLAB_TOKEN", "CHANT_FORGE_TOKEN"]) {
     const value = env[source]?.trim();
     if (value) return { header: "PRIVATE-TOKEN", value, source };
   }

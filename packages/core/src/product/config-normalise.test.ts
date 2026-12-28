@@ -99,6 +99,23 @@ describe("normaliseProductConfig", () => {
     ]);
   });
 
+  test("the keys beside projects are checked too, and left as they are", () => {
+    const r = normaliseProductConfig({ gate: "nonsense", identity: 2, projects: { a: { gate: "sometimes" } } }, projects);
+    expect(r.problems.map((p) => [p.kind, p.level, p.path])).toEqual([
+      ["value", "error", "gate"],
+      ["value", "error", 'projects["a"].gate'],
+    ]);
+    expect(r.config).toMatchObject({ gate: "nonsense", identity: 2 });
+  });
+
+  test("a key the product does not read is unsupported, and no earlier spelling", () => {
+    const r = normaliseProductConfig({ forges: ["github"], forge: { url: "https://g" } }, single);
+    expect(r.problems.map((p) => [p.kind, p.level, p.path])).toEqual([
+      ["earlier", "warning", "forge.url"],
+      ["unsupported", "warning", "forges"],
+    ]);
+  });
+
   test("a pair under a varying name is found", () => {
     const r = normaliseProductConfig({ approval_rules: { ops: { count: 2, quorum: 3 } } }, single);
     expect(r.config).toEqual({ approval_rules: { ops: { quorum: 3 } } });

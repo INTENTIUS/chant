@@ -34,6 +34,8 @@ chant run --generate <provider> [--spec <file>] [--output <dir>] [--format json]
 
 ## Choosing a runtime with `--on`
 
+For the security side of the choice, see [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/).
+
 Every `run` subcommand addresses one **runtime**, the thing that hosts the run. Without a flag that is the built-in `local` runtime, which executes the Op in the chant process. `--on <lexicon>` hands the run to a configured lexicon that implements the `opRuntime` hook instead, and the subcommands follow it there: `run status`, `run log`, `run list`, `run cancel` and `run approve` all query the runtime named by the same flag.
 
 ```bash
@@ -509,14 +511,14 @@ A run without `--release` writes records with no `releaseDigest`, even when `HEA
 | `--no-release-record` | Skip auto-emitting a release-ledger record after a successful `run --components` deploy — default is ON (`run --components`) |
 | `--no-record` | Run every step but record nothing on `chant/lifecycle` and push nothing; a gate step fails. `CHANT_NO_RECORD=1` does the same for every chant process that inherits it (`run <name>`, `run --components`, local runtime) |
 | `--env <name>` | Target [environment](/chant/configuration/config-file/#environments), threaded into every capability's context (`run --components`); defaults to `local` |
-| `--json` | Emit the run's ledger record as JSON on stdout (`run <name>`); the structured run result for `run --components` |
+| `--json` | Emit the run's ledger record as JSON on stdout (`run <name>`, local runtime); the structured run result for `run --components` |
 | `--key <file>` | Sign the run's record with this runner key, an Ed25519 private key in PEM, so `ci tick` from chant runs counts it. `CHANT_RUNNER_KEY` holds the PEM when the flag is absent (`run <name>`, local runtime) |
 | `--gated-exit <code>` | Exit code for a run that stopped at an unapproved gate, instead of the default 3. Only that outcome is remapped; a failure is still 1 |
 | `--work <id>` | The work item an Op with a `workLease` runs under, in place of the Op's own (`run <name>`, local runtime) |
 | `--holder <name>` | Who holds the run's work lease; `<steward>/<op>@<process>` for an Op a steward lists, this process's id otherwise (`run <name>`, local runtime) |
 | `--force` | Required for `run cancel` |
 | `--progress-json` | Stream one NDJSON progress record per line to stdout while the run executes |
-| `--events-json` | Stream the run's events to stdout, one `run-event.schema.json` line each |
+| `--events-json` | Stream the run's events to stdout, one `run-event.schema.json` line each. Among the hosting runtimes, fountain writes them and the others refuse the flag |
 | `--adopt <adoption-file>` | Adopt the file's indexed resources into the component's CloudFormation stack: an IMPORT change set, then a tags-only marker UPDATE, each reviewed before it runs (`run --components <name>`). See [Adopting indexed resources](#adopting-indexed-resources---adopt) |
 | `--yes` | Execute each `--adopt` change set after printing it, without asking (`run --components <name> --adopt`) |
 | `--dump-outputs <file>` | After the run, write the accumulated cross-component outputs as JSON to `file` (`run --components`) |

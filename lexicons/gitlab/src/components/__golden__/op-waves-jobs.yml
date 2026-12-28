@@ -33,6 +33,9 @@ wave-1-dev:
     paths:
       - .chant/op-waves/migrations/outcomes/
     expire_in: '30 days'
+  environment:
+    name: chant-forge
+    action: access
 
 wave-2-prod-decide:
   stage: wave-2-prod
@@ -63,6 +66,9 @@ wave-2-prod-decide:
       - .chant/op-waves/migrations/wave-2.json
       - .chant/op-waves/migrations/outcomes/
     expire_in: '30 days'
+  environment:
+    name: chant-forge
+    action: access
 
 wave-2-prod-us:
   stage: wave-2-prod

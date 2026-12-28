@@ -22,7 +22,8 @@ export interface CheckRow {
   /**
    * What is checked: repository, environment, deployment-branches,
    * runner-group, protected-environment, protected-runners, variable,
-   * protected-branch, required-status, status-reported, oidc-issuer, trust.
+   * protected-branch, required-status, status-reported, oidc-issuer, trust,
+   * stage-mapping, apply-trust, separate-identity.
    */
   check: string;
   /** The thing checked: an environment, a runner group or tag set, a variable, a branch, a status, a role, a provider, an app, a Pulumi token. */

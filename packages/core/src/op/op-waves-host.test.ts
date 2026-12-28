@@ -302,6 +302,6 @@ test("the machine's command line and unit", () => {
   const job = { specFile: "ci/waves.json", wave: 2, group: "prod", share: 3, decision: { base: BASE } };
   expect(opWaveHostUnit(job)).toBe("wave-2-prod-share-3");
   expect(opWaveHostLine({ bin: "npx --no-install tool", args: ["--render-spec"], env: { A: "x y" } }, job)).toBe(
-    `env 'A=x y' npx --no-install tool run wave --spec ci/waves.json --wave 2 --base ${BASE} --render-spec --group prod --share 3`,
+    `env 'A=x y' tool run wave --spec ci/waves.json --wave 2 --base ${BASE} --render-spec --group prod --share 3`,
   );
 });

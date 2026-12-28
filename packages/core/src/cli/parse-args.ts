@@ -92,6 +92,7 @@ const BOOLEAN_FLAGS = new Set([
   "--no-forks",
   "--list",
   "--no-require-review",
+  "--count-author-approvals",
   "--expire",
   "--check-live",
   "--stream",
@@ -617,6 +618,9 @@ export function parseArgs(args: string[]): ParsedArgs {
     } else if (arg === "--require-clouds") {
       // `chant ci forge-check --require-clouds` (#4608).
       result.requireClouds = true;
+    } else if (arg === "--count-author-approvals") {
+      // `chant components pr-apply --count-author-approvals`: an approval by someone who wrote the change counts.
+      result.countAuthorApprovals = true;
     } else if (arg === "--require-review") {
       result.requireReview = true;
     } else if (arg === "--list") {

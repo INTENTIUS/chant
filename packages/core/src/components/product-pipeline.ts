@@ -771,12 +771,12 @@ function pipelineJobs(forge: ForgeKind, env: string, options: ProductPipelineOpt
   if (options.commentJob) {
     // #4963's re-plan reply answers the same stray comments, so one of the two answers them.
     if (typeof productPlan?.replan === "object" && productPlan.replan.reply) throw new Error("commentJob answers every /<product> comment no other job takes, and so does the product plan's replan.reply; drop replan.reply, since the comment job answers the re-plan's refusals too");
-    // The product plan's re-plan skips a target that is none of its own and, with forks: "skip", a fork's pull request without a word; the comment job says why.
+    // The product plan's re-plan skips a target that is none of its own, and a fork's pull request, without a word; the comment job says why.
     const planTargets = productPlan?.replan ? productPlan.targets?.map((t) => t.name) : undefined;
     const commentJobs: CommentJobs = {
       ...(productPlan?.replan || options.previewComment ? { preview: true } : {}),
       ...(planTargets?.length ? { targets: planTargets } : {}),
-      ...(productPlan?.replan && productPlan.forks === "skip" ? { skipForks: true } : {}),
+      ...(productPlan?.replan || options.previewComment ? { skipForks: true } : {}),
       ...(options.applyBeforeMerge ? { applyBeforeMerge: true } : {}),
       ...(wavesOnMerge ? { applyOnMerge: true } : {}),
       // #4979: the waves' op (the name productWavesSpec gives them) and count, so a wave-<n> stops a re-run after wave n.

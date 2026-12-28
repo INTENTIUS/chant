@@ -47,12 +47,14 @@ GitLab builds a merge request's pipeline from the merge request's own files, so 
 | `apply-check` | the target branch's | writes statuses and notes | none | Asks the forge the four checks below and names the head |
 | `apply-plan` | the pull request's | none | plan | Plans the head and hands its change set on |
 | `apply-gate` | the target branch's | writes | none | Asks the checks again, then judges the policy, the locks and the approval |
-| `apply` | the pull request's | none | apply | Plans the head again and applies the approved digest |
+| `apply` | the pull request's, or the target branch's [on a runtime](#apply-on-a-runtime) | none | apply | Plans the head again and applies the approved digest |
 | `apply-record` | the target branch's | writes | none | Writes the ledger, the note and the status, and merges with `--merge auto` |
 
 `apply` starts only after `apply-gate` approved that commit and that plan. A plan that waits for approval ends `apply-gate` with exit 3. A plan that moved after the approval ends `apply` with exit 4, and nothing applies.
 
 The jobs that run the pull request's code get the forge token in their checkout step alone. Their results reach the gate and the record job as data: the gate refuses a plan whose digest does not match its contents, and the record job refuses an outcome for another commit or plan.
+
+On GitLab, scope `CHANT_FORGE_TOKEN` and the pipeline's other secrets to the environment `chant-forge` ([Scope each secret to its jobs](/chant/guide/security-forge-token-handover/#scope-each-secret-to-its-jobs)). `apply` exits 9 before it fetches the head when one of them reaches it.
 
 With `--report-url` and a cloud identity, `apply-gate` and `apply-record` take the plan identity to store the report.
 
@@ -62,7 +64,11 @@ Give the plan identity every permission the plan reads with. Its role is `ci.ide
 
 A product that passes `applyRuntime` to the pull request loop applies on a machine of its own ([Apply on an op runtime](/chant/guide/op-waves/#apply-on-an-op-runtime)). terragucci and plywood read it from `apply.runtime`.
 
-`apply` then runs the target branch's code. It starts a machine with `--on <lexicon> --profile <name>`, hands it the gate's decision and waits for its record. The machine checks out the approved head, plans it with the identity its profile gives it, and applies the approved digest. The exit codes are the same.
+`apply` then runs the target branch's code. It starts a machine with `--on <lexicon> --profile <name>`, hands it the gate's decision and waits for its record.
+
+Before the machine has a cloud identity, the target branch's chant [checks the decision](/chant/reference/security-apply-locations/#the-check-on-the-machine) against the `chant/lifecycle` branch it fetched. `apply-gate` has to have recorded that decision for this pull request's head, and the approval has to stand. A missing one exits 3, and a head that moved exits 4. Then the machine checks out the approved head, plans it with the identity its profile gives it, and applies the approved digest. `apply-gate` needs to be able to push `chant/lifecycle`.
+
+On GitHub and GitLab `apply` runs in the environment `<product>-apply`. Keep the credential that starts the machine [in that environment](/chant/reference/security-apply-locations/#where-a-pipeline-keeps-the-start-credential).
 
 The machine gets no forge token that writes. `CHANT_GIT_READ_TOKEN` is for a private repository's clone, and it is gone before the pull request's code runs. On GitHub the job passes its own token, held to `contents: read`. On GitLab and Forgejo, name a token that can only read the repository in the runtime's `variables`.
 

@@ -99,7 +99,7 @@ describe("the product plan's names on Forgejo (#5003)", () => {
     const { yaml, doc, path } = generateForgejoProductPlanPipeline("default", named);
     await expect(yaml).toMatchFileSnapshot("./__golden__/product-plan-names-targets.forgejo.yml");
     expect(path).toBe(".forgejo/workflows/yodel-pr.yml");
-    expect(Object.keys(doc.jobsDoc)).toEqual(["yodel-plan-staging", "yodel-note-staging", "yodel-plan-prod", "yodel-note-prod", "yodel-replan-staging", "yodel-replan-note-staging", "yodel-replan-prod", "yodel-replan-note-prod"]);
+    expect(Object.keys(doc.jobsDoc)).toEqual(["yodel-plan-staging-start", "yodel-plan-staging", "yodel-note-staging", "yodel-plan-prod-start", "yodel-plan-prod", "yodel-note-prod", "yodel-replan-staging-start", "yodel-replan-staging", "yodel-replan-note-staging", "yodel-replan-prod-start", "yodel-replan-prod", "yodel-replan-note-prod"]);
     expect((doc.jobsDoc["yodel-note-prod"] as Job).steps.at(-1)!.run).toContain("--forge forgejo --member prod --result \"$PLAN_RESULT\" --context yodel/prod/plan");
     expect(() => generateForgejoProductPlanPipeline("default", { ...named, productPlan: { ...named.productPlan, workflowFile: ".github/workflows/yodel-pr.yml" } })).toThrow(/directly under \.forgejo\/workflows\//);
   });

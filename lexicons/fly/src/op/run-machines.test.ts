@@ -1,7 +1,7 @@
 /** The host of op runs over the in-memory Machines API, and its two scripts under a real bash. */
 
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { RunMachineExistsError, type RunMachineSpec } from "@intentius/chant/op/host";
 import type { FlyHttp } from "./activities/fly-apply";
 import { createMachinesFake, type FakeExecResult, type MachinesFakeOptions } from "./activities/machines-fake";
-import { exitFromEvents, flyRunMachines, READ_SCRIPT, runVolumeName, STOP_TIMEOUT_S, WRAPPER, type FlyRunMachinesOptions } from "./run-machines";
+import { exitFromEvents, flyRunMachines, HAND_SCRIPT, handLine, READ_SCRIPT, runVolumeName, STOP_TIMEOUT_S, wrapper, type FlyRunMachinesOptions } from "./run-machines";
 
 const APP = "acme-ops";
 const spec = (runId = "run-1", name = "chant-deploy-1234"): RunMachineSpec => ({
@@ -46,13 +46,34 @@ describe("start", () => {
     expect(m.config).toEqual({
       image: "node:22-bookworm",
       guest: { cpu_kind: "shared", cpus: 2, memory_mb: 2048 },
-      init: { exec: ["bash", "-c", WRAPPER, "chant", "echo hi"] },
-      env: { CHANT_HOSTED_RUN_ID: "run-1", CHANT_GIT_TOKEN: "s3cret" },
+      init: { exec: ["bash", "-c", wrapper(["CHANT_HOSTED_RUN_ID"], true), "chant", "echo hi"] },
+      env: { CHANT_HOSTED_RUN_ID: "run-1" },
       metadata: { "chant/run-repo": "https://github.com/acme/infra.git", "chant/run-op": "deploy", "chant/run-id": "run-1", "chant/run-started": "2026-12-01T10:00:00.000Z" },
       restart: { policy: "no" },
       stop_config: { signal: "SIGTERM", timeout: `${STOP_TIMEOUT_S}s` },
     });
     expect(await host.list()).toEqual([machine]);
+  });
+
+  it("hands the credentials to the running machine on an exec's standard input, and asks again until it has them", async () => {
+    const given: Array<{ command: string[]; stdin?: string }> = [];
+    const answers = [{ exit_code: 1, stderr: "not yet" }, { exit_code: 0 }];
+    const { fake, client } = setup({}, { exec: (_app, _m, command, stdin) => { given.push({ command, stdin }); return answers.shift()!; } });
+    let booting = 2;
+    const host = client(async (method, url, ...rest) =>
+      url.endsWith("/exec") && booting-- > 0 ? { status: 412, text: "not running" } : fake.http(method, url, ...rest));
+    await host.start(spec());
+    expect(given).toEqual([1, 2].map(() => ({ command: ["bash", "-c", HAND_SCRIPT], stdin: handLine({ CHANT_GIT_TOKEN: "s3cret" }) })));
+    expect(JSON.stringify([...fake.machines.values(), fake.execs])).not.toContain("s3cret");
+
+    await expect(client(fake.http).start({ ...spec("run-2", "chant-none"), secretEnv: {} })).resolves.toBeDefined();
+    expect(given).toHaveLength(2);
+  });
+
+  it("leaves no machine behind that could not be given its credentials", async () => {
+    const { fake, host } = setup({ handOverMs: 5 }, { exec: () => ({ exit_code: 1, stderr: "no standard input came with the exec" }) });
+    await expect(host.start(spec())).rejects.toThrow("did not get its credentials: exit 1: no standard input");
+    expect(fake.machines.get(APP)).toEqual([]);
   });
 
   it("says a name Fly refuses is taken", async () => {
@@ -282,8 +303,32 @@ describe("the scripts on the machine", () => {
       const [state, ...rest] = stdout.split("\n");
       return { state, text: Buffer.from(rest.join(""), "base64").toString() };
     };
-    return { dir, wrapper: at(WRAPPER), read };
+    return { dir, at, wrapper: at(wrapper(["KEEP"])), read };
   };
+
+  it("waits for its credentials, and passes them to the entrypoint alone", async () => {
+    const { dir, at } = await here();
+    await writeFile(`${dir}/chant-run.read`, "");
+    const hand = (stdin: string) => new Promise<{ code: unknown; err: string }>((done) => {
+      const child = spawn("bash", ["-c", at(HAND_SCRIPT)]);
+      let err = "";
+      child.stderr.on("data", (d) => { err += String(d); });
+      child.on("close", (code) => done({ code, err }));
+      child.stdin.on("error", () => {}).end(stdin);
+    });
+    const child = spawn("bash", ["-c", at(wrapper([], true)), "chant", `eval "$(cat <&9)"; echo "got $CHANT_GIT_TOKEN and $OWN"; ps eww -p $PPID 2>/dev/null || tr '\\0' '\\n' < /proc/$PPID/environ`], { env: { PATH: process.env.PATH, OWN: "app secret" } });
+    let out = "";
+    child.stdout.on("data", (d) => { out += String(d); });
+    const code = new Promise((done) => child.on("close", done));
+    expect(await hand("")).toMatchObject({ code: 1, err: expect.stringContaining("no standard input") });
+    expect(await hand(handLine({ CHANT_GIT_TOKEN: "it's a 's3cret'" }))).toEqual({ code: 0, err: "" });
+    expect(await code).toBe(0);
+    expect(out).toContain("got it's a 's3cret' and app secret");
+    expect(out.split("\n").slice(1).join("\n")).not.toContain("s3cret");
+    // A client whose first answer was lost asks again.
+    expect(await hand(handLine({ CHANT_GIT_TOKEN: "x" }))).toEqual({ code: 0, err: "" });
+    expect(await readdir(dir)).not.toContain("chant-run.hand");
+  });
 
   it("reads the output in parts, keeps the machine up until all is read, and exits as the run did", async () => {
     const { dir, wrapper, read } = await here();
@@ -298,17 +343,17 @@ describe("the scripts on the machine", () => {
     expect(await code).toBe(3);
   });
 
-  it("hands the token for an unmerged commit's clone on by descriptor, out of every process's environment", async () => {
+  it("hands what an install does not need on by descriptor, out of every process's environment", async () => {
     const { dir, wrapper } = await here();
     await writeFile(`${dir}/chant-run.read`, "");
-    const entrypoint = `IFS= read -r got <&9; exec 9<&-; echo "got $got"; env; ps eww -p $PPID 2>/dev/null || tr '\\0' '\\n' < /proc/$PPID/environ`;
+    const entrypoint = `got=$(cat <&9); exec 9<&-; echo "got $got"; env; ps eww -p $PPID 2>/dev/null || tr '\\0' '\\n' < /proc/$PPID/environ`;
     const child = spawn("bash", ["-c", wrapper, "chant", entrypoint], { env: { PATH: process.env.PATH, CHANT_GIT_READ_TOKEN: "s3cret", KEEP: "1" } });
     let out = "";
     child.stdout.on("data", (d) => { out += String(d); });
     expect(await new Promise((done) => child.on("close", done))).toBe(0);
-    expect(out).toContain("got s3cret");
+    expect(out).toContain("got export CHANT_GIT_READ_TOKEN=s3cret");
     expect(out).toContain("KEEP=1");
-    expect(out.replace("got s3cret", "")).not.toContain("s3cret");
+    expect(out.replace("CHANT_GIT_READ_TOKEN=s3cret", "")).not.toContain("s3cret");
   });
 
   it("passes SIGTERM on and keeps the run's own exit code", async () => {
