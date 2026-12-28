@@ -246,6 +246,43 @@ describe("the network policy", () => {
 describe("credentials", () => {
   const print = (...lines: string[]) => ({ credentials: { command: [process.execPath, "-e", `console.log(${JSON.stringify(lines.join("\n"))})`] } });
 
+  it("are in the environment of no process, the supervisor's included, while the setup and the install run", async () => {
+    // An install script that looks at every process above it, and at the descriptors it was given.
+    const look = `for p in $$ $PPID $(cat ~/.chant-op/runs/*/pid); do ps eww -p "$p" 2>/dev/null; tr '\\0' '\\n' < /proc/$p/environ 2>/dev/null; done; cat <&9 2>/dev/null; true`;
+    const laptop = join(root, "laptop");
+    writeFileSync(join(laptop, "look.sh"), look);
+    writeFileSync(join(laptop, "package-lock.json"), JSON.stringify({ name: "p", lockfileVersion: 3, requires: true, packages: { "": { name: "p", hasInstallScript: true } } }));
+    // `npm ci` empties node_modules, so the project's chant comes back with the install.
+    writeFileSync(join(laptop, "chant.sh"), FAKE_CHANT);
+    writeFileSync(join(laptop, "package.json"), JSON.stringify({ name: "p", private: true, scripts: { postinstall: "bash look.sh > ~/install-saw; mkdir -p node_modules/.bin; cp chant.sh node_modules/.bin/chant; chmod 755 node_modules/.bin/chant" } }));
+    git(laptop, "add", "look.sh", "chant.sh", "package.json", "package-lock.json");
+    git(laptop, "commit", "--quiet", "-m", "install script");
+    git(laptop, "push", "--quiet", "origin", "HEAD:refs/heads/main");
+    const { runtime, stderr } = client({ ...print(`AWS_SESSION_TOKEN=${SECRET}`), setup: `set +e; { ${look}; } > ~/setup-saw` }, { CHANT_GIT_TOKEN: `${SECRET}-git` });
+    expect(await (await runtime.start(DEPLOY, {})).result(), stderr.join("")).toMatchObject({ state: "completed" });
+    // The run itself has them.
+    expect(stderr.join("")).toContain(`saw ${SECRET.length}`);
+    for (const file of ["install-saw", "setup-saw"]) {
+      expect(readFileSync(home(file), "utf8"), file).not.toBe("");
+      expect(readFileSync(home(file), "utf8"), file).not.toContain(SECRET);
+    }
+  }, 30_000);
+
+  it("of the profile's that could write to the repository stay off a run of an unmerged commit", async () => {
+    const seen: string[] = [];
+    const host = spritesRunTarget({ sprite: "ops", apiUrl: fake.url, ...print("GITHUB_TOKEN=forge", "CHANT_GIT_TOKEN=write", "AWS_SESSION_TOKEN=cloud") }, { PATH: process.env.PATH, SPRITES_API_TOKEN: "t" }, { pollMs: 50, readWaits: 1 }).host;
+    const script = 'if [ -n "${CHANT_HELD_FD:-}" ]; then eval "$(cat <&9)"; fi; echo "forge=${GITHUB_TOKEN:-none} write=${CHANT_GIT_TOKEN:-none} cloud=${AWS_SESSION_TOKEN:-none}"';
+    const run = { repo: "https://github.com/acme/infra.git", op: "deploy", startedAt: "2026-12-01T10:00:00.000Z" };
+    for (const change of [undefined, true] as const) {
+      const machine = await host.start({ run: { ...run, runId: `r-${String(change)}` }, name: "n", command: ["bash", "-c", script], env: {}, secretEnv: {}, ...(change ? { change } : {}) });
+      let out = "";
+      await host.output!(machine, { write: (c) => { out += c; }, signal: new AbortController().signal });
+      await host.wait(machine);
+      seen.push(out.trim());
+    }
+    expect(seen).toEqual(["forge=forge write=write cloud=cloud", "forge=none write=none cloud=cloud"]);
+  }, 15_000);
+
   it("reach the run and are in no file, URL or output", async () => {
     const over = { ...slow, ...print("AWS_ACCESS_KEY_ID=ASIAEXAMPLE", `AWS_SECRET_ACCESS_KEY=${SECRET}-key`, `AWS_SESSION_TOKEN=${SECRET}`) };
     const { runtime, stderr } = client(over, { CHANT_GIT_TOKEN: `${SECRET}-git` });

@@ -24,12 +24,12 @@
  */
 
 import { createHash } from "node:crypto";
-import { RunMachineExistsError, shellQuote, type RunIdentity, type RunMachine, type RunMachineExit, type RunMachineHost, type RunMachineSpec } from "@intentius/chant/op/host";
+import { isForgeTokenVar, RunMachineExistsError, shellQuote, type RunIdentity, type RunMachine, type RunMachineExit, type RunMachineHost, type RunMachineSpec } from "@intentius/chant/op/host";
 import type { SpritesProfile } from "../config";
 import { listCheckpoints, pickCheckpointByComment, runSpriteCommand, spriteCheckpoint, spriteRestore, type SpriteExecResult, type SpritesHttp } from "./activities/sprites";
 import { SPRITES_2_API_VERSION } from "./activities/sprites-api-version";
 import { refuseLongLived } from "./sprite-credentials";
-import { ANSWER, BOOT, FORGET, LAUNCH, LIST, READ, READ_WAIT_S, RELEASE, RESERVE, setupScript, STDIN_END, STOP, SUPERVISE } from "./sprite-scripts";
+import { ANSWER, BOOT, FORGET, LAUNCH, LIST, READ, READ_WAIT_S, RELEASE, RESERVE, runScriptOf, setupScript, STDIN_END, STOP, SUPERVISE } from "./sprite-scripts";
 
 /** Bytes read by one command. */
 const READ_BYTES = 256 * 1024;
@@ -211,8 +211,7 @@ export function runSprite(opts: RunSpriteOptions): RunMachineHost {
 
   const launch = async (spec: RunMachineSpec, env: Record<string, string>, fresh: boolean): Promise<void> => {
     const entrypoint = spec.command[spec.command.length - 1];
-    const secrets = Object.keys(env).filter((name) => !(name in spec.env));
-    const script = opts.setup ? `${setupScript(shellQuote(opts.setup), digest, secrets)}\n${entrypoint}` : entrypoint;
+    const script = runScriptOf(Object.keys(spec.env), opts.setup ? setupScript(shellQuote(opts.setup), digest) : undefined, entrypoint);
     const key = runKey(spec.run.runId);
     const input = [SUPERVISE, JSON.stringify(spec.run), script, ...Object.entries(env).map(([name, value]) => `${name}=${value}`), STDIN_END];
     let answer: Answer;
@@ -253,7 +252,8 @@ export function runSprite(opts: RunSpriteOptions): RunMachineHost {
   return {
     async start(spec) {
       // First, so that a run without its credentials changes nothing on the Sprite.
-      const env = { ...spec.env, ...(await opts.credentials?.()), ...spec.secretEnv };
+      const own = Object.entries((await opts.credentials?.()) ?? {}).filter(([name]) => !spec.change || !isForgeTokenVar(name));
+      const env = { ...spec.env, ...Object.fromEntries(own), ...spec.secretEnv };
       refuseLongLived(env);
       const isNew = !(await exists()) && (await create());
       const key = runKey(spec.run.runId);

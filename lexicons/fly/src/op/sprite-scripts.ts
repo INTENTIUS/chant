@@ -28,6 +28,8 @@
  * token, and has a length limit.
  */
 
+import { HELD_FD_ENV, holdEnvToFd } from "@intentius/chant/op/host";
+
 /** A lease, and how often it is renewed. Fly's longest is an hour; a shorter one ends sooner after a supervisor that was killed. */
 export const LEASE = "15m";
 export const LEASE_RENEW_S = 240;
@@ -95,18 +97,20 @@ const DETACH = [
 
 /**
  * The process that owns a run. `$1` is the run's directory, `$2` its
- * entrypoint, `$3` sprite-env. On SIGTERM it passes the signal on and kills
+ * entrypoint, `$3` sprite-env. The run's environment comes on descriptor 6 and
+ * goes on to the entrypoint on descriptor 9 ({@link runScriptOf}), so it is
+ * never in this process's own, which an install script could read. On SIGTERM it passes the signal on and kills
  * the run {@link KILL_AFTER_S} seconds later. When the run has ended it kills
  * all the op left behind, as removing a machine would.
  */
 export const SUPERVISE = [
-  "me=$$ child= killer=",
+  "me=$$ child= killer= held=$(cat <&6); exec 6<&-",
   "stop() {",
   "  again=1; [ -n \"$child\" ] || return 0; kill -TERM \"$child\" 2>/dev/null",
   `  [ -n "$killer" ] || { ( sleep ${KILL_AFTER_S}; printf 137 > "$dir/exit"; kill -KILL -- "-$me" ) 9>&- & killer=$!; }`,
   "}",
   "dir=$1; trap stop TERM INT",
-  "bash -c \"$2\" </dev/null >>\"$dir/out\" 2>&1 9>&- & child=$!",
+  "bash -c \"$2\" </dev/null >>\"$dir/out\" 2>&1 9<<<\"$held\" & child=$!; held=",
   "printf %s \"$me\" > \"$dir/pid\"",
   `( while sleep ${LEASE_RENEW_S}; do kill -0 "$me" 2>/dev/null || exit 0; "$3" keep-awake --for ${LEASE}; done ) 9>&- &`,
   "while :; do again=; wait \"$child\"; code=$?; [ -n \"$again\" ] || break; done",
@@ -135,8 +139,8 @@ export const LAUNCH = [
   "if [ \"$2\" = fresh ]; then rm -rf \"$D/runs\"; fi",
   "run=\"$D/runs/$1\"; mkdir -p \"$run\"; : > \"$run/out\"",
   "printf %s \"$1\" > \"$D/live\"; printf '%s\\n' \"$identity\" > \"$run/run\"",
-  "for item in \"${names[@]}\"; do export \"$item\"; done",
-  "detach bash -c \"$supervise\" chant \"$run\" \"$script\" \"$sprite_env\"",
+  "held=; for item in \"${names[@]}\"; do printf -v value %q \"${item#*=}\"; held+=\"export ${item%%=*}=$value\"$'\\n'; done",
+  "detach bash -c \"$supervise\" chant \"$run\" \"$script\" \"$sprite_env\" 6<<<\"$held\"",
   "say started",
 ].join("\n");
 
@@ -198,15 +202,27 @@ export const FORGET = [
 ].join("\n");
 
 /**
- * Run the profile's setup, as the string `$setup`, unless it was the last one
- * run here. `without` names variables it must not see.
+ * What the supervisor runs: the profile's setup and the entrypoint. The
+ * environment is on descriptor 9. As on every machine runtime, what an install
+ * does not need stays on that descriptor (core's `holdEnvToFd`) until the
+ * entrypoint takes it, after the install; `open` is what the profile sets in
+ * the open.
  */
-export function setupScript(quotedSetup: string, digest: string, without: readonly string[] = []): string {
-  const bare = without.map((name) => `-u ${name} `).join("");
+export function runScriptOf(open: readonly string[], setup: string | undefined, entrypoint: string): string {
+  return [
+    `if [ -z "\${${HELD_FD_ENV}:-}" ]; then eval "$(cat <&9)"; exec 9<&-; fi`,
+    holdEnvToFd(open),
+    ...(setup ? [setup] : []),
+    entrypoint,
+  ].join("\n");
+}
+
+/** Run the profile's setup, unless it was the last one run here. It gets no descriptor that holds credentials. */
+export function setupScript(quotedSetup: string, digest: string): string {
   return [
     `if [ "$(cat ~/.chant-op/setup 2>/dev/null)" != ${digest} ]; then`,
     "  echo 'sprites: running the profile setup' >&2",
-    `  env ${bare}bash -euo pipefail -c ${quotedSetup} </dev/null >&2 || { echo 'sprites runtime: the profile setup failed' >&2; exit 125; }`,
+    `  env -u ${HELD_FD_ENV} bash -euo pipefail -c ${quotedSetup} </dev/null >&2 9<&- || { echo 'sprites runtime: the profile setup failed' >&2; exit 125; }`,
     `  mkdir -p ~/.chant-op && echo ${digest} > ~/.chant-op/setup`,
     "fi",
   ].join("\n");
