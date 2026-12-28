@@ -73,7 +73,7 @@ chant run log prod-apply --on fly
 chant run cancel prod-apply --on fly --force
 ```
 
-1. The runtime creates a machine that is never restarted, with the run's id in its metadata.
+1. The runtime creates a machine that is never restarted, with the run's id in its metadata, and hands it the git token.
 2. The machine clones the repository at this checkout's commit and runs `npm ci`.
 3. It runs `chant run <op> --on local`. Each step shows here about two seconds after it settles.
 4. It pushes the run record to `chant/lifecycle` and ends.
@@ -113,7 +113,7 @@ The issuer is `https://oidc.fly.io/<org>`, and the token's subject is `<org>:<ap
 identity: { aws: { roleArn: "arn:aws:iam::123456789012:role/ops" } },
 ```
 
-Create an IAM OIDC provider for `https://oidc.fly.io/<org>` with the audience `sts.amazonaws.com`. Then let the app's machines assume the role:
+Create an IAM OIDC provider for `https://oidc.fly.io/<org>` with the audience `sts.amazonaws.com`. Then let the Op's machine assume the role:
 
 ```json
 {
@@ -123,12 +123,18 @@ Create an IAM OIDC provider for `https://oidc.fly.io/<org>` with the audience `s
     "Principal": { "Federated": "arn:aws:iam::123456789012:oidc-provider/oidc.fly.io/<org>" },
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
-      "StringEquals": { "oidc.fly.io/<org>:aud": "sts.amazonaws.com" },
-      "StringLike": { "oidc.fly.io/<org>:sub": "<org>:acme-ops:*" }
+      "StringEquals": {
+        "oidc.fly.io/<org>:aud": "sts.amazonaws.com",
+        "oidc.fly.io/<org>:sub": "<org>:acme-ops:<machine name>"
+      }
     }
   }]
 }
 ```
+
+Name one machine for each Op, and for each job that applies a share of an op wave, and give each its own role. `<org>:acme-ops:*` would let every machine in the app take the role, one that runs an unmerged commit included.
+
+The name is not a secret and the app's token can give it to any machine. So whoever holds that token can take each role the app's machines can.
 
 The run gets `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME` and `AWS_WEB_IDENTITY_TOKEN_FILE`. Set the region with the profile's `env`.
 
@@ -150,7 +156,13 @@ Create a workload identity pool and an OIDC provider in it:
 - attribute mapping: `google.subject=assertion.sub`
 - attribute condition: `assertion.app_name == "acme-ops"`
 
-Grant `roles/iam.workloadIdentityUser` on the service account to the pool's identities. Leave `serviceAccount` out to grant roles to the pool's identities themselves.
+Grant `roles/iam.workloadIdentityUser` on the service account to the one machine:
+
+```text
+principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/fly/subject/<org>:acme-ops:<machine name>
+```
+
+Leave `serviceAccount` out to grant roles to that principal itself.
 
 The run gets `GOOGLE_APPLICATION_CREDENTIALS`, a credential configuration that reads the token file.
 
@@ -178,9 +190,11 @@ Fly's token endpoint, `/.fly/api`, answers any process that runs as root, and th
 
 ## The git token
 
-The runtime sends `gitToken` in the machine's config, and it goes when the machine does. A token that can read the app's machines can read it.
+The machine's config stays readable through Fly's API after the machine is destroyed, so the runtime keeps `gitToken` out of it. The machine starts without the token and waits. The runtime then passes the token on the standard input of a command it runs in the machine. A machine that gets no token within two minutes ends without running anything.
 
-To keep it out of the config, set it once as a secret on the app and leave `gitToken` out of the profile:
+The profile's `env` is part of the config. Keep secrets out of it.
+
+A secret on the app works too. Leave `gitToken` out of the profile then:
 
 ```bash
 fly secrets set CHANT_GIT_TOKEN=... -a acme-ops

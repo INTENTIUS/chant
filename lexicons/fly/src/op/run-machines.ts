@@ -10,6 +10,9 @@
  *   output to a file and the client reads the file's next bytes with `exec`.
  *   `exec` needs a running machine, so {@link wrapper} keeps it up after the
  *   run until the reader has everything, for {@link LINGER_S} at most.
+ * - **Credentials.** A Machine's config can be read after the Machine is
+ *   destroyed. So the git token is not in it: the machine waits, and the
+ *   client passes the token on the standard input of an `exec`.
  * - **One run at a time.** Fly keeps machine names unique on a best-effort
  *   basis, so after a create the app's machines are listed, and of two with
  *   one name the later is destroyed. That takes well under the time the
@@ -24,6 +27,7 @@ import {
   RunMachineExistsError,
   runMetadata,
   SETUP_FAILED_EXIT,
+  shellQuote,
   type RunMachine,
   type RunMachineExit,
   type RunMachineHost,
@@ -46,15 +50,31 @@ export const STOP_TIMEOUT_S = MACHINE_STOP_GRACE_S + LINGER_S + 15;
 /** Bytes read per exec. Fly refuses an answer over a size it does not publish with 413; the reader then asks for less. */
 const READ_BYTES = 48 * 1024;
 
+/** Holds the pipe the credentials come in by, and goes once they have. */
+const HAND_DIR = "/tmp/chant-run.hand";
+/** Written when the machine has its credentials. */
+const HANDED_FILE = "/tmp/chant-run.handed";
+/** How long a machine waits for its credentials, and how long the client tries to hand them over. */
+export const HAND_OVER_S = 120;
+
 /**
  * Runs the entrypoint (`$1`), passes SIGTERM on, and waits for the reader
  * before it exits as the entrypoint did. Every variable but those of an
  * install and `open` goes on to the entrypoint by descriptor and stays in
- * neither this process's environment nor its open files.
+ * neither this process's environment nor its open files. With `handed`, the
+ * machine first waits for its credentials ({@link HAND_SCRIPT}), which join
+ * them and are never on its disk.
  */
-export const wrapper = (open: readonly string[]): string => [
+export const wrapper = (open: readonly string[], handed = false): string => [
   holdEnvToFd(open, 'chant "$1"'),
   "held=$(cat <&9); exec 9<&-",
+  ...(handed
+    ? [
+        `mkdir -m 700 ${HAND_DIR} && mkfifo -m 600 ${HAND_DIR}/in && exec 8<>${HAND_DIR}/in`,
+        `if IFS= read -r -t ${HAND_OVER_S} given <&8; then : > ${HANDED_FILE}; rm -rf ${HAND_DIR}; exec 8>&-; held+=$'\\n'$(printf %s "$given" | base64 -d); given=`,
+        `else echo 'fly runtime: the credentials did not reach the machine within ${HAND_OVER_S} seconds, so nothing ran' >&2; exit ${SETUP_FAILED_EXIT}; fi`,
+      ]
+    : []),
   "child= ; trap 'again=1; [ -z \"$child\" ] || kill -TERM \"$child\" 2>/dev/null' TERM INT",
   'bash -c "$1" 9<<<"$held" & child=$!; held=',
   "while :; do again=; wait \"$child\"; code=$?; [ -n \"$again\" ] || break; done; child=",
@@ -62,6 +82,23 @@ export const wrapper = (open: readonly string[]): string => [
   `for _ in $(seq 1 ${LINGER_S * 5}); do [ ! -e ${READ_FILE} ] || break; sleep 0.2; done`,
   'exit "$code"',
 ].join("\n");
+
+/**
+ * Passes one line of standard input, the credentials, to the waiting
+ * {@link wrapper}. Exits 0 once the machine has them, also when an earlier
+ * call brought them. The line is in no argument, environment or file.
+ */
+export const HAND_SCRIPT = [
+  `for _ in $(seq 1 50); do [ ! -e ${HANDED_FILE} ] || exit 0; [ ! -p ${HAND_DIR}/in ] || break; sleep 0.2; done`,
+  "IFS= read -r line || true",
+  `[ -n "$line" ] || { echo 'no standard input came with the exec' >&2; exit 1; }`,
+  `printf '%s\\n' "$line" > ${HAND_DIR}/in || exit 1`,
+  `for _ in $(seq 1 25); do [ ! -e ${HANDED_FILE} ] || exit 0; sleep 0.2; done; echo 'the machine did not take them' >&2; exit 1`,
+].join("\n");
+
+/** What {@link HAND_SCRIPT} reads: `export` lines in base64, on one line. */
+export const handLine = (secrets: Record<string, string>): string =>
+  `${Buffer.from(Object.entries(secrets).map(([name, value]) => `export ${name}=${shellQuote(value)}`).join("\n")).toString("base64")}\n`;
 
 /** Prints `ended` or `running`, then the output's next bytes in base64. `$1` is the offset, `$2` the most to read. */
 export const READ_SCRIPT = [
@@ -137,6 +174,8 @@ export interface FlyRunMachinesOptions {
   patienceMs?: number;
   /** How long to try to delete a volume its machine has just let go of. Default 60 seconds. */
   detachMs?: number;
+  /** How long to try to hand a machine its credentials. Default {@link HAND_OVER_S} seconds. */
+  handOverMs?: number;
 }
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 10);
@@ -228,6 +267,29 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
     return JSON.parse(res.text) as { id: string; region?: string };
   };
 
+  /** Give the machine its credentials once it runs. A machine that ended first has its own reason, which `wait` reports. */
+  const handOver = async (id: string, secrets: Record<string, string>): Promise<void> => {
+    const deadline = Date.now() + (opts.handOverMs ?? HAND_OVER_S * 1000);
+    for (;;) {
+      const res = await http("POST", `${machineUrl(id)}/exec`, { command: ["bash", "-c", HAND_SCRIPT], stdin: handLine(secrets), timeout: 20 })
+        .catch((err: unknown) => ({ status: 0, text: String(err) }));
+      let why = res.text;
+      if (res.status === 200) {
+        const answer = JSON.parse(res.text) as { exit_code?: number; stderr?: string };
+        if (!answer.exit_code) return;
+        why = `exit ${answer.exit_code}: ${(answer.stderr ?? "").trim()}`;
+      } else if (res.status === 412 || res.status === 404) {
+        // Not running: still starting, or ended.
+        const m = await get(id).catch(() => null);
+        if (m === undefined || (m && ENDED_STATES.has(m.state))) return;
+      } else if (res.status !== 0 && !transient(res.status)) {
+        throw new ApiError(`handing machine ${id} its credentials`, res.status, res.text);
+      }
+      if (Date.now() >= deadline) throw new Error(`fly runtime: machine ${id} did not get its credentials: ${why.slice(0, 500)}`);
+      await pauseFor(pollMs);
+    }
+  };
+
   const host: RunMachineHost = {
     async start(spec) {
       const same = async () => (await live()).filter((m) => m.name === spec.name);
@@ -248,8 +310,8 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
           config: {
             image: opts.image,
             guest: opts.guest,
-            init: { exec: ["bash", "-c", wrapper(Object.keys(spec.env)), "chant", spec.command[spec.command.length - 1]] },
-            env: { ...spec.env, ...spec.secretEnv },
+            init: { exec: ["bash", "-c", wrapper(Object.keys(spec.env), Object.keys(spec.secretEnv).length > 0), "chant", spec.command[spec.command.length - 1]] },
+            env: spec.env,
             metadata: runMetadata(spec.run),
             restart: { policy: "no" },
             stop_config: { signal: "SIGTERM", timeout: `${STOP_TIMEOUT_S}s` },
@@ -281,6 +343,14 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
       if (others.some((m) => m.id !== id && !ENDED_STATES.has(m.state) && at(m) < at(mine))) {
         await undo(id);
         throw new RunMachineExistsError(spec.name);
+      }
+      if (Object.keys(spec.secretEnv).length > 0) {
+        try {
+          await handOver(id, spec.secretEnv);
+        } catch (err) {
+          await undo(id);
+          throw err;
+        }
       }
       // Volumes of earlier runs whose client died before it had a machine.
       if (opts.volume) {
