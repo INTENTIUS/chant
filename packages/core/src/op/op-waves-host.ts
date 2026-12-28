@@ -97,9 +97,14 @@ export function opWaveHostUnit(job: Pick<HostedOpWaveJob, "wave" | "share" | "gr
  * `tool` there: npx takes the bin of the directory it runs in, which before
  * merge is the change's, and the path has the target branch's first.
  */
-function machineBinArgv(bin?: string): string[] {
+export function machineBinArgv(bin?: string): string[] {
   const argv = opWaveBinArgv(bin);
   return argv[0] === "npx" && (argv[1] === "--no-install" || argv[1] === "--no") && argv.length > 2 ? argv.slice(2) : argv;
+}
+
+/** The commands a machine keeps from the target branch once it has checked the commit out: the product's and chant. One named by a path is the commit's own file. */
+export function machineBins(bin?: string): string[] {
+  return [...new Set([machineBinArgv(bin)[0]!, "chant"])].filter((b) => !b.includes("/"));
 }
 
 /** The command line the machine runs for an applying job: the job's own, with the decision's base as a commit. */
@@ -136,8 +141,6 @@ export async function runHostedOpWave(host: OpWaveHost, job: HostedOpWaveJob, lo
   const unit = opWaveHostUnit(job);
   if (job.beforeMerge && job.commit === undefined) throw new Error("an apply before merge names the commit its machine runs, and this job knows none");
   let record: OpRunRecord | undefined;
-  // The product's command and chant itself. One named by a path is the commit's own file.
-  const bins = [...new Set([machineBinArgv(host.bin)[0]!, "chant"])].filter((b) => !b.includes("/"));
   const files: Record<string, string> = {
     ...host.files,
     [opWaveRecordPath(job.spec, job.wave)]: `${JSON.stringify(job.decision)}\n`,
@@ -148,7 +151,7 @@ export async function runHostedOpWave(host: OpWaveHost, job: HostedOpWaveJob, lo
     {
       ...(host.profile !== undefined ? { profile: host.profile } : {}),
       ...(host.signal ? { signal: host.signal } : {}),
-      command: { unit, line: opWaveHostLine(host, job), files, ...(job.beforeMerge ? { change: { commit: job.commit!, ...job.beforeMerge } } : {}), check: { ...(job.target !== undefined ? { target: job.target } : {}), bins }, record: (r) => void (record = r) },
+      command: { unit, line: opWaveHostLine(host, job), files, ...(job.beforeMerge ? { change: { commit: job.commit!, ...job.beforeMerge } } : {}), check: { ...(job.target !== undefined ? { target: job.target } : {}), bins: machineBins(host.bin) }, record: (r) => void (record = r) },
     },
   );
   log(`wave ${job.wave}: ${unit} applies on the ${provider.name} runtime, run ${handle.runId}, under ${job.decision.digest}`);

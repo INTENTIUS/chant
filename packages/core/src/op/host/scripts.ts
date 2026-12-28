@@ -192,7 +192,7 @@ const CHANGE_REF = /^refs\/(?:pull|merge-requests)\/[0-9]+\/head$/;
  * the shell variable `git_token` and reaches the two commands that fetch and
  * nothing after them. The install that follows runs the change's own scripts.
  */
-function fetchChangeScript(names: HostScriptNames, repo: string, change: { commit: string; ref?: string }): string {
+function fetchChangeScript(names: HostScriptNames, repo: string, change: { commit: string; ref?: string }, missing = 2): string {
   if (!/^[0-9a-f]{40,64}$/.test(change.commit)) throw new Error(`${JSON.stringify(change.commit)} is not a commit sha`);
   if (change.ref !== undefined && !CHANGE_REF.test(change.ref)) throw new Error(`${JSON.stringify(change.ref)} is not the ref of a pull request's head`);
   const dir = dirWord(names.dir);
@@ -208,9 +208,12 @@ function fetchChangeScript(names: HostScriptNames, repo: string, change: { commi
     `git remote set-url origin ${shellQuote(repo)}`,
     `git_read fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*'${ref ? ` '+${ref}:refs/remotes/chant/before-merge-head'` : ""}`,
     "git_token=",
-    `git cat-file -e ${commit}^{commit} 2>/dev/null || { echo "${names.runtime}: commit ${commit} is not on ${repo}${ref ? ` at ${ref}` : ""}, so nothing is applied" >&2; exit 2; }`,
+    `git cat-file -e ${commit}^{commit} 2>/dev/null || { echo "${names.runtime}: commit ${commit} is not on ${repo}${ref ? ` at ${ref}` : ""}, so nothing is applied" >&2; exit ${missing}; }`,
   ].join("\n");
 }
+
+/** How the clone's subshell says that a pull request's ref no longer has the commit to run. No git command and no `beforeClone` ends with it. */
+const HEAD_GONE_EXIT = 104;
 
 /** The most characters an entrypoint that carries files holds: one argument of a Linux command line is at most 128 KiB. */
 export const MACHINE_SCRIPT_LIMIT = 96 * 1024;
@@ -496,7 +499,8 @@ export function machineScriptNames(runtime: string, dir: string = MACHINE_CLONE_
  *
  * With `command.check` the line runs first as a check, from the target
  * branch's checkout, before anything of a commit off that branch is checked
- * out or installed. Its exit 3 or 4 is the machine's.
+ * out or installed. Its exit 3 or 4 is the machine's. A pull request's ref
+ * that no longer has the commit is a head that moved, so that exits 4 too.
  */
 export function machineEntrypointScript(o: MachineEntrypointOptions): string {
   const dir = dirWord(o.names.dir);
@@ -506,6 +510,16 @@ export function machineEntrypointScript(o: MachineEntrypointOptions): string {
   const files = o.command?.files ? writeFilesScript(o.command.files) : "";
   /** Run `lines` in a subshell a stop reaches, and end the machine when it fails. */
   const setUp = (...lines: string[]): string[] => ["(", ...lines, ") & child=$!", "await_child", '[ "$child_code" -eq 0 ] && [ -z "$stopped" ] || exit 1'];
+  const headGone = check !== undefined && change?.ref !== undefined;
+  const clone = setUp(
+    'eval "$held_env"',
+    ...(change ? [`git_token=\${${GIT_READ_TOKEN_ENV}:-}; unset ${GIT_READ_TOKEN_ENV}`] : []),
+    ...(o.beforeClone ? [o.beforeClone] : []),
+    change ? fetchChangeScript(o.names, o.repo, change, headGone ? HEAD_GONE_EXIT : undefined) : fetchScript(o.names, o.repo, commit),
+    ...LEDGER_FROM_ORIGIN,
+    check ? targetCheckoutScript(o.names, commit, check.target) : checkoutLine(commit),
+  );
+  if (headGone) clone.splice(-1, 0, `if [ "$child_code" -eq ${HEAD_GONE_EXIT} ] && [ -z "$stopped" ]; then setup=; exit 4; fi`);
   return [
     holdEnvToFd(o.openEnv),
     `held_env=$(cat <&9); exec 9<&-; unset ${HELD_FD_ENV}`,
@@ -541,14 +555,7 @@ export function machineEntrypointScript(o: MachineEntrypointOptions): string {
     files || ":",
     "}",
     // The one step before the op that has the credentials. It runs git and `beforeClone`, and nothing of the repository's.
-    ...setUp(
-      'eval "$held_env"',
-      ...(change ? [`git_token=\${${GIT_READ_TOKEN_ENV}:-}; unset ${GIT_READ_TOKEN_ENV}`] : []),
-      ...(o.beforeClone ? [o.beforeClone] : []),
-      change ? fetchChangeScript(o.names, o.repo, change) : fetchScript(o.names, o.repo, commit),
-      ...LEDGER_FROM_ORIGIN,
-      check ? targetCheckoutScript(o.names, commit, check.target) : checkoutLine(commit),
-    ),
+    ...clone,
     ...(change ? [`held_env=$(grep -v '^export ${GIT_READ_TOKEN_ENV}=' <<<"$held_env" || true)`] : []),
     ...(check
       ? [

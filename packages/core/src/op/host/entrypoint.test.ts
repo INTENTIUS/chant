@@ -268,6 +268,16 @@ describe("machineEntrypointScript", () => {
       expect(m.out.stderr).not.toContain("by the change");
     });
 
+    it("exits 4 when the pull request's ref no longer has the commit", async () => {
+      git(laptop(), "push", "--quiet", "--force", "origin", `${commit}:refs/pull/7/head`);
+      // A clone from a directory takes every object, reachable or not.
+      git(remote(), "gc", "--quiet", "--prune=now");
+      const m = boot(ofChange());
+      expect(await m.exit, m.out.stderr).toBe(4);
+      expect(m.out.stderr).toContain(`commit ${head} is not on`);
+      expect(m.out.stderr).not.toMatch(/check by|run by/);
+    });
+
     it("ends with the check's exit 3 or 4, and has nothing of the commit checked out", async () => {
       for (const code of [3, 4]) {
         const m = boot(ofChange({ target: "no-such-branch" }), { CHECK: String(code) });

@@ -22,10 +22,12 @@
  * with `--merge auto`, merges.
  *
  * With `--phase apply --on <lexicon>` the job runs none of the pull request's
- * code: it stays at the target branch's commit and starts a machine, which
- * checks out the head and runs `--phase apply` with the identity its profile
- * gives it. The machine gets no forge token and hands its outcome back as
- * its run's record.
+ * code: it stays at the target branch's commit and starts a machine. The
+ * machine first checks the decision it is handed with the target branch's
+ * chant, against the `chant/lifecycle` branch it fetched itself
+ * (`./pr-apply-check.ts`). Then it checks out the head and runs `--phase
+ * apply` with the identity its profile gives it. The machine gets no forge
+ * token and hands its outcome back as its run's record.
  *
  * Everything the phases do is `./pr.ts`'s own: `decideApply`, `applyDecided`
  * and `recordApplied` are the ones the whole run calls in turn. A phase reads
@@ -53,8 +55,8 @@ import { CHANT_EXIT } from "../../exit-codes";
 import { leaseRowsOf as leaseRowsOfLocks, queueRowsOfLocks } from "../../lifecycle/lock-rows";
 import { evaluateGate, gitGateLedgerPort, type GateCheck, type GateLedgerPort } from "../../op/gate";
 import { HOSTED_RUN_ID_ENV, shellQuote } from "../../op/host/scripts";
-import { opWaveBinArgv } from "../../op/op-waves";
-import type { OpWaveHost } from "../../op/op-waves-host";
+import { machineBinArgv, machineBins, type OpWaveHost } from "../../op/op-waves-host";
+import { HOSTED_CHECK_ENV, hostedOpWaveCheckFromEnv } from "../../op/op-waves-machine-check";
 import type { OpRunRecord } from "../../op/runtime";
 import { forgeFromJobEnv } from "../../pr-forge-job";
 import type { ForgeKind, PrForge } from "../../pr-forge";
@@ -64,10 +66,12 @@ import { formatInfo, formatWarning } from "../format";
 import { openCliRunEvents } from "../run-events";
 import { withComponentEndpoint } from "../component-endpoint";
 import type { CommandContext } from "../registry";
+import { prApplyDecisionProblem, recordPrApplyDecision } from "./pr-apply-check";
 import {
   applyDecided,
   applyLog,
   applyRulesAt,
+  beforeMergeBranch,
   beforeMergeChecks,
   checkMember,
   decideApply,
@@ -203,6 +207,12 @@ export async function runPrApplyPhase(ctx: CommandContext, stage: StageEvents, s
   if (!args.base) return fail("pr-apply needs the commit the change is measured from: --base <ref>", "Before merge, the target branch's commit.");
   if (args.green || args.waveGate) return fail("--phase is one job of an apply before merge, which takes no --green and no --wave-gate");
   if (args.on !== undefined && phase !== "apply") return fail(`--on starts the apply job on a runtime; the ${phase} job runs here`);
+  const check = hostedOpWaveCheckFromEnv();
+  if (check) {
+    delete process.env[HOSTED_CHECK_ENV];
+    if (phase !== "apply" || args.on !== undefined) return fail(`a machine checks the decision of an apply job, and this is ${args.on !== undefined ? "the job that starts one" : `the ${phase} job`}`);
+    return checkOnMachine(ctx, check);
+  }
   switch (phase) {
     case "check":
       return checkPhase(ctx);
@@ -452,6 +462,14 @@ async function gatePhase(given: CommandContext, stage: StageEvents): Promise<num
     ...(p.costEstimate ? { costEstimate: p.costEstimate } : {}),
     hookOutcomes: p.hookOutcomes,
   };
+  // A machine takes this decision only when it finds it recorded here, by a job that holds the ledger's token.
+  try {
+    const { pushWarning } = await recordPrApplyDecision(decision);
+    if (pushWarning) console.error(formatWarning({ message: `${pushWarning}. An apply on a runtime finds no record of this decision and applies nothing.` }));
+  } catch (err) {
+    await decided.lease.release();
+    return fail(`the decision could not be recorded on chant/lifecycle, so nothing was applied: ${err instanceof Error ? err.message : String(err)}`);
+  }
   hand("gate", DECISION, decision);
   hand("gate", DECIDED, kept);
   hand("gate", VARS, `${PR_APPLY_APPROVED_VAR}=true\n`);
@@ -487,6 +505,30 @@ const notDecided = (ctx: CommandContext): number => {
   console.error(formatWarning({ message: `the gate decided nothing for pull request ${ctx.args.pr} on ${ctx.args.env ?? "local"}, so nothing is applied` }));
   return CHANT_EXIT.waiting;
 };
+
+/**
+ * On a machine, in the target branch's checkout, before it has an identity or
+ * any of the pull request's code: check the decision it was handed. A refusal
+ * is printed as the run's record, with exit 3 or 4, for the job waiting for it.
+ */
+async function checkOnMachine(ctx: CommandContext, at: { runId: string; commit: string }): Promise<number> {
+  const { args } = ctx;
+  const started = new Date().toISOString();
+  const d = decisionFor(ctx);
+  if (!d || !Array.isArray(d.rounds)) return notDecided(ctx);
+  const cwd = resolve(".");
+  const refused = await prApplyDecisionProblem(d, { commit: at.commit, op: prOp(args.pr!, args.members?.[0]), cwd, ledgerFor: (gate) => roundLedger({ gate: d.gate }, gate) });
+  if (!refused) {
+    console.error(formatInfo(`the decision for ${d.digest} at ${d.head.slice(0, 12)} is the one the gate job recorded, approved by ${(d.approval.approvedBy ?? []).join(", ")}`));
+    return CHANT_EXIT.done;
+  }
+  const { exitCode: exit, reason } = refused;
+  const message = `This machine applies nothing: ${reason}.`;
+  console.error(formatWarning({ message }));
+  const outcome: PrApplyOutcome = { version: 1, digest: d.digest, head: d.head, stopped: { status: "refused", message, exit, refusal: exit === CHANT_EXIT.moved ? "plan-changed" : "not-approved" } };
+  process.stdout.write(`${JSON.stringify(hostedRecord(d, at.runId, started, outcome, exit))}\n`);
+  return exit;
+}
 
 /** Under `--require-runner-start`, or the isolated-runners group at base, the statement that this runner was started for this job. */
 async function runnerStartProblem(ctx: CommandContext, d: PrApplyDecision): Promise<string | undefined> {
@@ -629,9 +671,11 @@ async function applyOnRuntime(ctx: CommandContext, on: string, seams: PrApplyPha
       ? await seams.host(on, args.profile, stop.signal)
       : await (await import("./wave-host")).opWaveHostOn({ on, ...(args.profile !== undefined ? { profile: args.profile } : {}), plugins: ctx.plugins, signal: stop.signal });
     const env = Object.entries(host.env ?? {}).map(([name, value]) => `${name}=${value}`);
+    const bin = host.bin ?? activeProductWords().bin;
+    const target = beforeMergeBranch(args.branch);
     const line = [
       ...(env.length > 0 ? ["env", ...env] : []),
-      ...opWaveBinArgv(host.bin ?? activeProductWords().bin),
+      ...machineBinArgv(bin),
       "components", "pr-apply", "--before-merge", "--phase", "apply", "--base", d.target, "--pr", String(d.pr), "--env", d.env, "--gate", d.gate,
       ...(args.members ?? []).flatMap((m) => ["--member", m]),
       ...graphArgsOf(args),
@@ -648,12 +692,19 @@ async function applyOnRuntime(ctx: CommandContext, on: string, seams: PrApplyPha
           line,
           files: { ...host.files, [join(prApplyPhaseDir("gate"), DECISION)]: `${JSON.stringify(d)}\n` },
           change: { commit: d.head, ...(args.forge ? { ref: pullRequestHeadRef(args.forge as ForgeKind, d.pr) } : {}) },
+          check: { ...(target !== undefined ? { target } : {}), bins: machineBins(bin) },
           record: (r) => void (record = r),
         },
       },
     );
     console.error(formatInfo(`${d.digest} applies on the ${on} runtime, run ${run.runId}`));
     const status = await run.result();
+    if (!record && status.failure?.exitCode === CHANT_EXIT.moved) {
+      // The entrypoint found the decided head gone from the pull request's ref, before it had any code to run.
+      const message = `Pull request ${d.pr} no longer has ${d.head.slice(0, 12)}, the commit that was approved. Nothing was applied. Run the apply again to decide the new head.`;
+      console.error(formatWarning({ message }));
+      return end({ version: 1, digest: d.digest, head: d.head, stopped: { status: "refused", refusal: "plan-changed", message, exit: CHANT_EXIT.moved } }, CHANT_EXIT.moved);
+    }
     if (!record) {
       const why = status.failure ? `${status.failure.code}: ${status.failure.reason}` : `the run is ${status.state}`;
       return failed(`Run ${run.runId} on the ${on} runtime left no record of the apply (${why}). It may have applied part of the plan; run the apply again to plan what is left.`);
@@ -738,7 +789,7 @@ async function recordPhase(given: CommandContext, stage: StageEvents): Promise<n
 
   try {
     const stopWith = (s: NonNullable<PrApplyOutcome["stopped"]>): Promise<number> =>
-      stop(prReport({ ...base, approval: d.approval, status: s.status, ...(s.refusal === "plan-changed" ? { refusal: s.refusal } : {}), message: s.message } as Parameters<typeof prReport>[0]), s.exit);
+      stop(prReport({ ...base, approval: d.approval, status: s.status, ...(s.refusal === "plan-changed" || s.refusal === "not-approved" ? { refusal: s.refusal } : {}), message: s.message } as Parameters<typeof prReport>[0]), s.exit);
     if (!o) return await stopWith({ status: "failed", message: `There is no usable record of the apply: ${problem}. It may have applied part of the plan; run the apply again to plan what is left.`, exit: CHANT_EXIT.failed });
     if (o.stopped) return await stopWith(o.stopped);
     const end = { ...o.end!, results: await approvalsInLedger(o.end!.results, gitGateLedgerPort()) };
