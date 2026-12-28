@@ -81,6 +81,24 @@ describe("a run on a pool machine", () => {
     expect(all()).toHaveLength(1);
   });
 
+  it.each(["/start", "read"])("starts though Fly never answers one request (%s)", async (which) => {
+    const { fake, client, run, started } = setup({ requestMs: 20 });
+    await run(client(), spec("deploy"));
+    let updated = false, hung = false;
+    const mute: FlyHttp = async (method, url, body, headers, signal) => {
+      const isRead = updated && method === "GET" && /\/machines\/[^/?]+$/.test(url);
+      if (!hung && (which === "read" ? isRead : url.endsWith(which))) {
+        hung = true;
+        return new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason as Error)));
+      }
+      updated ||= method === "POST" && /\/machines\/[^/?]+$/.test(url);
+      return fake.http(method, url, body, headers);
+    };
+    await client({}, mute).start(spec("deploy", "deploy-2"));
+    expect(hung).toBe(true);
+    expect(started.at(-1)).toBe(`${POOL_1} deploy-2`);
+  });
+
   it("is stopped with SIGTERM like any other", async () => {
     const { host, client, named } = setup();
     const machine = await host.start(spec("deploy"));

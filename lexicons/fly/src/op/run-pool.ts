@@ -190,9 +190,9 @@ export function flyPool(api: PoolApi) {
   const promoted = async (id: string, version: string): Promise<LiveMachine> => {
     const until = Date.now() + STEP_MS;
     for (;;) {
-      const m = await get(id);
+      const m = await get(id).catch(() => null);
       if (m && m.instance_id === version && m.state !== "replacing") return m;
-      if (!m || Date.now() >= until) throw new Error(`fly runtime: machine ${id} did not take its update`);
+      if (m === undefined || Date.now() >= until) throw new Error(`fly runtime: machine ${id} did not take its update`);
       await pauseFor(pollMs);
     }
   };

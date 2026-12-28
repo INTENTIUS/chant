@@ -48,6 +48,9 @@ export const VOLUME_PATH = "/chant";
 export const LINGER_S = 15;
 /** What Fly leaves between the stop signal and the kill. Fly takes at most 300. */
 export const STOP_TIMEOUT_S = MACHINE_STOP_GRACE_S + LINGER_S + 15;
+/** How long a request may take, and one that Fly answers when the machine has changed. An update of a machine just made took 56 seconds. */
+const REQUEST_MS = 20_000;
+const SLOW_REQUEST_MS = 120_000;
 /** Bytes read per exec. Fly refuses an answer over a size it does not publish with 413; the reader then asks for less. */
 const READ_BYTES = 48 * 1024;
 
@@ -90,6 +93,8 @@ export interface FlyRunMachinesOptions {
   volume?: { sizeGb: number };
   /** Wait between two reads of the output, and between two looks at a machine. Default 1500 ms. */
   pollMs?: number;
+  /** How long one request may go without an answer. Default 20 seconds, and 2 minutes for a change to a machine. */
+  requestMs?: number;
   /** How long requests may fail, or the machine's host be out of reach, before giving up. Default 10 minutes. */
   patienceMs?: number;
   /** How long to try to delete a volume its machine has just let go of. Default 60 seconds. */
@@ -110,8 +115,20 @@ const volumePrefix = (machineName: string): string => `chant_${sha(machineName)}
 export const runVolumeName = (machineName: string, runId: string): string => `${volumePrefix(machineName)}${sha(runId)}`;
 
 export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
-  const { base, http, app } = opts;
+  const { base, app } = opts;
   const ctx = { base };
+  /** Fly can leave a request without an answer. A change waits for the image of a machine just made, and `wait` is held for a minute. */
+  const http: FlyHttp = async (method, url, body, headers, signal) => {
+    if (signal) return opts.http(method, url, body, headers, signal);
+    const [path] = url.split("?");
+    const ms = method === "DELETE" || /\/(machines(\/[^/]+)?|wait|stop)$/.test(path) && (method === "POST" || path.endsWith("/wait")) ? SLOW_REQUEST_MS : opts.requestMs ?? REQUEST_MS;
+    const limit = AbortSignal.timeout(ms);
+    try {
+      return await opts.http(method, url, body, headers, limit);
+    } catch (err) {
+      throw limit.aborted ? new Error(`Fly did not answer ${method} ${path.slice(base.length)} within ${ms / 1000} seconds`) : err;
+    }
+  };
   const pollMs = opts.pollMs ?? 1_500;
   const patienceMs = opts.patienceMs ?? 600_000;
   const appUrl = `${base}/v1/apps/${encodeURIComponent(app)}`;
