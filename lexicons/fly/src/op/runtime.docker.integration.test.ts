@@ -164,7 +164,7 @@ describe.skipIf(!FLAPS || !PACKS)("a run on an emulated machine", () => {
     expect((await second)?.text).toContain("is running op");
     expect(first.code, first.text).not.toBe(0);
     // chant on the machine recorded the run as it was stopped, and pushed the record.
-    expect((await chant(["run", "status", "slow", "--on", "fly"])).text).toContain("aborted");
+    expect((await chant(["run", "status", "slow", "--on", "fly"])).text).toMatch(/State\s+: cancelled/);
     expect(await leftovers()).toEqual({ machines: 0, volumes: 0 });
   }, 300_000);
 

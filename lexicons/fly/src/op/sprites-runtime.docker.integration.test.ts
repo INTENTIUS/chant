@@ -154,7 +154,7 @@ describe.skipIf(!BIN || !DOCKER || !PACKS)("a run on an emulated Sprite", () => 
     expect(same).toContain("is running op");
     expect(other).toContain(`Sprite ${SPRITE} is running op "slow"`);
     expect(first.code, first.text).not.toBe(0);
-    expect((await chant(["run", "status", "slow", "--on", "sprites"])).text).toContain("aborted");
+    expect((await chant(["run", "status", "slow", "--on", "sprites"])).text).toMatch(/State\s+: cancelled/);
     // Neither the op's own nor the supervisor's.
     expect(await onSprite("pgrep -x sleep || echo none")).toBe("none");
   }, 300_000);
