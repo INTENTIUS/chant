@@ -19,6 +19,7 @@ import { runMachineName } from "../../op/host/machine-runtime";
 import { httpsRemote } from "../../op/host/scripts";
 import { opWaveJobRuntime, opWaveJobs, type OpWavesSpec } from "../../op/op-waves";
 import { opWaveHostUnit, type OpWaveHost } from "../../op/op-waves-host";
+import { findOpRuntime } from "../../op/runtime-lookup";
 import { loadPlugins } from "../plugins";
 
 export interface OpWaveHostOnOptions {
@@ -109,6 +110,11 @@ export async function opWaveHostOn(options: OpWaveHostOnOptions): Promise<OpWave
     const { config } = await loadChantConfig(options.cwd ?? process.cwd());
     const configured = lexiconNames(config.lexicons ?? []);
     if (!configured.includes(on)) {
+      const further = (await findOpRuntime(on, options.plugins ?? [], configured, async (name) => (await loadPlugins([name]))[0])).plugin;
+      if (further) {
+        const instead = further.opRuntime?.runsCommands === true ? `. Use --on ${further.name}` : "";
+        throw new Error(`--on ${on}: the ${on} runtime of lexicon "${further.name}" runs single Ops, and no waves${instead}`);
+      }
       throw new Error(`--on ${on}: "${on}" is not a configured lexicon; chant.config.ts configures ${configured.length > 0 ? configured.join(", ") : "none"}`);
     }
     [plugin] = await loadPlugins([on]);

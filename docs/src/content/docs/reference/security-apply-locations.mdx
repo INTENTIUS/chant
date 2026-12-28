@@ -24,7 +24,7 @@ An [op wave](/chant/guide/op-waves/) takes its location from `runtime`. Without 
 | Your own runner | The same as the hosted runner when each job gets a fresh host. State and private endpoints can stay inside your network. | The job holds the apply identity. A host shared between jobs shares its processes and files. |
 | Fly Machine | The apply identity stays off the forge's jobs. Each run gets a new machine and disk. The cloud's trust can name one job's machine: `<org>:<app>:<machine name>`. | The app's token. Its holder can run any command in the app, under any machine name, and read each machine's config. |
 | Fly Machine from a pool | The apply identity stays off the forge's jobs. Fly resets the disk each time it starts the Machine. The git token is in no version of the Machine's config. | The same as a Fly Machine. The Machine's name is shared by every Op of the profile, so a cloud's trust names a repository and a profile, and not one Op. Give Ops that need different roles a profile each. |
-| Fly Sprite | The network policy is enforced outside the Sprite. The runtime refuses the long-lived cloud credentials it recognizes. | The credential command runs where the run is started, so the apply identity passes through the caller. The disk is kept between runs unless the profile sets a checkpoint, so one run can leave files for the next. |
+| Fly Sprite | The network policy is enforced outside the Sprite. The runtime refuses the long-lived cloud credentials it recognizes. | The credential command runs where the run is started, so the apply identity passes through the caller. The disk is kept between runs, so one run can leave files for the next. A profile's checkpoint removes them, but any process on the Sprite can replace that checkpoint. |
 | CodeBuild build | The apply identity stays off the forge's jobs. Each run gets a new container. Builds start through a role, so no start secret is stored. Named secrets stay in the secret store. | The start role. Its holder can run any command as the project's service role. The trust names the project, so Ops that share a project share its role. The script and plain variables stay with the build's record for a year. |
 | Kubernetes Job | The apply identity stays off the forge's jobs. Each run gets a new pod. | The right to create Jobs. Its holder can use any service account and Secret in the namespace. The trust names the namespace and account, so Ops that share them share the role. If the client dies, the Job and its Secret stay for up to a day. |
 
@@ -88,7 +88,8 @@ Seconds from the command to the first line of the apply, measured on 2026-12-28 
 |---|---|
 | New Fly Machine, 1 CPU and 2 GB | 50 to 64 s |
 | Stopped Fly Machine from a pool, same size | 19 to 30 s |
-| Fly Sprite | Not measured |
+| New Fly Sprite, 8 CPUs and 8 GB, or one restored to a checkpoint | 13 to 18 s |
+| Fly Sprite kept from an earlier run, same size | 3 to 7 s |
 | CodeBuild, small | 45 and 71 s |
 
 ## Who can cause an apply

@@ -70,6 +70,8 @@ describe("real Sprites on either version (#5721, gated on SPRITES_API_TOKEN)", (
     "run-agent: a turn that writes /work/output has it collected",
     () =>
       withSprite(async (id) => {
+        // On Sprites 2 the prompt's upload would make /work root's, and the agent runs as the image's `sprite` user.
+        await spriteExec({ id, cmd: "sudo install -d -o sprite /work" });
         const out = await createFlyRunAgentCapability().run(
           { env: "dev", component: "real" },
           {

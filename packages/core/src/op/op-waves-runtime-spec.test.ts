@@ -158,4 +158,11 @@ describe("the job", () => {
     await expect(opWaveHostOn({ on: "aws", plugins })).rejects.toThrow(/does not host Op runs/);
     await expect(opWaveHostOn({ on: "fly", cwd: mkdtempSync(join(tmpdir(), "op-wave-runtime-")) })).rejects.toThrow(/not a configured lexicon/);
   });
+
+  test("--on names a lexicon's further runtime, which hosts single Ops alone", async () => {
+    const provider = { name: "fly", runsCommands: true };
+    const plugins = [{ name: "fly", opRuntime: provider, opRuntimes: [{ name: "sprites", runsCommands: true }] }] as unknown as LexiconPlugin[];
+    const cwd = mkdtempSync(join(tmpdir(), "op-wave-runtime-"));
+    await expect(opWaveHostOn({ on: "sprites", plugins, cwd })).rejects.toThrow('--on sprites: the sprites runtime of lexicon "fly" runs single Ops, and no waves. Use --on fly');
+  });
 });
