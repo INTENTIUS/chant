@@ -99,6 +99,7 @@ import { appendRunRecord, DEFAULT_RUN_ENV } from "../lifecycle/run-ledger";
 import { LifecyclePushLostError, pushLifecycleRebasing } from "../lifecycle/git";
 import { HOSTED_RUN_ID_ENV } from "./host/scripts";
 import { runHostedOpWave, type HostedOpWaveEnd, type OpWaveHost } from "./op-waves-host";
+import { checkOpWaveDecision, HOSTED_CHECK_ENV, hostedOpWaveCheckFromEnv, opWaveDecisionDigest, opWaveDecisionRecorded, type OpWaveCheckRefusal } from "./op-waves-machine-check";
 import { beforeMergeHeadRef, beforeMergeRunFromEnv } from "./before-merge";
 import { opWaveEvidenceRefusal, signOpWaveChecks } from "./op-waves-evidence";
 import { writeCheckClaimFile } from "../ci-evidence-claims";
@@ -356,7 +357,13 @@ export interface OpWaveDecision {
    * why none did. `approved` is then the newest approved change set that
    * planned a run of this wave and no longer covers it (#5677).
    */
-  coveredBy?: { digest?: string; reason?: string; approved?: string };
+  coveredBy?: {
+    digest?: string;
+    /** Under approval rules: every approved change set that covered the wave, when there are several. */
+    digests?: string[];
+    reason?: string;
+    approved?: string;
+  };
   /**
    * The decision point the gate asks, as read at base (#3836), and what it
    * said: the open `question` while the wave waits, the `answer` once it is
@@ -369,6 +376,12 @@ export interface OpWaveDecision {
   replanDependents?: string[];
   /** The review that approved the wave, or why the review did not, under `pr-review`. */
   review?: { pr?: number; head?: string; approvers?: string[]; url?: string; reason?: string };
+  /**
+   * The merged pull request as the forge gave it to the deciding job, when
+   * the gate asked. A machine judges the approval again from it, since it
+   * holds no forge token.
+   */
+  mergedReview?: MergedReview;
   /** The approval rules at base the wave's targets take (#4290). Absent when it takes none. */
   quorum?: GateQuorumNode[];
   /** The op whose ledger holds the product's own reviews, read at base (#4333). */
@@ -1175,6 +1188,8 @@ export interface RunOpWaveResult {
    * `plans` are then the machine's, from its record.
    */
   hosted?: { runtime: string; runId: string; state: string; problem?: string };
+  /** Set when the job only checked its decision on a runtime's machine (`./op-waves-machine-check.ts`): it planned and applied nothing, so there is nothing to report. */
+  checked?: true;
 }
 
 /** What one wave job works with. */
@@ -1189,6 +1204,8 @@ interface WaveContext {
   options: RunOpWaveOptions;
   /** How another gate a hook holds the wave on is decided (#3821): the approval mode and base the wave's rules were read at, and whether pending facts carry neverOverMcp. */
   gateRule: { approval: GateApprovalSource; base: string; neverOverMcp: boolean };
+  /** On a machine that checks a decision: the approved change sets the deciding job found to cover the wave. */
+  covering?: readonly string[];
   /** With a `step` (#4545): each run's plan through it, by target, which its apply hands back. */
   steps?: Map<string, OpWaveStepPlan>;
   /** Each run's environment from the run hooks (#4842), by target, which its plan and its apply run with. */
@@ -2695,7 +2712,13 @@ export async function runOpWave(options: RunOpWaveOptions): Promise<RunOpWaveRes
   // #4926: the policy step applies nothing, so it keeps no run record and no outcome file.
   if (options.policyOnly) return runOpWavePolicyOnly(options);
   const applying = options.share !== undefined || options.group !== undefined;
-  if (options.host && (!applying || (options.phase !== undefined && options.phase !== "apply"))) {
+  const check = hostedOpWaveCheckFromEnv();
+  if (check) {
+    delete process.env[HOSTED_CHECK_ENV];
+    if (!applying) throw new Error(`Op waves "${options.spec.name}": a machine checks the decision of a share's or a job group's job, and this is wave ${options.wave}'s own`);
+    return checkHostedOpWave(options, check);
+  }
+  if (options.host &&(!applying || (options.phase !== undefined && options.phase !== "apply"))) {
     throw new Error(`Op waves "${options.spec.name}": only a share's or a job group's job applies on a runtime; wave ${options.wave}'s ${options.phase ?? (options.decide ? "deciding" : "whole-wave")} job runs here`);
   }
   if (applying && (options.phase === undefined || options.phase === "apply") && !options.host && !options.hosted && process.env[HOSTED_RUN_ID_ENV]) {
@@ -2739,6 +2762,94 @@ function printHostedRecord(options: RunOpWaveOptions, record: OpRunRecordInput, 
   // A record that never reached the remote fails the job here, so it says so there too.
   const wave = record.wave && lost !== undefined && record.wave.exitCode === CHANT_EXIT.done ? { ...record.wave, exitCode: CHANT_EXIT.failed } : record.wave;
   (options.hosted.print ?? ((line: string) => void process.stdout.write(`${line}\n`)))(JSON.stringify({ version: 1, ...record, id: options.hosted.runId, ...(wave ? { wave } : {}), ...(handoff ? { handoff } : {}) }));
+}
+
+/**
+ * On a runtime's machine, before it holds an identity or runs the change's
+ * code: check the decision it was handed against the ledger it fetched. The
+ * checkout here is the target branch's. A refusal is printed as the job's
+ * record, with exit 3 or 4, for the forge job waiting for the run.
+ */
+async function checkHostedOpWave(options: RunOpWaveOptions, at: { runId: string; commit: string }): Promise<RunOpWaveResult> {
+  const { spec, wave: k } = options;
+  const cwd = options.cwd ?? process.cwd();
+  const log = options.log ?? ((line: string) => console.error(line));
+  const started = new Date().toISOString();
+  const result: RunOpWaveResult = { exitCode: CHANT_EXIT.done, applied: [], failed: [], moved: [], hooks: [], checked: true };
+  const decision = JSON.parse(readFileSync(join(cwd, opWaveRecordPath(spec, k)), "utf-8")) as OpWaveDecision;
+  result.decision = decision;
+  const refused = await refusalOnMachine(options, decision, at.commit, cwd);
+  if (!refused) {
+    log(`wave ${k}: the decision for ${decision.digest} is the one recorded for ${at.commit.slice(0, 12)}${decision.status === "approved" ? `, approved by ${decision.approvedBy}` : ""}`);
+    return result;
+  }
+  log(`wave ${k}: this machine applies nothing: ${refused.reason}`);
+  result.exitCode = refused.exitCode;
+  const record = opWaveRunRecord(options, { started, ended: new Date().toISOString(), gitSha: at.commit }, { result });
+  if (record.failure) record.failure.reason = refused.reason;
+  printHostedRecord({ ...options, hosted: { runId: at.runId, ...(options.hosted?.print ? { print: options.hosted.print } : {}) } }, record, undefined);
+  return result;
+}
+
+async function refusalOnMachine(options: RunOpWaveOptions, decision: OpWaveDecision, commit: string, cwd: string): Promise<OpWaveCheckRefusal | undefined> {
+  const { spec, wave: k } = options;
+  const { requireLifecycleLedger } = await import("../lifecycle/git");
+  const { readRunLedger } = await import("../lifecycle/run-ledger");
+  await requireLifecycleLedger({ cwd });
+  const { records } = await readRunLedger(spec.labels?.Env ?? DEFAULT_RUN_ENV, spec.name, { cwd });
+  const unrecorded = opWaveDecisionRecorded(decision, records, { spec: spec.name, wave: k, commit });
+  if (unrecorded) return unrecorded;
+  const { base } = decision;
+  const rules = readOpWavePolicy(options.specFile, decision.name, base, cwd, options.show);
+  let baseOnTarget = isEmptyBase(base);
+  if (!baseOnTarget) {
+    try {
+      execFileSync("git", ["merge-base", "--is-ancestor", base, "HEAD"], { cwd, stdio: "ignore" });
+      baseOnTarget = true;
+    } catch {
+      // Not an ancestor, or not a commit of this repository.
+    }
+  }
+  return checkOpWaveDecision(decision, {
+    setDigest: opWaveSetDigest({ ...(decision.digestOver ? { digest: { over: decision.digestOver } } : {}) }, decision.members, decision.extras),
+    rules,
+    baseOnTarget,
+    needsApproval: opWaveNeedsApproval(rules.policy, decision.members),
+    approval: () => approvalOnMachine(options, decision, commit, cwd),
+  });
+}
+
+/**
+ * Settle an approved decision's gate once more from the ledger, by the code
+ * that decides it, writing nothing: why no approval stands, or undefined.
+ * The deciding job spent the approval for this apply, so spent lines are not
+ * read. An answer to a decision point, a promotion's approval and the
+ * approval a stopped apply resumes under a pull request stand by the
+ * deciding job's record.
+ */
+async function approvalOnMachine(options: RunOpWaveOptions, decision: OpWaveDecision, commit: string, cwd: string): Promise<string | undefined> {
+  const { spec, wave: k } = options;
+  if (decision.via === "point" || decision.via === "promotion" || (decision.resumes && decision.approval === "pull-request")) return undefined;
+  const ledger = options.gates ?? gitGateLedgerPort({ cwd });
+  const gates: GateLedgerPort = {
+    ...ledger,
+    appendPending: async (input) => ({ record: { version: 1, kind: "pending", ...input } as PendingGateRecord, pushed: false }),
+    appendResolution: async (input) => ({ record: { version: 1, ...input } as GateResolutionRecord, pushed: false }),
+  };
+  const again: OpWaveDecision = { ...structuredClone(decision), status: "waiting", digest: decision.resumes?.planDigest ?? decision.digest };
+  for (const key of ["spend", "spentAt", "approvedBy", "approvedAt", "via"] as const) delete again[key];
+  const lines: string[] = [];
+  const reviews: ReviewSource = { kind: "github", mergedReview: async () => decision.mergedReview ?? null };
+  const wave: OpWave = { ...opWaveAt(spec, k), name: decision.name, runs: decision.members.map((m) => ({ target: m.member })) };
+  const ctx: WaveContext = {
+    spec, k, wave, cwd, exec: spawnExec, options, log: (line) => void lines.push(line),
+    result: { exitCode: 0, applied: [], failed: [], moved: [], hooks: [] },
+    gateRule: { approval: decision.approval, base: decision.base, neverOverMcp: decision.neverOverMcp === true },
+    ...(decision.coveredBy?.digest ? { covering: decision.coveredBy.digests ?? [decision.coveredBy.digest] } : {}),
+  };
+  await settleGate({ ...options, gates, reviews, head: commit }, ctx, again);
+  // `settleGate` sets the status, which the compiler still has as the one above.
+  return (again.status as OpWaveDecision["status"]) === "approved" ? undefined : lines.at(-1) ?? "none is recorded";
 }
 
 /** How each hosted applying job's run ended, by its options: whose record the job's is. */
@@ -2791,6 +2902,7 @@ async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (
   }
   const run = beforeMerge ? beforeMergeRunFromEnv() : undefined;
   const ref = beforeMergeHeadRef(run?.pr);
+  const target = await opWaveRunBranch(cwd);
   const end = await runHostedOpWave(host, {
     spec,
     specFile: options.specFile,
@@ -2802,6 +2914,7 @@ async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (
     ...(decided ? { decided } : {}),
     targets,
     ...(beforeMerge ? { beforeMerge: ref !== undefined ? { ref } : {} } : {}),
+    ...(target !== undefined ? { target } : {}),
   }, log);
   hostedEnds.set(options, end);
   const hosted = { runtime: on.provider.name, runId: end.runId, state: end.status.state, ...(end.problem !== undefined ? { problem: end.problem } : {}) };
@@ -3007,6 +3120,17 @@ export function opWaveRunRecord(
   };
 }
 
+/** The digest of the decision file a deciding job let its wave through with, as its applying jobs are handed it. */
+function writtenDecisionDigest(options: RunOpWaveOptions, result: RunOpWaveResult, cwd: string): string | undefined {
+  if (result.exitCode !== CHANT_EXIT.done || !result.decision) return undefined;
+  try {
+    const written = JSON.parse(readFileSync(join(cwd, opWaveRecordPath(options.spec, options.wave)), "utf-8")) as OpWaveDecision;
+    return written.digest === result.decision.digest ? opWaveDecisionDigest(written) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Append the job's run record (#4551). A failed write warns and never
  * changes the job's exit code, except a record whose push never landed
@@ -3031,10 +3155,12 @@ async function recordOpWaveRun(options: RunOpWaveOptions, started: string, outco
   const end = hostedEnds.get(options);
   // Before merge a machine writes no ledger, so the forge job's file is the one record, under the machine's run id.
   const id = options.hosted?.runId ?? (end && (end.recorded === false || options.phase === "apply") ? end.runId : undefined);
+  const decided = options.decide && "result" in outcome ? writtenDecisionDigest(options, outcome.result, cwd) : undefined;
   const record: OpRunRecordInput = {
     ...opWaveRunRecord(options, { started, ended: new Date().toISOString(), ...(gitSha ? { gitSha } : {}), ...(ci ? { runOrigin: ci.runOrigin } : {}) }, outcome),
     ...(id !== undefined ? { id } : {}),
   };
+  if (decided !== undefined && record.wave) record.wave.decision = decided;
   if (end && !end.record) record.failure = { code: end.status.failure?.code ?? "command-failed", reason: end.problem!, exitCode: CHANT_EXIT.failed };
   // The record is built either way: the job's run events settle from it (#4555).
   if (!port || (end?.recorded && options.phase !== "apply")) return record;
@@ -4724,6 +4850,7 @@ async function settleGate(options: RunOpWaveOptions, ctx: WaveContext, decision:
   if (approval === "pr-review") {
     const byReview = await approveByReview(options, { op: spec.name, gate, k, digest, cwd, now, port: ledger, ...(spent ? { spent } : {}) });
     decision.review = byReview.review;
+    if (byReview.merged) decision.mergedReview = byReview.merged;
     if (byReview.approved) {
       for (const key of ["pendingFact", "recorded", "waitingSince", "mismatch"] as const) delete decision[key];
       decision.status = "approved";
@@ -4775,6 +4902,17 @@ async function pullRequestApprovals(
   const covering: { digest: string; record: GateResolutionRecord }[] = [];
   const prGate = decision.pullRequestGate;
   if (!prGate) return { covering, reason: "the spec at base names no approvals.pullRequest.gate" };
+  if (ctx.covering) {
+    // The decision names the change sets that cover its plans; the approvals of them are read from the ledger again.
+    const named = new Set(ctx.covering);
+    const lines = (await Promise.all([...new Set([ctx.spec.name, ...(options.pullRequestOps ?? [])])].map((op) => ledger.read(op)))).flatMap((l) => l.resolutions);
+    for (const r of lines) {
+      const digest = r.changeSet ?? r.planDigest;
+      if (r.gate === prGate && digest !== undefined && named.has(digest)) covering.push({ digest, record: r });
+    }
+    covering.sort((a, b) => (a.record.timestamp < b.record.timestamp ? 1 : -1));
+    return { covering, reason: `no approval of ${ctx.covering.join(", ")} stands at ${prGate}` };
+  }
   const fresh = ctx.changeSetDoc;
   if (!fresh) return { covering, reason: "the plans file carries no change set to check the approval against" };
   const { planCoveredBy } = await import("../components/pr-run");
@@ -4854,7 +4992,8 @@ async function settleQuorumGate(options: RunOpWaveOptions, ctx: WaveContext, dec
   if (asks) {
     try {
       merged = await (options.reviews ?? review.reviewSourceFromEnv()).mergedReview(head);
-      if (!merged) unknown = `no merged pull request produced ${head.slice(0, 12)}`;
+      if (merged) decision.mergedReview = merged;
+      else unknown = `no merged pull request produced ${head.slice(0, 12)}`;
     } catch (err) {
       unknown = `the forge's review could not be read: ${err instanceof Error ? err.message : String(err)}`;
     }
@@ -4956,7 +5095,8 @@ async function settleQuorumGate(options: RunOpWaveOptions, ctx: WaveContext, dec
       const newest = tally.counted[tally.counted.length - 1]!;
       const by = tally.counted.map((r) => r.resolvedBy).join(", ");
       const covered = found.covering.find((c) => c.record === newest)!.digest;
-      decision.coveredBy = { digest: covered };
+      const digests = [...new Set(found.covering.map((c) => c.digest))];
+      decision.coveredBy = { digest: covered, ...(digests.length > 1 ? { digests } : {}) };
       decision.status = "approved";
       decision.via = "pull-request";
       decision.approvedBy = by;
@@ -5908,7 +6048,7 @@ async function spendStanding(options: RunOpWaveOptions, ctx: WaveContext, decisi
 }
 
 /** What {@link approveByReview} found. */
-type ReviewOutcome = ReviewApproval;
+type ReviewOutcome = ReviewApproval & { merged?: MergedReview };
 
 /**
  * Under `pr-review` (#3684): the merged pull request's review approves the
@@ -5956,7 +6096,7 @@ async function approveByReview(
     ...(merged.url ? { url: merged.url } : {}),
     review: { pr: merged.pr, head: merged.head, approvers: merged.approvers },
   });
-  return outcome;
+  return { ...outcome, merged };
 }
 
 async function readHeadPlans(name: string, head: string, cwd: string): Promise<HeadPlans | null> {

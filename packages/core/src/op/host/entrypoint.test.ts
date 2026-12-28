@@ -93,7 +93,7 @@ async function until(what: () => boolean): Promise<void> {
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "op-host-"));
-  execFileSync("git", ["init", "--quiet", "--bare", "infra.git"], { cwd: root });
+  execFileSync("git", ["init", "--quiet", "--bare", "--initial-branch=main", "infra.git"], { cwd: root });
   execFileSync("git", ["clone", "--quiet", remote(), "laptop"], { cwd: root, stdio: "pipe" });
   mkdirSync(join(laptop(), "node_modules", ".bin"), { recursive: true });
   const bin = join(laptop(), "node_modules", ".bin", "chant");
@@ -225,6 +225,60 @@ describe("machineEntrypointScript", () => {
     // The record is the line it printed: nothing reached the repository.
     expect(() => pushedRuns()).toThrow();
     expect(() => entrypoint({ command: { line: "true", change: { commit: head, ref: "refs/heads/x; true" } } })).toThrow(/not the ref of a pull request's head/);
+  });
+
+  describe("a command with a check", () => {
+    /** A chant that answers the check with `CHECK` (0), and else says which branch it came from. */
+    const chant = (from: string) => `#!/usr/bin/env bash\nif [ -n "\${CHANT_HOSTED_CHECK:-}" ]; then echo "check by ${from} of $CHANT_HOSTED_CHECK in $(basename "$PWD"), run id \${CHANT_HOSTED_RUN_ID:-none}, $(cat handed), role \${ROLE:-none}" >&2; exit "\${CHECK:-0}"; fi\necho "run by ${from} on $(cat side), $(cat handed), with $(helper)" >&2\n`;
+    const files = { handed: "the decision" };
+    let head: string;
+    const put = (path: string, text: string) => {
+      writeFileSync(join(laptop(), path), text);
+      chmodSync(join(laptop(), path), 0o755);
+      git(laptop(), "add", "-f", path);
+    };
+    beforeEach(() => {
+      put("node_modules/.bin/chant", chant("main"));
+      put("node_modules/.bin/helper", "#!/bin/sh\necho main helper\n");
+      put("side", "main");
+      git(laptop(), "commit", "--quiet", "-m", "main");
+      git(laptop(), "push", "--quiet", "origin", "HEAD:refs/heads/main");
+      commit = git(laptop(), "rev-parse", "HEAD");
+      put("node_modules/.bin/chant", chant("the change"));
+      put("node_modules/.bin/helper", "#!/bin/sh\necho change helper\n");
+      put("side", "the change");
+      git(laptop(), "commit", "--quiet", "-m", "change");
+      head = git(laptop(), "rev-parse", "HEAD");
+      git(laptop(), "push", "--quiet", "origin", `${head}:refs/pull/7/head`);
+    });
+    const ofChange = (check: { target?: string } = {}) => entrypoint({ commit: head, command: { line: "chant run deploy", files, check, change: { commit: head, ref: "refs/pull/7/head" } } });
+
+    it("runs both from a commit on the target branch", async () => {
+      const m = boot(entrypoint({ command: { line: "chant run deploy", files, check: { target: "main" } } }));
+      expect(await m.exit, m.out.stderr).toBe(0);
+      expect(m.out.stderr).toContain(`check by main of r-1:${commit} in chant-run, run id none, the decision`);
+      expect(m.out.stderr).toContain("run by main on main, the decision, with main helper");
+    });
+
+    it("checks an unmerged commit with the target branch's chant, which then runs in the commit's checkout", async () => {
+      const m = boot(ofChange());
+      expect(await m.exit, m.out.stderr).toBe(0);
+      expect(m.out.stderr).toContain(`check by main of r-1:${head} in chant-run-target, run id none, the decision`);
+      expect(m.out.stderr).toContain("run by main on the change, the decision, with change helper");
+      expect(m.out.stderr).not.toContain("by the change");
+    });
+
+    it("ends with the check's exit 3 or 4, and has nothing of the commit checked out", async () => {
+      for (const code of [3, 4]) {
+        const m = boot(ofChange({ target: "no-such-branch" }), { CHECK: String(code) });
+        expect(await m.exit, m.out.stderr).toBe(code);
+        expect(m.out.stderr).not.toContain("run by");
+        expect(existsSync(join(m.home, MACHINE_CLONE_DIR, "side"))).toBe(false);
+      }
+      const broken = boot(ofChange(), { CHECK: "1" });
+      expect(await broken.exit).toBe(SETUP_FAILED_EXIT);
+      expect(broken.out.stderr).not.toContain("run by");
+    });
   });
 
   it("hands git the token from the environment and writes it nowhere", async () => {

@@ -21,6 +21,7 @@ import { opWaveJobs, opWaveRecordPath, type OpWavesSpec } from "../../op/op-wave
 import { tellProductWaveEnd, activeProductWaveHook } from "../../op/op-waves-after-plan";
 import { opWaveHostUnit, type OpWaveHost } from "../../op/op-waves-host";
 import { notifyOpWave } from "../../op/op-waves-notify";
+import { HOSTED_CHECK_ENV } from "../../op/host/scripts";
 import { gitOpWaveReleasePort } from "../../op/op-waves-release-port";
 import { runOpWave, type OpWaveDecision, type RunOpWaveOptions, type RunOpWaveResult } from "../../op/op-waves-run";
 import { gitStageArtifactPort, resolveStageReads, withStageReadVariables } from "../../pipeline/artifacts";
@@ -58,6 +59,7 @@ export async function runPromotedWave(ctx: CommandContext, seams: PromotedWaveSe
   const file = relative(cwd, resolve(args.promotion!));
   let spec: OpWavesSpec | undefined;
   let told = false;
+  const checking = process.env[HOSTED_CHECK_ENV] !== undefined;
   const job = { ...(args.share !== undefined ? { share: args.share } : {}), ...(args.group !== undefined ? { group: args.group } : {}) };
   const ending = (of: OpWavesSpec) => ({ spec: of, wave: k, job: args.decide ? ("decide" as const) : args.group !== undefined ? ("group" as const) : args.share !== undefined ? ("share" as const) : ("wave" as const), ...job });
   try {
@@ -97,7 +99,7 @@ export async function runPromotedWave(ctx: CommandContext, seams: PromotedWaveSe
     }
     // A job that plans reads the artifacts of earlier stages the stage takes; the one that starts a machine plans nothing.
     let variables: Record<string, string> = {};
-    if (!host) {
+    if (!host && !checking) {
       await fetchLifecycle().catch(() => false);
       const reads = await resolveStageReads(pipeline, stage, release.digest, gitStageArtifactPort());
       if (reads.status === "refused") return fail(`nothing of stage "${stage}" was applied: ${reads.problems.join("; ")}`);
@@ -107,7 +109,9 @@ export async function runPromotedWave(ctx: CommandContext, seams: PromotedWaveSe
     const under = { release: { releaseDigest: release.digest, commit: release.commit }, label: release.label ?? null };
     const named = { releaseDigest: release.digest, ...(release.label ? { label: release.label } : {}) };
     const checkout = host ? { move: promotion.checkout.move } : promotion.checkout;
-    const got = await onReleaseCommit(cwd, stage, under, checkout, () =>
+    // A check on a runtime's machine runs in the target branch's checkout and stays there.
+    const at: (run: () => Promise<RunOpWaveResult>) => Promise<RunOpWaveResult | number> = checking ? (run) => run() : (run) => onReleaseCommit(cwd, stage, under, checkout, run, base);
+    const got = await at(() =>
       withStageReadVariables(variables, async () => {
         const written = writeStageSpec(pipeline, stage, cwd);
         spec = written.spec;
@@ -135,11 +139,12 @@ export async function runPromotedWave(ctx: CommandContext, seams: PromotedWaveSe
           result = bound;
         }
         return result;
-      }), base).finally(() => {
+      })).finally(() => {
       process.off("SIGINT", onStop);
       process.off("SIGTERM", onStop);
     });
     if (typeof got === "number") return got;
+    if (got.checked) return got.exitCode;
     told = true;
     await tellProductWaveEnd(activeProductWaveHook(), { ...ending(spec!), result: got });
     if (args.json) console.log(JSON.stringify(got, null, 2));
@@ -150,6 +155,7 @@ export async function runPromotedWave(ctx: CommandContext, seams: PromotedWaveSe
     return got.exitCode;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    if (checking) return fail(message);
     if (spec && !told) await tellProductWaveEnd(activeProductWaveHook(), { ...ending(spec), error: message });
     if (spec) await notifyOpWave(spec, k, { error: message }, job);
     return fail(message);

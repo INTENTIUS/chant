@@ -485,7 +485,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         failOnDrift: startOpts.failOnDrift,
         preamble: r.preamble,
         outputFile: r.outputFile,
-        ...(command ? { command: { line: command.line, ...(command.files ? { files: command.files } : {}), ...(change ? { change } : {}) } } : {}),
+        ...(command ? { command: { line: command.line, ...(command.files ? { files: command.files } : {}), ...(change ? { change } : {}), ...(command.check ? { check: command.check } : {}) } } : {}),
       });
       if (command && script.length > MACHINE_SCRIPT_LIMIT) {
         throw new Error(`${name} runtime: the files handed to the machine make a script of ${script.length} characters, over the ${MACHINE_SCRIPT_LIMIT} a machine's command line holds.`);

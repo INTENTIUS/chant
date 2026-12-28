@@ -245,6 +245,12 @@ export interface OpRunWave {
   group?: string;
   /** The set digest the job decided or applied under. Jobs of one wave join on it. */
   digest?: string;
+  /**
+   * On a deciding job that let its wave through: the digest of the whole
+   * decision record it wrote. A machine applies only a decision recorded
+   * here (`./op-waves-machine-check.ts`).
+   */
+  decision?: string;
   /** The job's exit code, as `chant run wave` exited (chant's exit-code table, #4553). */
   exitCode: number;
   /** Set when the apply applied nothing and nothing failed: another run held it, or it stood down for a newer one. */
@@ -469,6 +475,16 @@ export interface OpRunCommand {
    * it prints, which the caller writes to the ledger or hands on.
    */
   change?: { commit: string; ref?: string };
+  /**
+   * Run the line first as a check, with `CHANT_HOSTED_CHECK` set to
+   * `<run id>:<commit>`, from the target branch's checkout and its installed
+   * packages: `target` names the branch, else the repository's default. The
+   * line runs for real only when the check exits 0. Exit 3 or 4 of the check
+   * ends the machine with that code. For a commit off that branch, each
+   * command of `bins` (default `chant`) then runs from the target branch's
+   * packages too, and every other one from the commit's.
+   */
+  check?: { target?: string; bins?: readonly string[] };
   /** Called with the run's record when it left one, before `result()` resolves. */
   record?: (record: OpRunRecord) => void;
 }
