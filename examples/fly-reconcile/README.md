@@ -21,7 +21,7 @@ longer declared. A machine created directly in mudflaps, without the
 Boot mudflaps once, then run the op as many times as you like:
 
 ```bash
-docker run -d --rm -p 4280:4280 --name mudflaps ghcr.io/intentius/mudflaps:0.4.1
+docker run -d --rm -p 4280:4280 --name mudflaps ghcr.io/intentius/mudflaps:0.5.3
 
 npm install
 chant run fly-reconcile            # first run: creates app + volume + web + worker

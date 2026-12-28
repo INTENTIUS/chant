@@ -28,7 +28,7 @@ chant run fly
 
 ```
 [phase] Emulator
-  ✓ flapsUp                       boots ghcr.io/intentius/mudflaps:0.3.0 on :4280
+  ✓ flapsUp                       boots ghcr.io/intentius/mudflaps:0.5.3 on :4280
 [phase] Build
   ✓ chantBuild(script=build:fly)  writes dist/fly.json
 [phase] Apply

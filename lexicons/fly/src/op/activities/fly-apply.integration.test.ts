@@ -32,16 +32,6 @@ const IMAGE = process.env.CHANT_MUDFLAPS_IMAGE || MUDFLAPS_IMAGE;
 const CONTAINER = "chant-mudflaps-it";
 const PORT = 4281;
 const http = defaultFlyHttp();
-
-// The pinned mudflaps creates certificates at POST .../certificates and answers
-// 405 at .../certificates/acme, the path real flaps uses (#3114,
-// INTENTIUS/mudflaps#69). A mudflaps that serves the ACME path answers the
-// first request; only a 405 is sent again to the path the pin serves.
-const mudflapsHttp: typeof http = async (method, url, body, headers, signal) => {
-  const res = await http(method, url, body, headers, signal);
-  if (res.status !== 405 || method !== "POST" || !url.endsWith("/certificates/acme")) return res;
-  return http(method, url.replace(/\/acme$/, ""), body, headers, signal);
-};
 const WAIT = { intervalMs: 50, timeoutSecs: 5, deadlineMs: 30_000 };
 
 let endpoint = "";
@@ -195,7 +185,7 @@ describe("flyApply against live mudflaps (#739)", () => {
     const recording: typeof http = async (method, url, body, headers, signal) => {
       if (method === "POST" && url.endsWith("/volumes")) createOrder.push("volume");
       if (method === "POST" && url.endsWith("/machines")) createOrder.push("machine");
-      return mudflapsHttp(method, url, body, headers, signal);
+      return http(method, url, body, headers, signal);
     };
     const applied = await flyApply({
       planPath: planFile("b1", { app: appReq, web: mountingMachineReq, data: volumeReq, ip: ipReq, cert: certReq, "db-password": secretReq }),
@@ -231,7 +221,7 @@ describe("flyApply against live mudflaps (#739)", () => {
       planPath: planFile("b1b", { app: appReq, web: mountingMachineReq, data: volumeReq, ip: ipReq, cert: certReq, "db-password": secretReq }),
       endpoint,
       wait: WAIT,
-    }, undefined, mudflapsHttp);
+    });
     expect(reapply.volumes).toEqual([{ app: APP, name: "data", action: "noop" }]);
     expect(reapply.ips).toEqual([{ app: APP, type: "shared_v4", action: "noop" }]);
     expect(reapply.certs).toEqual([{ app: APP, hostname: "example.com", action: "noop" }]);
@@ -270,7 +260,7 @@ describe("flyApply against live mudflaps (#739)", () => {
     });
     await flyApply({ planPath: planFile("s1", { app: req, web: web("nginx:1") }), endpoint, wait: WAIT });
 
-    // The lookup misses once, so the create reaches an app that exists (409 on the pin, 422 name_taken after it).
+    // The lookup misses once, so the create reaches an app that exists (422 name_taken).
     let missed = false;
     const late: typeof http = async (method, url, body, headers, signal) => {
       if (!missed && method === "GET" && url.endsWith(`/v1/apps/${app}`)) {
@@ -295,8 +285,7 @@ describe("flyApply against live mudflaps (#739)", () => {
   }, 90_000);
 
   test.for(["off", "stop", "suspend"])("a service with autostop %j is a no-op on a second apply", { timeout: 90_000 }, async (autostop, ctx) => {
-    // The pinned mudflaps drops `autostop` from the config it reads back.
-    if (!available || IMAGE === MUDFLAPS_IMAGE) ctx.skip();
+    if (!available) ctx.skip();
     const app = `chant-it-autostop-${autostop}`;
     const plan = {
       app: { endpoint: "/v1/apps", method: "POST", body: { app_name: app, org_slug: "personal" } },

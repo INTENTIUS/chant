@@ -1,4 +1,5 @@
-import { emulatorLifecycle, type EmulatorCapability, type EmulatorSpec } from "@intentius/chant/op";
+import { statSync } from "node:fs";
+import { emulatorLifecycle, type EmulatorCapability, type EmulatorSettingsRun, type EmulatorSpec } from "@intentius/chant/op";
 import { MUDFLAPS_IMAGE } from "./emulator-images";
 
 export interface FlapsUpArgs {
@@ -19,6 +20,45 @@ export interface FlapsDownArgs {
   name?: string;
 }
 
+const DOCKER_SOCKET = "/var/run/docker.sock";
+
+/** The group that owns the Docker socket as a container sees it: the host's on Linux, 0 in Docker Desktop's virtual machine. */
+function dockerSocketGroup(): number {
+  if (process.platform !== "linux") return 0;
+  try {
+    return statSync(DOCKER_SOCKET).gid;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * `docker run` arguments for `MUDFLAPS_BACKEND=docker`, where every machine is
+ * a real container: the Docker socket, this host's platform, and a namespace of
+ * chant's own that mudflaps clears as it starts and as it stops. mudflaps asks
+ * for no token and holds the socket, so its port stays on 127.0.0.1. Any other
+ * settings add nothing.
+ */
+export function mudflapsSettingsRun(
+  settings: Readonly<Record<string, string>>,
+  host: { arch: string; socketGroup: number } = { arch: process.arch, socketGroup: dockerSocketGroup() },
+): EmulatorSettingsRun {
+  if (settings.MUDFLAPS_BACKEND !== "docker") return {};
+  const defaults = {
+    MUDFLAPS_DOCKER_PLATFORM: host.arch === "arm64" ? "linux/arm64" : "linux/amd64",
+    MUDFLAPS_DOCKER_NAMESPACE: "chant",
+    MUDFLAPS_DOCKER_CLEAN: "1",
+    MUDFLAPS_DOCKER_CLEAN_ON_EXIT: "1",
+  };
+  return {
+    loopback: true,
+    runArgs: [
+      "--group-add", String(host.socketGroup), "-v", `${DOCKER_SOCKET}:${DOCKER_SOCKET}`,
+      ...Object.entries(defaults).filter(([k]) => settings[k] === undefined).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
+    ],
+  };
+}
+
 // mudflaps is a stateful fake of the Fly Machines API (flaps) — a plain 200 on
 // its health endpoint means ready. The local target for flyApply; point it there
 // with FLY_FLAPS_BASE_URL. Shared lifecycle: emulatorLifecycle (#746).
@@ -27,6 +67,9 @@ export const MUDFLAPS_SPEC: EmulatorSpec = {
   image: MUDFLAPS_IMAGE,
   containerPort: 4280,
   healthPath: "/_mudflaps/health",
+  settingsPrefix: "MUDFLAPS_",
+  settingsRun: (settings) => mudflapsSettingsRun(settings),
+  gracefulStop: true,
   upstream: { repo: "intentius/mudflaps" },
 };
 

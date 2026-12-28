@@ -36,7 +36,7 @@ The op runs here, in-process, with no fountain at all — same steps, one
 observation instead of a cadence:
 
 ```bash
-docker run -d --rm -p 4280:4280 --name mudflaps ghcr.io/intentius/mudflaps:0.4.1
+docker run -d --rm -p 4280:4280 --name mudflaps ghcr.io/intentius/mudflaps:0.5.3
 
 npm install
 export FLY_FLAPS_BASE_URL=http://localhost:4280

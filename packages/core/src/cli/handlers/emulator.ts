@@ -187,7 +187,7 @@ export function formatEmulatorHelp(plugins: readonly LexiconPlugin[]): string {
     "  --image <ref>        up: start this image instead of the pinned default; one emulator only.",
     "  --network <name>     up: join each started container to this Docker network.",
     "  --setting <K>=<V>    up: pass an emulator setting as -e K=V; repeatable. The key must",
-    "                       start with the emulator's prefix (FLOCI_ for aws).",
+    "                       start with the emulator's prefix (FLOCI_ for aws, MUDFLAPS_ for fly).",
     "  --loopback           up: publish ports on 127.0.0.1 only, not on every interface.",
     "  --json               Print the machine-readable report on stdout.",
     "",
