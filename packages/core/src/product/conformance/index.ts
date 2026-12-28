@@ -12,9 +12,15 @@
  *   - supported: each problem the check finds is a failure.
  *   - gap: the check is expected to find a problem. When it finds none, the
  *     gap is closed and the stale entry is the failure.
- *   - refused: a command the help still lists, or a key the schema still
- *     takes, is a failure.
+ *   - refused: a failure, unless the contract names the engine concept that
+ *     forces the capability or says it is optional. A command the help still
+ *     lists, or a key the schema still takes, is a failure.
  *   - left out: a failure.
+ *
+ * A check that would look at nothing is a failure too: a rendered capability
+ * needs a forge the product supports. The commands of
+ * `PRODUCT_COMMAND_PROBES` run, and exit with a code of chant's table. An
+ * exception that covers a failed check names the issue that tracks it.
  *
  * A choice that waits on a ruling is checked against the value the product
  * has today. For one of those, and for a settled default with other values a
@@ -37,7 +43,9 @@ import {
   isWaiting,
   OPEN_RULINGS,
   PRODUCT_CONFIG_DEFAULTS,
+  PRODUCT_COMMAND_PROBES,
   PRODUCT_CONFIG_ENGINE_CONCEPTS,
+  PRODUCT_CONFIG_OPTIONAL,
   PRODUCT_CONTRACT,
   type Capability,
   type CiProduct,
@@ -72,6 +80,7 @@ export function productCapabilities(): readonly Capability[] {
         title: w.concept,
         ...(PRODUCT_CONFIG_DEFAULTS[w.key] ? { default: PRODUCT_CONFIG_DEFAULTS[w.key] } : {}),
         ...(PRODUCT_CONFIG_ENGINE_CONCEPTS[w.key] ? { engineConcept: PRODUCT_CONFIG_ENGINE_CONCEPTS[w.key] } : {}),
+        ...(PRODUCT_CONFIG_OPTIONAL[w.key] ? { optional: PRODUCT_CONFIG_OPTIONAL[w.key] } : {}),
       }),
     ),
   ];
@@ -249,6 +258,16 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
     return defaultProblems(c);
   };
 
+  /** The exit code of a command the suite may run, against chant's table. */
+  const runProblems = async (c: Capability): Promise<string[]> => {
+    const after = PRODUCT_COMMAND_PROBES[c.id];
+    const held = c.names && heldValue(c.names, d.product);
+    if (after === undefined || held === undefined) return [];
+    const argv = [...fill(held).split(" "), ...after];
+    const { code } = await cli(...argv);
+    return chantExitName(code) === undefined ? [`${c.id}: ${[words.product, ...argv].join(" ")} exits ${code}, which chant's table does not hold`] : [];
+  };
+
   const verbProblems = (c: Capability): string[] => {
     const line = (template: string | undefined, verb: string): string[] => {
       const [bin, said] = (template ?? "").split(" ");
@@ -411,11 +430,12 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
   const evaluate = async (c: Capability): Promise<string[]> => {
     if (!isRendered(c)) {
       const check = { config: configProblems, command: commandProblems, verb: verbProblems, exit: exitProblems, json: jsonProblems }[c.area as string] ?? defaultProblems;
-      return attempt(c, () => check(c));
+      return [...(await attempt(c, () => check(c))), ...(c.area === "command" ? await attempt(c, () => runProblems(c)) : [])];
     }
     const support = d.support[c.id];
     const except = isSupported(support) ? (support.except ?? {}) : {};
     const on = c.forge ? [c.forge] : forges.filter((f) => !c.forges || c.forges.includes(f));
+    if (on.length === 0) return [`${c.id}: the product supports ${c.forges ? `none of ${c.forges.join(", ")}` : "no forge"}, so there is no pipeline to check it on`];
     const out: string[] = [];
     for (const forge of on) {
       const found = await attempt(c, () => renderedProblems(c, forge));
@@ -423,7 +443,8 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
       if (reason === undefined) out.push(...found);
       else if (reason.trim() === "") out.push(`${c.id}: the exception for ${forge} gives no reason`);
       else if (found.length === 0) out.push(`${c.id}: ${forge} is an exception (${reason}), and its check passes; remove the exception`);
-      else if (/#\d+/.test(reason)) gaps.push(`${c.id} on ${forge}: ${reason}`);
+      else if (!/#\d+/.test(reason)) out.push(...found, `${c.id}: the exception for ${forge} covers a failed check and names no issue: "${reason}"`);
+      else gaps.push(`${c.id} on ${forge}: ${reason}`);
     }
     return out;
   };
@@ -443,6 +464,7 @@ export async function checkProductConformance(d: ProductDeclaration, options: Pr
         checks.support.push(`${c.id} (${c.title}) is not declared: say it is supported, refused with a reason, or a gap with its issue`);
       } else if ("refused" in support) {
         if (support.refused.trim() === "") checks.support.push(`${c.id} is refused with no reason`);
+        else if (!c.engineConcept && !c.optional) checks.support.push(`${c.id} (${c.title}) is refused (${support.refused}), and no engine concept forces it: support it, or name the issue that tracks it as a gap`);
         else if ((c.area === "config" || c.area === "command") && (c.names || configWords.has(c.id)) && (await attempt(c, () => (c.area === "config" ? configProblems({ ...c, default: undefined }) : commandProblems({ ...c, default: undefined })))).length === 0) {
           checks.support.push(`${c.id} is refused (${support.refused}), and the product still takes it`);
         }

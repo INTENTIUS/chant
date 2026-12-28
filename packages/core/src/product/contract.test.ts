@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { PLYWOOD, TERRAGUCCI } from "../__fixtures__/product-words";
 import { PRODUCT_CONFIG_WORDS, resolveProductWords } from "../ci-product-words";
-import { heldValue, PRODUCT_CONFIG_DEFAULTS, PRODUCT_CONFIG_ENGINE_CONCEPTS, PRODUCT_CONTRACT, productAliases, rewriteProductArgv, ruling, value, type Capability } from "./contract";
+import { heldValue, PRODUCT_COMMAND_PROBES, PRODUCT_CONFIG_DEFAULTS, PRODUCT_CONFIG_ENGINE_CONCEPTS, PRODUCT_CONFIG_OPTIONAL, PRODUCT_CONTRACT, productAliases, rewriteProductArgv, ruling, value, type Capability } from "./contract";
 
 const SOURCE = readFileSync(fileURLToPath(new URL("./contract.ts", import.meta.url)), "utf8");
 const plywood = resolveProductWords(PLYWOOD);
@@ -17,7 +17,7 @@ describe("the product contract's module (#5708)", () => {
 
   test("a default or an engine concept is of a key the vocabulary holds", () => {
     const keys = PRODUCT_CONFIG_WORDS.map((w) => w.key);
-    for (const key of [...Object.keys(PRODUCT_CONFIG_DEFAULTS), ...Object.keys(PRODUCT_CONFIG_ENGINE_CONCEPTS)]) expect(keys).toContain(key);
+    for (const key of [...Object.keys(PRODUCT_CONFIG_DEFAULTS), ...Object.keys(PRODUCT_CONFIG_ENGINE_CONCEPTS), ...Object.keys(PRODUCT_CONFIG_OPTIONAL)]) expect(keys).toContain(key);
   });
 });
 
@@ -27,6 +27,14 @@ describe("a capability's id", () => {
     const ids = PRODUCT_CONTRACT.map((c) => c.id);
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
     expect(PRODUCT_CONTRACT.find((c) => c.id === "command.guard install")?.names).toMatchObject({ value: "guard install" });
+  });
+});
+
+describe("the commands the suite runs", () => {
+  test("are commands of the contract, and none that serves or writes files", () => {
+    const commands = PRODUCT_CONTRACT.filter((c) => c.area === "command" && c.of === undefined).map((c) => c.id);
+    for (const id of Object.keys(PRODUCT_COMMAND_PROBES)) expect(commands).toContain(id);
+    for (const id of ["init", "mcp", "view", "notify relay", "write ci", "control init", "guard install", "apply", "audit record", "publish"]) expect(PRODUCT_COMMAND_PROBES).not.toHaveProperty([`command.${id}`]);
   });
 });
 

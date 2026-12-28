@@ -37,11 +37,11 @@ A capability has an id that starts with its area, such as `command.config check`
 | Declared as | Meaning | The suite fails when |
 |---|---|---|
 | `{ supported: true }` | the product has it | its check finds a problem |
-| `{ supported: true, except: { gitlab: "<reason>" } }` | the product has it on the other forges | the check passes on the forge named |
-| `{ refused: "<reason>" }` | the product does without it | the help still lists the command, or the config schema still takes the key |
+| `{ supported: true, except: { gitlab: "<reason>" } }` | the product has it on the other forges | the check passes on the forge named, or fails there and the reason names no issue |
+| `{ refused: "<reason>" }` | the product does without it | the entry has no `engineConcept` and is not `optional`, the help still lists the command, or the config schema still takes the key |
 | `{ gap: "<owner>/<repo>#<n>" }` | an issue tracks it | the check passes, so the entry is stale |
 
-A capability with no entry fails the suite. An entry that one engine forces carries `engineConcept`, the engine concept behind it.
+A capability with no entry fails the suite. An entry that one engine forces carries `engineConcept`, the engine concept behind it. A product may refuse such an entry, and one marked `optional`, which is `forges`. It supports every other entry, or declares a gap with its issue. A capability read from the rendered pipeline fails when the product supports none of its forges.
 
 A package is one capability under each engine's own word. terragucci says `modules`, after Terraform, and plywood says `packages`, after Pulumi:
 
@@ -99,7 +99,7 @@ The declaration is a `ProductDeclaration`:
 | `choices` | the other values the product can run, for a setting where the products differ and for `promote.approval` |
 | `manifests`, `sourceDir` | the `package.json` files that pin chant, and the product's source |
 
-The suite runs four command lines in an empty directory: `--help`, no arguments, an unknown command, and `config check --json`. It then renders the pipeline on each forge the product supports. The checks cover:
+The suite runs four command lines in an empty directory: `--help`, no arguments, an unknown command, and `config check --json`. It also runs each command in `PRODUCT_COMMAND_PROBES`, such as `query gates` and `promote` with no flags, which reads or stops at its usage error, and checks its exit code. It then renders the pipeline on each forge the product supports. The checks cover:
 
 - the words, and a comment command for each command chant answers
 - each config key and its default against the schema and `defaults(config)`. `config` is empty, except for `apply.when`, which is also read with `promotion` set
