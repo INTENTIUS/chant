@@ -34,6 +34,8 @@
 import { readFileSync } from "node:fs";
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { gitlabDropModelKeys, modelKeyNames } from "@intentius/chant/ci-model-keys";
+import { gitlabAccess, gitlabModelEnvironment } from "@intentius/chant/ci-gitlab-secrets";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import type { OpTrigger } from "@intentius/chant/lexicon";
 import { REVIEW_PROMPT_ONLY_ENV, type ReviewModelSettings } from "@intentius/chant/op/activities/review-agent";
 
@@ -139,6 +141,8 @@ function modelJob(i: GitlabReviewJobsInput, m: ReviewModelSettings): Record<stri
     image: i.image,
     resource_group: reviewModelJobName(i.jobName),
     timeout: `${m.timeout + 10} minutes`,
+    // A key scoped to this environment reaches no job that runs the change's code.
+    ...gitlabAccess(gitlabModelEnvironment(i.product ?? pipelineProduct())),
     variables: { GIT_STRATEGY: "none" },
     needs: [{ job: i.jobName, artifacts: true }],
     rules: i.rules,
@@ -163,6 +167,8 @@ function noteScript(version: string, module: string): string[] {
 }
 
 export interface GitlabReviewJobsInput {
+  /** The product whose `<product>-model` environment the model's key is scoped to. Default the active one. */
+  product?: string;
   /** The Op's name: what `chant run` targets and what keys the note. */
   name: string;
   /** The review job's name: the Op's job name. */

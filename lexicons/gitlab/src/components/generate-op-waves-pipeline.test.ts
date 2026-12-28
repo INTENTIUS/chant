@@ -121,7 +121,7 @@ describe("an Op wave's jobs by cloud identity (#4332)", () => {
     const want: Record<string, string[]> = { "wave-1-prod-decide": ["own-plan", "prod-plan"], "wave-1-prod-envs-prod": ["prod-apply"], "wave-1-prod-default": ["own-apply"] };
     for (const [name, ids] of Object.entries(want)) {
       const job = doc[name]!;
-      expect(job.id_tokens).toEqual({ OTHER_TOKEN: { aud: "other.example" }, CHANT_ID_TOKEN_AWS: { aud: "sts.amazonaws.com" } });
+      expect(job.id_tokens).toEqual({ OTHER_TOKEN: { aud: "other.example" }, CHANT_ID_TOKEN_AWS: { aud: name.endsWith("-decide") ? "sts.amazonaws.com" : "sts.amazonaws.com/apply" } });
       // #4624: the apply-job guard first, then the trade.
       expect(job.script[0]).toMatch(/^\(cd \/ && node -e '/);
       expect(job.script.slice(1, 4)).toEqual(gitlabTradeLines());

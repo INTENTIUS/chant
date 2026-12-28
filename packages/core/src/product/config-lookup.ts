@@ -14,7 +14,7 @@
  * `dir`, where the file is.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { CiProduct } from "./contract";
 import { olderProductDefault, productDefault } from "./defaults";
@@ -52,13 +52,22 @@ export function productConfigDirs(cwd: string, lookup: "repository" | "directory
   return dirs;
 }
 
+/** Whether `path` is a file, or a link to one. A directory of the config's name is no config. */
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** The config file a command run in `cwd` uses, or undefined when there is none. */
 export function findProductConfig(cwd: string, options: FindProductConfigOptions): FoundProductConfig | undefined {
   const { names, product } = options;
   const id = "config.lookup";
   const dirs = productConfigDirs(cwd, productDefault<"repository" | "directory">(id, product));
   for (const dir of dirs) {
-    const here = names.filter((n) => existsSync(join(dir, n)));
+    const here = names.filter((n) => isFile(join(dir, n)));
     if (here.length === 0) continue;
     if (here.length > 1 && options.several !== "first") throw new ProductConfigLookupError(`${dir} has ${here.join(" and ")}; keep one`);
     const path = join(dir, here[0]!);

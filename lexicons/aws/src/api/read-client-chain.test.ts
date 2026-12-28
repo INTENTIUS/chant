@@ -88,6 +88,34 @@ describe("the read transport walks the credential chain (#3958)", () => {
     for (const r of reads) expect(r.headers.authorization).toContain("Credential=ASIAROLE/");
   });
 
+  test("a web identity token file and a role in the environment sign a read, with an unsigned AssumeRoleWithWebIdentity", async () => {
+    const tokenFile = join(home, "token");
+    writeFileSync(tokenFile, "header.body.signature\n");
+    const env = {
+      ...writeAws(""),
+      AWS_WEB_IDENTITY_TOKEN_FILE: tokenFile,
+      AWS_ROLE_ARN: "arn:aws:iam::111122223333:role/machine",
+      AWS_ROLE_SESSION_NAME: "chant-1",
+      AWS_REGION: "us-east-2",
+    };
+    const { http, calls } = recording((_url, body) =>
+      body.includes("Action=AssumeRoleWithWebIdentity")
+        ? "<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>ASIAWEB</AccessKeyId><SecretAccessKey>s</SecretAccessKey><SessionToken>t</SessionToken></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>"
+        : stackXml,
+    );
+    await describeStackResources("app", { http, env, region: "us-east-2" });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.url).toContain("sts.us-east-2.amazonaws.com");
+    expect(calls[0]!.headers.authorization).toBeUndefined();
+    expect(Object.fromEntries(new URLSearchParams(calls[0]!.body))).toMatchObject({
+      RoleArn: env.AWS_ROLE_ARN,
+      RoleSessionName: "chant-1",
+      WebIdentityToken: "header.body.signature",
+    });
+    expect(calls[1]!.headers.authorization).toContain("Credential=ASIAWEB/");
+    expect(calls[1]!.headers["x-amz-security-token"]).toBe("t");
+  });
+
   test("environment keys still win over AWS_PROFILE", async () => {
     const env = {
       ...writeAws("", "[dev]\naws_access_key_id = AKIDPROFILE\naws_secret_access_key = secret\n"),

@@ -50,6 +50,17 @@ describe("the supported product subpaths (chant#5711)", () => {
     expect([entry.PR_ENV_APPROVED_VAR, entry.PR_ENV_APPROVED_FILE]).toEqual(["CHANT_PR_ENV_APPROVED", ".chant/pr-env-approved.env"]);
   });
 
+  test("the apply stage is listed, for a product that writes an apply job itself", async () => {
+    expect(SUPPORTED_PRODUCT_SUBPATHS).toContain("@intentius/chant/ci-apply-stage");
+    expect(typeof (await import("../ci-apply-stage")).applyStage).toBe("function");
+  });
+
+  test("the Forgejo identity handover and GitLab's secret scoping are listed, for a product that writes those jobs itself", async () => {
+    for (const name of ["ci-identity-handover", "ci-gitlab-secrets"]) expect(SUPPORTED_PRODUCT_SUBPATHS).toContain(`@intentius/chant/${name}`);
+    expect(typeof (await import("../ci-identity-handover")).planIdentityJobName).toBe("function");
+    expect(typeof (await import("../ci-gitlab-secrets")).gitlabRefuseSecrets).toBe("function");
+  });
+
   test("the types-only entries are listed", () => {
     expect(TYPES_ONLY_PRODUCT_SUBPATHS.filter((s) => !SUPPORTED_PRODUCT_SUBPATHS.includes(s))).toEqual([]);
   });

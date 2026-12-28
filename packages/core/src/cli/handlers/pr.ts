@@ -2079,7 +2079,7 @@ async function decideApplyGate(
 }
 
 /**
- * The `--require-review` check for the apply. A green commit (#4168 step 9)
+ * The check of an apply's approvers. A green commit (#4168 step 9)
  * has no pull request of its own, so its approvers are checked against every
  * pull request merged since the last applied green commit for authorship
  * only: whoever wrote one of them never counts.
@@ -2168,28 +2168,37 @@ async function respondApply(ctx: CommandContext, p: Prepared, report: PrReport):
   }
 }
 
-/** Why `--require-review` does not count an approval, or why the reviews could not be read. */
+/** Why an approval does not count, or why the reviews could not be read. */
 type ReviewStop = { refusal: "author-approved" | "not-a-reviewer"; message: string } | { error: string } | undefined;
 
 /**
- * The `--require-review` check (#3183, #4000) of an approval's approvers,
+ * The check (#3183, #4000) of an approval's approvers,
  * `what` naming the plan they approved. The pull request's reviews and
- * authors are read once, at the first call. Without `--require-review` every
- * approval counts.
+ * authors are read once, at the first call. Whoever wrote or pushed the
+ * change never counts, unless `--count-author-approvals` says so.
+ * `--require-review` also asks for an approving review on the forge.
  */
 function reviewCheck(args: CommandContext["args"], p: Prepared, pr: number, authorsOnly = false): (approvedBy: readonly string[], what: string) => Promise<ReviewStop> {
-  let read: Promise<{ reviewers: string[]; authors: string[] }> | undefined;
+  let read: Promise<{ reviewers: string[]; authors: string[]; blocked?: string }> | undefined;
   return async (approvedBy, what) => {
     const forge = p.forge;
-    if (!args.requireReview || !forge) return undefined;
-    read ??= (async () => ({
-      reviewers: (await forge.approvers(pr)).map((login) => forge.principalOf(login)),
-      authors: (await forge.authors(pr)).map((login) => forge.principalOf(login)),
-    }))();
+    if (!forge || (!args.requireReview && args.countAuthorApprovals)) return undefined;
+    // An approval that names nobody has no approver to compare.
+    if (!args.requireReview && approvedBy.length === 0) return undefined;
+    read ??= (async () => {
+      const { pullRequestInvolved } = await import("../../pr-involved");
+      const involved = await pullRequestInvolved(forge, pr);
+      return {
+        reviewers: args.requireReview ? (await forge.approvers(pr)).map((login) => forge.principalOf(login)) : [],
+        authors: involved.logins.map((login) => forge.principalOf(login)),
+        ...(involved.blocked ? { blocked: involved.blocked } : {}),
+      };
+    })();
     let reviewers: string[];
     let authors: string[];
+    let blocked: string | undefined;
     try {
-      ({ reviewers, authors } = await read);
+      ({ reviewers, authors, blocked } = await read);
     } catch (err) {
       return { error: `could not read the reviews and authors of #${pr}: ${err instanceof Error ? err.message : String(err)}` };
     }
@@ -2200,12 +2209,13 @@ function reviewCheck(args: CommandContext["args"], p: Prepared, pr: number, auth
         refusal: "author-approved",
         message:
           `${what} is approved by ${writers.join(", ")}, who wrote #${pr} ` +
-          `(its author and the authors and committers of its commits: ${authors.join(", ")}). ` +
+          `(its author, the authors and committers of its commits, and who pushed them: ${authors.join(", ")}). ` +
           `An approval from someone who wrote the change never counts, so nothing was applied. ` +
           `Have someone else approve the pull request and the plan, then run the apply again.`,
       };
     }
-    const strangers = authorsOnly ? [] : approversWithoutReview(approvedBy, reviewers);
+    if (blocked) return { error: `${what} is approved by ${approvedBy.join(", ")}, and #${pr}'s authors are not all known: ${blocked}` };
+    const strangers = authorsOnly || !args.requireReview ? [] : approversWithoutReview(approvedBy, reviewers);
     if (strangers.length > 0) {
       return {
         refusal: "not-a-reviewer",

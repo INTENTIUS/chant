@@ -13,6 +13,9 @@
  *   off unless the spec sets `gitlabCheck`: the push token is a protected
  *   variable, which a merge request pipeline of an unprotected branch does
  *   not get.
+ * - a comment's command runs on the change's tree in the merge request's
+ *   pipeline, in the manual job `<job>-run` that the commit job plays
+ *   (@intentius/chant/ci-merge-request-job).
  * - the commit job unsets every forge token variable before the command
  *   runs, after a comment job's decision has read the note, and keeps the
  *   commit directory as an artifact. The push job runs under environment
@@ -26,7 +29,8 @@
 
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { gitlabDropModelKeys, modelKeyNames } from "@intentius/chant/ci-model-keys";
-import { gitlabTags, type CiRunner } from "@intentius/chant/ci-jobs";
+import { MERGE_REQUEST_JOB_ENV, mergeRequestFileLines, mergeRequestJobName, type MergeRequestJobSpec } from "@intentius/chant/ci-merge-request-job";
+import { GITLAB_MERGE_REQUEST_SOURCE, gitlabTags, type CiRunner } from "@intentius/chant/ci-jobs";
 import { agentGitAuthLines, agentHeadFetchLine } from "@intentius/chant/ci-agent";
 import {
   COMMIT_DECISION_FILE,
@@ -101,8 +105,8 @@ export interface GitlabCommitJobsInput {
   modelKeys?: readonly string[];
 }
 
-/** The commit job and the push job. */
-export function gitlabCommitJobs(i: GitlabCommitJobsInput): { commit: Record<string, unknown>; push: Record<string, unknown> } {
+/** The commit job and the push job, and for a comment `run`: the merge request pipeline's job that runs the command. */
+export function gitlabCommitJobs(i: GitlabCommitJobsInput): { commit: Record<string, unknown>; push: Record<string, unknown>; run?: Record<string, unknown> } {
   const s = i.settings;
   const lines = commitCommandLines("gitlab", i.bin);
   const comment = s.on === "comment";
@@ -115,13 +119,39 @@ export function gitlabCommitJobs(i: GitlabCommitJobsInput): { commit: Record<str
   const base = comment || i.onPush ? [] : ['git checkout --quiet --detach "$CI_MERGE_REQUEST_DIFF_BASE_SHA"'];
   const head = [i.onPush ? commitPushedHeadFetchLine("CI_COMMIT_SHA", COMMIT_HEAD_REF) : agentHeadFetchLine("gitlab", comment ? GITLAB_COMMIT_PR_VAR : "CI_MERGE_REQUEST_IID", COMMIT_HEAD_REF), ...base];
   const findingGate = comment ? [] : [`if [ "\${CHANT_COMMIT_FINDING:-0}" != "1" ]; then echo "the check found nothing, so ${s.name} does not run"; exit 0; fi`];
+  const decision = `${COMMIT_DIR}/${COMMIT_DECISION_FILE}`;
+  const files = { CHANT_COMMIT_DECISION_FILE: decision };
+  // The command runs on the change's tree, so a comment's runs it in the merge request's pipeline; the decision stays this job's.
+  const start: MergeRequestJobSpec = { job: mergeRequestJobName(i.jobName), pr: GITLAB_COMMIT_PR_VAR, vars: [GITLAB_COMMIT_PR_VAR], files, out: [COMMIT_DIR], keep: [decision] };
+  const run: Record<string, unknown> = {
+    stage: i.stage,
+    image: i.image,
+    ...(tags ? { tags } : {}),
+    needs: [],
+    timeout: `${s.timeout + 15} minutes`,
+    variables,
+    rules: [{ if: GITLAB_MERGE_REQUEST_SOURCE, when: "manual", allow_failure: true }],
+    script: [
+      `if [ -z "\${${GITLAB_COMMIT_PR_VAR}:-}" ]; then echo "${s.name} is started by its comment"; exit 0; fi`,
+      ...head,
+      'git checkout --quiet --detach "$CI_MERGE_REQUEST_DIFF_BASE_SHA"',
+      LEDGER_FETCH,
+      PLAIN_REMOTE,
+      GITLAB_DROP_JOB_TOKENS,
+      ...gitlabDropModelKeys(modelKeyNames(i.modelKeys)),
+      ...i.script,
+      ...mergeRequestFileLines(files),
+      lines.run,
+    ],
+    artifacts: { when: "always", paths: [COMMIT_DIR], expire_in: COMMIT_ARTIFACT_EXPIRY },
+  };
   const commit: Record<string, unknown> = {
     stage: i.stage,
     image: i.image,
     ...(tags ? { tags } : {}),
     resource_group: i.jobName,
-    timeout: `${s.timeout + 15} minutes`,
-    variables,
+    timeout: `${s.timeout + (comment ? 45 : 15)} minutes`,
+    variables: { ...variables, ...(comment ? { [MERGE_REQUEST_JOB_ENV]: JSON.stringify(start) } : {}) },
     rules,
     ...(comment ? {} : { needs: [{ job: i.after!.job, artifacts: true }] }),
     script: [
@@ -130,12 +160,11 @@ export function gitlabCommitJobs(i: GitlabCommitJobsInput): { commit: Record<str
       LEDGER_FETCH,
       PLAIN_REMOTE,
       ...i.script,
-      // No forge token reaches the command. A comment job's decision reads who wrote the note first; a check's needs none.
+      // A comment job reads the note and starts the command with its token; a check's needs none.
       ...(comment ? [] : [GITLAB_DROP_JOB_TOKENS]),
       ...gitlabDropModelKeys(modelKeyNames(i.modelKeys)),
       lines.prepare,
-      ...(comment ? [GITLAB_DROP_JOB_TOKENS] : []),
-      lines.run,
+      comment ? lines.start : lines.run,
     ],
     artifacts: { when: "always", paths: [COMMIT_DIR], expire_in: COMMIT_ARTIFACT_EXPIRY },
   };
@@ -161,7 +190,7 @@ export function gitlabCommitJobs(i: GitlabCommitJobsInput): { commit: Record<str
       ...(s.after.length > 0 ? [commitAfterLines(s).join("\n")] : []),
     ],
   };
-  return { commit, push };
+  return { commit, push, ...(comment ? { run } : {}) };
 }
 
 /** The header lines a file with commit jobs carries: how a comment job is started and where the token goes. */

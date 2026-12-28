@@ -11,6 +11,9 @@ promote-staging:
     - if: '$CI_PIPELINE_SOURCE == "web" && $CHANT_PROMOTE_STAGE == "staging"'
   script:
     - npx --no-install plywood components promote --to staging --release "$CHANT_PROMOTE_RELEASE" --checkout-release
+  environment:
+    name: plywood-forge
+    action: access
 
 promote-prod:
   image: node:22
@@ -22,3 +25,6 @@ promote-prod:
     - if: '$CI_PIPELINE_SOURCE == "web" && $CHANT_PROMOTE_STAGE == "prod"'
   script:
     - npx --no-install plywood components promote --to prod --release "$CHANT_PROMOTE_RELEASE" --checkout-release
+  environment:
+    name: plywood-forge
+    action: access

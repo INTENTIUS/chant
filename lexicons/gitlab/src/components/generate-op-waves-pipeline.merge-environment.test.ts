@@ -25,7 +25,7 @@ describe("the merge job's environment on GitLab (#5037)", () => {
     const named = jobs("terragucci-merge");
     expect(named["pr-merge"]!.environment).toEqual({ name: "terragucci-merge", action: "access" });
     expect(named["pr-merge"]!.variables).toMatchObject({ CHANT_MERGE_TOKEN: "$MERGE_TOKEN" });
-    for (const [name, job] of Object.entries(named)) if (name !== "pr-merge" && typeof job === "object" && !Array.isArray(job)) expect(job.environment, name).toBeUndefined();
-    expect(jobs()["pr-merge"]!.environment).toBeUndefined();
+    for (const [name, job] of Object.entries(named)) if (name !== "pr-merge" && typeof job === "object" && !Array.isArray(job)) expect((job.environment as { name: string } | undefined)?.name, name).not.toBe("terragucci-merge");
+    expect(jobs()["pr-merge"]!.environment).toEqual({ name: "chant-forge", action: "access" });
   });
 });

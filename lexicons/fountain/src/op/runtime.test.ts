@@ -370,6 +370,7 @@ describe("start", () => {
       config: CONFIG, endpoint: "https://fountain.example.com", token: "t", http, sse, now: fakeClock(),
     });
     expect(runtime.carriesWork).toBe(true);
+    expect(runtime.writesRunEvents).toBe(true);
 
     const handle = await runtime.start(OP, { env: "staging", work: { item: "ISSUE-7", holder: "box steward" } });
     await handle.result();
@@ -439,6 +440,19 @@ describe("start", () => {
     // Settled on turn-new's own record, not turn-old's.
     expect(status.runId).toBe("run-7");
     expect(status.runId).not.toBe("run-old");
+  });
+
+  it("says that a completed run found drift, from the record the turn carried", async () => {
+    const { http } = fakeHttp(stewardRoutes({
+      "POST /api/conversations": { status: 200, json: { data: { id: "conv-1" } } },
+      "POST /api/conversations/conv-1/prompts": { status: 200, json: { status: "queued" } },
+    }));
+    const { sse } = fakeSse([[
+      sseEvent("1", { stream: "stdout", blocks: [{ kind: "text", body: JSON.stringify({ ...RECORD, outcomes: { Drift: true } }) }] }),
+      sseEvent("2", { stream: "stage", stage: "turn", state: "done" }),
+    ]]);
+    const runtime = createFountainOpRuntime({ config: CONFIG, endpoint: "https://fountain.example.com", token: "t", http, sse, now: fakeClock() });
+    expect(await (await runtime.start(OP, {})).result()).toMatchObject({ state: "completed", drift: true });
   });
 
   it("opens a fresh conversation on the Op's labels.Agent when no profile names a steward", async () => {

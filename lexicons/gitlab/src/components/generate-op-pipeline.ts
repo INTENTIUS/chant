@@ -146,12 +146,15 @@ import { reviewModelSettings } from "@intentius/chant/op/activities/review-agent
 import { assertReviewSplit, GITLAB_REVIEW_NOTES_VAR, gitlabReviewJobs, REVIEW_DIR, reviewModelJobName, reviewNoteJobName } from "./review-jobs";
 import { AGENT_ALERT_SCHEDULE, AGENT_DIR, AGENT_KEY_ENV, isFactTrigger, resolveAgentSpec } from "@intentius/chant/ci-agent";
 import { gitlabDropModelKeys, modelKeyNames } from "@intentius/chant/ci-model-keys";
-import { activeProductWords } from "@intentius/chant/ci-product-words";
+import { withGitlabForgeEnvironment } from "@intentius/chant/ci-gitlab-secrets";
+import { activeProductWords, pipelineProduct } from "@intentius/chant/ci-product-words";
 import { TRIGGER_GUARD_RULE, triggerPipelineWarnings } from "./trigger-pipeline-jobs";
-import { gitlabAgentHeader, gitlabAgentJobs, gitlabAgentPushJobName, gitlabAlertAgentRules, gitlabFactAgentRules,gitlabDriftArtifacts, gitlabDriftRunLines } from "./agent-jobs";
+import { gitlabAgentHeader, gitlabAgentJobs, gitlabAgentPrepareJobName, gitlabAgentPushJobName, gitlabAlertAgentRules, gitlabFactAgentRules,gitlabDriftArtifacts, gitlabDriftRunLines } from "./agent-jobs";
 import { gitlabCommitHeader, gitlabCommitJobs, gitlabCommitPushJobName, gitlabFindingArtifacts, gitlabFindingRunLines } from "./commit-jobs";
 import { COMMIT_DIR, resolveCommitSpec } from "@intentius/chant/ci-commit";
 import { assertScheduledOpCloud, driftIsReported, scheduledOpUpdateJobName } from "@intentius/chant/scheduled-op-cloud";
+import { mergeRequestJobName } from "@intentius/chant/ci-merge-request-job";
+import { applyStage } from "@intentius/chant/ci-apply-stage";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
 
@@ -316,9 +319,20 @@ export function generateGitlabOpPipeline(
   // The note job of each split review (#4544), emitted after the Op jobs.
   const noteJobs: string[] = [];
   const words = activeProductWords();
+  const product = pipelineProduct();
   // GitLab hands a project's variables to every job, so each job that runs a merge request's code drops the model keys
   // the caller names and the ones this file's reviews and agents read.
   const modelKeys = modelKeyNames(options.modelKeys, ...ops.map((s) => [...(typeof s.reviewAgent === "object" ? [s.reviewAgent.keyEnv] : []), ...(s.agent ? [s.agent.keyEnv ?? AGENT_KEY_ENV] : [])]));
+
+  /** A comment or fact agent's jobs, the one that decides before the ones after it. */
+  const placeAgent = (jobName: string, prepare: Record<string, unknown> | undefined, agent: Record<string, unknown>, push: Record<string, unknown>): void => {
+    doc[jobName] = agent;
+    for (const [name, job] of [[gitlabAgentPrepareJobName(jobName), prepare], [gitlabAgentPushJobName(jobName), push]] as const) {
+      if (!job) continue;
+      doc[name] = job;
+      noteJobs.push(name);
+    }
+  };
 
   for (const spec of ops) {
     const subject = `Scheduled Op "${spec.name}"`;
@@ -344,7 +358,7 @@ export function generateGitlabOpPipeline(
       const jobName = jobPrefix + ciJobName(spec.name);
       jobs.push({ jobName, op: spec.name, trigger: { kind: "pull_request" }, findingMode: "report" });
       opLines.push(...gitlabCommitHeader(jobName, settings, spec.commit.tokenEnv));
-      const { commit, push } = gitlabCommitJobs({
+      const { commit, push, run } = gitlabCommitJobs({
         jobName,
         stage,
         image,
@@ -356,9 +370,10 @@ export function generateGitlabOpPipeline(
         ...(words.bin ? { bin: words.bin } : {}),
       });
       doc[jobName] = commit;
+      doc[mergeRequestJobName(jobName)] = run!;
       const pushName = gitlabCommitPushJobName(jobName);
       doc[pushName] = push;
-      noteJobs.push(pushName);
+      noteJobs.push(mergeRequestJobName(jobName), pushName);
       continue;
     }
     // #5329, #5357: a fact agent is its own pair of jobs: an alert agent's in a pipeline the relay's trigger token starts, every one's in its schedule.
@@ -373,11 +388,12 @@ export function generateGitlabOpPipeline(
       anyCron = true;
       jobs.push({ jobName, op: spec.name, trigger, findingMode: "report" });
       opLines.push(...gitlabAgentHeader(jobName, settings, spec.agent.tokenEnv));
-      const { agent, push } = gitlabAgentJobs({
+      const { prepare, agent, push } = gitlabAgentJobs({
         jobName,
         stage,
         image,
         settings,
+        product,
         ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
         script: [...setupScript, ...beforeScript],
         modelKeys,
@@ -385,10 +401,7 @@ export function generateGitlabOpPipeline(
         ...(words.bin ? { bin: words.bin } : {}),
         alertRules: spec.agent.on === "alert" ? gitlabAlertAgentRules(spec.name, SELECTOR_VAR) : gitlabFactAgentRules(spec.name, SELECTOR_VAR),
       });
-      doc[jobName] = agent;
-      const pushName = gitlabAgentPushJobName(jobName);
-      doc[pushName] = push;
-      noteJobs.push(pushName);
+      placeAgent(jobName, prepare, agent, push);
       continue;
     }
     // #4616: the comment agent is its own pair of jobs, in a pipeline of the default branch; the spec's trigger is not read.
@@ -397,21 +410,19 @@ export function generateGitlabOpPipeline(
       const jobName = jobPrefix + ciJobName(spec.name);
       jobs.push({ jobName, op: spec.name, trigger: { kind: "pull_request" }, findingMode: "report" });
       opLines.push(...gitlabAgentHeader(jobName, settings, spec.agent.tokenEnv));
-      const { agent, push } = gitlabAgentJobs({
+      const { prepare, agent, push } = gitlabAgentJobs({
         jobName,
         stage,
         image,
         settings,
+        product,
         ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
         script: [...setupScript, ...beforeScript],
         modelKeys,
         ...(spec.agent.tokenEnv ? { tokenEnv: spec.agent.tokenEnv } : {}),
         ...(words.bin ? { bin: words.bin } : {}),
       });
-      doc[jobName] = agent;
-      const pushName = gitlabAgentPushJobName(jobName);
-      doc[pushName] = push;
-      noteJobs.push(pushName);
+      placeAgent(jobName, prepare, agent, push);
       continue;
     }
     const declaredIdTokens = gitlabIdTokens(spec.name, spec.permissions);
@@ -494,6 +505,7 @@ export function generateGitlabOpPipeline(
     if (split) {
       const { review, model, note } = gitlabReviewJobs({
         ...(reviewModel ? { model: reviewModel } : {}),
+        product,
         modelKeys,
         name: spec.name,
         jobName,
@@ -508,7 +520,8 @@ export function generateGitlabOpPipeline(
       doc[jobName] = { ...review, ...(tags ? { tags } : {}), ...(spec.environment ? { environment: environmentDoc(spec.environment) } : {}) };
       if (model) {
         const modelName = reviewModelJobName(jobName);
-        doc[modelName] = { ...model, ...(tags ? { tags } : {}), ...(spec.environment ? { environment: environmentDoc(spec.environment) } : {}) };
+        // The model's job keeps the environment its key is scoped to, not the Op's, which the review job names beside the change's code.
+        doc[modelName] = { ...model, ...(tags ? { tags } : {}) };
         noteJobs.push(modelName);
       }
       const noteName = reviewNoteJobName(jobName);
@@ -575,15 +588,16 @@ export function generateGitlabOpPipeline(
     if (update) {
       // #4631: the update's own job, which alone holds the update's identity, after a run that found drift.
       const name = scheduledOpUpdateJobName(jobName);
+      const traded = applyStage("gitlab", update.cloud).cloud;
       opLines.push(`#     update: ${name} runs \`${update.command}\` when ${jobName} exits with chant's drift code${update.cloud ? ", holding its own cloud identity" : ""}`);
       doc[name] = {
         stage,
         image,
         ...(tags ? { tags } : {}),
         needs: [{ job: jobName, artifacts: true }],
-        ...(update.cloud ? { id_tokens: gitlabTradeIdTokens(update.cloud) } : {}),
+        ...(traded ? { id_tokens: gitlabTradeIdTokens(traded) } : {}),
         ...(update.environment ? { environment: environmentDoc(update.environment) } : {}),
-        ...nonEmpty("variables", { ...(update.variables ?? {}), ...(update.cloud ? { [TRADE_SPEC_ENV]: JSON.stringify(update.cloud) } : {}) }),
+        ...nonEmpty("variables", { ...(update.variables ?? {}), ...(traded ? { [TRADE_SPEC_ENV]: JSON.stringify(traded) } : {}) }),
         rules: rulesFor.map((r) => ({ ...(r as Record<string, unknown>), when: "always" })),
         script: [
           `if [ "\${CHANT_AGENT_DRIFT:-0}" != "1" ]; then echo "no drift, so the update does not run"; exit 0; fi`,
@@ -605,6 +619,7 @@ export function generateGitlabOpPipeline(
         stage,
         image,
         settings: driftAgent,
+        product,
         ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
         script: [...setupScript, ...beforeScript],
         modelKeys,
@@ -659,7 +674,7 @@ export function generateGitlabOpPipeline(
   headerLines.push("#", ...opLines);
 
   const yaml = emitGitlabFile(
-    [["stages", doc.stages], ...(doc.variables ? [["variables", doc.variables] as const] : []), ...jobs.map(({ jobName }) => [jobName, doc[jobName]] as const), ...noteJobs.map((name) => [name, doc[name]] as const)],
+    withGitlabForgeEnvironment([["stages", doc.stages], ...(doc.variables ? [["variables", doc.variables] as const] : []), ...jobs.map(({ jobName }) => [jobName, doc[jobName]] as const), ...noteJobs.map((name) => [name, doc[name]] as const)], product),
     headerLines,
   );
 

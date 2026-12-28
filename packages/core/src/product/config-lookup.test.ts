@@ -43,6 +43,12 @@ describe("findProductConfig", () => {
     expect(findProductConfig(loose, { names, product: "plywood" })?.path).toBe(join(loose, "acme.yml"));
   });
 
+  test("a directory of the config's name is no config", () => {
+    const root = tree(["acme.yml", "app/acme.yml/x", "both/acme.yml/x", "both/acme.yaml"], "dir");
+    expect(findProductConfig(join(root, "app"), { names, product: "plywood" })?.path).toBe(join(root, "acme.yml"));
+    expect(findProductConfig(join(root, "both"), { names, product: "plywood" })?.path).toBe(join(root, "both", "acme.yaml"));
+  });
+
   test("two names in one directory are refused, unless the product takes the first", () => {
     const root = tree(["acme.yml", "acme.yaml"], "dir");
     expect(() => findProductConfig(root, { names, product: "terragucci" })).toThrow(ProductConfigLookupError);

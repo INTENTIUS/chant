@@ -69,7 +69,7 @@ GitLab has no per-job token scopes, and a merge request pipeline is built from t
 
 Set the project up once:
 
-1. Add `CHANT_FORGE_TOKEN` under Settings > CI/CD > Variables as a project or group access token with the `api` scope, and mark it protected and masked. A protected variable reaches only pipelines of protected branches and tags, so no merge request pipeline gets it. Keep the default branch protected.
+1. Add `CHANT_FORGE_TOKEN` under Settings > CI/CD > Variables as a project or group access token with the `api` scope, and mark it protected and masked, with the environment scope `chant-forge` ([Scope each secret to its jobs](/chant/guide/security-forge-token-handover/#scope-each-secret-to-its-jobs)). A protected variable reaches only pipelines of protected branches and tags, so no merge request pipeline gets it. Keep the default branch protected.
 2. Create a Pipeline Schedule on the default branch (Settings > CI/CD > Schedules, or Build > Pipeline schedules) with the variable `CHANT_REVIEW_NOTES` set to `1`. Every 5 or 10 minutes is a common choice. A person can also start a pipeline of the default branch with that variable, or a pipeline trigger can.
 3. Leave `GITLAB_TOKEN` and `CHANT_GITLAB_TOKEN` unset, or protected too. The review job unsets them, but an unprotected token still reaches every other job of a merge request pipeline.
 

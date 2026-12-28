@@ -29,8 +29,18 @@ describe("the comment agent on GitLab", () => {
     expect(yaml).toContain("CHANT_AGENT_PR=<iid> and CHANT_AGENT_ASK=<ask>, with CHANT_AGENT_NOTE=<note id> when a note asked");
   });
 
-  test("the agent job reads the note's author in its decision, then drops every forge token before the model", () => {
-    expect(agent.script.at(-3)).toContain("chant agent prepare --forge gitlab");
+  test("a job of its own reads the note's author, and the agent job takes the decision with no forge token and the model's key alone", () => {
+    const prepare = doc["chant-agent-prepare"]!;
+    expect(prepare.script.at(-1)).toContain("chant agent prepare --forge gitlab");
+    expect(prepare.script.some((l) => l.includes("git checkout"))).toBe(false);
+    expect(prepare.environment).toEqual({ name: "chant-forge", action: "access" });
+    expect(prepare.rules).toEqual(agent.rules);
+    expect(prepare.artifacts?.paths).toEqual([".chant/agent"]);
+    expect(agent.needs).toEqual([{ job: "chant-agent-prepare", artifacts: true }]);
+    expect(agent.environment).toEqual({ name: "chant-model", action: "access" });
+    expect(agent.script[0]).toMatch(/^chant_held="\$\{CHANT_FORGE_TOKEN:\+ CHANT_FORGE_TOKEN\}/);
+    expect(agent.script.join("\n")).not.toContain("chant agent prepare");
+    expect(yaml).toContain("scope it to environment chant-model");
     expect(agent.script.at(-2)).toMatch(/^unset .*\bCHANT_GITLAB_TOKEN\b.*\bGITLAB_TOKEN\b.*\bCI_JOB_TOKEN\b/);
     expect(agent.script.at(-1)).toContain("chant agent run --forge gitlab");
     expect(agent.artifacts?.paths).toEqual([".chant/agent"]);
@@ -115,19 +125,19 @@ describe("the alert agent on GitLab", () => {
   test("runs in a trigger pipeline of the default branch, or its own schedule", () => {
     expect(agent.rules).toEqual([{ if: '$CI_PIPELINE_SOURCE == "trigger" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH' }, { if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_SCHEDULED_OP == "chant-alert-agent"' }]);
     expect(push.rules).toEqual(agent.rules);
-    expect(agent.needs).toBeUndefined();
+    expect(doc["chant-alert-agent-prepare"]!.rules).toEqual(agent.rules);
+    expect(agent.needs).toEqual([{ job: "chant-alert-agent-prepare", artifacts: true }]);
     expect(yaml).toContain("trigger token starts");
   });
 
-  test("the relay key reaches the decision and is gone before the model runs", () => {
-    const exp = agent.script.indexOf('export CHANT_RELAY_KEY="$OPS_RELAY_KEY"');
-    const prepare = agent.script.findIndex((l) => l.includes("chant agent prepare"));
-    const unset = agent.script.indexOf("unset CHANT_RELAY_KEY OPS_RELAY_KEY");
-    const run = agent.script.findIndex((l) => l.includes("chant agent run"));
+  test("the relay key reaches the decision's job, and the model's job ends when it has one", () => {
+    const { script, environment } = doc["chant-alert-agent-prepare"]!;
+    const exp = script.indexOf('export CHANT_RELAY_KEY="$OPS_RELAY_KEY"');
     expect(exp).toBeGreaterThan(-1);
-    expect(exp).toBeLessThan(prepare);
-    expect(unset).toBeGreaterThan(prepare);
-    expect(unset).toBeLessThan(run);
+    expect(exp).toBeLessThan(script.findIndex((l) => l.includes("chant agent prepare")));
+    expect(environment?.name).toBe("chant-forge");
+    expect(agent.script[0]).toContain("${CHANT_RELAY_KEY:+ CHANT_RELAY_KEY}${OPS_RELAY_KEY:+ OPS_RELAY_KEY}");
+    expect(agent.script.join("\n")).not.toContain("export CHANT_RELAY_KEY");
     expect(push.script).toContain('export CHANT_RELAY_KEY="$OPS_RELAY_KEY"');
   });
 
@@ -162,7 +172,9 @@ describe("the failed-apply and scheduled agents on GitLab", () => {
   });
 
   test("a scheduled agent holds no relay key; neither applies, approves or merges", () => {
-    expect(sched.yaml).not.toContain("CHANT_RELAY_KEY");
+    // The model's job names the key once, in the line that ends it when the key reaches it.
+    expect(sched.yaml).not.toContain("export CHANT_RELAY_KEY");
+    expect(sched.doc["chant-versions-prepare"]).toBeUndefined();
     for (const { doc } of [failed, sched]) {
       const all = Object.values(doc).flatMap((j) => j?.script ?? []).join("\n");
       expect(all).not.toMatch(/chant (run|approve)\b|merge_when_pipeline_succeeds|\bterraform apply\b|\bpulumi up\b/);
@@ -181,7 +193,8 @@ describe("the failed-verify agent on GitLab", () => {
     ]);
     expect(v.yaml).toContain("answers the failed verifies and soaks recorded under _alerts/");
     const script = v.doc["chant-verify-failed-agent"]!.script;
-    expect(script.findIndex((l) => l.startsWith("unset CHANT_RELAY_KEY"))).toBeLessThan(script.findIndex((l) => l.includes("chant agent run")));
+    expect(script[0]).toContain("${CHANT_RELAY_KEY:+ CHANT_RELAY_KEY}");
+    expect(script.at(-1)).toContain("chant agent run");
     expect(() => gen({ name: "x", trigger: { kind: "push" } as never, agent: { on: "verify-failed" } })).toThrow(/failed-verify agent/);
   });
 

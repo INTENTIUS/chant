@@ -44,6 +44,11 @@ export function runStateOf(status: OpRunRecord["status"]): OpRunState {
   return status === "ok" ? "completed" : status === "gated" ? "gated" : status === "waiting" ? "waiting" : "failed";
 }
 
+/** Whether a settled run's record carries a true `Drift` outcome, from any of its steps. */
+export function recordFoundDrift(record: Pick<OpRunRecord, "outcomes" | "phases">): boolean {
+  return record.outcomes?.Drift === true || record.phases.some((p) => p.steps.some((s) => s.outcome?.name === "Drift" && s.outcome.value === true));
+}
+
 /** One step's outcome as the run ledger keeps it — `StepRecord` minus the fields only a live renderer needs. */
 export interface OpRunStepRecord {
   /** The activity function name, or `gate:<signal>` for a gate step. */
@@ -102,6 +107,8 @@ export interface OpRunStatus {
   gate?: { name: string; since: string; op?: string };
   /** The open decision point this run is waiting on, when `state` is `waiting` (#2749). */
   point?: WaitingPoint & { since: string };
+  /** Set when the run found drift (a true `Drift` outcome), by a runtime that has no `records` or `result` to read it from. */
+  drift?: true;
   /** Free-text detail for a failed run. */
   error?: string;
   /**
@@ -238,6 +245,12 @@ export interface OpRunWave {
   group?: string;
   /** The set digest the job decided or applied under. Jobs of one wave join on it. */
   digest?: string;
+  /**
+   * On a deciding job that let its wave through: the digest of the whole
+   * decision record it wrote. A machine applies only a decision recorded
+   * here (`./op-waves-machine-check.ts`).
+   */
+  decision?: string;
   /** The job's exit code, as `chant run wave` exited (chant's exit-code table, #4553). */
   exitCode: number;
   /** Set when the apply applied nothing and nothing failed: another run held it, or it stood down for a newer one. */
@@ -332,9 +345,17 @@ export function opRunWaveOf(value: unknown): OpRunWave | undefined {
  */
 export const MACHINE_LOST = "machine-lost";
 
+/**
+ * The {@link OpRunFailureReason} code of a run that was stopped on request,
+ * whether it recorded itself or not. The ledger has no status for it, so the
+ * record is a failed one with this code and a hosted runtime reports it as
+ * `cancelled`.
+ */
+export const RUN_CANCELLED = "cancelled";
+
 /** Why a run failed, on {@link OpRunRecord.failure}, on {@link OpRunStatus.failure} and on the run's `run-settle` event (#4094). */
 export interface OpRunFailureReason {
-  /** A short code: a pull-request report's refusal or status, or `command-failed`, `setup-failed`, `build-failed`, or {@link MACHINE_LOST}. */
+  /** A short code: a pull-request report's refusal or status, or `command-failed`, `setup-failed`, `build-failed`, {@link MACHINE_LOST} or {@link RUN_CANCELLED}. */
   code: string;
   /** One line a person reads. */
   reason: string;
@@ -421,6 +442,12 @@ export interface OpRunStartOptions {
    * ignores it.
    */
   signRecord?: (record: OpRunRecord) => NonNullable<OpRunRecord["statement"]>;
+  /**
+   * `--fail-on-drift`: a hosted runtime passes it on, so chant's exit code
+   * where the run executes says that it found drift. The caller still turns
+   * {@link OpRunStatus.drift} into its own exit code.
+   */
+  failOnDrift?: boolean;
   /** Run this in place of the op's own `chant run`. Only for a runtime that declares {@link OpRuntimeProvider.runsCommands}. */
   command?: OpRunCommand;
 }
@@ -448,6 +475,16 @@ export interface OpRunCommand {
    * it prints, which the caller writes to the ledger or hands on.
    */
   change?: { commit: string; ref?: string };
+  /**
+   * Run the line first as a check, with `CHANT_HOSTED_CHECK` set to
+   * `<run id>:<commit>`, from the target branch's checkout and its installed
+   * packages: `target` names the branch, else the repository's default. The
+   * line runs for real only when the check exits 0. Exit 3 or 4 of the check
+   * ends the machine with that code. For a commit off that branch, each
+   * command of `bins` (default `chant`) then runs from the target branch's
+   * packages too, and every other one from the commit's.
+   */
+  check?: { target?: string; bins?: readonly string[] };
   /** Called with the run's record when it left one, before `result()` resolves. */
   record?: (record: OpRunRecord) => void;
 }
@@ -491,6 +528,9 @@ export interface OpRuntimeProvider {
    * op's own. An op wave's apply runs only on a runtime that does.
    */
   readonly runsCommands?: boolean;
+
+  /** Whether `start` writes the run's events to `opts.runEvents`. Omitted, a non-local runtime is refused `--events-json` by name. */
+  readonly writesRunEvents?: boolean;
 
   /**
    * The names of the machines a profile keeps and its runs take turns on, for

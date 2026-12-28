@@ -27,6 +27,7 @@ export {
   activeProductWords,
   approveLine,
   CI_PRODUCTS,
+  pipelineProduct,
   PRODUCT_AUDIT_KINDS,
   PRODUCT_CONFIG_WORDS,
   PRODUCT_RELEASE_ALIASES,

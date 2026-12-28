@@ -4,7 +4,7 @@
  * terms.
  *
  * GitLab starts no pipeline on a note, and every job in a pipeline gets the
- * same protected variables. So:
+ * protected variables its environment is in the scope of. So:
  *
  * - a comment agent runs in a pipeline of the default branch that the note
  *   poll starts with `CHANT_AGENT_PR` (the merge request's iid),
@@ -13,11 +13,17 @@
  *   from GitLab, and its author is who asked. A drift agent follows the
  *   drift Op's job in its scheduled pipeline and runs when that job's run
  *   exited with chant's `drift` code.
- * - the agent job drops the job token from the remote and unsets every forge
- *   token variable before the model runs, and keeps the agent directory as
- *   an artifact. It holds the model's key. A comment agent's decision reads
- *   the note with the token the poll uses (`CHANT_GITLAB_TOKEN` or
- *   `GITLAB_TOKEN`), and the unset follows it.
+ * - a decision that reads a secret runs in `<agent>-prepare`, at the default
+ *   branch's commit under environment `<product>-forge`: a comment agent's
+ *   reads the note with the token the poll uses, and an alert, failed-apply
+ *   or failed-verify agent's checks the facts with the relay key.
+ * - the agent job runs under environment `<product>-model`, which the
+ *   model's key is scoped to. It takes the decision from the artifact and
+ *   ends before it fetches anything when a forge token or the relay key
+ *   reaches it. The model works on a worktree of the change as data: the
+ *   default command has the file tools and no shell. The job drops the job
+ *   token from the remote and the shell first, and keeps the agent directory
+ *   as an artifact.
  * - the push job runs in the same pipeline under environment
  *   `<agent>-push`, takes the artifact, and pushes with `tokenEnv`
  *   (`CHANT_FORGE_TOKEN` by default). Scope that variable to the
@@ -48,6 +54,8 @@
 
 import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { gitlabDropModelKeys, modelKeyNames } from "@intentius/chant/ci-model-keys";
+import { gitlabAccess, gitlabForgeEnvironment, gitlabModelEnvironment, gitlabRefuseSecrets } from "@intentius/chant/ci-gitlab-secrets";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import { gitlabTags, type CiRunner } from "@intentius/chant/ci-jobs";
 import {
   AGENT_DECISION_FILE,
@@ -102,6 +110,11 @@ export function gitlabAgentPushJobName(jobName: string): string {
   return `${jobName}-push`;
 }
 
+/** The job that decides whether a comment, alert, failed-apply or failed-verify agent runs, from what the forge token or the relay key reads. */
+export function gitlabAgentPrepareJobName(jobName: string): string {
+  return `${jobName}-prepare`;
+}
+
 /** The environment the push job runs under, which the push token is scoped to. */
 export function gitlabAgentEnvironment(jobName: string): string {
   return `${jobName}-push`;
@@ -150,6 +163,8 @@ export interface GitlabAgentJobsInput {
   /** The variable holding the push token. Default {@link AGENT_GITLAB_TOKEN_ENV}. */
   tokenEnv?: string;
   bin?: string;
+  /** The product whose `<product>-forge` and `<product>-model` environments the jobs name. Default the active one. */
+  product?: string;
   /** For a drift agent: the Op's job and its rules. */
   after?: { job: string; rules: unknown[] };
   /** For an alert agent: its rules, {@link gitlabAlertAgentRules}. */
@@ -160,8 +175,8 @@ export interface GitlabAgentJobsInput {
   modelKeys?: readonly string[];
 }
 
-/** The agent job and the push job. */
-export function gitlabAgentJobs(i: GitlabAgentJobsInput): { agent: Record<string, unknown>; push: Record<string, unknown> } {
+/** The agent job, the push job, and for a decision that reads a secret, the job before them ({@link gitlabAgentPrepareJobName}). */
+export function gitlabAgentJobs(i: GitlabAgentJobsInput): { prepare?: Record<string, unknown>; agent: Record<string, unknown>; push: Record<string, unknown> } {
   const s = i.settings;
   const dir = i.dir ?? AGENT_DIR;
   // #5357: the settings' digest on every line, which a pipeline variable cannot replace.
@@ -178,36 +193,49 @@ export function gitlabAgentJobs(i: GitlabAgentJobsInput): { agent: Record<string
   const relayKey = ownKeyVar ? [`export ${AGENT_RELAY_KEY_ENV}="$${ownKeyVar}"`] : [];
   // A drift agent's job runs whatever the drift check found, and stops here when it found none.
   const driftGate = comment || alert ? [] : [`if [ "\${CHANT_AGENT_DRIFT:-0}" != "1" ]; then echo "no drift, so the agent does not run"; exit 0; fi`];
+  const tokenVar = i.tokenEnv ?? AGENT_GITLAB_TOKEN_ENV;
+  const product = i.product ?? pipelineProduct({ ...(i.bin ? { bin: i.bin } : {}) });
+  // The decision that reads a secret (the note's author with the forge token, a fact's signature with the relay key) is a job of its own.
+  const prepareName = comment || signed ? gitlabAgentPrepareJobName(i.jobName) : undefined;
+  const fetches = [...head, LEDGER_FETCH, BASE_FETCH, PLAIN_REMOTE, ...i.script];
+  const prepare: Record<string, unknown> | undefined = prepareName
+    ? {
+        stage: i.stage,
+        image: i.image,
+        ...(tags ? { tags } : {}),
+        resource_group: prepareName,
+        ...gitlabAccess(gitlabForgeEnvironment(product)),
+        variables,
+        rules,
+        script: [...fetches, ...(comment ? [] : [GITLAB_DROP_JOB_TOKENS]), ...relayKey, ...gitlabDropModelKeys(modelKeyNames(i.modelKeys, [s.keyEnv])), lines.prepare],
+        artifacts: { when: "always", paths: [dir], expire_in: AGENT_ARTIFACT_EXPIRY },
+      }
+    : undefined;
+  // The variables that name another secret than the model's key: the job ends when one reaches it.
+  const secrets = [tokenVar, s.commentAllowTokenEnv, AGENT_RELAY_KEY_ENV, s.relayKeyEnv].filter((v): v is string => !!v);
   const agent: Record<string, unknown> = {
     stage: i.stage,
     image: i.image,
     ...(tags ? { tags } : {}),
     resource_group: i.jobName,
     timeout: `${s.timeout + 15} minutes`,
+    ...gitlabAccess(gitlabModelEnvironment(product)),
     variables,
     rules,
-    ...(comment || alert ? {} : { needs: [{ job: i.after!.job, artifacts: true }] }),
+    ...(prepareName ? { needs: [{ job: prepareName, artifacts: true }] } : comment || alert ? {} : { needs: [{ job: i.after!.job, artifacts: true }] }),
     script: [
       ...driftGate,
-      ...head,
-      LEDGER_FETCH,
-      BASE_FETCH,
-      PLAIN_REMOTE,
-      ...i.script,
-      // No forge token reaches the model. A comment agent's decision reads who wrote the note first; any other needs none.
-      ...(comment ? [] : [GITLAB_DROP_JOB_TOKENS]),
-      ...relayKey,
-      lines.prepare,
-      ...(comment ? [GITLAB_DROP_JOB_TOKENS] : []),
+      gitlabRefuseSecrets({ product, secrets }),
+      ...fetches,
+      // No forge token reaches the model, GitLab's own job token included.
+      GITLAB_DROP_JOB_TOKENS,
+      ...(prepareName ? [] : [lines.prepare]),
       // Nor the key of another model: this one's is the only one its job keeps.
       ...gitlabDropModelKeys(modelKeyNames(i.modelKeys).filter((k) => k !== s.keyEnv)),
-      // The model's step holds no relay key.
-      ...(signed ? [["unset", AGENT_RELAY_KEY_ENV, ...(ownKeyVar ? [ownKeyVar] : [])].join(" ")] : []),
       lines.run,
     ],
     artifacts: { when: "always", paths: [dir], expire_in: AGENT_ARTIFACT_EXPIRY },
   };
-  const tokenVar = i.tokenEnv ?? AGENT_GITLAB_TOKEN_ENV;
   const push: Record<string, unknown> = {
     stage: i.stage,
     image: i.image,
@@ -232,11 +260,12 @@ export function gitlabAgentJobs(i: GitlabAgentJobsInput): { agent: Record<string
       lines.land,
     ],
   };
-  return { agent, push };
+  return { ...(prepare ? { prepare } : {}), agent, push };
 }
 
-/** The header lines a file with agent jobs carries: how to start a comment agent and where the token goes. */
-export function gitlabAgentHeader(jobName: string, s: AgentSettings, tokenVar = AGENT_GITLAB_TOKEN_ENV): string[] {
+/** The header lines a file with agent jobs carries: how to start a comment agent and where the token and the keys go. */
+export function gitlabAgentHeader(jobName: string, s: AgentSettings, tokenVar = AGENT_GITLAB_TOKEN_ENV, product = pipelineProduct()): string[] {
+  const secret = comment(s) ? "the token that reads the note" : AGENT_SIGNED_TRIGGERS.includes(s.on) ? "the relay key" : undefined;
   return [
     comment(s)
       ? `#   ${jobName}: answers ${s.comment} from a pipeline of the default branch started with ${GITLAB_AGENT_PR_VAR}=<iid> and ${GITLAB_AGENT_ASK_VAR}=<ask>, with ${GITLAB_AGENT_NOTE_VAR}=<note id> when a note asked; the note's author is the requester, else whoever started the pipeline`
@@ -249,7 +278,8 @@ export function gitlabAgentHeader(jobName: string, s: AgentSettings, tokenVar = 
           : s.on === "schedule"
             ? `#   ${jobName}: runs its task in a schedule with CHANT_SCHEDULED_OP="${s.name}"; opens or updates a merge request from ${s.branch}`
             : `#   ${jobName}: after the drift check exits ${CHANT_EXIT.drift}, opens or updates a merge request from ${s.branch}`,
-    `#     ${gitlabAgentPushJobName(jobName)} pushes with ${tokenVar}: scope it to environment ${gitlabAgentEnvironment(jobName)}, protected and masked; the model's key is ${s.keyEnv}`,
+    `#     ${gitlabAgentPushJobName(jobName)} pushes with ${tokenVar}: scope it to environment ${gitlabAgentEnvironment(jobName)}, protected and masked; the model's key is ${s.keyEnv}: scope it to environment ${gitlabModelEnvironment(product)}`,
+    ...(secret ? [`#     ${gitlabAgentPrepareJobName(jobName)} decides whether it runs, with ${secret}: scope that one to environment ${gitlabForgeEnvironment(product)}`] : []),
     `#     the fetched head is ${AGENT_HEAD_REF}; runs are limited to ${s.maxRuns ?? "no fixed number of"} a day on the ledger` +
       (s.maxCostUsd !== undefined ? `, and to $${s.maxCostUsd} a day of recorded cost` : ""),
   ];

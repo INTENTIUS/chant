@@ -93,7 +93,7 @@ describe("a run on a pool", () => {
     expect(NAME).toMatch(/^chant-prod-[0-9a-f]{8}-pool-1$/);
     for (let i = 0; i < 2; i++) {
       const status = await (await runtime.start(OP, {})).result();
-      expect(status).toMatchObject({ state: "failed", failure: { code: "command-failed", exitCode: 0 } });
+      expect(status).toMatchObject({ state: "completed" });
     }
     expect(stderr.join("")).toBe("hi\nhi\n");
     expect(fake.machines.get("acme-ops")!.map((m) => [m.name, m.state])).toEqual([[NAME, "stopped"]]);
@@ -156,7 +156,7 @@ describe("the profile", () => {
 
   it("puts the clone and TMPDIR on the volume", () => {
     expect(flyRunTarget(profile(), ENV)).not.toHaveProperty("preamble");
-    expect(flyRunTarget(profile({ volume: { sizeGb: 20 } }), ENV)).toMatchObject({ dir: "/chant/run", preamble: "mkdir -p /chant/tmp && export TMPDIR=/chant/tmp" });
+    expect(flyRunTarget(profile({ volume: { sizeGb: 20 } }), ENV)).toMatchObject({ dir: "/chant/run", beforeClone: "mkdir -p /chant/tmp", env: { TMPDIR: "/chant/tmp" } });
   });
 
   it("takes a pool, and refuses one with a volume", () => {

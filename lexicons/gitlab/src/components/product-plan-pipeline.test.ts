@@ -102,18 +102,10 @@ describe("the product plan's steps on GitLab (#4899, #4931)", () => {
     expect(yaml).not.toContain("CHANT_PENDING");
   });
 
-  test("the note-commands job starts the re-plan's pipeline, whose jobs run for the target the comment names", () => {
-    expect(entries.map(([k]) => k)).toEqual(["workflow", "stages", "variables", "staging-plan", "prod-plan", "staging-plan-note", "prod-plan-note", "note-commands", "staging-replan", "prod-replan", "staging-replan-note", "prod-replan-note"]);
+  test("the note-commands job starts a new merge request pipeline for a re-plan, so no job of the target branch's plans it", () => {
+    expect(entries.map(([k]) => k)).toEqual(["workflow", "stages", "variables", "staging-plan", "prod-plan", "staging-plan-note", "prod-plan-note", "note-commands"]);
     expect(job("note-commands").script.at(-1)).toBe("yodel chant components pr-notes --forge gitlab --preview-comment");
-    const replan = job("prod-replan");
-    expect(replan.rules[0]!.if).toBe("$CI_PIPELINE_SOURCE =~ /^(web|api|trigger)$/ && $CHANT_PREVIEW_PR =~ /^[0-9]+$/ && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CHANT_PREVIEW_COMMENT =~ /^\\/yodel plan( +prod)? *$/)");
-    expect(replan.variables).toMatchObject({ BASE_SHA: "$CI_COMMIT_SHA", PR_NUMBER: "$CHANT_PREVIEW_PR" });
-    // The tokens go before the merge request's head is checked out.
-    expect(replan.script[2]).toMatch(/^unset CHANT_FORGE_TOKEN/);
-    expect(replan.script.findIndex((l) => l.includes("refs/merge-requests/$PR_NUMBER/head"))).toBe(4);
-    const note = job("prod-replan-note");
-    expect(note.needs).toEqual([{ job: "prod-replan", artifacts: true }]);
-    expect(note.script.at(-1)).toBe('yodel chant components pr-post --pr "$PR_NUMBER" --head "$HEAD_SHA" --env default --output .chant/pr --forge gitlab --member prod');
+    expect(JSON.stringify(entries)).not.toContain("CHANT_PREVIEW_PR");
   });
 
   test("a config without the new options renders no new stage or rule", () => {
@@ -132,8 +124,8 @@ describe("terragucci's plan jobs on GitLab (#4963)", () => {
   });
   const job = (name: string) => entries.find(([k]) => k === name)![1] as Job & { id_tokens?: Record<string, { aud: string }> };
 
-  test("the plan and re-plan jobs trade first, before the tokens go and before the head is checked out", () => {
-    for (const name of ["plan", "replan"]) {
+  test("the plan job trades first, before the tokens go", () => {
+    for (const name of ["plan"]) {
       const j = job(name);
       expect(j.id_tokens).toEqual({ CHANT_ID_TOKEN_AWS: { aud: "sts.amazonaws.com" } });
       expect(j.variables).toMatchObject({ CHANT_CLOUD_TRADE: JSON.stringify(trade) });
@@ -141,14 +133,10 @@ describe("terragucci's plan jobs on GitLab (#4963)", () => {
       expect(j.script[1]).toContain("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
       expect(j.script.findIndex((l) => l.startsWith("unset CHANT_FORGE_TOKEN"))).toBe(3);
     }
-    expect(job("replan").script.findIndex((l) => l.includes("refs/merge-requests/$PR_NUMBER/head"))).toBeGreaterThan(3);
   });
 
-  test("the re-plan's note job reads the argument from the comment and answers not affected; dispatch and reply add nothing here", () => {
-    const note = job("replan-note");
-    expect(note.script.at(-1)).toBe('terragucci chant components pr-post --pr "$PR_NUMBER" --head "$HEAD_SHA" --env default --output .chant/pr --forge gitlab --not-affected "$CHANT_PLAN_ARGUMENT"');
-    expect(note.script.at(-2)).toMatch(/^CHANT_PLAN_ARGUMENT=/);
-    expect(JSON.stringify(entries)).not.toMatch(/CHANT_REPLAN_PRODUCT|workflow_dispatch/);
+  test("the re-plan's options add no job here", () => {
+    expect(JSON.stringify(entries)).not.toMatch(/CHANT_REPLAN_PRODUCT|workflow_dispatch|replan|CHANT_PLAN_ARGUMENT/);
   });
 
   test("#4972: the subject is compared in the target branch's note job, so the plan job needs no token and the note job gets the words", () => {

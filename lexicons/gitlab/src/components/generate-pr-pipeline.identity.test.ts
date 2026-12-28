@@ -10,6 +10,7 @@
  * and every line after the trade replaced by a probe. Test values only.
  */
 
+import { applyTrade } from "@intentius/chant/ci-apply-stage";
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -65,9 +66,9 @@ describe("the generated GitLab jobs' cloud identities (#4296)", () => {
 
   test("the record job takes the plan identity and the apply job the apply identity", () => {
     expect(JSON.parse(doc.record!.variables![TRADE_SPEC_ENV]!)).toEqual(IDENTITY.plan);
-    expect(JSON.parse(doc.apply!.variables![TRADE_SPEC_ENV]!)).toEqual(IDENTITY.apply);
+    expect(JSON.parse(doc.apply!.variables![TRADE_SPEC_ENV]!)).toEqual(applyTrade("gitlab", IDENTITY.apply));
     expect(doc.apply!.script.slice(0, 3)).toEqual(gitlabTradeLines());
-    expect(doc.apply!.id_tokens).toEqual(plan.id_tokens);
+    expect(doc.apply!.id_tokens).toEqual({ CHANT_ID_TOKEN_AWS: { aud: "sts.amazonaws.com/apply" }, CHANT_ID_TOKEN_AZURE: { aud: "api://AzureADTokenExchange/apply" } });
   });
 
   test("the plan-note job asks for no id token", () => {

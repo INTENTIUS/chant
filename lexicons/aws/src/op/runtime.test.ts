@@ -154,6 +154,16 @@ describe("a run", () => {
     }
   });
 
+  it("goes by the build's exit code when it could not push and nobody read its log", async () => {
+    for (const [code, state] of [["0", "completed"], ["3", "gated"]] as const) {
+      const aws = fakeAws();
+      const { runtime } = setup(aws, { followLog: false });
+      const handle = await runtime.start(OP, {});
+      aws.end(aws.builds[0], code === "0" ? "SUCCEEDED" : "FAILED", exported(code));
+      expect(await handle.result()).toMatchObject({ state });
+    }
+  });
+
   it("is running, busy and cancelled as CodeBuild has it", async () => {
     const aws = fakeAws();
     const { runtime } = setup(aws);
@@ -213,6 +223,29 @@ describe("one run at a time", () => {
     expect(aws.builds.map(runIdOf)).toEqual(["a", "c", "b"]);
   });
 
+  it("runs two shares of one wave together, and refuses a second run of the same share", async () => {
+    const share = (runId: string, n: number) => {
+      const s = spec(runId, { name: `chant-deploy-wave-1-share-${n}` });
+      return { ...s, run: { ...s.run, unit: `wave-1-share-${n}` } };
+    };
+    const aws = fakeAws({ ignoreTokens: true });
+    const both = await Promise.all([host(aws).start(share("a", 1)), host(aws).start(share("b", 2))]);
+    expect(both.map((m) => m.run.unit)).toEqual(["wave-1-share-1", "wave-1-share-2"]);
+    await expect(host(aws).start(share("c", 1))).rejects.toThrow('a machine named "chant-deploy-wave-1-share-1" already exists');
+    // A whole-op run is a unit of its own too.
+    await expect(host(aws).start(spec("d"))).resolves.toBeDefined();
+    expect(aws.builds.map((b) => b.buildStatus)).toEqual(Array(3).fill("IN_PROGRESS"));
+  });
+
+  it("stops the later of two builds of one share when CodeBuild made both", async () => {
+    const aws = fakeAws({ ignoreTokens: true });
+    const s = spec("a", { name: "chant-deploy-wave-1-share-1" });
+    const share = { ...s, run: { ...s.run, unit: "wave-1-share-1" } };
+    const both = await Promise.allSettled([host(aws).start(share), host(aws).start({ ...share, run: { ...share.run, runId: "b" } })]);
+    expect(both.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+    expect(aws.builds.map((b) => b.buildStatus)).toEqual(["IN_PROGRESS", "STOPPED"]);
+  });
+
   it("asks again when AWS did not answer, and gets the same build", async () => {
     const aws = fakeAws();
     aws.fail.push({ op: "StartBuild", status: 503, body: { message: "unavailable" } });
@@ -262,6 +295,7 @@ describe("how a build ended", () => {
     ["timed out", ended("TIMED_OUT"), { kind: "lost", reason: "the build reached its timeout of 30 minutes" }],
     ["faulted in the build", ended("FAULT", context("BUILD", "Build container found dead")), { kind: "lost", reason: "BUILD FAILED: Build container found dead" }],
     ["never got to the build", ended("FAILED", context("DOWNLOAD_SOURCE", "Secrets Manager can't find\n the secret")), { kind: "exited", exitCode: 125, reason: "DOWNLOAD_SOURCE FAILED: Secrets Manager can't find the secret" }],
+    ["timed out, as CodeBuild reports it", ended("FAILED", { exportedEnvironmentVariables: [{ name: "CHANT_EXIT_CODE", value: "" }], phases: [{ phaseType: "BUILD", phaseStatus: "TIMED_OUT", contexts: [{ statusCode: "BUILD_TIMED_OUT", message: "Build has timed out." }] }] }), { kind: "lost", reason: "the build reached its timeout of 30 minutes" }],
     ["timed out in the queue", ended("TIMED_OUT", { phases: [{ phaseType: "QUEUED", phaseStatus: "TIMED_OUT" }] }), { kind: "exited", exitCode: 125, reason: "QUEUED TIMED_OUT" }],
   ])("%s", (_name, build, exit) => expect(buildExit(build)).toEqual(exit));
 });

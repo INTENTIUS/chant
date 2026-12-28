@@ -91,11 +91,9 @@ describe("the product plan's names on GitLab (#5003)", () => {
     const job = (name: string) => entries.find(([k]) => k === name)![1] as Job;
     expect((entries[0]![1] as { name: string }).name).toBe("terragucci");
     expect(job("plan").artifacts).toMatchObject({ name: "terragucci-report", paths: ["terragucci-report"] });
-    expect(job("replan").artifacts).toMatchObject({ name: "terragucci-report-replan", paths: ["terragucci-report"] });
     // The plan job keeps chant's name, so pr-post --open finds it without --plan-job.
     expect(job("plan-note").script.at(-1)).toContain("pr-post --open --env default --output terragucci-report --forge gitlab --context terragucci/plan --record-run plan");
     expect(job("plan-note").script.at(-1)).not.toContain("--plan-job");
-    expect(job("replan-note").script.at(-1)).toContain("--output terragucci-report --forge gitlab --context terragucci/plan");
     expect(yaml).not.toContain(".chant/pr");
   });
 
@@ -104,13 +102,10 @@ describe("the product plan's names on GitLab (#5003)", () => {
     await expect(yaml).toMatchFileSnapshot("./__golden__/product-plan-names-targets.gitlab.yml");
     expect(path).toBe(".gitlab/yodel-plan.gitlab-ci.yml");
     const keys = entries.map(([k]) => k);
-    for (const k of ["yodel-plan-staging", "yodel-plan-prod", "yodel-plan-staging-evidence", "yodel-note-staging", "yodel-note-prod", "yodel-replan-prod", "yodel-replan-note-prod"]) expect(keys).toContain(k);
+    for (const k of ["yodel-plan-staging", "yodel-plan-prod", "yodel-plan-staging-evidence", "yodel-note-staging", "yodel-note-prod"]) expect(keys).toContain(k);
     const job = (name: string) => entries.find(([k]) => k === name)![1] as Job;
     expect(job("yodel-note-prod").script.at(-1)).toContain("--output out/yodel --forge gitlab --member prod --context yodel/prod/plan --plan-job yodel-plan-prod");
     expect(job("yodel-plan-prod").artifacts).toMatchObject({ name: "yodel-report-prod", paths: ["out/yodel"] });
-    expect(job("yodel-replan-note-prod").needs).toEqual([{ job: "yodel-replan-prod", artifacts: true }]);
-    expect(job("yodel-replan-note-prod").script.at(-1)).toContain("--output out/yodel --forge gitlab --member prod --context yodel/prod/plan");
-    expect(job("yodel-replan-note-prod").script.at(-1)).not.toContain("--plan-job");
     expect(yaml).not.toContain(".chant/pr");
   });
 

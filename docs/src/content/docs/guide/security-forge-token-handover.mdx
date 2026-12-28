@@ -52,7 +52,7 @@ A pipeline of the target branch, which GitLab builds from that branch's files, r
 
 Add a pipeline schedule to post the notes:
 
-1. Under **Settings > CI/CD > Variables**, set `CHANT_FORGE_TOKEN` (and `CHANT_RUNNER_KEY` if the pipeline signs its runs) as protected and masked.
+1. Under **Settings > CI/CD > Variables**, set `CHANT_FORGE_TOKEN` (and `CHANT_RUNNER_KEY` if the pipeline signs its runs) as protected and masked, with the environment scope `chant-forge` ([Scope each secret to its jobs](#scope-each-secret-to-its-jobs)).
 2. Under **Build > Pipeline schedules**, add a schedule of the target branch with the variable `CHANT_PLAN_NOTES` set to `1`. A merge request's note comes on the first run after its plan job settles, so pick a cron as often as you want notes, such as `*/5 * * * *`.
 
 The pull request environment's `env-sweep` job runs on every schedule but this one (`generate-pipeline.ts:560`).
@@ -60,6 +60,23 @@ The pull request environment's `env-sweep` job runs on every schedule but this o
 <Aside type="caution" title="What GitLab still gives the plan job">
 GitLab's own checkout keeps `CI_JOB_TOKEN` in the remote's URL, and that token cannot write notes. An unprotected CI/CD variable still reaches the merge request pipeline. The plan's unset keeps it from the plan's later lines, but the value stays in the shell's starting environment on Linux.
 </Aside>
+
+### Scope each secret to its jobs
+
+GitLab gives a protected variable to every job of a protected branch's pipeline, whatever the job declares. An environment scope limits it to the jobs that name that environment. Each generated job of a target branch pipeline names one. `<product>` is `chant`, or the product's own name in its pipeline.
+
+| Environment | Its jobs | Scope these variables to it |
+|---|---|---|
+| `<product>-forge` | every job that runs the target branch's code and names no environment of its own | `CHANT_FORGE_TOKEN`, `CHANT_RUNNER_KEY`, the merge, relay, control repository and notify secrets |
+| `<product>-model` | the jobs that run a model: an agent, a review's model, the summary of a refused plan | each AI provider's key |
+| `<agent>-push`, `<commit job>-push` | the job that pushes an agent's or a commit command's branch | the push token |
+| `<product>-apply`, or the wave's own | the job that starts [a machine](/chant/guide/op-waves/#who-can-apply) for an apply | the credential that starts it |
+
+A variable can have one value for each scope, so add `CHANT_FORGE_TOKEN` once for each environment that needs it. A wave after a merge or a promote with an environment of its own needs it there too, when that job reads the forge. A wave's `planEnvironment` needs it before a merge. With `respond.wave-refused: summary`, the wave jobs run the model, so scope its key to `<product>-forge` as well.
+
+The jobs name these environments with `action: access` or `action: prepare`, so GitLab records no deployment.
+
+An apply before merge and an agent's job work on the merge request's code in a target branch pipeline. Each one checks its variables before it fetches that code. The apply looks for forge tokens, model keys and the other secrets the pipeline names. The agent's job looks for forge tokens and the relay key. When one reaches it, the job prints the variables' names and the environment to scope each to, and exits 9. In a pipeline that applies on a machine, every job but the one that starts it does the same for the credential that starts it. A project variable the pipeline names nowhere is yours to scope. `chant ci forge-check` reports a `CHANT_FORGE_TOKEN` that is unprotected or scoped to every environment.
 
 ## What the note job trusts
 

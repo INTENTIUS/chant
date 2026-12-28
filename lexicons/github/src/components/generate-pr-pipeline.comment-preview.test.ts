@@ -25,26 +25,34 @@ describe("the GitHub workflow's preview comment", () => {
   const doc = gen({ previewComment: true, words: WORDS });
   const preview = doc.jobs["comment-preview"]!;
   const note = doc.jobs["comment-preview-note"]!;
+  const start = doc.jobs["comment-preview-start"]!;
 
   test("started by issue_comment with the plan word, from a commenter who can write", () => {
     expect(doc.on.issue_comment).toEqual({ types: ["created"] });
-    expect(preview.if).toContain("github.event_name == 'issue_comment'");
-    expect(preview.if).toContain("startsWith(github.event.comment.body, '/plywood preview')");
-    expect(preview.if).toContain("github.event.comment.author_association");
+    expect(start.if).toContain("github.event_name == 'issue_comment'");
+    expect(start.if).toContain("startsWith(github.event.comment.body, '/plywood preview')");
+    expect(start.if).toContain("github.event.comment.author_association");
+  });
+
+  test("a job that checks nothing out reads the pull request first, and the preview runs for one from this repository at the commit it read", () => {
+    expect(start.permissions).toEqual({ contents: "read", "pull-requests": "read" });
+    expect(start.steps).toHaveLength(1);
+    expect(start.steps[0]!.run).toContain("is from a fork");
+    expect(start.steps[0]!.env).toEqual({ CHANT_REPLAN_TOKEN: "${{ github.token }}", CHANT_REPLAN_COMMANDS: '["/plywood preview"]' });
+    expect(preview.needs).toEqual(["comment-preview-start"]);
+    expect(preview.if).toBe("needs.comment-preview-start.outputs.go == '1'");
   });
 
   test("the preview job holds a read token only, and drops it before the change's code runs", () => {
     expect(preview.permissions).toEqual({ contents: "read" });
     const checkout = preview.steps[0]!;
-    expect(checkout.id).toBe("head");
-    expect(checkout.env!.CHANT_PREVIEW_REF).toBe("refs/pull/${{ github.event.issue.number }}/head");
-    expect(checkout.run).toContain('echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"');
+    expect(checkout.env!.CHANT_PREVIEW_REF).toBe("${{ needs.comment-preview-start.outputs.head }}");
     const plan = preview.steps.at(-1)!;
     expect(plan.run).toContain('BASE_SHA="$(git rev-parse --verify "refs/remotes/origin/main^{commit}")"');
     expect(plan.run).toContain("npx --no-install plywood ci run plan");
     expect(plan.env!.PR_NUMBER).toBe("${{ github.event.issue.number }}");
     expect(plan.env!.GITHUB_TOKEN).toBeUndefined();
-    expect(preview.outputs!.head).toBe("${{ steps.head.outputs.head }}");
+    expect(preview.outputs!.head).toBe("${{ needs.comment-preview-start.outputs.head }}");
   });
 
   test("the note job posts from the target branch's commit, for the head the preview job read", () => {

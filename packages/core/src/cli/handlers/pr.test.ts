@@ -437,7 +437,9 @@ describe("--require-review: whoever wrote the change never counts (#4000)", () =
    * commit to it, and `approver` approved it. GitLab names a commit's people
    * by email, which the users search maps to an account.
    */
-  function serve(kind: Kind, approver: string): string[] {
+  const HEAD_12 = "d".repeat(40);
+  const BASE_12 = "e".repeat(40);
+  function serve(kind: Kind, approver: string, pushes: string | null = "dave"): string[] {
     const asked: string[] = [];
     const ok = (value: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(value) });
     vi.stubGlobal("fetch", async (url: string, init: { method: string }) => {
@@ -447,7 +449,8 @@ describe("--require-review: whoever wrote the change never counts (#4000)", () =
       if (kind === "gitlab") {
         const mr = "/api/v4/projects/42/merge_requests/12";
         if (pathname === `${mr}/approvals`) return ok({ approved_by: [{ user: { username: approver } }] });
-        if (pathname === mr) return ok({ iid: 12, author: { username: "carol" } });
+        if (pathname === mr) return ok({ iid: 12, sha: HEAD_12, source_branch: "feature", author: { username: "carol" } });
+        if (pushes && pathname === "/api/v4/projects/42/events") return ok([{ author_username: pushes, push_data: { ref: "feature", commit_from: BASE_12, commit_to: HEAD_12 } }]);
         if (pathname === `${mr}/commits`)
           return ok([
             { author_email: "carol@example.test", committer_email: "carol@example.test" },
@@ -458,7 +461,10 @@ describe("--require-review: whoever wrote the change never counts (#4000)", () =
       }
       const pull = `${kind === "github" ? "" : "/api/v1"}/repos/acme/infra/pulls/12`;
       if (pathname === `${pull}/reviews`) return ok([{ user: { login: approver }, state: "APPROVED" }]);
-      if (pathname === pull) return ok({ number: 12, user: { login: "carol" } });
+      if (pathname === pull) return ok({ number: 12, user: { login: "carol" }, head: { ref: "feature", sha: HEAD_12 } });
+      if (pushes && pathname === "/repos/acme/infra/activity") return ok([{ actor: { login: pushes }, before: BASE_12, after: HEAD_12 }]);
+      if (pushes && pathname === "/api/v1/repos/acme/infra/activities/feeds")
+        return ok([{ op_type: "commit_repo", act_user: { login: pushes }, ref_name: "refs/heads/feature", content: JSON.stringify({ HeadCommit: { Sha1: HEAD_12 }, CompareURL: `acme/infra/compare/${BASE_12}...${HEAD_12}` }) }]);
       if (pathname === `${pull}/commits`)
         return ok([
           { author: { login: "carol" }, committer: { login: "carol" } },
@@ -521,6 +527,21 @@ describe("--require-review: whoever wrote the change never counts (#4000)", () =
         serve(kind, "carol");
         await approveAs(kind, "carol");
         groups = ["review-rules"];
+        expect(await runComponentsPrApply(ctx({ pr: 12, forge: kind, eventsJson: false }))).toBe(3);
+        expect(await applyReport()).toMatchObject({ status: "refused", refusal: "author-approved" });
+      });
+
+      test("with no flag the author's own approval is refused, and --count-author-approvals counts it", async () => {
+        serve(kind, "erin");
+        await approveAs(kind, "carol");
+        expect(await runComponentsPrApply(ctx({ pr: 12, forge: kind, eventsJson: false }))).toBe(3);
+        expect(await applyReport()).toMatchObject({ status: "refused", refusal: "author-approved" });
+        expect(await runComponentsPrApply(ctx({ pr: 12, forge: kind, countAuthorApprovals: true, eventsJson: false }))).toBe(0);
+      });
+
+      test("whoever pushed the commits never counts, though the commits name someone else", async () => {
+        serve(kind, "erin", "mallory");
+        await approveAs(kind, "mallory");
         expect(await runComponentsPrApply(ctx({ pr: 12, forge: kind, eventsJson: false }))).toBe(3);
         expect(await applyReport()).toMatchObject({ status: "refused", refusal: "author-approved" });
       });

@@ -52,7 +52,7 @@ import { isPointWait, type WaitingPoint } from "./steward-points";
 import { isGateWait } from "./gate-wait";
 import { currentStewardTurn, enterStewardTurn } from "./steward-turn";
 import { appendRunRecord, buildRunRecord } from "../lifecycle/run-ledger";
-import type { OpRunRecord } from "./runtime";
+import { RUN_CANCELLED, type OpRunRecord } from "./runtime";
 import { randomUUID } from "node:crypto";
 import { RunWorkLease, LEASE_LOST, workLeaseProblems, workLeaseNeedsRunItem, type WorkLeaseRunResult } from "./work-lease-run";
 import { WORK_LEASE_STEP_ID } from "./types";
@@ -1750,6 +1750,9 @@ async function runOpInTurn(
   };
   const startedAt = options.now ?? new Date(start).toISOString();
 
+  /** The caller had stopped the run when it ended. A stop during the compensation of a run that failed by itself is not one. */
+  let stopped = false;
+
   /**
    * Build the run's ledger record, append it when asked, and hand it back for
    * the result. Called once, at whichever of the three exits the run takes.
@@ -1780,6 +1783,8 @@ async function runOpInTurn(
       const failure = options.describeFailure(settled);
       if (failure) input.failure = failure;
     }
+    // Stopped on request, which a hosted runtime's `status` reads as `cancelled` and not as a failed op.
+    if (status === "fail" && stopped) input.failure = { code: RUN_CANCELLED, reason: "the run was stopped" };
     // #4096: the record is redacted before it is signed, so the stored record is the one the statement covers.
     // The step records on the result are redacted in place, so a caller printing them prints no secret.
     if (redact) {
@@ -1912,6 +1917,7 @@ async function runOpInTurn(
     // was lost is never recorded as done.
     if (work && !(await work.fence())) throw new WorkStop([], UNATTRIBUTED_PHASE, true);
   } catch (err) {
+    stopped = signal?.aborted === true;
     // Nothing to claim, or every candidate held (#2748): not a failure. The
     // rest of the run is skipped and the claim's record says why.
     if (err instanceof WorkStop && !err.lost) {

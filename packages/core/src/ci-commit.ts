@@ -1255,12 +1255,12 @@ export async function landCommitChange(i: CommitLandInput): Promise<CommitLandOu
 
 // ── what the generated jobs run ────────────────────────────────────────────
 
-/** The three commands of the commit jobs, through the product's bin. */
-export function commitCommandLines(forge: "github" | "gitlab" | "forgejo", bin?: string, dir: string = COMMIT_DIR): { prepare: string; run: string; land: string } {
+/** The commands of the commit jobs, through the product's bin. `start` runs `run` in the merge request's pipeline, on GitLab. */
+export function commitCommandLines(forge: "github" | "gitlab" | "forgejo", bin?: string, dir: string = COMMIT_DIR): { prepare: string; start: string; run: string; land: string } {
   if (!/^[A-Za-z0-9._\/-]+$/.test(dir) || dir.split("/").includes("..")) throw new AgentError(`the commit directory ${JSON.stringify(dir)} is a plain path from the repository root`);
   const line = (action: string): string => {
     const chant = ["chant", "commit", action, "--forge", forge, "--output", dir].join(" ");
     return bin ? chant.replace(/^chant /, `${bin} `) : chant;
   };
-  return { prepare: line("prepare"), run: line("run"), land: line("land") };
+  return { prepare: line("prepare"), start: line("start"), run: line("run"), land: line("land") };
 }

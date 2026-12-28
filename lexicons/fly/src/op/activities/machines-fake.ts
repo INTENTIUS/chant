@@ -87,7 +87,7 @@ export interface MachinesFake {
 
 export interface MachinesFakeOptions {
   /** Answer an exec. Default: exit 0 with no output. The running mode (./machines-local.ts) answers it by running the command. */
-  exec?: (app: string, machine: FakeMachine, command: string[]) => FakeExecResult | Promise<FakeExecResult>;
+  exec?: (app: string, machine: FakeMachine, command: string[], stdin?: string) => FakeExecResult | Promise<FakeExecResult>;
   /** The state a created or updated machine settles in. Default `started`. */
   settle?: (machine: FakeMachine) => string;
   /** The clock a create or update stamps `updated_at` with. Default: the wall clock. */
@@ -341,7 +341,7 @@ export function createMachinesFake(options: MachinesFakeOptions = {}): MachinesF
         if (m.state !== "started") return json(412, { error: "failed_precondition: machine not running" });
         const command = (b.command as string[] | undefined) ?? String(b.cmd ?? "").split(" ");
         execs.push({ app, id: m.id, command });
-        return json(200, (await options.exec?.(app, m, command)) ?? { exit_code: 0, stdout: "", stderr: "" });
+        return json(200, (await options.exec?.(app, m, command, typeof b.stdin === "string" ? b.stdin : undefined)) ?? { exit_code: 0, stdout: "", stderr: "" });
       }
       return json(404, { error: `no ${method} ${action}` });
     }

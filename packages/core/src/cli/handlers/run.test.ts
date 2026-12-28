@@ -846,6 +846,26 @@ describe("runOp: --sandbox with a policyGate step (chant #2003)", () => {
     expect(start).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ profile: "staging" }));
   });
 
+  test("--json, --key and --events-json are refused by name on a runtime that cannot do them, and nothing starts", async () => {
+    const start = vi.fn(async (_op: unknown, _opts: Record<string, unknown>) => ({ op: "prod-apply", runId: "s", result: async () => ({ op: "prod-apply", runId: "s", state: "completed" as const, startedAt: "2026-01-01T00:00:00.000Z" }) }));
+    const run = (args: Record<string, unknown>, runtime: Record<string, unknown> = {}) => {
+      discoverOpsMock.mockResolvedValue({ ops: new Map([makeOp("prod-apply")]), errors: [] });
+      return runOp({ args: makeArgs({ path: "prod-apply", on: "stub", ...args }), plugins: [{ name: "stub", opRuntime: { name: "stub", start, ...runtime } } as never], serializers: [] });
+    };
+    makeStdoutSpy();
+    const stderr = makeStderrSpy();
+    expect(await run({ json: true })).toBe(1);
+    expect(stderr.join("\n")).toContain('--json prints the record of a run on the local runtime; the "stub" runtime does not hand it over');
+    expect(await run({ key: "runner.pem" })).toBe(1);
+    expect(stderr.join("\n")).toContain('--key signs a run on the local runtime; the "stub" runtime writes the record where it executes the run');
+    expect(await run({ eventsJson: true })).toBe(1);
+    expect(stderr.join("\n")).toContain('the "stub" runtime writes no run events, so --events-json would print nothing');
+    expect(start).not.toHaveBeenCalled();
+
+    expect(await run({ eventsJson: true }, { writesRunEvents: true })).toBe(0);
+    expect(start.mock.calls[0][1]).toHaveProperty("runEvents");
+  });
+
   test("without --profile the runtime is left to its own default", async () => {
     discoverOpsMock.mockResolvedValue({ ops: new Map([makeOp("prod-apply")]), errors: [] });
     let seen: Record<string, unknown> | undefined;
@@ -1990,6 +2010,46 @@ describe("runOp: --fail-on-drift (#3675)", () => {
     discoverOpsMock.mockResolvedValue({ ops: new Map([driftOp("watch", true, { failOn: "drift" })]), errors: [] });
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     expect(await runOp({ args: makeArgs({ path: "watch" }), plugins: [], serializers: [] })).toBe(2);
+  });
+
+  /** `watch` on a runtime that starts a machine per run, whose machine left a record. */
+  async function onMachine(drifted: boolean, args: Record<string, unknown>, extra: Record<string, unknown> = {}): Promise<number> {
+    const { createMachinePerRunRuntime } = await import("../../op/host/machine-runtime");
+    const { fakeRunMachineHost, memoryRunLedger } = await import("../../op/host/fake");
+    const host = fakeRunMachineHost({
+      onStart: (m) => {
+        m.print(`${JSON.stringify({
+          version: 1, id: m.spec.run.runId, op: "watch", env: "local", started: "2026-12-01T10:00:00.000Z", ended: "2026-12-01T10:01:00.000Z", status: "ok", labels: {},
+          outcomes: { Drift: drifted }, phases: [{ name: "Watch", status: "ok", steps: [{ fn: "lifecycleDiff", status: "ok", durationMs: 1, outcome: { name: "Drift", value: drifted } }] }],
+        })}\n`);
+        m.end({ kind: "exited", exitCode: 0 });
+      },
+    });
+    const git: Record<string, string> = { "remote get-url origin": "https://github.com/acme/infra.git", "rev-parse HEAD": "0".repeat(40) };
+    const opRuntime = createMachinePerRunRuntime({ name: "box", config: {}, env: {}, ledger: memoryRunLedger(), stderr: () => {}, git: async (a) => git[a.join(" ")] ?? "", resolve: () => ({ host }) });
+    discoverOpsMock.mockResolvedValue({ ops: new Map([driftOp("watch", drifted, extra)]), errors: [] });
+    makeStdoutSpy();
+    makeStderrSpy();
+    return runOp({ args: makeArgs({ path: "watch", on: "box", ...args }), plugins: [{ name: "box", opRuntime } as never], serializers: [] });
+  }
+
+  test("both ask for exit 2 on a hosted runtime too, and only for drift", async () => {
+    expect(await onMachine(true, { failOnDrift: true })).toBe(2);
+    expect(await onMachine(true, {}, { failOn: "drift" })).toBe(2);
+    expect(await onMachine(true, {})).toBe(0);
+    expect(await onMachine(false, { failOnDrift: true })).toBe(0);
+  });
+
+  test("the hosted runtime is told, so the machine's exit code says it when the record does not arrive", async () => {
+    discoverOpsMock.mockResolvedValue({ ops: new Map([driftOp("watch", true)]), errors: [] });
+    makeStdoutSpy();
+    makeStderrSpy();
+    const start = vi.fn(async (_op: unknown, _opts: Record<string, unknown>) => ({ op: "watch", runId: "r", result: async () => ({ op: "watch", runId: "r", state: "completed" as const, startedAt: "2026-01-01T00:00:00.000Z", drift: true as const }) }));
+    const plugins = [{ name: "stub", opRuntime: { name: "stub", start } } as never];
+    expect(await runOp({ args: makeArgs({ path: "watch", on: "stub", failOnDrift: true }), plugins, serializers: [] })).toBe(2);
+    expect(start.mock.calls[0][1]).toMatchObject({ failOnDrift: true });
+    expect(await runOp({ args: makeArgs({ path: "watch", on: "stub" }), plugins, serializers: [] })).toBe(0);
+    expect(start.mock.calls[1][1]).not.toHaveProperty("failOnDrift");
   });
 });
 

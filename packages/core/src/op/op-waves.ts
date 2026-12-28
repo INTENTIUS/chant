@@ -452,9 +452,12 @@ export interface OpWave {
    * Before merge (#4992), the environment of the wave's plan job alone. A
    * split wave's applying job is its deployment and names `environment`, so
    * its reviewers approve the wave once; the plan job names none on GitHub
-   * (on GitLab it names `environment` with `action: prepare`, which deploys
-   * nothing). Name one here, with no required reviewers, when the plan needs
-   * an environment's secrets or its OIDC claim. Forgejo has none.
+   * (on GitLab it names `<product>-forge` with `action: prepare`, which
+   * deploys nothing). Name one here, with no required reviewers, when the
+   * plan needs an environment's secrets or its OIDC claim. Forgejo has none.
+   * With `runtime` it is another environment than the applying job's, whose
+   * secrets start the machine, and on GitLab the deciding job after a merge
+   * names it too, else `<product>-forge`.
    */
   planEnvironment?: OpEnvironment;
   /** Variables for this wave's jobs alone. */
@@ -1565,6 +1568,11 @@ function assertOpWaveRuntime(where: string, wave: OpWave): void {
   for (const group of wave.jobs ?? []) {
     const own = group.cloud !== undefined && group.cloud !== "none" ? "cloud" : group.idTokens !== undefined ? "idTokens" : undefined;
     if (own) throw new Error(`${where}: wave "${wave.name}" has runtime and its job group "${group.name}" has ${own}; the machine's profile holds the apply identity.`);
+  }
+  // What starts the machine is that environment's, and the plan job runs code nobody has approved.
+  const plans = wave.planEnvironment?.name;
+  if (plans !== undefined && [wave.environment, ...(wave.jobs ?? []).map((g) => g.environment)].some((e) => e?.name === plans)) {
+    throw new Error(`${where}: wave "${wave.name}" has runtime and its planEnvironment is "${plans}", the environment its applying job starts the machine from; the plan runs before the approval, so give it an environment of its own.`);
   }
 }
 

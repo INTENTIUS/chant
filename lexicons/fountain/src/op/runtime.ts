@@ -447,6 +447,7 @@ function statusFromRecord(record: OpRunRecord): OpRunStatus {
     startedAt: record.started,
     endedAt: record.ended,
     ...(record.gate ? { gate: record.gate } : {}),
+    ...(record.outcomes?.Drift === true ? { drift: true as const } : {}),
   };
 }
 
@@ -773,6 +774,7 @@ export function createFountainOpRuntime(opts: FountainOpRuntimeOptions = {}): Op
     // work lease leaves the item to the run can run here; the sandbox's run
     // takes the lease.
     carriesWork: true,
+    writesRunEvents: true,
 
     async start(op: OpConfig, startOpts: OpRunStartOptions): Promise<OpRunHandle> {
       known.set(op.name, op);

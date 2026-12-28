@@ -22,7 +22,7 @@ const spec: OpWavesSpec = {
   apply: ["terragucci", "apply", "{target}", "--plan", "{plan}"],
   waves: [
     { name: "dev", runs: [{ target: "dev" }], setup: [{ run: "npm ci" }] },
-    { name: "prod", runs: [{ target: "prod" }, { target: "prod-eu" }], shares: 2, idTokens: { CLOUD_TOKEN: "sts.example.com" } },
+    { name: "prod", runs: [{ target: "prod" }, { target: "prod-eu" }], shares: 2, idTokens: { CLOUD_TOKEN: "sts.example.com/apply" }, planIdTokens: { CLOUD_TOKEN: "sts.example.com" } },
   ],
 } as OpWavesSpec;
 const options = { specFile: ".chant/op-waves/tf-apply.spec.json", bin: "terragucci", beforeMerge: { merge: "manual" as const } };
@@ -37,7 +37,7 @@ describe("a split wave before merge on Forgejo (#4987)", () => {
   const change = Object.entries(jobs).filter(([, job]) => job.steps.some((s) => s.run?.includes(HEAD_CHECKOUT)));
 
   test("each wave is a plan, a gate, its applying jobs and a record job", () => {
-    expect(Object.keys(jobs)).toEqual(["wave-1-dev-plan", "wave-1-dev-gate", "wave-1-dev", "wave-1-dev-record", "wave-2-prod-plan", "wave-2-prod-gate", "wave-2-prod-share-1", "wave-2-prod-share-2", "wave-2-prod-record", "before-merge-done"]);
+    expect(Object.keys(jobs)).toEqual(["wave-1-dev-plan", "wave-1-dev-gate", "wave-1-dev", "wave-1-dev-record", "wave-2-prod-plan-identity", "wave-2-prod-plan", "wave-2-prod-gate", "wave-2-prod-share-1", "wave-2-prod-share-2", "wave-2-prod-record", "before-merge-done"]);
     expect(change.map(([n]) => n)).toEqual(["wave-1-dev-plan", "wave-1-dev", "wave-2-prod-plan", "wave-2-prod-share-1", "wave-2-prod-share-2"]);
   });
 

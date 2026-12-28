@@ -1135,6 +1135,13 @@ export const EGRESS_CATALOGUE: readonly EgressSite[] = [
     why: "The apply-job guard requests a token for its own audience to read the job's `environment` claim, and asks the forge what the job sees, before any other token is traded.",
   },
   {
+    file: "packages/core/src/ci-merge-request-job.ts",
+    primitives: ["fetch"],
+    phase: "apply",
+    destination: "the GitLab API the pipeline runs on (`CI_API_V4_URL`), and the storage it sends an artifact's download to",
+    why: "`chant ci merge-request-job` and `chant commit start` start a merge request pipeline, play its job, wait for it and download its artifact.",
+  },
+  {
     file: "packages/core/src/ci-note-commands.ts",
     primitives: ["fetch"],
     phase: "apply",

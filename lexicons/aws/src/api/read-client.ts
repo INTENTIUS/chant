@@ -487,13 +487,43 @@ export async function assumeRole(
     },
     options.signal,
   );
+  return roleCredentials("AssumeRole", res);
+}
+
+/**
+ * `sts:AssumeRoleWithWebIdentity`: a role for an OIDC token. The token is the
+ * proof, so the request carries no signature. Neither the token nor the
+ * answer reaches an error message.
+ */
+export async function assumeRoleWithWebIdentity(
+  params: { roleArn: string; sessionName: string; token: string },
+  options: AwsReadClientOptions = {},
+): Promise<AssumedRoleCredentials> {
+  options = withEndpointOverride("sts", options);
+  const http = options.http ?? defaultHttp;
+  const body = new URLSearchParams({
+    Action: "AssumeRoleWithWebIdentity",
+    Version: STS_API_VERSION,
+    RoleArn: params.roleArn,
+    RoleSessionName: params.sessionName,
+    WebIdentityToken: params.token,
+  }).toString();
+  const res = await http(
+    serviceUrl("sts", options.endpoint, options.region),
+    { headers: { "content-type": "application/x-www-form-urlencoded" }, body },
+    options.signal,
+  );
+  return roleCredentials("AssumeRoleWithWebIdentity", res);
+}
+
+function roleCredentials(action: string, res: { status: number; text: string }): AssumedRoleCredentials {
   const err = xmlError(res.text);
   if (err || res.status >= 400) {
-    throw new AwsReadError(err?.message ?? `AssumeRole failed with HTTP ${res.status}`, res.status, err?.code);
+    throw new AwsReadError(err?.message ?? `${action} failed with HTTP ${res.status}`, res.status, err?.code);
   }
   const leaves = xmlLeaves(res.text.match(/<Credentials>([\s\S]*?)<\/Credentials>/)?.[1] ?? "");
   if (!leaves.AccessKeyId || !leaves.SecretAccessKey || !leaves.SessionToken) {
-    throw new AwsReadError("AssumeRole answered without credentials", res.status);
+    throw new AwsReadError(`${action} answered without credentials`, res.status);
   }
   return {
     accessKeyId: leaves.AccessKeyId,

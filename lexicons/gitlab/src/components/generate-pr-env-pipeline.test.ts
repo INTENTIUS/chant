@@ -7,6 +7,7 @@
  * since GitLab starts no pipeline when a merge request closes.
  */
 
+import { applyTrade } from "@intentius/chant/ci-apply-stage";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -121,7 +122,7 @@ describe("the environment's cloud identity (#4330)", () => {
   test("env-up trades first, and the same line drops the forge tokens before the merge request's code runs", () => {
     const up = doc["env-up"]!;
     expect(up.id_tokens).toBeDefined();
-    expect(up.variables.CHANT_CLOUD_TRADE).toBe(JSON.stringify(prEnvIdentity));
+    expect(up.variables.CHANT_CLOUD_TRADE).toBe(JSON.stringify(applyTrade("gitlab", prEnvIdentity, true)));
     // The trade's own unset is the drop: one line, right after the trade.
     expect(up.script.indexOf(GITLAB_DROP_JOB_TOKENS)).toBe(2);
     // No trade happens before the check's answer is read.
@@ -162,7 +163,7 @@ describe("the environment's cloud identity (#4330)", () => {
   });
 
   test("env-down and env-sweep trade for it too, and env-post does not", () => {
-    for (const name of ["env-down", "env-sweep"]) expect(doc[name]!.variables.CHANT_CLOUD_TRADE).toBe(JSON.stringify(prEnvIdentity));
+    for (const name of ["env-down", "env-sweep"]) expect(doc[name]!.variables.CHANT_CLOUD_TRADE).toBe(JSON.stringify(applyTrade("gitlab", prEnvIdentity, true)));
     expect(doc["env-post"]!.variables.CHANT_CLOUD_TRADE).toBeUndefined();
   });
 });

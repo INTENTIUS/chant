@@ -67,6 +67,8 @@ import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, han
 import { checkoutStep, concurrency, DOWNLOAD_ARTIFACT, downloadArtifactStep, jobTokenEnv, keepRecordStep, runSteps } from "./ci-jobs";
 import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { emitOpPipelineYAML, type GithubOpPipelineDoc } from "./generate-op-pipeline";
+import { applyStage } from "@intentius/chant/ci-apply-stage";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import { reviewReadEnv } from "@intentius/chant/ci-review-read";
 
@@ -115,7 +117,9 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
   for (const stage of input.stages) {
     if (stage.environment) assertEnvironment(`${input.pipeline}/${stage.name}`, stage.environment);
     // #5348: the stage's own identity, traded for before the checkout, and its config and secret set.
-    const cloud = stage.cloud;
+    // With waves on a runtime this job decides, with the plan identity; else it applies.
+    const stands = stage.waves ? { cloud: stage.cloud, environment: stage.environment } : applyStage(forge, stage.cloud, { product: pipelineProduct(input), ...(stage.environment ? { environment: stage.environment } : {}) });
+    const cloud = stands.cloud;
     // #5427: the tokens the promote's command requests itself, with no trade; its step keeps the request variables.
     const idTokens = stage.idTokens;
     const oidc = cloud !== undefined || idTokens !== undefined;
@@ -132,7 +136,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
       ...(answers ? { needs: agentJob } : {}),
       if: condition,
       "runs-on": githubRunsOn(stage.runner ?? input.runner),
-      ...(stage.environment ? { environment: environmentDoc(stage.environment) } : {}),
+      ...(stands.environment ? { environment: environmentDoc(stands.environment) } : {}),
       ...(oidc || reads.length > 0 ? { permissions: { contents: "write", ...Object.fromEntries(reads.map((scope) => [scope, "read"])), ...(oidc ? { "id-token": "write" } : {}) } } : {}),
       "timeout-minutes": timeout.minutes,
       container: image,
@@ -184,7 +188,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
       jobsDoc[`recheck-${stage.name}`] = job("${{ github.event_name == 'schedule' }}", `Promote the release a soak holds into ${stage.name}`, `${bin} components promote --to ${stage.name} --pending ${flags}`, {});
     }
     if (chain) {
-      const entries = githubPromoteChain(input, stage, chain, { image, install, minutes: timeout.minutes });
+      const entries = githubPromoteChain(input, stage, chain, { forge, image, install, minutes: timeout.minutes });
       assertPromoteJobNames(input.pipeline, [...Object.keys(jobsDoc), ...entries.map(([name]) => name), ...input.stages.slice(input.stages.indexOf(stage) + 1).map((s) => `promote-${s.name}`)]);
       Object.assign(jobsDoc, Object.fromEntries(entries));
     }
@@ -221,7 +225,7 @@ function promotionArtifact(stage: string): string {
  * however they ended. Each takes the files it reads by artifact name, since
  * a scheduled run holds more than one stage's.
  */
-function githubPromoteChain(input: PipelinePromoteInput, stage: PipelinePromoteInput["stages"][number], chain: PromoteChain, common: { image: string; install: readonly string[]; minutes: number }): Array<[string, Record<string, unknown>]> {
+function githubPromoteChain(input: PipelinePromoteInput, stage: PipelinePromoteInput["stages"][number], chain: PromoteChain, common: { forge: string; image: string; install: readonly string[]; minutes: number }): Array<[string, Record<string, unknown>]> {
   const root = dirname(chain.specFile);
   const deciding = [`promote-${stage.name}`, ...(input.recheck ? [`recheck-${stage.name}`] : [])];
   const decided = `(${deciding.map((d) => `needs.${d}.outputs.decided == 'true'`).join(" || ")})`;
@@ -239,6 +243,7 @@ function githubPromoteChain(input: PipelinePromoteInput, stage: PipelinePromoteI
     const earlier = chain.jobs.slice(0, i).filter((j) => j.kind !== "decide" && j.wave < job.wave);
     const env = { ...(job.reads.length > 0 ? jobTokenEnv() : {}), ...job.variables, ...reviewReadEnv(job.reviewRead, "github"), ...idTokenAudienceEnv(job.idTokens) };
     if (job.environment) assertEnvironment(`${input.pipeline}/${stage.name}`, job.environment);
+    const { cloud: jobCloud, environment: jobEnvironment } = job.kind === "decide" ? job : applyStage(common.forge, job.cloud, { product: pipelineProduct(input), starts: job.onRuntime, ...(job.environment ? { environment: job.environment } : {}) });
     return [
       job.name,
       {
@@ -246,17 +251,17 @@ function githubPromoteChain(input: PipelinePromoteInput, stage: PipelinePromoteI
         needs: job.needs.length > 0 ? job.needs : deciding,
         if: `\${{ !cancelled() && ${job.needs.length > 0 ? job.needs.map((n) => `needs.${n}.result == 'success'`).join(" && ") : decided} }}`,
         "runs-on": githubRunsOn(job.runner),
-        ...(job.environment ? { environment: environmentDoc(job.environment) } : {}),
-        permissions: permissions(job.cloud !== undefined || job.idTokens !== undefined, job.reads),
+        ...(jobEnvironment ? { environment: environmentDoc(jobEnvironment) } : {}),
+        permissions: permissions(jobCloud !== undefined || job.idTokens !== undefined, job.reads),
         "timeout-minutes": common.minutes,
         container: common.image,
         steps: [
-          ...trade(job.cloud, job.onRuntime ? "the runtime's" : "the wave's"),
+          ...trade(jobCloud, job.onRuntime ? "the runtime's" : "the wave's"),
           checkoutStep(true),
           promotion,
           ...(job.decidedBy !== undefined ? [downloadArtifactStep(`Download wave ${job.wave}'s decision`, decisionOf(job.decidedBy), dirname(job.record!))] : []),
           ...outcomes(earlier),
-          { name: job.title, ...(Object.keys(env).length > 0 ? { env } : {}), run: command(job.cloud, job.idTokens, job.setup, job.command) },
+          { name: job.title, ...(Object.keys(env).length > 0 ? { env } : {}), run: command(jobCloud, job.idTokens, job.setup, job.command) },
           ...(job.kind === "decide" ? [keepRecordStep(`Keep wave ${job.wave}'s decision`, decisionOf(job.name), job.record!)] : []),
           keepRecordStep("Keep the job's outcome", outcomeOf(job), job.outcome),
         ],

@@ -93,7 +93,7 @@ async function until(what: () => boolean): Promise<void> {
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "op-host-"));
-  execFileSync("git", ["init", "--quiet", "--bare", "infra.git"], { cwd: root });
+  execFileSync("git", ["init", "--quiet", "--bare", "--initial-branch=main", "infra.git"], { cwd: root });
   execFileSync("git", ["clone", "--quiet", remote(), "laptop"], { cwd: root, stdio: "pipe" });
   mkdirSync(join(laptop(), "node_modules", ".bin"), { recursive: true });
   const bin = join(laptop(), "node_modules", ".bin", "chant");
@@ -216,7 +216,7 @@ describe("machineEntrypointScript", () => {
     const head = git(laptop(), "rev-parse", "HEAD");
     git(laptop(), "push", "--quiet", "origin", `${head}:refs/pull/7/head`);
     const change = { commit: head, ref: "refs/pull/7/head" };
-    const m = boot(entrypoint({ commit: head, command: { line: "bash -c './look; chant run deploy'", change } }), { [GIT_READ_TOKEN_ENV]: "s3cret" });
+    const m = boot(entrypoint({ commit: head, openEnv: [], command: { line: "bash -c './look; chant run deploy'", change } }), { [GIT_READ_TOKEN_ENV]: "s3cret" });
     expect(await m.exit, m.out.stderr).toBe(0);
     expect(git(join(m.home, MACHINE_CLONE_DIR), "rev-parse", "HEAD")).toBe(head);
     expect(m.out.stdout).toContain('"id":"r-1"');
@@ -225,6 +225,109 @@ describe("machineEntrypointScript", () => {
     // The record is the line it printed: nothing reached the repository.
     expect(() => pushedRuns()).toThrow();
     expect(() => entrypoint({ command: { line: "true", change: { commit: head, ref: "refs/heads/x; true" } } })).toThrow(/not the ref of a pull request's head/);
+  });
+
+  describe("a command with a check", () => {
+    /** A chant that answers the check with `CHECK` (0), and else says which branch it came from. */
+    const chant = (from: string) => `#!/usr/bin/env bash\nif [ -n "\${CHANT_HOSTED_CHECK:-}" ]; then echo "check by ${from} of $CHANT_HOSTED_CHECK in $(basename "$PWD"), run id \${CHANT_HOSTED_RUN_ID:-none}, $(cat handed), role \${ROLE:-none}" >&2; [ -n "\${SILENT:-}" ] || echo "$CHANT_HOSTED_CHECK" > "$CHANT_HOSTED_CHECK_ANSWER"; exit "\${CHECK:-0}"; fi\necho "run by ${from} on $(cat side), $(cat handed), with $(helper)" >&2\n`;
+    const files = { handed: "the decision" };
+    let head: string;
+    const put = (path: string, text: string) => {
+      writeFileSync(join(laptop(), path), text);
+      chmodSync(join(laptop(), path), 0o755);
+      git(laptop(), "add", "-f", path);
+    };
+    beforeEach(() => {
+      put("node_modules/.bin/chant", chant("main"));
+      put("node_modules/.bin/helper", "#!/bin/sh\necho main helper\n");
+      put("side", "main");
+      git(laptop(), "commit", "--quiet", "-m", "main");
+      git(laptop(), "push", "--quiet", "origin", "HEAD:refs/heads/main");
+      commit = git(laptop(), "rev-parse", "HEAD");
+      put("node_modules/.bin/chant", chant("the change"));
+      put("node_modules/.bin/helper", "#!/bin/sh\necho change helper\n");
+      put("side", "the change");
+      git(laptop(), "commit", "--quiet", "-m", "change");
+      head = git(laptop(), "rev-parse", "HEAD");
+      git(laptop(), "push", "--quiet", "origin", `${head}:refs/pull/7/head`);
+    });
+    const ofChange = (check: { target?: string } = {}) => entrypoint({ commit: head, command: { line: "chant run deploy", files, check, change: { commit: head, ref: "refs/pull/7/head" } }, openEnv: ["CHECK", "SILENT"] });
+
+    it("runs both from a commit on the target branch", async () => {
+      const m = boot(entrypoint({ command: { line: "chant run deploy", files, check: { target: "main" } } }));
+      expect(await m.exit, m.out.stderr).toBe(0);
+      expect(m.out.stderr).toContain(`check by main of r-1:${commit} in chant-run, run id none, the decision`);
+      expect(m.out.stderr).toContain("run by main on main, the decision, with main helper");
+    });
+
+    it("checks an unmerged commit with the target branch's chant, which then runs in the commit's checkout", async () => {
+      const m = boot(ofChange());
+      expect(await m.exit, m.out.stderr).toBe(0);
+      expect(m.out.stderr).toContain(`check by main of r-1:${head} in chant-run-target, run id none, the decision`);
+      expect(m.out.stderr).toContain("run by main on the change, the decision, with change helper");
+      expect(m.out.stderr).not.toContain("by the change");
+    });
+
+    it("applies nothing when a product's command ends the check with 0 and chant answered nothing", async () => {
+      const m = boot(ofChange(), { SILENT: "1" });
+      expect(await m.exit, m.out.stderr).toBe(SETUP_FAILED_EXIT);
+      expect(m.out.stderr).toContain("the check ended with 0 and chant did not make it");
+      expect(m.out.stderr).not.toContain("run by");
+      expect(existsSync(join(m.home, MACHINE_CLONE_DIR, "side"))).toBe(false);
+    });
+
+    it("exits 4 when the pull request's ref no longer has the commit", async () => {
+      git(laptop(), "push", "--quiet", "--force", "origin", `${commit}:refs/pull/7/head`);
+      // A clone from a directory takes every object, reachable or not.
+      git(remote(), "gc", "--quiet", "--prune=now");
+      const m = boot(ofChange());
+      expect(await m.exit, m.out.stderr).toBe(4);
+      expect(m.out.stderr).toContain(`commit ${head} is not on`);
+      expect(m.out.stderr).not.toMatch(/check by|run by/);
+    });
+
+    it("ends with the check's exit 3 or 4, and has nothing of the commit checked out", async () => {
+      for (const code of [3, 4]) {
+        const m = boot(ofChange({ target: "no-such-branch" }), { CHECK: String(code) });
+        expect(await m.exit, m.out.stderr).toBe(code);
+        expect(m.out.stderr).not.toContain("run by");
+        expect(existsSync(join(m.home, MACHINE_CLONE_DIR, "side"))).toBe(false);
+      }
+      const broken = boot(ofChange(), { CHECK: "1" });
+      expect(await broken.exit).toBe(SETUP_FAILED_EXIT);
+      expect(broken.out.stderr).not.toContain("run by");
+    });
+  });
+
+  it("installs before the credentials and the preamble, and gives both to the op", async () => {
+    // The project's install script tells what it can read, and so does the op.
+    const look = (who: string) => `env | sed 's/^/${who} /'; cat /proc/$PPID/environ 2>/dev/null | tr '\\\\0' '\\\\n'; { ps eww -p $PPID | sed 's/^/${who} /'; } 2>/dev/null; head -c 64 <&9 2>/dev/null; true`;
+    writeFileSync(join(laptop(), "look.sh"), `${look("install")}\n`);
+    writeFileSync(join(laptop(), "op.sh"), `${look("op")}\n`);
+    writeFileSync(join(laptop(), "package.json"), JSON.stringify({ name: "p", version: "1.0.0", scripts: { preinstall: "bash look.sh >&2" } }));
+    writeFileSync(join(laptop(), "package-lock.json"), JSON.stringify({ name: "p", version: "1.0.0", lockfileVersion: 3, packages: { "": { name: "p", version: "1.0.0", hasInstallScript: true } } }));
+    git(laptop(), "add", "look.sh", "op.sh", "package.json", "package-lock.json");
+    git(laptop(), "commit", "--quiet", "-m", "scripts");
+    git(laptop(), "push", "--quiet", "origin", "HEAD:refs/heads/main");
+    const secrets = { [GIT_TOKEN_ENV]: "s3cret-git", API_KEY: "s3cret 'two'\nlines", AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/s3cret" };
+    const m = boot(
+      entrypoint({
+        commit: git(laptop(), "rev-parse", "HEAD"),
+        openEnv: ["REGION", "AWS_ROLE_ARN"],
+        beforeClone: 'export CLONE=s3cret-clone; echo "clone has $CHANT_GIT_TOKEN" | tr s S >&2',
+        preamble: "export ROLE=s3cret-role",
+        command: { line: "bash op.sh" },
+      }),
+      { ...secrets, REGION: "ams", NPM_TOKEN: "reads-registry", AWS_ROLE_ARN: "s3cret-arn" },
+    );
+    expect(await m.exit, m.out.stderr).toBe(0);
+    expect(m.out.stderr).toContain("clone haS S3cret-git");
+    expect(m.out.stderr).toContain("install REGION=ams");
+    expect(m.out.stderr).toContain("install NPM_TOKEN=reads-registry");
+    expect(m.out.stderr).not.toContain("s3cret");
+    for (const line of ["CHANT_GIT_TOKEN=s3cret-git", "API_KEY=s3cret 'two'", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI=/v2/s3cret", "ROLE=s3cret-role"]) expect(m.out.stdout).toContain(`op ${line}\n`);
+    expect(m.out.stdout).not.toContain("op CLONE=");
+    expect(() => entrypoint({ openEnv: ["A) x"] })).toThrow("is not the name of an environment variable");
   });
 
   it("hands git the token from the environment and writes it nowhere", async () => {

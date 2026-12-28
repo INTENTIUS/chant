@@ -5,6 +5,7 @@
  *
  * ```
  * chant commit prepare --forge <kind> [--output <dir>]   the commit job, read token: decide
+ * chant commit start   --forge gitlab [--output <dir>]   the commit job: `run` in the merge request's pipeline, and its files back
  * chant commit run     --forge <kind> [--output <dir>]   the commit job, no forge token: run the command
  * chant commit land    --forge <kind> [--output <dir>]   the push job, push token: commit, push, reply, record
  * ```
@@ -23,6 +24,7 @@ import {
   commitSettingsFromEnv,
   landCommitChange,
   prepareCommitRun,
+  readCommitDecision,
   runCommit,
   runCommitArgv,
   activeCommitRefusalReply,
@@ -40,7 +42,7 @@ import { pullRequestBaseFromEnv } from "../../pr-forge-base";
 import { formatError, formatInfo } from "../format";
 import type { CommandContext } from "../registry";
 
-const USAGE = "chant commit prepare|run|land --forge github|gitlab|forgejo [--output <dir>]";
+const USAGE = "chant commit prepare|start|run|land --forge github|gitlab|forgejo [--output <dir>]";
 
 function fail(message: string): number {
   console.error(formatError({ message, hint: USAGE }));
@@ -93,7 +95,7 @@ export function ledgerHeadApproval(words: CiProductWords, location?: LedgerLocat
 
 export async function runCommitCommandLine(ctx: CommandContext): Promise<number> {
   const action = ctx.args.path;
-  if (action !== "prepare" && action !== "run" && action !== "land") return fail(action ? `commit ${action} is not one of prepare, run or land` : "commit needs an action: prepare, run or land");
+  if (action !== "prepare" && action !== "start" && action !== "run" && action !== "land") return fail(action ? `commit ${action} is not one of prepare, start, run or land` : "commit needs an action: prepare, start, run or land");
   const kind = ctx.args.forge;
   if (!kind || !(FORGE_KINDS as readonly string[]).includes(kind)) return fail(`--forge is one of ${FORGE_KINDS.join(", ")}`);
   const words = activeProductWords();
@@ -116,6 +118,12 @@ export async function runCommitCommandLine(ctx: CommandContext): Promise<number>
       const teams = settings.commentAllow && kind !== "gitlab" ? await (await import("./agent")).teamReadsFor(kind as "github" | "forgejo") : undefined;
       const d = await prepareCommitRun({ settings, words, dir, env: process.env, event: eventOf(), ...(kind !== "gitlab" ? { forge: forge() } : {}), ...notes, ...(teams ? { teams } : {}), ...(base ? { pullRequestBase: base } : {}), readRuns, approval, git, now: new Date() });
       console.error(formatInfo(d.go ? `${settings.name}: runs on ${d.sha?.slice(0, 12)} for #${d.pr}` : `${settings.name}: does not run: ${d.reason}`));
+      return CHANT_EXIT.done;
+    }
+    if (action === "start") {
+      if (kind !== "gitlab") return fail("commit start runs the command in a merge request's pipeline: --forge gitlab");
+      // The push job says why nothing ran, from the decision.
+      if (readCommitDecision(dir)?.go) await (await import("../../ci-merge-request-job")).startMergeRequestJob(process.env, (l) => console.error(formatInfo(l)));
       return CHANT_EXIT.done;
     }
     if (action === "run") {

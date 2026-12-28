@@ -35,7 +35,8 @@ export interface NormaliseOptions {
   /**
    * Where the settings are. `single`: the file is one map of settings.
    * `projects`: each entry of `projects` is one, or the file itself when it
-   * has none, and so is `defaults`.
+   * has none, and so is `defaults`. The keys beside `projects` are checked and
+   * left as they are, since no project reads them.
    */
   layout: "single" | "projects";
   /** Applied in order, to each map of settings. */
@@ -44,8 +45,8 @@ export interface NormaliseOptions {
   whenBoth: "from" | "to";
 }
 
-/** `earlier`: a spelling still accepted, a warning. `pair`: a key set beside its earlier spelling. `value`: a value outside the vocabulary. */
-export type NormaliseProblem = ProductConfigProblem & { kind: "earlier" | "pair" | "value" };
+/** `earlier`: a spelling still accepted, a warning. `unsupported`: a vocabulary key the product does not read, a warning. `pair`: a key set beside its earlier spelling. `value`: a value outside the vocabulary. */
+export type NormaliseProblem = ProductConfigProblem & { kind: "earlier" | "unsupported" | "pair" | "value" };
 
 export interface NormalisedConfig {
   config: Doc;
@@ -125,7 +126,8 @@ function namedPairs(doc: Doc, rules: readonly SpellingRule[]): NormaliseProblem[
 }
 
 function problemsOf(settings: Doc, where: string, o: NormaliseOptions): NormaliseProblem[] {
-  const found = productConfigProblems(settings, { product: o.product }).map((p): NormaliseProblem => ({ ...p, kind: p.level === "warning" ? "earlier" : p.message.includes("are both set") ? "pair" : "value" }));
+  const kindOf = (p: ProductConfigProblem): NormaliseProblem["kind"] => (p.level === "warning" ? (p.message === `is not supported by ${o.product}` ? "unsupported" : "earlier") : p.message.includes("are both set") ? "pair" : "value");
+  const found = productConfigProblems(settings, { product: o.product }).map((p): NormaliseProblem => ({ ...p, kind: kindOf(p) }));
   return [...found, ...namedPairs(settings, o.rules)].map((p) => (where === "" ? p : { ...p, path: `${where}.${p.path}` }));
 }
 
@@ -143,6 +145,7 @@ export function normaliseProductConfig(config: Readonly<Doc>, options: Normalise
   };
   if (options.layout === "single") return { config: read(config, ""), problems };
   const { defaults, projects, ...rest } = config;
+  if (isMap(projects)) problems.push(...problemsOf(rest, "", options));
   const out: Doc = isMap(projects)
     ? { ...structuredClone(rest), projects: Object.fromEntries(Object.entries(projects).map(([k, s]) => [k, isMap(s) ? read(s, `projects["${k}"]`) : s])) }
     : { ...read(rest, ""), ...(projects !== undefined ? { projects } : {}) };

@@ -12,6 +12,8 @@
 
 import { assertGitlabBranch, assertRunnerLabels, CI_IMAGE, GITLAB_FULL_HISTORY, gitlabPushRule, gitlabTags, gitlabWavesBranches, PIPELINE_RELEASE_CUT_JOB, PIPELINE_RELEASE_CUT_TIMEOUT_MINUTES } from "@intentius/chant/ci-jobs";
 import type { PipelineReleaseCutInput } from "@intentius/chant/lexicon";
+import { withGitlabForgeEnvironment } from "@intentius/chant/ci-gitlab-secrets";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import { emitGitlabFile } from "./ci-jobs";
 
 /** Render the release cut as one GitLab CI file, `<pipeline>-release.gitlab-ci.yml`. */
@@ -37,5 +39,5 @@ export function generateGitlabPipelineReleaseCut(input: PipelineReleaseCutInput)
     `# chant release cut for "${input.pipeline}": the last job of the pipeline a merge starts.`,
     "# GitLab starts a pipeline when it has a job outside .post, so include this file beside a job that runs on the merge.",
   ];
-  return [{ name: `${input.pipeline}-release.gitlab-ci.yml`, yaml: emitGitlabFile([[PIPELINE_RELEASE_CUT_JOB, job]], header) }];
+  return [{ name: `${input.pipeline}-release.gitlab-ci.yml`, yaml: emitGitlabFile(withGitlabForgeEnvironment([[PIPELINE_RELEASE_CUT_JOB, job]], pipelineProduct({ bin: input.command[0] })), header) }];
 }

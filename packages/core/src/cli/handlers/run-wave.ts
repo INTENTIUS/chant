@@ -19,6 +19,7 @@ import { waveStopLine } from "../../op/wave-stop";
 import { OP_WAVE_PHASES, type OpWavePhase } from "../../op/op-waves-split";
 import { beforeMergeRunFromEnv } from "../../op/before-merge";
 import { CHANT_EXIT } from "../../exit-codes";
+import { HOSTED_CHECK_ENV } from "../../op/host/scripts";
 
 /**
  * `chant run wave`, with recording off under `--no-record` or
@@ -134,6 +135,8 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
   let spec: OpWavesSpec | undefined;
   const job = { ...(args.share !== undefined ? { share: args.share } : {}), ...(args.group !== undefined ? { group: args.group } : {}) };
   let ended = false;
+  // On a runtime's machine, the run before the apply: it checks the decision and tells nobody.
+  const checking = process.env[HOSTED_CHECK_ENV] !== undefined;
   const ending = (of: OpWavesSpec) => ({ spec: of, wave: args.wave!, job: args.decide || phase === "plan" || phase === "gate" ? ("decide" as const) : args.group !== undefined ? ("group" as const) : args.share !== undefined ? ("share" as const) : ("wave" as const), ...job });
   if (args.eventsJson && args.json) {
     console.error(formatError({ message: "--events-json and --json both print to stdout", hint: "Pass one. --events-json prints the job's run events; --json prints its result." }));
@@ -164,7 +167,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       spec = rendered.spec;
       if (runsAtHead) console.error(`${spec.name}: the runs come from the spec rendered at ${rendered.sha.slice(0, 12)}, the applied commit; the rules from the one rendered at base`);
       const missing = at.renderedJobMissing(spec, args.wave, job, rendered.at);
-      if (missing) {
+      if (missing && !checking) {
         console.error(`${missing}, so this job has nothing to apply`);
         return 0;
       }
@@ -173,7 +176,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
     }
     // #4979: a comment that ran the apply again through wave n leaves the waves after it waiting, as a gate does.
     // #4987: in a split wave the gate job reads the stop, with the token, at the decided head.
-    if (!args.policyOnly && (phase === undefined || phase === "gate")) {
+    if (!args.policyOnly && !checking && (phase === undefined || phase === "gate")) {
       const stopped = await waveStopLine(spec.name, args.wave, decidedHead ? { sha: decidedHead } : {});
       if (stopped) {
         console.error(stopped);
@@ -223,6 +226,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       process.off("SIGTERM", onStop);
     });
     ended = true;
+    if (result.checked) return result.exitCode;
     await tellProductWaveEnd(product, { ...ending(spec), result });
     // #4992: the rest wave's record job starts the follow-on run for the next wave its plan found.
     if (phase === "record") result.exitCode = await (await import("../../op/op-waves-follow-on")).followOnAfterRecord({ spec, wave: args.wave, exitCode: result.exitCode });
@@ -240,6 +244,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(formatError({ message }));
+    if (checking) return 1;
     if (spec && !ended) await tellProductWaveEnd(activeProductWaveHook(), { ...ending(spec), error: message });
     if (spec && phase !== "plan" && phase !== "apply") {
       await notifyOpWave(spec, args.wave, { error: message }, job);

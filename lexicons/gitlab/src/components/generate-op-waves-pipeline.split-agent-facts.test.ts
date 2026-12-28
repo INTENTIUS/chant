@@ -21,7 +21,7 @@ const spec = {
 const plain = { ...spec, respond: undefined, waveSummary: undefined } as OpWavesSpec;
 const options = { specFile: ".chant/op-waves/tf-apply.spec.json", bin: "terragucci", beforeMerge: { merge: "manual" as const } };
 
-type Job = { variables?: Record<string, unknown> };
+type Job = { variables?: Record<string, unknown>; environment?: { name: string }; script?: string[] };
 const yamlOf = (s: OpWavesSpec, o: Record<string, unknown> = {}) => generateGitlabOpWavesPipeline(s, { ...options, ...o } as never).files[0]!.yaml;
 const docOf = (s: OpWavesSpec, o: Record<string, unknown> = {}) => parseYAML(yamlOf(s, o)) as Record<string, Job>;
 
@@ -40,6 +40,18 @@ describe("split jobs with agentFacts on GitLab (#5406)", () => {
 
   test("the summary's settings were already on the gate and record jobs", () => {
     for (const name of ["wave-1-dev-gate", "wave-1-dev-record"]) expect(doc[name]!.variables, name).toMatchObject({ CHANT_WAVE_SUMMARY_MAX_RUNS: "3" });
+  });
+});
+
+describe("the summary's key on GitLab", () => {
+  test("the applying job's refusal scopes it to the environment of the jobs that read it", () => {
+    const doc = docOf({ ...spec, waveSummary: { keyEnv: "SUMMARY_KEY" } } as OpWavesSpec, { modelKeys: ["REVIEW_KEY", "SUMMARY_KEY"] });
+    const reads = doc["wave-1-dev-gate"]!.environment!.name;
+    expect(doc["wave-1-dev-record"]!.environment!.name).toBe(reads);
+    const refusal = doc["wave-1-dev"]!.script!.find((l) => l.startsWith("chant_held="))!;
+    expect(refusal).toContain('chant_held_summaries="${SUMMARY_KEY:+ SUMMARY_KEY}"');
+    expect(refusal).toContain(`scope each to the environment ${reads}, protected and masked, where the wave jobs summarize a refused plan:$chant_held_summaries`);
+    expect(refusal).toContain('chant_held_models="${REVIEW_KEY:+ REVIEW_KEY}"');
   });
 });
 

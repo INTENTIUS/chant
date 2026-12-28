@@ -123,7 +123,7 @@ export function buildRunRecord(
       ...(record.resumed ? { resumed: record.resumed } : {}),
       ...(record.fn === "shellCmd" && typeof record.args?.image === "string" ? { image: record.args.image } : {}),
     });
-    if (record.outcome) outcomes[record.outcome.name] = record.outcome.value;
+    for (const { name, value } of record.outcomes ?? (record.outcome ? [record.outcome] : [])) outcomes[name] = value;
   }
   for (const phase of phases) {
     phase.status = phaseStatus(phase.steps);

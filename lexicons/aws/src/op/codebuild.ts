@@ -16,6 +16,7 @@ import {
   RunMachineExistsError,
   runMetadata,
   SETUP_FAILED_EXIT,
+  type RunIdentity,
   type RunMachine,
   type RunMachineExit,
   type RunMachineHost,
@@ -138,8 +139,10 @@ export function buildExit(build: Build): RunMachineExit | undefined {
   if (exitCode !== undefined) return { kind: "exited", exitCode };
   if (build.buildStatus === "STOPPED") return { kind: "stopped" };
   const reason = buildReason(build);
-  if (!build.phases?.some((p) => p.phaseType === "BUILD")) return { kind: "exited", exitCode: SETUP_FAILED_EXIT, reason };
-  if (build.buildStatus === "TIMED_OUT") return { kind: "lost", reason: `the build reached its timeout of ${build.timeoutInMinutes} minutes` };
+  const ran = build.phases?.find((p) => p.phaseType === "BUILD");
+  if (!ran) return { kind: "exited", exitCode: SETUP_FAILED_EXIT, reason };
+  // CodeBuild calls a build that timed out in this phase FAILED, and only the phase TIMED_OUT.
+  if (build.buildStatus === "TIMED_OUT" || ran.phaseStatus === "TIMED_OUT") return { kind: "lost", reason: `the build reached its timeout of ${build.timeoutInMinutes} minutes` };
   return { kind: "lost", reason };
 }
 
@@ -213,8 +216,9 @@ export function codeBuildRunMachines(opts: CodeBuildRunMachinesOptions): RunMach
     return out.sort((a, b) => (b.buildNumber ?? 0) - (a.buildNumber ?? 0));
   };
   const machines = async (): Promise<RunMachine[]> => (await recent()).map(machineOf).filter((m): m is RunMachine => m !== undefined);
-  const machinesFor = async ({ run }: RunMachineSpec): Promise<RunMachine[]> =>
-    (await machines()).filter((m) => m.run.repo === run.repo && m.run.op === run.op);
+  /** The same op of the same repository, and the same part of it: two shares of a wave run beside each other. */
+  const sameRun = (a: RunIdentity, b: RunIdentity): boolean => a.repo === b.repo && a.op === b.op && a.unit === b.unit;
+  const machinesFor = async ({ run }: RunMachineSpec): Promise<RunMachine[]> => (await machines()).filter((m) => sameRun(m.run, run));
 
   return {
     async start(spec) {
@@ -264,7 +268,7 @@ export function codeBuildRunMachines(opts: CodeBuildRunMachinesOptions): RunMach
         await sleep(pollMs);
         const earlier = (await recent()).some((b) => {
           const m = b.id !== mine.id && !b.buildComplete && (b.buildNumber ?? 0) < (mine.buildNumber ?? 0) ? machineOf(b) : undefined;
-          return m?.run.repo === spec.run.repo && m?.run.op === spec.run.op;
+          return m !== undefined && sameRun(m.run, spec.run);
         });
         if (earlier) throw new RunMachineExistsError(spec.name);
       } catch (err) {
