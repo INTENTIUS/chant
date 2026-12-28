@@ -462,15 +462,24 @@ test("gitlab: a job that checks a merge request out in a default branch pipeline
 const TOKEN_REPO = { host: "github.com", path: "acme/infra", defaultBranch: "main", ownerId: "7", repoId: "42" };
 type Claims = { aud: string; sub: string; ref: string };
 
-/** The trust chant prints for the role that applies, as a test of a token's claims. */
-function applyTrust(forge: Forge): (claims: Claims) => boolean {
-  const contract = pipelineContract({ forge, repository: TOKEN_REPO, words: PRODUCT_WORDS, pipelines: [{ name: "prod", identity: { plan: CLOUD, apply: UP } }] });
-  const policy = JSON.parse(contractTrust(contract).aws.find((r) => r.role === UP.aws.role)!.policy) as { Statement: Array<{ Condition: Record<string, Record<string, string>> }> };
+/** The identity a pull request's environment applies with, a role of its own. */
+const REVIEW_UP = { aws: { ...CLOUD.aws, role: "arn:aws:iam::111111111111:role/review-up" } };
+
+/** The trust chant prints for `role`, as a test of a token's claims. */
+function trustOf(forge: Forge, role: string): (claims: Claims) => boolean {
+  const contract = pipelineContract({ forge, repository: TOKEN_REPO, words: PRODUCT_WORDS, pipelines: [{ name: "prod", identity: { plan: CLOUD, apply: UP }, review: { plan: CLOUD, apply: REVIEW_UP } }] });
+  const policy = JSON.parse(contractTrust(contract).aws.find((r) => r.role === role)!.policy) as { Statement: Array<{ Condition: Record<string, Record<string, string>> }> };
+  const like = (value: string): RegExp => new RegExp(`^${value.split("*").map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
   return (claims) =>
-    policy.Statement.some(({ Condition }) => {
-      expect(Object.keys(Condition)).toEqual(["StringEquals"]);
-      return Object.entries(Condition.StringEquals!).every(([key, value]) => claims[key.split(":").at(-1) as keyof Claims] === value);
-    });
+    policy.Statement.some(({ Condition }) =>
+      Object.entries(Condition).every(([operator, keys]) => {
+        expect(["StringEquals", "StringLike"]).toContain(operator);
+        return Object.entries(keys).every(([key, value]) => {
+          const claim = claims[key.split(":").at(-1) as keyof Claims];
+          return operator === "StringLike" ? like(value).test(claim) : claim === value;
+        });
+      }),
+    );
 }
 
 /** Every token the code in a job can hold or mint: on GitHub and Forgejo one with any audience, on GitLab those the file declares. */
@@ -495,23 +504,75 @@ function tokensOf(forge: Forge, jobs: Found[], { job, doc }: Found): Claims[] {
 const APPLIES = ["apply", "wave-1-prod"];
 /**
  * Forgejo's jobs that run the change's code in a run of the target branch.
- * Their token has the apply job's subject, no claim says which job asked for
- * it, and its audience is the asker's choice, so there the trust cannot refuse
- * a token such a job mints. Each starts the change's code without the
- * variables a token is requested with, which the first test asserts.
+ * Their token would have the apply job's subject and an audience of the
+ * asker's choice, so none of them may ask for one: `<job>-identity` trades,
+ * checks nothing out, and hands the plan identity's credentials on.
  */
-const FORGEJO_BY_DEFAULT_BRANCH = ["comment-preview", "replan", "apply-plan", "wave-1-prod-plan"];
+const FORGEJO_TRADED_FOR = ["comment-preview", "replan", "apply-plan", "wave-1-prod-plan", "env-plan", "env-up"];
+test.each(Object.keys(SHAPES))("forgejo: another job trades for one that runs the change's code in a run of the target branch: %s", (shape) => {
+  const jobs = jobsOf("forgejo", SHAPES[shape]!("forgejo"));
+  for (const name of runsChange("forgejo", shape).filter((n) => FORGEJO_TRADED_FOR.includes(n))) {
+    const { job } = jobs.find((j) => j.name === name)!;
+    const trades = jobs.find((j) => j.name === `${name}-identity`)!.job;
+    expect(job["enable-openid-connect"], name).toBeUndefined();
+    expect(needsOf(job), name).toContain(`${name}-identity`);
+    expect(trades["enable-openid-connect"], name).toBe(true);
+    expect(trades.steps.some((s) => s.uses !== undefined || s.env?.CHANT_CHECKOUT_TOKEN !== undefined), name).toBe(false);
+    // The credentials are read by the job's first step after its guard, and the plan's trust is all they come from.
+    expect(job.steps.find((s) => s.env?.CHANT_JOB_GUARD === undefined)!.env, name).toEqual({ CHANT_PLAN_IDENTITY: `\${{ needs.${name}-identity.outputs.identity }}` });
+    // A pull request's environment applies with its own identity, once its check says a person approved.
+    if (name === "env-up") {
+      for (const j of [job, trades]) expect([needsOf(j).includes("env-check"), /needs\.env-check\.outputs\.CHANT_PR_ENV_APPROVED == 'true'/.test(j.if ?? "")], name).toEqual([true, true]);
+      continue;
+    }
+    expect(JSON.stringify(trades), name).toContain(CLOUD.aws.role);
+    expect(JSON.stringify([job, trades]), name).not.toContain(UP.aws.role);
+  }
+});
+
+/**
+ * A pull request's environment applies in a run of the target branch's
+ * workflow file on GitHub and Forgejo, so neither its code nor its branch's
+ * file can present the token its identity trusts. GitLab builds a merge
+ * request's pipeline from the source branch's file, so there whoever can push
+ * a branch can write a job that takes that identity.
+ */
+describe.each(["github", "forgejo"] as const)("%s: the trust printed for a pull request environment's identity", (forge) => {
+  const admits = trustOf(forge, REVIEW_UP.aws.role);
+  test.each(Object.keys(SHAPES))("refuses every token the change's code can mint before approval: %s", (shape) => {
+    const jobs = jobsOf(forge, SHAPES[shape]!(forge));
+    for (const name of runsChange(forge, shape).filter((n) => n !== "env-up" && !APPLIES.includes(n))) expect(tokensOf(forge, jobs, jobs.find((j) => j.name === name)!).filter(admits), name).toEqual([]);
+  });
+
+  test("refuses every token a workflow a branch adds or edits can mint, and admits the environment's own jobs", () => {
+    const jobs = jobsOf(forge, SHAPES["the pull request loop"]!(forge));
+    const base = forge === "github" ? `repo:${TOKEN_REPO.path}` : "repo:acme-7/infra-42";
+    const auds = [CLOUD.aws.audience, `${CLOUD.aws.audience}/apply`, `${CLOUD.aws.audience}/review`];
+    const subs = [
+      { sub: `${base}:pull_request`, ref: "refs/pull/1/merge" },
+      { sub: `${base}:ref:refs/heads/topic`, ref: "refs/heads/topic" },
+      // On GitHub any branch's workflow can name the environment, and its token still has the branch's ref.
+      ...(forge === "github" ? [{ sub: `${base}:environment:product-review`, ref: "refs/heads/topic" }, { sub: `${base}:environment:product-review`, ref: "refs/pull/1/merge" }] : []),
+    ];
+    expect(subs.flatMap((s) => auds.map((aud) => ({ ...s, aud }))).filter(admits)).toEqual([]);
+    for (const name of [forge === "github" ? "env-up" : "env-up-identity", "env-down", "env-sweep"]) expect(tokensOf(forge, jobs, jobs.find((j) => j.name === name)!).some(admits), name).toBe(true);
+  });
+});
+
+test("gitlab: the identity of a merge request's environment is open to whoever can push a branch, and the one that applies is not", () => {
+  const branch = { aud: `${CLOUD.aws.audience}/review`, sub: `project_path:${TOKEN_REPO.path}:ref_type:branch:ref:topic`, ref: "topic" };
+  expect(trustOf("gitlab", REVIEW_UP.aws.role)(branch)).toBe(true);
+  for (const aud of [branch.aud, CLOUD.aws.audience, `${CLOUD.aws.audience}/apply`]) expect(trustOf("gitlab", UP.aws.role)({ ...branch, aud }), aud).toBe(false);
+});
 
 describe.each(FORGES)("%s: the trust printed for the identity that applies", (forge) => {
-  const admits = applyTrust(forge);
+  const admits = trustOf(forge, UP.aws.role);
 
   test.each(Object.keys(SHAPES))("refuses every token a job that runs a pull request's code can mint: %s", (shape) => {
     const jobs = jobsOf(forge, SHAPES[shape]!(forge));
     for (const name of runsChange(forge, shape).filter((n) => !APPLIES.includes(n))) {
       const tokens = tokensOf(forge, jobs, jobs.find((j) => j.name === name)!);
-      const admitted = tokens.filter(admits);
-      if (forge === "forgejo" && FORGEJO_BY_DEFAULT_BRANCH.includes(name)) expect(admitted.length, name).toBeGreaterThan(0);
-      else expect(admitted, name).toEqual([]);
+      expect(tokens.filter(admits), name).toEqual([]);
     }
   });
 

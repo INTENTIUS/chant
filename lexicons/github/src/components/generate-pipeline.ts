@@ -62,6 +62,7 @@ import { GATED_WAVE_RECORD, gatedWaveJobs } from "@intentius/chant/components/ga
 import { CI_IMAGE, ciJobName, dirnameOf, fillCommand, GITHUB_JOB_TOKEN, GITHUB_RUNNER, githubRunsOn } from "@intentius/chant/ci-jobs";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { type CloudTradeSpec } from "@intentius/chant/ci-identity";
+import { PLAN_IDENTITY_KEY } from "@intentius/chant/ci-identity-handover";
 import {
   GREEN_TAG_PATTERN,
   GREEN_TICK_WORKFLOW,
@@ -396,13 +397,13 @@ function prLoopGithubDoc(
     ...(rooted ? {} : { memberDir: member!.dir }),
   });
   const checkNames = Object.keys(checkJobs);
-  // #4298: a pull request environment's jobs run on close too, on GitHub in a run of their own (`prEnvTrigger`).
+  // #4298: a pull request environment's jobs run on close too, in a run of their own (`prEnvTrigger`).
   const prEnv = loop.prEnvironment ? prEnvGithubJobs(loop.forge ?? "github", image, beforeScript, extraScript, loop, member) : undefined;
   // #4327: with ci.locks: plan the pull_request trigger fires on close too, for the unlock job, and the plan skips that event.
   const locks = loop.locks === "plan";
   // plywood#22: the lock lines run through the product's bin, as its other job lines do.
   const lockBin = resolveProductWords(loop.words).bin;
-  const closes = locks || (prEnv !== undefined && forgejo);
+  const closes = locks;
   const lockJobs: Record<string, unknown> = locks
     ? {
         [PR_LOCK_JOB]: {
@@ -493,6 +494,8 @@ function prLoopGithubDoc(
           "runs-on": GITHUB_RUNNER,
           container: image,
           permissions: withIdToken({ contents: "read" }),
+          // A comment's run has the target branch's subject, so on Forgejo another job trades for this one.
+          ...(identity && forgejo ? { [PLAN_IDENTITY_KEY]: {} } : {}),
           outputs: { ...handoverOutputs(PLAN_STEP_ID, forgeName), [PREVIEW_HEAD_OUTPUT]: previewHead },
           steps: [
             ...(identity ? [tradeStep(identity.plan, "plan")] : []),
@@ -571,7 +574,7 @@ function prLoopGithubDoc(
       : { pull_request: { branches: [branch] }, push: { branches: [branch] }, workflow_run: { workflows: [GREEN_TICK_WORKFLOW], types: ["completed"] }, workflow_dispatch: {} };
   if (closes) on.pull_request = { branches: [branch], types: ["opened", "synchronize", "reopened", "closed"] };
   if (prEnv) {
-    Object.assign(on, prEnvTrigger(forgeName, branch));
+    Object.assign(on, prEnvTrigger(branch));
     on.schedule = [{ cron: PR_ENV_SWEEP_CRON }];
   }
   // #4301: a /chant apply comment starts the apply before merge. #4588: and a lock or unlock comment its job.

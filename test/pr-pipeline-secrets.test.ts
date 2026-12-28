@@ -7,8 +7,8 @@
  * generated YAML, not from a list of job names, so a job added later is held
  * to the same rule.
  *
- * - GitHub and Forgejo: a job that runs on the `pull_request` event and
- *   checks out no commit of the base. Its workflow, job and step
+ * - GitHub and Forgejo: a job that runs on the `pull_request` or
+ *   `pull_request_target` event and checks out no commit of the base. Its workflow, job and step
  *   environments name neither secret and read no `secrets.` or
  *   `github.token` expression. The one step allowed the job's token is the
  *   handover's checkout script (`checkoutScript`, ci-handover.ts), which
@@ -92,7 +92,7 @@ const checksOutBase = (job: GithubJob): boolean =>
 
 /** The jobs of a GitHub-shaped workflow that run the pull request's code. */
 function githubHeadJobs(doc: { jobs: Record<string, GithubJob> }): Array<[string, GithubJob]> {
-  return Object.entries(doc.jobs).filter(([, job]) => /github\.event_name == 'pull_request'(?! && github\.event\.action == 'closed')/.test(job.if ?? "") && !checksOutBase(job));
+  return Object.entries(doc.jobs).filter(([, job]) => /github\.event_name == 'pull_request(_target)?'(?! && github\.event\.action == 'closed')/.test(job.if ?? "") && !checksOutBase(job));
 }
 
 const generators = {
@@ -116,7 +116,7 @@ for (const [forge, generate] of Object.entries(generators)) {
             const where = `${name}: step ${i} (${step.run?.split("\n")[0] ?? step.uses})`;
             const named = secretsIn(step.env);
             // The handover's checkout gives the job's token to its fetches alone, before any of the change's code runs.
-            if (step.run?.trimEnd() === checkoutScript(true, true).trimEnd()) expect(named, where).toEqual([CHECKOUT_TOKEN_ENV]);
+            if ([checkoutScript(true, true), checkoutScript(true, true, { refEnv: "HEAD_SHA" })].some((s) => step.run?.trimEnd() === s.trimEnd())) expect(named, where).toEqual([CHECKOUT_TOKEN_ENV]);
             else expect(named, where).toEqual([]);
             expect(secretsIn(step.with), where).toEqual([]);
             expect(step.uses ?? "", where).not.toMatch(/^actions\/checkout@/);

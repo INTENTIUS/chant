@@ -197,6 +197,7 @@ import {
   wavesNamedBranches,
 } from "@intentius/chant/ci-jobs";
 import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
+import { PLAN_IDENTITY_KEY, type PlanIdentityMark } from "@intentius/chant/ci-identity-handover";
 import { GITHUB_DEFAULT_BRANCH_ENV, JOB_GUARD_ENV, jobGuardLine, jobGuardSpec, opWaveJobLabel } from "@intentius/chant/ci-job-guard";
 import { resolveProductWords } from "@intentius/chant/ci-product-words";
 import { assertPipelineEvidence, evidenceKeyEnv, evidenceKeyless } from "@intentius/chant/ci-evidence-jobs";
@@ -827,6 +828,8 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
         ...(environment ? { environment: environmentDoc(environment) } : {}),
         // The job's token reads; the checkout step alone holds it.
         permissions: { contents: "read", ...(idToken ? { "id-token": "write" } : {}) },
+        // Every wave job's run has the target branch's subject, so on Forgejo another job trades for the one that plans.
+        ...(handover && job.phase === "plan" && idToken ? { [PLAN_IDENTITY_KEY]: planIdentityMark(spec, wave, cloud === undefined) } : {}),
         "timeout-minutes": timeout.minutes,
         env: { ...timeout.env, ...renderEnv, ...bmEnv, ...restEnv, ...(group || idTokens ? { ...wave.variables, ...group?.variables, ...idTokenAudienceEnv(idTokens) } : wave.variables), ...runtime?.variables },
         ...(handover ? { outputs: handoverOutputs(SPLIT_HANDOVER_STEP, "forgejo") } : {}),
@@ -841,6 +844,25 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
     }
   }
   return out;
+}
+
+/**
+ * What a Forgejo plan job's identity job hands it: the wave's own id tokens
+ * when the wave trades nothing. A token whose audience the applying job asks
+ * for too would log the pull request's code in as the apply identity, and no
+ * other claim tells the two jobs apart there, so such a wave is refused.
+ */
+function planIdentityMark(spec: OpWavesSpec, wave: OpWavesSpec["waves"][number], own: boolean): PlanIdentityMark {
+  const tokens = own ? (wave.planIdTokens ?? wave.idTokens ?? {}) : {};
+  const applying = new Set([wave.idTokens, ...(wave.jobs ?? []).map((g) => g.idTokens)].flatMap((t) => Object.values(t ?? {})));
+  const shared = Object.entries(tokens).find(([, aud]) => applying.has(aud));
+  if (shared) {
+    throw new Error(
+      `Op waves "${spec.name}": wave "${wave.name}" plans a pull request's code with the id token ${shared[0]}, whose audience ${JSON.stringify(shared[1])} its apply asks for too. ` +
+        "On Forgejo the audience is all that tells the two apart: give the wave planIdTokens with an audience of their own, and have the apply identity trust only the apply's.",
+    );
+  }
+  return { idTokens: tokens };
 }
 
 /** The step a Forgejo plan or applying job hands its files on from (#4992), whose outputs the job's are. */

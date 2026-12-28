@@ -84,7 +84,8 @@ import {
   type ProductPlanJob,
   type ProductPlanOptions,
 } from "@intentius/chant/components/product-plan";
-import { TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
+import { gitlabTradeIdTokens, TRADE_SPEC_ENV, tradeLine } from "@intentius/chant/ci-identity";
+import { PLAN_IDENTITY_KEY, type PlanIdentityMark } from "@intentius/chant/ci-identity-handover";
 import { CHECKOUT, emitWorkflowYAML, runSteps, UPLOAD_ARTIFACT, type GithubWorkflowDoc } from "./ci-jobs";
 import { githubCheckJobs } from "./pr-check-jobs";
 import { actionDispatchInputs, githubActionJob, githubApplySide, githubStaleJob, prEnvGithubJobs, prEnvTrigger } from "./pr-side-jobs";
@@ -129,9 +130,8 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   const dropOf = (keep = false): string => (keep ? dropForgeTokens("sh") : dropJobTokens("sh"));
   // #4946: with `locks: "plan"` a closed pull request starts the unlock job alone.
   const locks = (jobs.locks?.length ?? 0) > 0;
-  // #5709: so does an environment's teardown.
   const prEnv = options.prEnvironment === true;
-  const closes = locks || (prEnv && forge === "forgejo");
+  const closes = locks;
   const notClosed = closes ? " && github.event.action != 'closed'" : "";
   const setup = [...prLoopSetup(image, options.engineSetup), ...beforeScript];
   const targets = plans.flatMap((p) => (p.target ? [p.target] : []));
@@ -169,6 +169,11 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
       : [];
   // The plan job runs the change's code, so it asks for no scope that writes: the start job posts the pending status.
   const permissions = (p: ProductPlanJob): Record<string, string> => ({ contents: "read", ...(p.previous ? { "pull-requests": "read" } : {}), ...(p.idTokens ? { "id-token": "write" } : {}) });
+  /** The tokens the login or the plan verb reads itself; the trade's credentials stand in for its own. */
+  const handedTokens = (p: ProductPlanJob): Record<string, string> => {
+    const traded = p.trade ? gitlabTradeIdTokens(p.trade) : {};
+    return Object.fromEntries(Object.entries(p.idTokens ?? {}).filter(([v]) => !(v in traded)));
+  };
   const pendingStep = (p: ProductPlanJob, sha: string, cond?: string): Record<string, unknown>[] =>
     p.pending
       ? [{
@@ -315,6 +320,8 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
       "runs-on": githubRunsOn(p.runner),
       container: image,
       permissions: permissions(p),
+      // A comment's run has the target branch's subject, so on Forgejo another job trades for this one.
+      ...(forge === "forgejo" && p.idTokens ? { [PLAN_IDENTITY_KEY]: { idTokens: handedTokens(p) } satisfies PlanIdentityMark } : {}),
       ...(p.jobEnv ? { env: p.jobEnv } : {}),
       outputs: {
         go: decided("go"),
@@ -394,7 +401,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
   // #5709: a run that is no pull request's, a push's or a schedule's too, is in a group of its own.
   // A pull request starts a second run for its environment (`pull_request_target`), whose jobs hold a group each.
   const other = pushes || prEnv || action !== undefined;
-  const onPull = prEnv && forge === "github" ? "github.event_name == 'pull_request' && github.event.pull_request.number" : "github.event.pull_request.number";
+  const onPull = prEnv ?"github.event_name == 'pull_request' && github.event.pull_request.number" : "github.event.pull_request.number";
   const groupKey = other
     ? `${onPull} || github.event.comment.id && format('comment-{0}', github.event.comment.id) || format('run-{0}', github.run_id)`
     : !comments
@@ -415,7 +422,7 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
       // #4946: with locks the pull_request trigger fires on close too, for the unlock job, and the plan skips that event.
       pull_request: { branches: [branch], ...(closes ? { types: ["opened", "synchronize", "reopened", "closed"] } : {}) },
       ...(pushes ? { push: { branches: [branch] } } : {}),
-      ...(prEnv ? { ...prEnvTrigger(forge, branch),  schedule: [{ cron: PR_ENV_SWEEP_CRON }] } : {}),
+      ...(prEnv ? { ...prEnvTrigger(branch), schedule: [{ cron: PR_ENV_SWEEP_CRON }] } : {}),
       ...(comments ? { issue_comment: { types: ["created"] } } : {}),
       ...(dispatch || action
         ? {

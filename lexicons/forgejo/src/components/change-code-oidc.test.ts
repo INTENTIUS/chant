@@ -154,13 +154,26 @@ describe("a before-merge wave's plan and apply jobs (#5715)", () => {
   });
 
   test.each(JOBS)("%s %s: with the wave's own idTokens the login and the command request them, and no other step can", async (forge, name) => {
-    const job = waves(forge, { idTokens: { CLOUD_TOKEN: "sts.example.com" } }).jobs[name]!;
+    const { jobs } = waves(forge, { idTokens: { CLOUD_TOKEN: "sts.example.com/apply" }, planIdTokens: { CLOUD_TOKEN: "sts.example.com" } });
+    const job = jobs[name]!;
     for (const command of ["warm", "warm-line", "extra", "report"]) cannotRequest((await runStep(calls(job, command)))[command]);
+    // On Forgejo the plan job may ask for no token: its identity job asks for the one the plan reads.
+    if (forge === "forgejo" && name === "wave-1-prod-plan") {
+      expect(job["enable-openid-connect"]).toBeUndefined();
+      expect(jobs[`${name}-identity`]!["enable-openid-connect"]).toBe(true);
+      expect(jobs[`${name}-identity`]!.steps.at(-1)!.env).toEqual({ CHANT_PLAN_ID_TOKENS: '{"CLOUD_TOKEN":"sts.example.com"}' });
+      return;
+    }
     for (const command of ["login", "product"]) {
       const seen = (await runStep(calls(job, command)))[command]!;
       expect(seen, command).toContain(EMULATED_REQUEST_TOKEN);
       expect(seen, command).not.toContain(FORGE_SECRET);
     }
+  });
+
+  test("forgejo refuses a wave whose plan and apply ask for one audience, and GitHub tells them apart by their environment", () => {
+    expect(() => waves("forgejo", { idTokens: { CLOUD_TOKEN: "sts.example.com" } })).toThrow(/wave "prod" plans a pull request's code with the id token CLOUD_TOKEN, whose audience "sts\.example\.com" its apply asks for too.*planIdTokens/);
+    expect(() => waves("github", { idTokens: { CLOUD_TOKEN: "sts.example.com" } })).not.toThrow();
   });
 });
 
@@ -219,7 +232,8 @@ describe("the pull request loop's jobs that trade (#5715)", () => {
     const { jobs } = parseYAML(yaml) as unknown as Doc;
     for (const name of ["apply-plan", "apply"]) {
       const [trade, checkout, ...rest] = jobs[name]!.steps;
-      expect(trade!.name, name).toMatch(/^Trade the job's OIDC token/);
+      // On Forgejo the job that plans the head may ask for no token at all: its identity job trades.
+      expect(trade!.name, name).toMatch(forge === "forgejo" && name === "apply-plan" ? /^Take the cloud credentials/ : /^Trade the job's OIDC token/);
       expect(trade!.run, name).not.toContain("CHANT_NO_OIDC_REQUEST");
       // The checkout runs git alone, before any of the change's code.
       expect(checkout!.name, name).toBe("Check out the pull request's head");
@@ -262,11 +276,12 @@ describe("the pull request loop's jobs that trade (#5715)", () => {
   test.each(FORGES)("%s: the environment's plan and apply run the change's code with no token after their trade, and the check between them trades for nothing", async (forge) => {
     const jobs = sideJobs(forge);
     for (const name of ["env-plan", "env-up"]) {
-      expect(jobs[name]!.steps[0]!.env, name).toHaveProperty("CHANT_CLOUD_TRADE");
+      // On Forgejo each has its identity job trade for it.
+      expect(jobs[forge === "forgejo" ? `${name}-identity` : name]!.steps[0]!.env, name).toHaveProperty("CHANT_CLOUD_TRADE");
       cannotRequest((await runStep(calls(jobs[name]!, "warm-line")))["warm-line"]);
     }
     expect(JSON.stringify(jobs["env-check"])).not.toMatch(/CHANT_CLOUD_TRADE|id-token|openid/);
-    expect((jobs["env-up"] as Job & { needs: string[] }).needs).toEqual(["env-check"]);
+    expect((jobs["env-up"] as Job & { needs: string[] }).needs).toEqual(["env-check", ...(forge === "forgejo" ? ["env-up-identity"] : [])]);
   });
 });
 

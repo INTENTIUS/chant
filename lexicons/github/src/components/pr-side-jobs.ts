@@ -17,6 +17,7 @@ import { GITHUB_JOB_TOKEN, GITHUB_RUNNER } from "@intentius/chant/ci-jobs";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, dropOidcRequest, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { applyStage, type ApplyStage } from "@intentius/chant/ci-apply-stage";
 import { TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
+import { PLAN_IDENTITY_KEY } from "@intentius/chant/ci-identity-handover";
 import { prApplyComment, PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, prApplyWaveJobName, prLoopSetup, prLoopPassedEnv, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, APPLY_HEAD_FETCH, assertApplyRuntimeAtRoot, PR_APPLY_APPROVED_VAR, PR_APPLY_HEAD_VAR, PR_APPLY_PHASE_JOBS, prApplyPhaseDir, pullRequestFetch, type PrActionJob, type PrApplyPhase, type PrApplyPhaseJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { SAME_REPOSITORY_IF } from "@intentius/chant/components/product-plan";
 import { refusedHandover, refusedWaveGithubJobs } from "./refused-wave-jobs";
@@ -258,6 +259,8 @@ function beforeMergeGithubJobs(o: {
       // #4552: on the repo grain every apply of the repository shares one group.
       ...(p.phase === "apply" ? { concurrency: concurrency(loop.lockGrain === "repo" ? REPO_APPLY_GROUP : prApplyGroup(env, member?.name)) } : {}),
       permissions: withIdToken(p.identity, permissions[p.phase]),
+      // A comment's run has the target branch's subject, so on Forgejo another job trades for the one that plans the head.
+      ...(p.phase === "plan" && p.identity && forge === "forgejo" ? { [PLAN_IDENTITY_KEY]: {} } : {}),
       ...(p.phase === "record" && !refusal
         ? {}
         : {
@@ -350,14 +353,15 @@ export function actionDispatchInputs(action: PrActionJob, words: CiProductWords)
 }
 
 /**
- * The trigger of a pull request environment's jobs. GitHub starts them on
- * `pull_request_target`, whose run uses the target branch's workflow file; the
- * environment each declares tells its token from an apply's. A Forgejo token
- * names no environment, and one of a `pull_request_target` run has the target
- * branch's subject, the apply's own, so there they run on `pull_request`.
+ * The trigger of a pull request environment's jobs: `pull_request_target`,
+ * whose run uses the target branch's workflow file, so no pull request edits
+ * the check before its environment's apply. On GitHub the environment each job
+ * declares tells its token from an apply's, on Forgejo the audience; there the
+ * jobs that run the change's code can ask for no token
+ * (`@intentius/chant/ci-identity-handover`).
  */
-export const prEnvTrigger = (forge: string, branch: string): Record<string, unknown> => ({ [prEnvEvent(forge)]: { branches: [branch], types: ["opened", "synchronize", "reopened", "closed"] } });
-const prEnvEvent = (forge: string): string => (forge === "forgejo" ? "pull_request" : "pull_request_target");
+export const prEnvTrigger = (branch: string): Record<string, unknown> => ({ [PR_ENV_EVENT]: { branches: [branch], types: ["opened", "synchronize", "reopened", "closed"] } });
+const PR_ENV_EVENT = "pull_request_target";
 
 /**
  * The jobs of a pull request's environment (#4298). `env-plan` runs the
@@ -401,7 +405,7 @@ export function prEnvGithubJobs(
   const writes = { contents: "write", "pull-requests": "write", statuses: "write" };
   const keep = (name: string) => ({ name: `Keep the ${name} report`, if: "always()", uses: UPLOAD_ARTIFACT, with: { name: `chant-pr-${name}`, path: reportPath, "if-no-files-found": "ignore", "include-hidden-files": true } });
   // A fork's change never runs in one of these jobs.
-  const onPull = `github.event_name == '${prEnvEvent(forge)}'`;
+  const onPull = `github.event_name == '${PR_ENV_EVENT}'`;
   const opened = `${onPull} && github.event.action != 'closed' && ${SAME_REPOSITORY_IF}`;
 
   // #4330: env-up, env-down and env-sweep trade the job's OIDC token for the pull request environments' identity, before the checkout.
@@ -422,6 +426,7 @@ export function prEnvGithubJobs(
     container: image,
     concurrency: concurrency(o.group),
     permissions: withIdToken(o.spec, { contents: "read" }),
+    ...(o.spec && forge === "forgejo" ? { [PLAN_IDENTITY_KEY]: {} } : {}),
     outputs: handoverOutputs(job.jobName, forge),
     steps: [
       ...o.trade,

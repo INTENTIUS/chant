@@ -219,6 +219,8 @@ export function pipelineContract(input: PipelineContractInput): ForgeCheckContra
   const { forge, repository } = input;
   const jobs: ForgeCheckJob[] = [];
   const statuses: string[] = [];
+  // A pull request environment's jobs run on pull_request_target, in the target branch's workflow file; GitLab's in the merge request's pipeline.
+  const ofReview = (forgeEnvironment?: string): JobEvent => (forge === "gitlab" ? { on: "pull-request" } : { on: "branch", ...(forgeEnvironment ? { forgeEnvironment } : {}) });
   for (const p of input.pipelines) {
     const stage = applyStage(forge, p.identity.apply, { product: words.product, ...(p.forgeEnvironment ? { environment: { name: p.forgeEnvironment } } : {}) });
     const env = forge === "forgejo" ? undefined : stage.environment?.name;
@@ -233,15 +235,13 @@ export function pipelineContract(input: PipelineContractInput): ForgeCheckContra
       ...jobIdentities(stage.cloud!),
     });
     if (p.review?.plan) {
-      jobs.push({ name: `${p.name} review ${words.stages.plan}`, identity: "plan", token: jobToken(forge, repository, forge === "github" ? { on: "branch" } : { on: "pull-request" }), ...jobIdentities(p.review.plan) });
+      jobs.push({ name: `${p.name} review ${words.stages.plan}`, identity: "plan", token: jobToken(forge, repository, ofReview()), ...jobIdentities(p.review.plan) });
     }
     if (p.review?.apply) {
       const review = applyStage(forge, p.review.apply, { product: words.product, review: true, ...(p.reviewEnvironment ? { environment: { name: p.reviewEnvironment } } : {}) });
       const named = forge === "github" ? review.environment?.name : undefined;
       const own = { identity: "apply" as const, review: true, ...jobIdentities(review.cloud!) };
-      jobs.push({ name: `${p.name} review ${words.stages.apply}`, ...own, token: jobToken(forge, repository, named ? { on: "branch", forgeEnvironment: named } : { on: "pull-request" }), ...(named ? { forgeEnvironment: named } : {}) });
-      // A Forgejo schedule's run has the default branch as its subject; the other forges' tokens above cover it.
-      if (forge === "forgejo") jobs.push({ name: `${p.name} review sweep`, ...own, token: jobToken(forge, repository, { on: "branch" }) });
+      jobs.push({ name: `${p.name} review ${words.stages.apply}`, ...own, token: jobToken(forge, repository, ofReview(named)), ...(named ? { forgeEnvironment: named } : {}) });
     }
     const ctx = productStatusContext(words, "plan", p.member);
     if (!statuses.includes(ctx)) statuses.push(ctx);
