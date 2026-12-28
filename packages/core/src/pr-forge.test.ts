@@ -708,6 +708,12 @@ describe("forgeTargetFromEnv (#3759)", () => {
     expect(calls[0].headers["PRIVATE-TOKEN"]).toBeUndefined();
   });
 
+  test("GitLab: CHANT_FORGE_TOKEN, which chant's messages name, comes before the job token", () => {
+    const env = { GITLAB_CI: "true", CI_API_V4_URL: "https://gitlab.example.com/api/v4", CI_PROJECT_ID: "9", CI_JOB_TOKEN: "job", CHANT_FORGE_TOKEN: "access" };
+    expect(forgeTargetFromEnv(env)).toMatchObject({ token: "access", tokenSource: "CHANT_FORGE_TOKEN", tokenHeader: "PRIVATE-TOKEN" });
+    expect(forgeTargetFromEnv({ ...env, GITLAB_TOKEN: "own" }).tokenSource).toBe("GITLAB_TOKEN");
+  });
+
   test("the default token order: CHANT_GITHUB_TOKEN on GitHub, FORGEJO_TOKEN before GITHUB_TOKEN on Forgejo (#3802)", () => {
     const base = { GITHUB_REPOSITORY: "a/b", GITHUB_SERVER_URL: "https://codeberg.org" };
     expect(forgeTargetFromEnv({ GITHUB_ACTIONS: "true", ...base, CHANT_FORGEJO_TOKEN: "fj", GITHUB_TOKEN: "gh" }).tokenSource).toBe("GITHUB_TOKEN");

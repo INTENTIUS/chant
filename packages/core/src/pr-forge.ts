@@ -1975,7 +1975,8 @@ export interface ForgeTargetOptions {
 export const FORGE_TOKEN_ORDER: Record<ForgeKind, readonly string[]> = {
   github: ["CHANT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
   forgejo: ["CHANT_FORGEJO_TOKEN", "FORGEJO_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
-  gitlab: ["CHANT_GITLAB_TOKEN", "GITLAB_TOKEN", "CI_JOB_TOKEN"],
+  // The job token can do little, so the variable the GitLab jobs' own messages name comes before it.
+  gitlab: ["CHANT_GITLAB_TOKEN", "GITLAB_TOKEN", "CHANT_FORGE_TOKEN", "CI_JOB_TOKEN"],
   "azure-devops": ["CHANT_AZURE_DEVOPS_TOKEN", "SYSTEM_ACCESSTOKEN"],
 };
 

@@ -115,6 +115,12 @@ export interface ProductPlanPipeline {
 /** The plan step's id, whose outputs carry the hand-off directory to the note job. */
 const PLAN_STEP_ID = "plan";
 
+/** A job's `env` with only the variables `names` lists, or none. */
+const startEnv = (env: Record<string, string> | undefined, names: string[]): { env?: Record<string, string> } => {
+  const kept = Object.entries(env ?? {}).filter(([name]) => names.includes(name));
+  return kept.length > 0 ? { env: Object.fromEntries(kept) } : {};
+};
+
 /** The product plan workflow's document for GitHub or Forgejo (#4799). */
 export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: string, options: ProductPlanPipelineOptions): { doc: GithubWorkflowDoc; jobs: ProductPipelineJobs; path: string } {
   const { image: given, beforeScript = [], extraScript = [], header, ...pipeline } = options;
@@ -290,8 +296,8 @@ export function buildProductPlanGithubDoc(forge: "github" | "forgejo", env: stri
       "runs-on": githubRunsOn(p.noteRunner),
       container: image,
       permissions: { contents: "read", "pull-requests": r.reply ? "write" : "read", ...(p.pending ? { statuses: "write" } : {}) },
-      // The gated aliases (`when`) read the plan job's variables.
-      ...(p.jobEnv ? { env: p.jobEnv } : {}),
+      // Of the plan job's variables only those a gated alias (`when`) reads: the rest, `pass`'s secrets among them, are the plan's.
+      ...startEnv(p.jobEnv, r.gated.map((g) => g.when)),
       outputs: Object.fromEntries(["go", "pr", "head", "base", "argument"].map((k) => [k, `\${{ steps.decide.outputs.${k} }}`])),
       steps: [
         // The comment from the event file, the pull request and the commenter from the forge.

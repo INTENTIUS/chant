@@ -201,9 +201,12 @@ describe("the product plan's steps beside the plan verb on GitHub (#4899, #4931)
   test("a words' alias for the plan command is answered behind its variable", () => {
     const tg = generateProductPlanPipeline("default", {
       words: { ...words, product: "terragucci", bin: "terragucci chant", commands: { plan: "plan" as const }, aliases: [{ from: "atlantis plan", command: "plan" as const, when: "TG_ATLANTIS_COMMENTS" }] },
-      productPlan: { command: "terragucci plan --pr-note {output}", replan: true, env: { TG_ATLANTIS_COMMENTS: "1" } },
+      productPlan: { command: "terragucci plan --pr-note {output}", replan: true, env: { TG_ATLANTIS_COMMENTS: "1", INFRACOST_API_KEY: "${{ secrets.INFRACOST_API_KEY }}" } },
     });
-    const r = tg.doc.jobsDoc["replan-start"] as Job;
+    const r = tg.doc.jobsDoc["replan-start"] as Job & { env?: Record<string, string> };
+    // It plans nothing, so of the plan's variables it gets the one its alias reads and no secret.
+    expect(r.env).toEqual({ TG_ATLANTIS_COMMENTS: "1" });
+    expect((tg.doc.jobsDoc["replan"] as Job & { env?: Record<string, string> }).env).toHaveProperty("INFRACOST_API_KEY");
     expect(r.if).toContain("(startsWith(github.event.comment.body, '/terragucci plan') || startsWith(github.event.comment.body, 'atlantis plan'))");
     expect(r.steps[0]!.env).toMatchObject({ CHANT_REPLAN_COMMANDS: '["/terragucci plan"]', CHANT_REPLAN_GATED: '[{"comment":"atlantis plan","when":"TG_ATLANTIS_COMMENTS"}]' });
     expect(r.steps[0]!.env).not.toHaveProperty("CHANT_REPLAN_TARGET");
