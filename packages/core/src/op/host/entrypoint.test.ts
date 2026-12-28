@@ -268,6 +268,20 @@ describe("machineEntrypointScript", () => {
       expect(m.out.stderr).not.toContain("by the change");
     });
 
+    it("on a disk an earlier run used, checks from the target branch as it is now and not from what that run left", async () => {
+      const first = boot(ofChange());
+      expect(await first.exit, first.out.stderr).toBe(0);
+      // Anything the first run started could have changed the target branch's checkout, or the commands kept from it.
+      for (const at of [`${MACHINE_CLONE_DIR}-target/node_modules/.bin/chant`, `${MACHINE_CLONE_DIR}-target-bin/chant`]) writeFileSync(join(first.home, at), "#!/bin/sh\necho planted >&2\n");
+      const again = boot(ofChange(), { HOME: first.home });
+      expect(await again.exit, again.out.stderr).toBe(0);
+      expect(again.out.stderr).toContain(`check by main of r-1:${head} in chant-run-target`);
+      const onMain = boot(entrypoint({ command: { line: "chant run deploy", files, check: { target: "main" } } }), { HOME: first.home });
+      expect(await onMain.exit, onMain.out.stderr).toBe(0);
+      expect(onMain.out.stderr).toContain(`check by main of r-1:${commit} in chant-run,`);
+      expect(again.out.stderr + onMain.out.stderr).not.toContain("planted");
+    });
+
     it("applies nothing when a product's command ends the check with 0 and chant answered nothing", async () => {
       const m = boot(ofChange(), { SILENT: "1" });
       expect(await m.exit, m.out.stderr).toBe(SETUP_FAILED_EXIT);
