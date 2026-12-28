@@ -308,6 +308,12 @@
       "import": "./dist/ci-evidence-jobs.js",
       "default": "./dist/ci-evidence-jobs.js"
     },
+    "./ci-gitlab-secrets": {
+      "@intentius/chant-source": "./src/ci-gitlab-secrets.ts",
+      "types": "./dist/ci-gitlab-secrets.d.ts",
+      "import": "./dist/ci-gitlab-secrets.js",
+      "default": "./dist/ci-gitlab-secrets.js"
+    },
     "./ci-handover": {
       "@intentius/chant-source": "./src/ci-handover.ts",
       "types": "./dist/ci-handover.d.ts",
@@ -319,6 +325,12 @@
       "types": "./dist/ci-identity.d.ts",
       "import": "./dist/ci-identity.js",
       "default": "./dist/ci-identity.js"
+    },
+    "./ci-identity-handover": {
+      "@intentius/chant-source": "./src/ci-identity-handover.ts",
+      "types": "./dist/ci-identity-handover.d.ts",
+      "import": "./dist/ci-identity-handover.js",
+      "default": "./dist/ci-identity-handover.js"
     },
     "./ci-image": {
       "@intentius/chant-source": "./src/ci-image.ts",
