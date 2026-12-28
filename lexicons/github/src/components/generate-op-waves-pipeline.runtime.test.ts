@@ -60,6 +60,25 @@ describe("a wave with a runtime, before merge", () => {
   });
 });
 
+test("the credential that starts a machine is in the applying jobs alone, behind the wave's environment, whichever way it is given", () => {
+  const w: Partial<OpWave> = { runs: [{ target: "a" }, { target: "b" }], shares: 2, planEnvironment: { name: "production-plan" }, runtime: { name: "aws", cloud: role("start"), variables: { FLY_API_TOKEN: "${{ secrets.FLY_API_TOKEN }}" } } };
+  for (const merge of [undefined, "manual", "auto"] as const) {
+    const { doc } = buildGithubOpWavesDoc(spec(w), { specFile: "w.json", ...(merge ? { beforeMerge: { merge } } : {}) });
+    const jobs = doc.jobsDoc as Record<string, Job & { if?: string }>;
+    const holds = Object.entries(jobs).filter(([, j]) => /FLY_API_TOKEN|role\/start/.test(JSON.stringify(j)));
+    expect(holds.map(([name]) => name)).toEqual(["wave-1-prod-share-1", "wave-1-prod-share-2"]);
+    for (const [, job] of holds) {
+      expect(job.environment).toEqual({ name: "production" });
+      expect(job.needs).toEqual([merge ? "wave-1-prod-gate" : "wave-1-prod-decide"]);
+      // It never has the change's code: before a merge the commit is fetched and stays unchecked out.
+      if (merge) expect(JSON.stringify(job.steps)).not.toContain("git checkout -q --detach");
+    }
+    // The one job that runs unapproved code is not in that environment.
+    if (merge) expect(jobs["wave-1-prod-plan"]!.environment).toEqual({ name: "production-plan" });
+    expect(Object.keys(doc.on as object)).not.toContain("pull_request");
+  }
+});
+
 describe("a wave with a runtime", () => {
   const variables = { FLY_API_TOKEN: "${{ secrets.FLY_API_TOKEN }}", CHANT_GIT_TOKEN: "${{ github.token }}" };
 

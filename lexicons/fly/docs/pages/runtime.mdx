@@ -19,8 +19,10 @@ Make an app for the machines. Keep it for Op runs alone:
 
 ```bash
 fly apps create acme-ops
-fly tokens create deploy -a acme-ops     # FLY_API_TOKEN
+fly tokens create deploy -a acme-ops --expiry 720h     # FLY_API_TOKEN
 ```
+
+A deploy token reaches this one app, and it is the narrowest token that starts a machine. Without `--expiry` it is valid for 20 years. Its holder can start any image with any command in the app, run commands in a machine that is up, read each machine's config, and so take every cloud role the app's machines can take. Keep it where one protected job reads it. For an [op wave](/chant/guide/op-waves/#apply-on-an-op-runtime) that is a secret of the wave's forge environment.
 
 Declare a profile in `chant.config.ts`. Secrets are named by environment variable, never written in the file:
 

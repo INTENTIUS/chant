@@ -21,6 +21,20 @@ test("before merge the applying job hands the machine no job token, which writes
   expect(start.outputs).toBeDefined();
 });
 
+test("the secret that starts the machine is in the applying job alone, which waits for the gate and never has the change's code", () => {
+  const spec: OpWavesSpec = {
+    name: "deploy",
+    op: "pulumi-up",
+    plan: ["./bin/plan", "{target}", "{plan}"],
+    waves: [{ name: "prod", runs: [{ target: "prod" }], runtime: { name: "fly", variables: { FLY_API_TOKEN: "${{ secrets.FLY_API_TOKEN }}" } } }],
+  };
+  const { jobs } = parseYAML(generateForgejoOpWavesPipeline(spec, { specFile: "waves.json", beforeMerge: { merge: "manual" } }).files[0]!.yaml) as { jobs: Record<string, { needs?: string | string[]; steps: unknown[] }> };
+  const holds = Object.keys(jobs).filter((name) => JSON.stringify(jobs[name]).includes("FLY_API_TOKEN"));
+  expect(holds).toEqual(["wave-1-prod-share-1"]);
+  expect(jobs[holds[0]!]!.needs).toEqual(["wave-1-prod-gate"]);
+  expect(JSON.stringify(jobs[holds[0]!]!.steps)).not.toContain("git checkout -q --detach");
+});
+
 test("the applying job starts the run with the runtime's variables, which the deciding job is not given", () => {
   const spec: OpWavesSpec = {
     name: "deploy",

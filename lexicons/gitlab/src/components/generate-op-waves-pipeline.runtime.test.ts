@@ -48,6 +48,20 @@ test("before merge the applying job stays at the default branch, drops the forge
   expect(jobs["wave-1-prod-plan"]!.variables).not.toHaveProperty("FLY_API_TOKEN");
 });
 
+test("the job that starts the machine is the one in the wave's environment, whose protected variables the plan job is not handed", () => {
+  const files = generateGitlabOpWavesPipeline(spec({ name: "fly", cloud: role("start"), variables: { FLY_API_TOKEN: "$FLY" } }), { specFile: "w.json", beforeMerge: { merge: "manual" } }).files;
+  const inProduction: string[] = [];
+  const starts: string[] = [];
+  for (const file of files) {
+    for (const [name, job] of Object.entries(parseYAML(file.yaml) as Record<string, Job & { environment?: { name?: string } }>)) {
+      if (job.environment?.name === "production") inProduction.push(name);
+      if (/\$FLY|role\/start/.test(JSON.stringify(job))) starts.push(name);
+    }
+  }
+  expect(starts).toEqual(["wave-1-prod-share-1"]);
+  expect(inProduction).toEqual(starts);
+});
+
 test("a runtime in a cloud gives the applying job the identity that starts the machine", () => {
   const apply = jobsOf({ name: "aws", cloud: role("start") })["wave-1-prod-share-1"]!;
   expect(JSON.stringify(apply.variables)).toContain("role/start");

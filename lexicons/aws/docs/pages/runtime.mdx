@@ -109,6 +109,53 @@ Anyone who may start a build in the project can run commands as its service role
 
 Builds of other kinds can share the project. The runtime leaves them alone.
 
+### Start builds from CI
+
+Give the forge job that starts builds a role of its own, taken through the forge's OIDC token. No AWS key is stored then. For an [op wave](/chant/guide/op-waves/#apply-on-an-op-runtime), name that role in `runtime.cloud`, and let its trust policy accept the wave's protected environment alone. On GitHub that is the subject `repo:acme/infra:environment:production`.
+
+This policy starts builds in one project, and lets chant wait for them, stop them and read their log:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "codebuild:StartBuild",
+        "codebuild:StopBuild",
+        "codebuild:BatchGetBuilds",
+        "codebuild:ListBuildsForProject"
+      ],
+      "Resource": "arn:aws:codebuild:eu-central-1:123456789012:project/acme-ops"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "logs:GetLogEvents",
+      "Resource": "arn:aws:logs:eu-central-1:123456789012:log-group:<log group>:log-stream:*"
+    },
+    {
+      "Effect": "Deny",
+      "Action": "codebuild:StartBuild",
+      "Resource": "*",
+      "Condition": { "Null": { "codebuild:serviceRole": "false" } }
+    },
+    {
+      "Effect": "Deny",
+      "Action": "codebuild:StartBuild",
+      "Resource": "*",
+      "Condition": { "Null": { "codebuild:environment.image": "false" } }
+    }
+  ]
+}
+```
+
+The two `Deny` statements refuse a build that names another service role or another image. Leave the second out when the profile sets `image`.
+
+IAM can also refuse a build that brings its own buildspec, with [the condition key `codebuild:source.buildspec`](https://docs.aws.amazon.com/codebuild/latest/userguide/action-context-keys.html). The key says whether a buildspec was sent, and nothing about its content. chant sends one with each run, since the buildspec holds the run's script, so that condition refuses chant's runs too. Other keys can limit the names and values of environment variables. They narrow little while the buildspec is open, because a script can set its own.
+
+So the holder of this role can run any command as the project's service role. The policy keeps them to this project, its role and its image.
+
 ## The image
 
 The image needs bash, git, Node with npm, and coreutils. CodeBuild's own `aws/codebuild/standard:8.0` has them and the AWS CLI. Add other tools your Ops call in an image of your own. CodeBuild pulls it with the service role, which needs read access to its registry.
