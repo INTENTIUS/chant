@@ -68,7 +68,7 @@ export interface Settled<T> {
   unsaid?: PerProduct<T>;
   /** A config default that another key changes. */
   where?: DefaultWhere<T>;
-  /** For a default: the one a product had before. `movedProductDefaults` (`./defaults`) says so to a repository it changes. */
+  /** For a default: the one a product had before, which may still be `value` where only `where` changed. `movedProductDefaults` (`./defaults`) says so to a repository it changes. */
   moved?: PerProduct<T>;
   /** For a default: the other values a product may offer, which the suite renders when `choices` names them. */
   also?: readonly T[];
@@ -492,8 +492,8 @@ export const PRODUCT_CONFIG_DEFAULTS: Readonly<Record<string, Ruled<unknown>>> =
   approval: value("ledger"),
   "approval_rules.<rule>.count": value(1),
   "approval_rules.<rule>.not_author": decided(true, { moved: { terragucci: false } }),
-  // A release moves through the environments `promotion` lists, so a config without it applies on the merge.
-  "apply.when": { value: "merge", where: { key: "promotion", value: "release", config: STAGED } },
+  // A release moves through the environments `promotion` lists, so a config without it applies on the merge, as every config did before.
+  "apply.when": { value: "merge", moved: { terragucci: "merge", plywood: "merge" }, where: { key: "promotion", value: "release", config: STAGED } },
   "apply.merge": value("manual"),
   "promote.approval": value("per-wave"),
   "locks.when": decided("apply", { moved: { plywood: "plan" }, also: ["plan"] }),

@@ -119,6 +119,8 @@ Pass `{ peerManifests: ["<path>/package.json"] }` as the second argument to comp
 
 `productDefault(<capability>, <product>)` from `@intentius/chant/product/defaults` reads a default of the contract, such as `config.locks.when`, so a product keeps no second copy. `movedProductDefaults(config, { words, forge })` lists the defaults that changed for one repository: the config leaves the setting out and uses the feature it is for. Each entry has a `notice`, one line with the default, the one before it and the setting that keeps it, for the product's `config check` to print.
 
+A command that writes files or changes how the repository delivers, such as `init`, `ci`, `upgrade` or `control reconcile`, calls `noticesBeforeWriting(config, { words, forge })` before its first write. It returns the same notices as strings, each once. The product prints them on stderr and passes them to `envelope` as `notices`, which `--json` prints as the `notices` array. `config` is the file as written, without the product's defaults filled in. For a control repository's config the function reads each project over `defaults`, and each notice names its projects.
+
 A default may have other values a product offers, such as `plan` for `locks.when`. A product names the ones it runs in `choices`, and the suite renders the pipeline with each.
 
 ### Shared defaults and older spellings

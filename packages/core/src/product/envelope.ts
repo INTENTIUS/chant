@@ -41,6 +41,8 @@ export interface EnvelopeOptions {
   names: EnvelopeNames;
   /** Why the command could not run. */
   error?: string;
+  /** What the command said before it wrote, one line each: `noticesBeforeWriting` (`./defaults`). Written as `notices`, an empty list included. */
+  notices?: readonly string[];
 }
 
 /** An envelope's `status`: a name from chant's exit-code table, with 0 as the product spells it. */
@@ -58,7 +60,7 @@ export function envelopeStatus(code: number, done: "done" | "ok"): EnvelopeStatu
  * `run`; any other field of the envelope in it throws.
  */
 export function envelope(command: string, code: number, results: unknown, options: EnvelopeOptions): Record<string, unknown> {
-  const { names, error } = options;
+  const { names, error, notices } = options;
   const status = names.status === false ? undefined : envelopeStatus(code, names.status);
   const out: Record<string, unknown> = {
     ...(names.schema ? { schema: ENVELOPE_SCHEMA } : {}),
@@ -67,6 +69,7 @@ export function envelope(command: string, code: number, results: unknown, option
     ...(names.exit !== "exitCode" ? { exit: code } : {}),
     ...(names.exit !== "exit" ? { exitCode: code } : {}),
     ...(status !== undefined ? { status } : {}),
+    ...(notices !== undefined ? { notices: [...notices] } : {}),
   };
   if (names.results !== "flat") out.results = results;
   if (names.results !== "nested" && results !== null && results !== undefined) {
