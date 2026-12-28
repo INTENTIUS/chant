@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, test } from "vitest";
-import { gitlabForgeEnvironment, gitlabModelEnvironment, gitlabRefuseSecrets, withGitlabForgeEnvironment } from "./ci-gitlab-secrets";
+import { gitlabForgeEnvironment, gitlabModelEnvironment, gitlabRefuseSecrets, gitlabRefuseStartCredentials, withGitlabForgeEnvironment, withGitlabStartCredentials } from "./ci-gitlab-secrets";
 
 const run = (line: string, env: Record<string, string>) => spawnSync("sh", ["-eu", "-c", `${line}\necho ran`], { env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" });
 
@@ -29,6 +29,38 @@ describe("the line that ends a job a secret reaches", () => {
     expect(r.stderr).not.toContain("s3cret");
     expect(run(summary, { MODEL_KEY: "s3cret" }).stderr).toMatch(/environment plywood-model, protected and masked: MODEL_KEY\n/);
     expect(run(summary, {})).toMatchObject({ status: 0, stdout: "ran\n" });
+  });
+});
+
+describe("a variable that starts a machine", () => {
+  test("is scoped to the product's apply environment, or the one its job names, though the product lists it as a secret", () => {
+    const line = gitlabRefuseSecrets({ product: "plywood", secrets: ["FLY", "MERGE_TOKEN"], starts: [{ names: ["FLY"] }, { names: ["KUBE"], environment: "production" }] });
+    const r = run(line, { FLY: "s3cret", KUBE: "s3cret" });
+    expect(r).toMatchObject({ status: 9, stdout: "" });
+    expect(r.stderr).toMatch(/scope FLY to the environment plywood-apply, and KUBE to the environment production, protected and masked/);
+    expect(r.stderr).not.toMatch(/plywood-forge|plywood-model|s3cret/);
+    expect(run(line, { MERGE_TOKEN: "s3cret" }).stderr).toMatch(/plywood-forge/);
+    expect(run(line, {})).toMatchObject({ status: 0, stdout: "ran\n", stderr: "" });
+  });
+
+  test("each job but the one that starts the machine ends when it arrives, after the job guard", () => {
+    const entries = [
+      ["stages", ["a"]],
+      ["decide", { variables: { CHANT_JOB_GUARD: "{}" }, script: ["guard", "decide"] }],
+      ["note", { script: ["post"] }],
+      ["start", { environment: { name: "p-apply" }, script: ["start"] }],
+    ] as const;
+    const out = Object.fromEntries(withGitlabStartCredentials(entries, "p", new Map([["start", ["FLY"]]]))) as Record<string, { script: string[] }>;
+    const refuse = gitlabRefuseStartCredentials("p", [{ names: ["FLY"] }]);
+    expect(out.decide!.script).toEqual(["guard", refuse, "decide"]);
+    expect(out.note!.script).toEqual([refuse, "post"]);
+    expect(out.start!.script).toEqual(["start"]);
+    expect(withGitlabStartCredentials(entries, "p", new Map([["start", []]]))).toEqual(entries);
+  });
+
+  test("a job that starts nothing in the environment of one that does is refused", () => {
+    const entries = [["start", { environment: { name: "prod" }, script: ["start"] }], ["up", { environment: { name: "prod" }, script: ["up"] }]] as const;
+    expect(() => withGitlabStartCredentials(entries, "p", new Map([["start", ["FLY"]]]))).toThrow(/The job up names the environment "prod", whose variables FLY start the machine of start/);
   });
 });
 
