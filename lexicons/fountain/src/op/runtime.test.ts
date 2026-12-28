@@ -370,6 +370,7 @@ describe("start", () => {
       config: CONFIG, endpoint: "https://fountain.example.com", token: "t", http, sse, now: fakeClock(),
     });
     expect(runtime.carriesWork).toBe(true);
+    expect(runtime.writesRunEvents).toBe(true);
 
     const handle = await runtime.start(OP, { env: "staging", work: { item: "ISSUE-7", holder: "box steward" } });
     await handle.result();

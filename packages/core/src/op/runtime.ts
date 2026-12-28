@@ -513,6 +513,9 @@ export interface OpRuntimeProvider {
    */
   readonly runsCommands?: boolean;
 
+  /** Whether `start` writes the run's events to `opts.runEvents`. Omitted, a non-local runtime is refused `--events-json` by name. */
+  readonly writesRunEvents?: boolean;
+
   /**
    * The names of the machines a profile keeps and its runs take turns on, for
    * a cloud's trust policy. `undefined`, or no such method, when each run

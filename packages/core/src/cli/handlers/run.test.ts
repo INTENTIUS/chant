@@ -846,6 +846,26 @@ describe("runOp: --sandbox with a policyGate step (chant #2003)", () => {
     expect(start).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ profile: "staging" }));
   });
 
+  test("--json, --key and --events-json are refused by name on a runtime that cannot do them, and nothing starts", async () => {
+    const start = vi.fn(async (_op: unknown, _opts: Record<string, unknown>) => ({ op: "prod-apply", runId: "s", result: async () => ({ op: "prod-apply", runId: "s", state: "completed" as const, startedAt: "2026-01-01T00:00:00.000Z" }) }));
+    const run = (args: Record<string, unknown>, runtime: Record<string, unknown> = {}) => {
+      discoverOpsMock.mockResolvedValue({ ops: new Map([makeOp("prod-apply")]), errors: [] });
+      return runOp({ args: makeArgs({ path: "prod-apply", on: "stub", ...args }), plugins: [{ name: "stub", opRuntime: { name: "stub", start, ...runtime } } as never], serializers: [] });
+    };
+    makeStdoutSpy();
+    const stderr = makeStderrSpy();
+    expect(await run({ json: true })).toBe(1);
+    expect(stderr.join("\n")).toContain('--json prints the record of a run on the local runtime; the "stub" runtime does not hand it over');
+    expect(await run({ key: "runner.pem" })).toBe(1);
+    expect(stderr.join("\n")).toContain('--key signs a run on the local runtime; the "stub" runtime writes the record where it executes the run');
+    expect(await run({ eventsJson: true })).toBe(1);
+    expect(stderr.join("\n")).toContain('the "stub" runtime writes no run events, so --events-json would print nothing');
+    expect(start).not.toHaveBeenCalled();
+
+    expect(await run({ eventsJson: true }, { writesRunEvents: true })).toBe(0);
+    expect(start.mock.calls[0][1]).toHaveProperty("runEvents");
+  });
+
   test("without --profile the runtime is left to its own default", async () => {
     discoverOpsMock.mockResolvedValue({ ops: new Map([makeOp("prod-apply")]), errors: [] });
     let seen: Record<string, unknown> | undefined;
