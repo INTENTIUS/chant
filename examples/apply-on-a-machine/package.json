@@ -1,0 +1,11 @@
+{
+  "name": "apply-on-a-machine-example",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@intentius/chant": "*",
+    "@intentius/chant-lexicon-fly": "*",
+    "tsx": "^4.0.0"
+  }
+}

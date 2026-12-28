@@ -21,14 +21,10 @@ let endpoint = "";
 
 /**
  * Contract endpoints the pinned mudflaps is known not to serve, each with the
- * upstream issue. The applier calls the real flaps path; the docker-gated
- * apply test shims these where the image under test lacks them. A gap the pin has since closed fails the last test
- * below, so the entry and the shim get removed with the pin bump.
+ * upstream issue. A gap the pin has since closed fails the last test below, so
+ * the entry gets removed with the pin bump.
  */
-const MUDFLAPS_KNOWN_GAPS = new Map<string, string>([
-  // ACME certificate create (#3114); mudflaps only serves POST .../certificates.
-  [normalizeEndpoint("POST", "/v1/apps/{app}/certificates/acme"), "INTENTIUS/mudflaps#69"],
-]);
+const MUDFLAPS_KNOWN_GAPS = new Map<string, string>([]);
 
 /** Parse a mudflaps health `implemented` entry ("METHOD path (note)") to a normalized key. */
 function normalizeImplemented(entry: string): string {
@@ -100,7 +96,7 @@ describe("Machines contract ⊆ mudflaps implemented paths", () => {
     const health = (await res.json()) as { implemented?: string[] };
     const served = new Set((health.implemented ?? []).map(normalizeImplemented));
     for (const [key, issue] of MUDFLAPS_KNOWN_GAPS) {
-      expect(served.has(key), `${key} is served now (${issue}): remove it from MUDFLAPS_KNOWN_GAPS and the apply-test shim`).toBe(false);
+      expect(served.has(key), `${key} is served now (${issue}): remove it from MUDFLAPS_KNOWN_GAPS`).toBe(false);
     }
   });
 });

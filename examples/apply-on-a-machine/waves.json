@@ -1,0 +1,15 @@
+{
+  "name": "notes",
+  "op": "note",
+  "plan": ["node", "tool.mjs", "plan", "{target}", "{plan}"],
+  "apply": ["node", "tool.mjs", "apply", "{target}"],
+  "waves": [
+    {
+      "name": "live",
+      "runs": [{ "target": "red" }, { "target": "blue" }, { "target": "green" }, { "target": "gold" }],
+      "gate": "always",
+      "shares": 2,
+      "runtime": { "name": "fly", "profile": "local" }
+    }
+  ]
+}

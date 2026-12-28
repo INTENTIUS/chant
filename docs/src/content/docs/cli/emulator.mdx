@@ -102,7 +102,7 @@ chant emulator up --lexicon aws --image floci/floci:<tag> --network loom-local \
 ```
 
 `--setting` passes `-e KEY=VALUE` to `docker run`. The key has to start with
-the emulator's settings prefix, `FLOCI_` for aws. Any other key is refused
+the emulator's settings prefix, `FLOCI_` for aws and `MUDFLAPS_` for fly's mudflaps. Any other key is refused
 before a container starts, so the flag can't put arbitrary environment into
 the container. A lexicon's emulator that declares no prefix takes no settings.
 With several emulators selected, each setting goes to the emulators whose
@@ -111,6 +111,23 @@ prefix it matches.
 These four flags take effect when a container starts. `up` on a running
 container reuses it as it is and prints a note saying so; run `down` first to
 restart it with them.
+
+#### Fly Machines as real containers
+
+By default mudflaps keeps Machines in memory and runs nothing. With its Docker
+backend every Machine is a container, so an op can run on one:
+
+```bash
+chant emulator up --lexicon fly --setting MUDFLAPS_BACKEND=docker
+```
+
+For this backend `up` mounts the Docker socket, sets this computer's platform,
+and publishes the port on `127.0.0.1` only. mudflaps asks for no token, and
+whoever reaches its port can run containers on this computer. `down` removes
+the Machines' containers and networks with it.
+
+`--setting MUDFLAPS_DOCKER_SHARED_CONTAINERS=<name>[:<alias>]` puts a container
+of yours, such as a Git server, on the network of every app.
 
 ### `emulator down`
 
@@ -154,7 +171,7 @@ aws: chant-floci — up on http://localhost:4566
 | `--port <container-port>=<host-port>` | `up` only. Publish that container port on another host port. Repeatable; a bare `<host-port>` works when one emulator is selected. |
 | `--image <ref>` | `up` only. Start this image instead of the pinned default. Needs exactly one emulator selected (use `--lexicon`). |
 | `--network <name>` | `up` only. Join each started container to this Docker network (`docker run --network`). |
-| `--setting <KEY>=<VALUE>` | `up` only. Pass an emulator setting as `-e KEY=VALUE`. Repeatable. The key must start with the emulator's prefix (`FLOCI_` for aws); other keys are refused. |
+| `--setting <KEY>=<VALUE>` | `up` only. Pass an emulator setting as `-e KEY=VALUE`. Repeatable. The key must start with the emulator's prefix (`FLOCI_` for aws, `MUDFLAPS_` for fly); other keys are refused. |
 | `--loopback` | `up` only. Publish ports on `127.0.0.1` only, instead of on every host interface. |
 | `--json` | Emit the machine-readable report on stdout instead of the human summary. |
 
@@ -213,7 +230,7 @@ programmatically.
 | aws | `chant-floci` | `floci/floci:1.5.34` | `4566` | `/_localstack/health`, waiting on `cloudformation` | `AWS_ENDPOINT_URL` |
 | azure | `chant-floci-az` | `floci/floci-az:0.10.0` | `4577` | `/_floci/health` | `AZURE_ENDPOINT_URL` |
 | gcp | `chant-floci-gcp` | `floci/floci-gcp:0.5.0` | `4588` | `/_floci-gcp/health` | — |
-| fly | `chant-mudflaps` | `ghcr.io/intentius/mudflaps:0.4.1` | `4280` | `/_mudflaps/health` | `FLY_FLAPS_BASE_URL` |
+| fly | `chant-mudflaps` | `ghcr.io/intentius/mudflaps:0.5.3` | `4280` | `/_mudflaps/health` | `FLY_FLAPS_BASE_URL` |
 | fly | `chant-spritzer` | `ghcr.io/intentius/spritzer:0.4.1` | `4290` | `/_spritzer/health` | `SPRITES_BASE_URL` |
 | sql | `chant-clickhouse` | `clickhouse/clickhouse-server:26.8.15.10`, by digest | `8123` | `/ping` | `CLICKHOUSE_URL` |
 | sql | `chant-postgres` | `postgres:18.6`, by digest | `5432` | `pg_isready` in the container, over TCP | `POSTGRES_URL` (with `POSTGRES_USER` and `POSTGRES_PASSWORD`) |

@@ -90,6 +90,11 @@ async function reportedPush(consequence: string, cwd?: string): Promise<{ pushed
   return { pushed, suffix: " (local only — the push did not land)" };
 }
 
+/** The command that reaches a gate again. A wave's gate is recorded under its spec's name, which is no op `chant run` knows. */
+function gatedRunCommand(opName: string, pending: PendingGateRecord | undefined): string {
+  return pending?.wave ? `chant run wave --spec <spec file> --wave ${pending.wave.number}` : `chant run ${opName}`;
+}
+
 export async function runApprove(ctx: CommandContext): Promise<number> {
   let opName = ctx.args.path;
   let gate = ctx.args.extraPositional;
@@ -156,7 +161,7 @@ export async function runApprove(ctx: CommandContext): Promise<number> {
           ? `The next \`chant workspace exit\` decides this gate from scratch and records a fresh pending fact.`
           : opName === RELEASE_GATE_OP
           ? `The next \`chant components promote --release\` decides this gate from scratch and records a fresh pending fact.`
-          : `The next \`chant run ${opName}\` decides this gate from scratch and records a fresh pending fact.`,
+          : `The next \`${gatedRunCommand(opName, standing)}\` decides this gate from scratch and records a fresh pending fact.`,
     ));
     return 0;
   }
@@ -245,6 +250,7 @@ export async function runApprove(ctx: CommandContext): Promise<number> {
     return resumeAfterApproval(opName, gate, outcome.record.environment, outcome.pushed);
   }
 
+  const waiting = latestPendingGate((await readGateLedger(opName)).pending, gate);
   console.error(formatInfo(
     `This records the resolution as a fact; it does not itself re-run anything. ` +
       (opName === FAN_OUT_GATE_OP
@@ -259,7 +265,9 @@ export async function runApprove(ctx: CommandContext): Promise<number> {
           ? `Repeat \`chant workspace exit\` with the same members, and it applies the patch this approval names.`
           : opName === RELEASE_GATE_OP
           ? `Repeat the same \`chant components promote --release\`, and it walks through gate "${gate}" when it plans this same change set for this release.`
-          : `Run \`chant run ${opName}\` and it walks through gate "${gate}".`),
+          : waiting?.wave
+          ? `Run \`${gatedRunCommand(opName, waiting)}\` again, with the same flags, and it walks through gate "${gate}".`
+          : `Run \`${gatedRunCommand(opName, waiting)}\` and it walks through gate "${gate}".`),
   ));
   return 0;
 }

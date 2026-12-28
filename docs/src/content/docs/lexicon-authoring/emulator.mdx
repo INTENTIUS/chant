@@ -41,7 +41,7 @@ export const myfakeDown = (args = {}, signal?: AbortSignal) => myfake.down(args,
 emulator: MY_EMULATOR,
 ```
 
-`EmulatorSpec` (`packages/core/src/op/emulator-lifecycle.ts:12`) has three
+`EmulatorSpec` (`packages/core/src/op/emulator-lifecycle.ts:14`) has three
 required fields, a readiness check, and optional ones:
 
 | Field | Required | Meaning |
@@ -54,9 +54,12 @@ required fields, a readiness check, and optional ones:
 | `endpoint` | no | `(port: number) => string`, the URL tooling connects to. Default: `http://localhost:<port>` |
 | `ready` | no | `(healthBody: string) => boolean`. Default: any 200 is ready |
 | `runArgs` | no | Extra `docker run` args inserted before the image, e.g. a socket mount |
+| `settingsPrefix` | no | The prefix every `--setting` key must start with, e.g. `MUDFLAPS_`. Without one the emulator takes no settings |
+| `settingsRun` | no | `(settings) => ({ runArgs, loopback })`: the extra `docker run` args a mode chosen by a setting needs, and whether its port may only be published on `127.0.0.1` |
+| `gracefulStop` | no | `down` runs `docker stop` before `docker rm -f`, for an emulator that removes what it made as it stops |
 | `upstream` | no | `{ repo }`, the `owner/repo` whose latest release names the current version |
 
-`lexicons/fly/src/op/activities/flaps.ts:25` is the reference declaration.
+`lexicons/fly/src/op/activities/flaps.ts:65` is the reference declaration.
 
 The same spec drives `emulatorLifecycle()`, so the wrapper your Ops already use
 and the capability chant boots are one object rather than two that can drift.

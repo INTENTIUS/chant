@@ -8,7 +8,7 @@ import { flyApplyStep } from "@intentius/chant-lexicon-fly";
  * state persists across runs and the reconcile is observable (re-apply no-op,
  * in-place update, owned-only prune).
  *
- *   docker run -d --rm -p 4280:4280 --name mudflaps ghcr.io/intentius/mudflaps:0.4.0
+ *   docker run -d --rm -p 4280:4280 --name mudflaps ghcr.io/intentius/mudflaps:0.5.3
  *
  * `flyApply` GET-then-creates each resource, updates changed machines in place,
  * and — with `prune: true` — destroys chant-owned machines no longer declared. A

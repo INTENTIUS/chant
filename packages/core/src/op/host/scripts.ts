@@ -128,10 +128,10 @@ const INSTALL_LINES = (names: HostScriptNames): string[] => [
   // `.git` is a file in a second worktree, so git says where its directory is.
   `  sum=$(sha256sum package-lock.json | cut -d' ' -f1); seen="$(git rev-parse --git-dir)/${names.lockFile}"`,
   `  if [ "$(cat "$seen" 2>/dev/null)" != "$sum" ] || [ ! -d node_modules ]; then`,
-  '    npm ci --no-audit --no-fund --loglevel=error >&2 && echo "$sum" > "$seen"',
+  '    npm ci --no-audit --no-fund --no-update-notifier --loglevel=error >&2 && echo "$sum" > "$seen"',
   "  fi",
   "elif [ -f package.json ] && [ ! -d node_modules ]; then",
-  "  npm install --no-audit --no-fund --loglevel=error >&2",
+  "  npm install --no-audit --no-fund --no-update-notifier --loglevel=error >&2",
   "fi",
 ];
 

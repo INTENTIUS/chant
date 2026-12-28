@@ -83,6 +83,25 @@ describe("emulatorLifecycle command builders", () => {
     expect(() => checkSettings({ name: "n", image: "i", containerPort: 1, settingsPrefix: "X_" }, {})).not.toThrow();
   });
 
+  test("settingsRun adds docker run arguments for the settings given, and can bind the port to 127.0.0.1", () => {
+    const e = emulatorLifecycle({
+      name: "n", image: "img:1", containerPort: 80, healthPath: "/h", settingsPrefix: "X_",
+      settingsRun: (s) => (s.X_BACKEND === "docker" ? { runArgs: ["-v", "/sock:/sock"], loopback: true } : {}),
+    });
+    expect(e.runCommand()).toBe("docker run -d --rm --name n -p 80:80 img:1");
+    expect(e.runCommand({ settings: { X_BACKEND: "docker" } })).toBe(
+      "docker run -d --rm --name n -p 127.0.0.1:80:80 -e X_BACKEND=docker -v /sock:/sock img:1",
+    );
+  });
+
+  test("down lets an emulator with gracefulStop stop on its own before it is removed", async () => {
+    execCalls.length = 0;
+    const spec = { name: "n", image: "img:1", containerPort: 80, healthPath: "/h" };
+    await emulatorLifecycle(spec).down();
+    await emulatorLifecycle({ ...spec, gracefulStop: true }).down({ name: "m" });
+    expect(execCalls).toEqual(["docker rm -f n", "docker stop -t 30 m", "docker rm -f m"]);
+  });
+
   test("exists / rm / health / endpoint", () => {
     expect(emu.existsCommand("n")).toBe("docker ps -q -f name=n");
     expect(emu.rmCommand("n")).toBe("docker rm -f n");

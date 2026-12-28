@@ -61,6 +61,32 @@ describe("chant approve --env (#5480)", () => {
     });
   });
 
+  test("after a wave's approval the hint names chant run wave, and after an op's chant run <op>", async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((t: string) => void errors.push(String(t)));
+    await withTestDir(async (dir) => {
+      await repo(dir);
+      process.chdir(dir);
+      expect(await runApprove({ args: args({ path: "waves", extraPositional: "waves-wave-2" }), plugins: [], serializers: [] } as never)).toBe(0);
+      expect(errors.join("\n")).toContain("Run `chant run wave --spec <spec file> --wave 2` again, with the same flags, and it walks through gate \"waves-wave-2\".");
+      expect(errors.join("\n")).not.toContain("chant run waves");
+      errors.length = 0;
+      expect(await runApprove({ args: args({ path: "api", extraPositional: "deploy-ok" }), plugins: [], serializers: [] } as never)).toBe(0);
+      expect(errors.join("\n")).toContain("Run `chant run api` and it walks through gate \"deploy-ok\".");
+    });
+  });
+
+  test("expiring a wave's gate names chant run wave", async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((t: string) => void errors.push(String(t)));
+    await withTestDir(async (dir) => {
+      await repo(dir);
+      process.chdir(dir);
+      expect(await runApprove({ args: args({ path: "waves", extraPositional: "waves-wave-2", expire: true }), plugins: [], serializers: [] } as never)).toBe(0);
+      expect(errors.join("\n")).toContain("The next `chant run wave --spec <spec file> --wave 2` decides this gate from scratch");
+    });
+  });
+
   test("two waiting and no --plan, or a digest nothing waits on, record nothing", async () => {
     const errors: string[] = [];
     vi.spyOn(console, "error").mockImplementation((t: string) => void errors.push(String(t)));

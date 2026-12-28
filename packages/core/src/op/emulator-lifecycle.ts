@@ -49,6 +49,18 @@ export interface EmulatorSpec {
    */
   settingsPrefix?: string;
   /**
+   * What a container started with these settings needs of `docker run` besides
+   * the settings themselves: extra arguments (after {@link runArgs}), and
+   * whether its port may only be published on 127.0.0.1. For a mode that one
+   * setting selects, such as a backend that needs the Docker socket.
+   */
+  settingsRun?: (settings: Readonly<Record<string, string>>) => EmulatorSettingsRun;
+  /**
+   * `down` runs `docker stop` before `docker rm -f`, for an emulator that
+   * removes what it made (containers, networks) as it stops.
+   */
+  gracefulStop?: boolean;
+  /**
    * Where {@link image} is published, so how far behind the pin is can be
    * answered (#1345).
    *
@@ -75,6 +87,13 @@ export interface EmulatorSpec {
   identity?: EmulatorIdentity;
   /** How a client signs in, for `chant emulator --help` (e.g. `user postgres, password chant`). */
   credentials?: string;
+}
+
+/** What {@link EmulatorSpec.settingsRun} adds to `docker run`. */
+export interface EmulatorSettingsRun {
+  runArgs?: readonly string[];
+  /** Publish the port on 127.0.0.1 only, whatever the caller asked. */
+  loopback?: boolean;
 }
 
 /** A server identity check: one value read inside the container and through the endpoint (#3673). */
@@ -322,12 +341,13 @@ export function emulatorLifecycle(spec: EmulatorSpec): EmulatorLifecycle {
     const port = args.port ?? spec.containerPort;
     const image = args.image ?? spec.image;
     checkSettings(spec, args.settings);
-    const bind = args.loopback ? `127.0.0.1:${port}:${spec.containerPort}` : `${port}:${spec.containerPort}`;
+    const forSettings = spec.settingsRun?.(args.settings ?? {}) ?? {};
+    const bind = args.loopback || forSettings.loopback ? `127.0.0.1:${port}:${spec.containerPort}` : `${port}:${spec.containerPort}`;
     return [
       "docker", "run", "-d", "--rm", "--name", name, "-p", bind,
       ...(args.network ? ["--network", args.network] : []),
       ...Object.entries(args.settings ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
-      ...(spec.runArgs ?? []), ...(args.extraArgs ?? []), image,
+      ...(spec.runArgs ?? []), ...(forSettings.runArgs ?? []), ...(args.extraArgs ?? []), image,
     ].map(shellWord).join(" ");
   };
   const existsCommand = (name: string): string => `docker ps -q -f name=${name}`;
@@ -457,6 +477,13 @@ export function emulatorLifecycle(spec: EmulatorSpec): EmulatorLifecycle {
 
   async function down(args: { name?: string } = {}, signal?: AbortSignal): Promise<void> {
     const name = args.name ?? spec.name;
+    if (spec.gracefulStop) {
+      try {
+        await execAsync(`docker stop -t 30 ${name}`, { signal });
+      } catch {
+        // Not running.
+      }
+    }
     try {
       await execAsync(rmCommand(name), { signal });
     } catch {
