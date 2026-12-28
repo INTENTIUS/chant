@@ -89,5 +89,8 @@ schema-watch:
     - npm ci
     - export PATH="$PWD/node_modules/.bin:$PATH"
     - chant run schema-watch
+  environment:
+    name: chant-forge
+    action: access
 "
 `;
