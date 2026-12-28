@@ -31,5 +31,10 @@ export function opWaveJobStage(forge: string, spec: OpWavesSpec, job: Pick<OpWav
   }
   if (plans) return { ...(cloud ? { cloud } : {}), ...(environment ? { environment } : {}) };
   const starts = job.kind === "share" && wave?.runtime !== undefined;
-  return applyStage(forge, cloud, { ...(product !== undefined ? { product } : {}), ...(environment ? { environment } : {}), ...(starts ? { starts } : {}) });
+  const stage = applyStage(forge, cloud, { ...(product !== undefined ? { product } : {}), ...(environment ? { environment } : {}), ...(starts ? { starts } : {}) });
+  // A named environment is op-waves.ts's to compare. This is the default one.
+  if (starts && stage.environment && stage.environment.name === wave.planEnvironment?.name) {
+    throw new Error(`op waves "${spec.name}": wave "${wave.name}" has runtime and its planEnvironment is "${stage.environment.name}", the environment its applying job starts the machine from; the plan runs before the approval, so give it an environment of its own.`);
+  }
+  return stage;
 }

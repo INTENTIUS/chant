@@ -152,6 +152,14 @@ describe("only the applying job can read what starts the machine", () => {
   }, 60_000);
 });
 
+test.each(["github", "gitlab"] as const)("on %s, a plan in the environment the applying job takes by default is refused", (forge) => {
+  const s = spec(RUNTIMES["Fly, a token"]!(forge));
+  const planned = { ...s, waves: [{ ...s.waves[0]!, planEnvironment: { name: "product-apply" } }] };
+  for (const more of [{}, { beforeMerge: { merge: "manual" } }]) {
+    expect(() => G[forge].waves(planned, { specFile: "waves.json", words: WORDS, ...more } as never)).toThrow('its planEnvironment is "product-apply"');
+  }
+});
+
 test("the names that start a machine are the secrets a runtime's variables read, without git tokens and the forge's own", () => {
   expect(startCredentialNames({ A: "$FLY", B: "${KUBE}", C: "literal", D: "$$NOT", E: "$CI_PROJECT_ID", CHANT_GIT_TOKEN: "$PUSHES", F: "$CHANT_FORGE_TOKEN", G: "$ID:$KEY" })).toEqual(["FLY", "KUBE", "ID", "KEY"]);
   expect(startCredentialNames({ A: "${{ secrets.FLY }}", B: "${{ github.token }}", C: "${{ secrets.GITHUB_TOKEN }}" })).toEqual(["FLY"]);
