@@ -4,7 +4,7 @@
  * add up to.
  */
 
-import { recordFoundDrift, runStateOf, type OpRunRecord, type OpRunStatus } from "../runtime";
+import { recordFoundDrift, RUN_CANCELLED, runStateOf, type OpRunRecord, type OpRunStatus } from "../runtime";
 import type { StepRecord } from "../local-executor";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -86,6 +86,9 @@ function failureOf(record: OpRunRecord): string | undefined {
 
 /** A settled run's record as the status a runtime reports. */
 export function statusFromRecord(record: OpRunRecord): OpRunStatus {
+  if (record.status === "fail" && record.failure?.code === RUN_CANCELLED) {
+    return { op: record.op, runId: record.id, state: "cancelled", startedAt: record.started, endedAt: record.ended };
+  }
   return {
     op: record.op,
     runId: record.id,

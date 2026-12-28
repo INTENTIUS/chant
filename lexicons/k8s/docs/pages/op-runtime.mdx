@@ -185,8 +185,10 @@ Ctrl-C, or `chant run cancel` from any checkout, sends the pod SIGTERM. The run 
 | The container ran out of memory | Failed, with `OOMKilled` |
 | The clone or `npm ci` failed | Failed, `setup-failed`, with the last lines of the log |
 | Stopped through chant | The run record, as failed with `The operation was aborted`, or cancelled when the Op had not started |
-| Past `deadlineSeconds`, evicted, node drained or lost, pod or Job deleted | The run record if the pod could still push one, else failed with `machine-lost` |
+| Past `deadlineSeconds`, evicted, node drained or lost, pod or Job deleted | Failed with `machine-lost` and the cluster's reason, with the steps of the run record if the pod could still push one |
 | The container did not start within 15 minutes | Failed with `machine-lost` and the cluster's reason, such as `ImagePullBackOff` |
+
+When the pod left no run record, the client writes one to `chant/lifecycle` with the reason. If the client is gone too, the next run of the Op writes it.
 
 A `machine-lost` run may have done part of its work. Check the target before running the Op again.
 

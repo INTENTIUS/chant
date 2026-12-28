@@ -22,6 +22,7 @@ import { buildRunRecord } from "../../lifecycle/run-ledger";
 import type { StepRecord } from "../local-executor";
 import {
   MACHINE_LOST,
+  RUN_CANCELLED,
   type OpRunFailureReason,
   type OpRunHandle,
   type OpRunRecord,
@@ -262,8 +263,10 @@ function statusWithoutRecord(run: RunIdentity, exit: RunMachineExit, machine: st
 }
 
 function lostFailure(machine: string, reason: string): OpRunFailureReason {
-  return { code: MACHINE_LOST, reason: `machine ${machine} was lost before the run ended: ${reason.replace(/\s+/g, " ").trim()}` };
+  return { code: MACHINE_LOST, reason: `machine ${machine} was lost before the run ended: ${oneLine(reason)}` };
 }
+
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /**
  * The runtime of a host that starts a machine for each run.
@@ -351,21 +354,29 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
     }
   };
 
+  /** The ids of the op's runs the ledger holds, read once. */
+  const recordedRuns = async (op: string): Promise<Set<string>> => {
+    try {
+      return new Set((await ledger.read([op])).map((rec) => rec.id));
+    } catch (err) {
+      note(`reading the run ledger failed: ${message(err)}`);
+      return new Set();
+    }
+  };
+
   const append = async (record: OpRunRecord): Promise<void> => {
     await ledger.append(record).catch((err) => note(`recording run ${record.id} failed: ${message(err)}`));
   };
 
-  /** Record a run that cannot record itself any more. */
-  const recordLost = async (op: OpConfig, machine: RunMachine, reason: string, steps: readonly StepRecord[], commit?: string): Promise<OpRunRecord> => {
-    const { run } = machine;
-    const record: OpRunRecord = {
+  /** Record a run that ended without recording itself, as `status` has it. */
+  const recordFor = async (op: OpConfig, status: OpRunStatus, steps: readonly StepRecord[], commit?: string): Promise<void> => {
+    const failure = status.failure ?? { code: RUN_CANCELLED, reason: "the run was stopped before it recorded itself" };
+    await append({
       version: 1,
-      ...buildRunRecord(op, steps, { started: run.startedAt, ended: now().toISOString(), status: "fail", ...(commit ? { gitSha: commit } : {}) }),
-      id: run.runId,
-      failure: lostFailure(machine.id, reason),
-    };
-    await append(record);
-    return record;
+      ...buildRunRecord(op, steps, { started: status.startedAt, ended: status.endedAt ?? now().toISOString(), status: "fail", ...(commit ? { gitSha: commit } : {}) }),
+      id: status.runId,
+      failure,
+    });
   };
 
   /** The machine's state as the ledger does not have it, or `undefined` when the ledger does. */
@@ -424,10 +435,13 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
       const busy = existing.find((m) => !m.exit);
       if (busy) throw busyError(busy, op.name);
       // Runs whose client went away before it could clean up.
+      const recorded = existing.length > 0 && !change ? await recordedRuns(op.name) : new Set<string>();
       for (const left of existing) {
-        if (left.exit?.kind === "lost" && !change && !(await recordOf(left.run))) {
-          note(`run ${left.run.runId} of "${op.name}" was lost with machine ${left.id}: ${left.exit.reason}`);
-          await recordLost(op, left, left.exit.reason, []);
+        // A command's record is its caller's to write, which may still be at it: only a lost one is recorded here.
+        if (left.exit && !change && (!command || left.exit.kind === "lost") && !recorded.has(left.run.runId)) {
+          const ended = statusWithoutRecord(left.run, left.exit, left.id, now().toISOString());
+          note(`run ${left.run.runId} of "${op.name}" left no record: ${ended.failure?.reason ?? ended.state}`);
+          await recordFor(op, ended, []);
         }
         await remove(r, left);
       }
@@ -531,13 +545,15 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
           for (const step of unseenSteps(record, steps)) startOpts.progress?.(step);
           command?.record?.(record);
           status = statusFromRecord(record);
-        } else if (exit.kind === "lost" && !cancelled && command) {
-          // The caller of a command records it: it knows which part of the op was lost.
-          status = statusWithoutRecord(run, exit, machine.id, now().toISOString(), tail.join("\n"));
-        } else if (exit.kind === "lost" && !cancelled) {
-          status = statusFromRecord(await recordLost(op, machine, exit.reason, steps, commit));
+          if (exit.kind === "lost" && !cancelled && status.state === "failed" && !status.failure) {
+            // Cut off, and it still recorded the step that was aborted: the host knows why.
+            const reason = `machine ${machine.id} was lost: ${oneLine(exit.reason)}`;
+            status = { ...status, error: status.error ? `${status.error}\n${reason}` : reason, failure: { code: MACHINE_LOST, reason } };
+          }
         } else {
           status = statusWithoutRecord(run, cancelled ? { kind: "stopped" } : exit, machine.id, now().toISOString(), tail.join("\n"));
+          // The caller of a command records it: it knows which part of the op was lost.
+          if (!command) await recordFor(op, status, steps, commit);
         }
         await remove(r, machine);
         return status;

@@ -339,9 +339,17 @@ export function opRunWaveOf(value: unknown): OpRunWave | undefined {
  */
 export const MACHINE_LOST = "machine-lost";
 
+/**
+ * The {@link OpRunFailureReason} code of a hosted run that was stopped on
+ * request before it recorded itself. The ledger has no status for it, so the
+ * record is a failed one with this code and a hosted runtime reports it as
+ * `cancelled`.
+ */
+export const RUN_CANCELLED = "cancelled";
+
 /** Why a run failed, on {@link OpRunRecord.failure}, on {@link OpRunStatus.failure} and on the run's `run-settle` event (#4094). */
 export interface OpRunFailureReason {
-  /** A short code: a pull-request report's refusal or status, or `command-failed`, `setup-failed`, `build-failed`, or {@link MACHINE_LOST}. */
+  /** A short code: a pull-request report's refusal or status, or `command-failed`, `setup-failed`, `build-failed`, {@link MACHINE_LOST} or {@link RUN_CANCELLED}. */
   code: string;
   /** One line a person reads. */
   reason: string;
