@@ -110,6 +110,14 @@ const RUNS_CHANGE: Record<string, readonly string[]> = {
   "a commit command": ["fmt"],
 };
 
+/**
+ * On GitLab a comment plans in the merge request's own pipeline, and a job of
+ * the default branch's that needs the change's code run plays `<job>-run`
+ * there.
+ */
+const ON_GITLAB: Record<string, string | undefined> = { "comment-preview": undefined, replan: undefined, "apply-plan": "apply-plan-run", fmt: "fmt-run" };
+const runsChange = (forge: Forge, shape: string): string[] => RUNS_CHANGE[shape]!.flatMap((n) => (forge === "gitlab" && n in ON_GITLAB ? (ON_GITLAB[n] ? [ON_GITLAB[n]] : []) : [n]));
+
 type Found = { name: string; job: Job; doc: Record<string, unknown> };
 function jobsOf(forge: Forge, files: string[]): Found[] {
   return files.flatMap((text) => {
@@ -170,16 +178,16 @@ const KEYED_SHAPES: Record<string, { files: () => string[]; runs: Record<string,
   // plywood's pull request file.
   "a product plan, its check, its review environment and an apply before merge": {
     files: () => productPlan({ checkJob: true, prEnvironment: true, prEnvPlanIdentity: CLOUD, prEnvIdentity: CLOUD, applyBeforeMerge: true }),
-    runs: { plan: undefined, replan: undefined, check: undefined, "env-plan": undefined, "env-up": undefined, "apply-plan": undefined, apply: undefined },
+    runs: { plan: undefined, check: undefined, "env-plan": undefined, "env-up": undefined, "apply-plan-run": undefined, apply: undefined },
   },
   // terragucci's plan jobs.
   "a product plan that trades": {
     files: () => productPlan({ words: { ...PRODUCT_WORDS, commands: { plan: "plan" } }, productPlan: { ...PLAN_VERB, trade: CLOUD } }),
-    runs: { plan: undefined, replan: undefined },
+    runs: { plan: undefined },
   },
   "the pull request loop": {
     files: () => [generateGitlabPipeline(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, words: PRODUCT_WORDS, previewComment: true, modelKeys: KEYS } }).yaml],
-    runs: { plan: undefined, "comment-preview": undefined, check: undefined, "env-plan": undefined, "env-up": undefined, "apply-plan": undefined, apply: undefined },
+    runs: { plan: undefined, check: undefined, "env-plan": undefined, "env-up": undefined, "apply-plan-run": undefined, apply: undefined },
   },
   "waves that record a head's plans": {
     files: () => generateGitlabOpWavesPipeline(waves("pr-review"), { ...RECORD, modelKeys: KEYS }).files.map((x) => x.yaml),
@@ -191,7 +199,7 @@ const KEYED_SHAPES: Record<string, { files: () => string[]; runs: Record<string,
   },
   "a review": { files: () => op({ ...REVIEW, reviewAgent: { keyEnv: "REVIEW_KEY" } }), runs: { review: undefined } },
   "an agent": { files: () => op({ ...AGENT, agent: { ...AGENT.agent!, keyEnv: "AGENT_KEY" } }), runs: { agent: "AGENT_KEY" } },
-  "a commit command": { files: () => op(FMT), runs: { fmt: undefined } },
+  "a commit command": { files: () => op(FMT), runs: { "fmt-run": undefined } },
   "an Op of a pull request": { files: () => op({ name: "lint", trigger: { kind: "pull_request" } }), runs: { lint: undefined } },
 };
 
@@ -230,7 +238,7 @@ const problems = (forge: Forge, found: Found): string[] => (forge === "gitlab" ?
 describe.each(FORGES)("%s: a job that runs a pull request's code holds no token that writes", (forge) => {
   test.each(Object.keys(SHAPES))("%s", (shape) => {
     const jobs = jobsOf(forge, SHAPES[shape]!(forge));
-    for (const name of RUNS_CHANGE[shape]!) {
+    for (const name of runsChange(forge, shape)) {
       const found = jobs.find((j) => j.name === name);
       expect(found, `${name} in ${jobs.map((j) => j.name).join(", ")}`).toBeDefined();
       expect(problems(forge, found!), name).toEqual([]);
@@ -240,15 +248,15 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
   test.each(Object.keys(SHAPES))("the identity that applies reaches the change's code only after its gate: %s", (shape) => {
     const jobs = jobsOf(forge, SHAPES[shape]!(forge));
     for (const found of jobs) {
-      const runsChange = RUNS_CHANGE[shape]!.includes(found.name);
-      if (checksOutHead(forge, found)) expect(runsChange, `${found.name} checks the change's head out`).toBe(true);
-      if (!runsChange || !JSON.stringify(found.job).includes(UP.aws.role)) continue;
+      const runs = runsChange(forge, shape).includes(found.name);
+      if (checksOutHead(forge, found)) expect(runs, `${found.name} checks the change's head out`).toBe(true);
+      if (!runs || !JSON.stringify(found.job).includes(UP.aws.role)) continue;
       const by = DECIDED_BY[found.name];
       expect(by, `${found.name} holds the identity that applies, and no gate decides for it`).toBeDefined();
       const gate = jobs.find((j) => j.name === by!.gate)!;
       expect(needsOf(found.job), found.name).toContain(by!.gate);
       expect(needsOf(gate.job), by!.gate).toContain(by!.plan);
-      expect(RUNS_CHANGE[shape]).not.toContain(by!.gate);
+      expect(runsChange(forge, shape)).not.toContain(by!.gate);
       expect(JSON.stringify(jobs.find((j) => j.name === by!.plan)!.job), by!.plan).not.toContain(UP.aws.role);
       // The job does not start when its gate refused.
       if (forge === "gitlab") expect((found.job.rules ?? []).some((r) => r.when === "always"), found.name).toBe(false);
@@ -309,7 +317,7 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
     const drops = (jobs: Found[], name: string): boolean => jobs.find((j) => j.name === name)!.job.script.some((l) => dropsKeys(l, ["SUMMARY_KEY"]));
     expect(["wave-1-prod-plan", "wave-1-prod", "wave-1-prod-gate", "wave-1-prod-record"].map((n) => drops(split, n))).toEqual([true, true, false, false]);
     const loop = jobsOf("gitlab", [generateGitlabPipeline(ESTATE, { ...PREVIEWED, prLoop: { ...PREVIEWED.prLoop, ...summary } }).yaml]);
-    expect(RUNS_CHANGE["the pull request loop"]!.filter((n) => !drops(loop, n))).toEqual([]);
+    expect(runsChange(forge, "the pull request loop").filter((n) => !drops(loop, n))).toEqual([]);
   });
 
   // `wave-refused: summary` with a model key, a daily limit and an apply before merge.
@@ -392,7 +400,7 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
       const all = jobsOf(forge, SHAPES[shape]!(forge));
       return all
         .filter(({ job, doc }) => (forge === "gitlab" ? (job.rules ?? []).some((r) => r.if?.includes("merge_request_event")) : Object.keys((doc.on ?? {}) as object).some((e) => e.startsWith("pull_request"))))
-        .filter(({ name, job }) => !RUNS_CHANGE[shape]!.includes(name) && !(forge !== "gitlab" && /issue_comment|'push'|'schedule'/.test(startedBy(all, job))))
+        .filter(({ name, job }) => !runsChange(forge, shape).includes(name) && !(forge !== "gitlab" && /issue_comment|'push'|'schedule'/.test(startedBy(all, job))))
         .filter(({ job }) => {
           if (forge === "gitlab") {
             if (job.variables?.GIT_STRATEGY === "none") return false;
@@ -407,6 +415,28 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
     });
     expect(strays).toEqual([]);
   });
+});
+
+/**
+ * The jobs that run a merge request's code in a pipeline of the default
+ * branch, which holds the project's protected variables: an apply after its
+ * gate, the waves' plan before theirs, and the agent, whose model works on the
+ * change's tree.
+ */
+const GITLAB_BY_DEFAULT_BRANCH = ["apply", "wave-1-prod", "wave-1-prod-plan", "agent"];
+test.each(Object.keys(SHAPES))("gitlab: a job that runs a merge request's code runs in the merge request's pipeline, with no protected variable: %s", (shape) => {
+  const jobs = jobsOf("gitlab", SHAPES[shape]!("gitlab"));
+  for (const name of runsChange("gitlab", shape).filter((n) => !GITLAB_BY_DEFAULT_BRANCH.includes(n))) {
+    const { rules } = jobs.find((j) => j.name === name)!.job;
+    expect(rules!.length, name).toBeGreaterThan(0);
+    for (const r of rules!) expect(r.if, name).toContain('$CI_PIPELINE_SOURCE == "merge_request_event"');
+  }
+  // The job that plays one runs none of its code, and names it.
+  for (const { name, job } of jobs.filter((j) => j.job.variables?.CHANT_MERGE_REQUEST_JOB !== undefined)) {
+    expect((JSON.parse(String(job.variables!.CHANT_MERGE_REQUEST_JOB)) as { job: string }).job).toBe(`${name}-run`);
+    expect(job.script.join("\n"), name).not.toMatch(/git checkout|chant commit run|--phase plan/);
+    expect(job.id_tokens, name).toBeUndefined();
+  }
 });
 
 /** The repository the tokens below are of. */
@@ -458,7 +488,7 @@ describe.each(FORGES)("%s: the trust printed for the identity that applies", (fo
 
   test.each(Object.keys(SHAPES))("refuses every token a job that runs a pull request's code can mint: %s", (shape) => {
     const jobs = jobsOf(forge, SHAPES[shape]!(forge));
-    for (const name of RUNS_CHANGE[shape]!.filter((n) => !APPLIES.includes(n))) {
+    for (const name of runsChange(forge, shape).filter((n) => !APPLIES.includes(n))) {
       const tokens = tokensOf(forge, jobs, jobs.find((j) => j.name === name)!);
       const admitted = tokens.filter(admits);
       if (forge === "forgejo" && FORGEJO_BY_DEFAULT_BRANCH.includes(name)) expect(admitted.length, name).toBeGreaterThan(0);

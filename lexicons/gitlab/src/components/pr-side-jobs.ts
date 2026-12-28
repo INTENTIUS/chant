@@ -12,6 +12,7 @@ import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-ha
 import { EVIDENCE_KEY_ENV } from "@intentius/chant/ci-evidence-jobs";
 import { applyStage } from "@intentius/chant/ci-apply-stage";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
+import { MERGE_REQUEST_JOB_ENV, mergeRequestFileLines, mergeRequestJobName, type MergeRequestJobSpec } from "@intentius/chant/ci-merge-request-job";
 import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
 import { PRODUCT_ACTION_ENV } from "@intentius/chant/ci-product-words";
@@ -83,7 +84,7 @@ const LEDGER_FETCH = "git fetch -q --no-tags origin '+refs/heads/chant/lifecycle
  */
 export function beforeMergeGitlabJobs(
   phases: readonly PrApplyPhaseJob[],
-  o: { env: string; stage: string; image: string; rule: string; loop: PrLoop; member?: GenerateGitlabOptions["member"]; named: (job: string) => string; enter: string[]; beforeScript: string[]; extraScript: string[] },
+  o: { env: string; stage: string; image: string; rule: string; loop: PrLoop; member?: GenerateGitlabOptions["member"]; named: (job: string) => string; onMergeRequest: string; enter: string[]; beforeScript: string[]; extraScript: string[] },
 ): Array<{ name: string; bare: string; needs: string[]; job: Record<string, unknown> }> {
   const { env, loop, member, enter, beforeScript } = o;
   assertApplyRuntimeAtRoot(loop, member);
@@ -101,7 +102,61 @@ export function beforeMergeGitlabJobs(
   const paths: Record<PrApplyPhase, string[]> = { check: [], plan: [dirOf("plan")], gate: [dirOf("gate"), ...report], apply: [dirOf("apply")], record: report };
   const head = `export HEAD_SHA="$${PR_APPLY_HEAD_VAR}"`;
 
-  return phases.map((p) => {
+  /**
+   * The plan phase runs the change's code with nothing decided yet, so it runs
+   * in the merge request's own pipeline, as a manual job the default branch's
+   * `apply-plan` plays with the values it read, and hands its files back.
+   */
+  const planRun = (p: PrApplyPhaseJob): Array<{ name: string; bare: string; needs: string[]; job: Record<string, unknown> }> => {
+    const { BASE_SHA: base, PR_NUMBER: pr, ...env } = p.env;
+    const files = { CHANT_APPLY_RECORD_FILE: inRepo(PR_APPLY_RECORD) };
+    const start: MergeRequestJobSpec = { job: mergeRequestJobName(o.named(p.jobName)), pr: "PR_NUMBER", vars: ["BASE_SHA", "PR_NUMBER", PR_APPLY_HEAD_VAR], files, out: [dirOf("plan")] };
+    const run = {
+      stage: o.stage,
+      image: o.image,
+      needs: [],
+      rules: [{ if: o.onMergeRequest, when: "manual", allow_failure: true }],
+      ...idTokens(p.identity?.spec),
+      variables: { ...env, ...tradeVars(p.identity?.spec) },
+      script: [
+        onlyChecked,
+        ...(p.identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]),
+        ...modelKeys,
+        drops,
+        ...mergeRequestFileLines(files),
+        pullRequestFetch("gitlab"),
+        head,
+        APPLY_HEAD_FETCH,
+        'git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --quiet origin "$BASE_SHA"',
+        LEDGER_FETCH,
+        GITLAB_SCRUB_ORIGIN,
+        'git checkout --quiet --detach "$HEAD_SHA"',
+        ...prLoopSetup(o.image, loop.engineSetup),
+        ...enter,
+        ...beforeScript,
+        ...(p.setup ?? []),
+        p.command,
+      ],
+      artifacts: { when: "always", paths: paths.plan },
+    };
+    const job = {
+      stage: o.stage,
+      image: o.image,
+      needs: needs.plan.map((n) => ({ job: o.named(PR_APPLY_PHASE_JOBS[n]), artifacts: true })),
+      rules: [{ if: o.rule }],
+      variables: { BASE_SHA: base, PR_NUMBER: pr, [MERGE_REQUEST_JOB_ENV]: JSON.stringify(start) },
+      script: [onlyChecked, ...modelKeys, ...enter, ...beforeScript, "chant ci merge-request-job"],
+      ...cache("pull"),
+      artifacts: { when: "always", paths: paths.plan },
+    };
+    return [
+      { name: start.job, bare: mergeRequestJobName(p.jobName), needs: [], job: run },
+      { name: o.named(p.jobName), bare: p.jobName, needs: needs.plan.map((n) => o.named(PR_APPLY_PHASE_JOBS[n])), job },
+    ];
+  };
+
+  return phases.flatMap((p) => {
+    if (p.phase === "plan") return planRun(p);
     const spec = p.identity?.which === "apply" ? applyStage("gitlab", p.identity.spec).cloud : p.identity?.spec;
     const trade = p.identity ? gitlabTradeLines(p.runsChange ? FORGE_TOKEN_VARS : []) : [];
     const script = p.runsChange
@@ -133,7 +188,7 @@ export function beforeMergeGitlabJobs(
           p.command,
           ...(p.phase === "apply" ? o.extraScript : []),
         ];
-    return {
+    return [{
       name: o.named(p.jobName),
       bare: p.jobName,
       needs: needs[p.phase].map((n) => o.named(PR_APPLY_PHASE_JOBS[n])),
@@ -148,10 +203,10 @@ export function beforeMergeGitlabJobs(
         ...idTokens(spec),
         variables: { ...p.env, ...tradeVars(spec) },
         script,
-        ...(p.phase === "plan" ? cache("pull") : p.phase === "apply" && p.runsChange ? cache("pull-push") : {}),
+        ...(p.phase === "apply" && p.runsChange ? cache("pull-push") : {}),
         artifacts: p.phase === "check" ? { reports: { dotenv: `${dirOf("check")}/vars.env` } } : { when: "always", paths: paths[p.phase] },
       },
-    };
+    }];
   });
 }
 

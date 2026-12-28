@@ -58,7 +58,6 @@ import {
   prLoopWaveJobs,
   prLoopWithWaves,
   prCommentLockJobs,
-  prCommentPreviewJob,
   prActionJob,
   PR_STALE_JOB,
   prStaleJob,
@@ -89,7 +88,7 @@ import type {
 import { emitGitlabFile } from "./ci-jobs";
 import { REFUSED_MODEL_JOB } from "@intentius/chant/components/refused-wave-jobs";
 import { refusedWaveGitlabJobs } from "./refused-wave-jobs";
-import { beforeMergeGitlabJobs, GITLAB_SCHEDULE_RULE, GITLAB_SCRUB_ORIGIN, gitlabActionJob, gitlabActionRule, gitlabApplyJob, gitlabApplyPrRule, PR_ENV_POST_STAGE, PR_ENV_STAGE, prEnvGitlabJobs, WAVE_GREEN_DOTENV } from "./pr-side-jobs";
+import { beforeMergeGitlabJobs, GITLAB_SCHEDULE_RULE, gitlabActionJob, gitlabActionRule, gitlabApplyJob, gitlabApplyPrRule, PR_ENV_POST_STAGE, PR_ENV_STAGE, prEnvGitlabJobs, WAVE_GREEN_DOTENV } from "./pr-side-jobs";
 
 export type { GeneratedJob, GenerateGitlabOptions, GenerateGitlabResult };
 
@@ -394,7 +393,7 @@ function prLoopGitlabPipeline(
   const onGreen = loop.applyBeforeMerge ? gitlabApplyPrRule(loop.branch ? JSON.stringify(loop.branch) : "$CI_DEFAULT_BRANCH") : GITLAB_GREEN_TAG_RULE;
   // A member's jobs start in its directory, after the image's install lines.
   const enter = rooted ? [] : [`cd ${memberShellDir(member!)}`];
-  const earlyJobs = loop.applyBeforeMerge ? beforeMergeGitlabJobs(apply.phases ?? [], { env, stage: "apply", image, rule: onGreen, loop, ...(member ? { member } : {}), named, enter, beforeScript, extraScript }) : [];
+  const earlyJobs = loop.applyBeforeMerge ? beforeMergeGitlabJobs(apply.phases ?? [], { env, stage: "apply", image, rule: onGreen, onMergeRequest, loop, ...(member ? { member } : {}), named, enter, beforeScript, extraScript }) : [];
   // An apply before merge holds no model key: a refused plan's summary is these two jobs' work.
   const refusedJobs = refusedWaveGitlabJobs({ env, image, stage: "apply", rule: onGreen, loop, ...(member ? { member } : {}), named, enter, beforeScript });
   // The command runs through chant ci run (#4156), which writes the job's run record, signed when the CHANT_RUNNER_KEY variable is set.
@@ -438,11 +437,8 @@ function prLoopGitlabPipeline(
   const action = prActionJob("gitlab", loop);
   if (action && !rooted) throw new Error(`--action-job writes one job for the project, which the note poll starts; give it on the root pipeline, not member ${member!.name}'s`);
   const actionRule = action ? gitlabActionRule(targetBranch) : undefined;
-  // #4620: `/<product> <plan word>`: a pipeline of the target branch started with CHANT_PREVIEW_PR set previews the merge request's head again.
-  const preview = prCommentPreviewJob("gitlab", env, loop, member?.name);
-  const previewRule = preview ? `$CI_PIPELINE_SOURCE =~ /^(web|api|trigger)$/ && $${preview.gitlabVar} =~ /^[0-9]+$/ && $CI_COMMIT_BRANCH == ${targetBranch}` : undefined;
-  const previewName = preview ? named(preview.jobName) : undefined;
-  const previewNoteName = preview ? named(preview.noteJobName) : undefined;
+  // #4620: a `/<product> <plan word>` comment starts a new pipeline of the merge request (../ci-note-commands.ts), so no
+  // job here runs its code beside the variables a pipeline of the target branch has.
   // #4628: a push to the target branch marks the open merge requests' notes posted against another commit stale.
   const stale = prStaleJob("gitlab", env, loop, member?.name);
   const staleName = stale ? named(PR_STALE_JOB) : undefined;
@@ -483,7 +479,7 @@ function prLoopGitlabPipeline(
     ...(planEvidence ? [gitlabOpenEvidenceJob(planEvidence, { image, beforeScript: [...enter, ...beforeScript], onPlanNotes, ...memberChecks })] : []),
     ...checkEntries,
   ];
-  const stagesBefore = ["plan", ...(planEvidence ? ["evidence"] : []), PR_PLAN_NOTE_JOB, ...(stale ? [PR_STALE_JOB] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.job.jobName), ...(preview ? [preview.jobName, preview.noteJobName] : []), ...applies.map((a) => a.stage), ...(earlyJobs.length > 0 ? ["apply"] : []), ...(control ? [control.name] : []), ...(action ? [action.jobName] : []), ...(prEnv ? [PR_ENV_STAGE, PR_ENV_POST_STAGE] : [])];
+  const stagesBefore = ["plan", ...(planEvidence ? ["evidence"] : []), PR_PLAN_NOTE_JOB, ...(stale ? [PR_STALE_JOB] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.job.jobName), ...applies.map((a) => a.stage), ...(earlyJobs.length > 0 ? ["apply"] : []), ...(control ? [control.name] : []), ...(action ? [action.jobName] : []), ...(prEnv ? [PR_ENV_STAGE, PR_ENV_POST_STAGE] : [])];
   const stages = withCheckStages(stagesBefore, evidenceEntries, PR_PLAN_NOTE_JOB);
   const noteJob = named(PR_PLAN_NOTE_JOB);
   const post = prLoopPostJob("gitlab", env, member?.name, loop.words ? { ...(loop.words.bin ? { bin: loop.words.bin } : {}) } : undefined, { ...(loop.staleNotes ? { staleNotes: true } : {}), ...(loop.respond ? { respond: loop.respond } : {}), ...(loop.decide ? { decide: loop.decide } : {}) });
@@ -492,7 +488,7 @@ function prLoopGitlabPipeline(
   const doc: Record<string, unknown> = {
     // Included files merge their top-level keys, so a member's file carries
     // the rules every member shares and no name: two names would collide.
-    workflow: { ...(member ? {} : { name: `chant-pr-${env}` }), rules: [{ if: onMergeRequest }, { if: onMerge }, { if: onPlanNotes }, ...(greens.length > 0 || earlyJobs.length > 0 ? [{ if: onGreen }] : []), ...commentLocks.map((c) => ({ if: c.rule })), ...(previewRule ? [{ if: previewRule }] : []), ...(notesRule ? [{ if: notesRule }] : []), ...(actionRule ? [{ if: actionRule }] : []), ...(prEnv ? [{ if: GITLAB_SCHEDULE_RULE }] : [])] },
+    workflow: { ...(member ? {} : { name: `chant-pr-${env}` }), rules: [{ if: onMergeRequest }, { if: onMerge }, { if: onPlanNotes }, ...(greens.length > 0 || earlyJobs.length > 0 ? [{ if: onGreen }] : []), ...commentLocks.map((c) => ({ if: c.rule })), ...(notesRule ? [{ if: notesRule }] : []), ...(actionRule ? [{ if: actionRule }] : []), ...(prEnv ? [{ if: GITLAB_SCHEDULE_RULE }] : [])] },
     stages,
     variables: { ...options.variables, CHANT_ENV: env, ...GITLAB_FULL_HISTORY },
     [planJob]: {
@@ -537,47 +533,6 @@ function prLoopGitlabPipeline(
         { stage: job.jobName, image, rules: [{ if: rule }], variables: job.env, script: [...enter, ...beforeScript, job.line] },
       ]),
     ),
-    ...(preview && previewName && previewNoteName && previewRule
-      ? {
-          [previewName]: {
-            stage: preview.jobName,
-            image,
-            rules: [{ if: previewRule }],
-            ...trading(identity?.plan),
-            variables: { ...preview.plan.run.env, ...tradeVars(identity?.plan) },
-            // A pipeline of the target branch holds the protected tokens, so the job drops them before it checks out the merge request's head.
-            script: [
-              ...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]),
-              ...dropModelKeys,
-              ...dropControl,
-              "unset CHANT_RUNNER_KEY",
-              ...("line" in preview.head ? [preview.head.line] : []),
-              // The ledger while the clone can still fetch it: the plan reads the gate ledger from the local branch.
-              "git fetch -q --no-tags origin '+refs/heads/chant/lifecycle:refs/heads/chant/lifecycle' 2>/dev/null || true",
-              // The runner's clone keeps the job token in origin's URL; the merge request's code never sees it.
-              GITLAB_SCRUB_ORIGIN,
-              preview.base,
-              ...prLoopSetup(image, loop.engineSetup),
-              ...enter,
-              ...beforeScript,
-              ...(preview.plan.setup ?? []),
-              ...(preview.plan.build ?? []),
-              preview.plan.run.command,
-              ...extraScript,
-            ],
-            artifacts: { when: "always", paths: [reportPath] },
-          },
-          [previewNoteName]: {
-            stage: preview.noteJobName,
-            image,
-            needs: [{ job: previewName, artifacts: true }],
-            rules: [{ if: previewRule, when: "always" }],
-            variables: preview.post.env,
-            // The target branch's commit: the job's own clone, where none of the merge request's code runs.
-            script: [...enter, ...beforeScript, ...(controlRead ? [controlRead.script] : []), ...(preview.post.setup ?? []), preview.post.command],
-          },
-        }
-      : {}),
     ...Object.fromEntries(
       applies.map(({ job, name, stage }, i) => [
         name,
@@ -618,12 +573,6 @@ function prLoopGitlabPipeline(
     ...evidenceEntries.map(([name, job]) => ({ jobName: name, component: name === named("check") ? "merge request check" : name === named("ref-gate") ? "merge request ref gate status" : name === named("check-evidence") ? "merge request check evidence" : "merge request plan evidence", stage: job.stage as string, needs: ((job.needs as Array<{ job: string }> | undefined) ?? []).map((n) => n.job) })),
     ...(stale && staleName ? [{ jobName: staleName, component: "merge request stale notes", stage: PR_STALE_JOB, needs: [] }] : []),
     ...commentLocks.map(({ job, name }) => ({ jobName: name, component: `merge request ${job.command} comment`, stage: job.jobName, needs: [] })),
-    ...(preview && previewName && previewNoteName
-      ? [
-          { jobName: previewName, component: "merge request preview comment", stage: preview.jobName, needs: [] },
-          { jobName: previewNoteName, component: "merge request preview comment note", stage: preview.noteJobName, needs: [previewName] },
-        ]
-      : []),
     ...applies.map(({ job, name, stage }, i) => ({
       jobName: name,
       component: job.wave ? `green apply, wave ${job.wave}` : job.jobName === "record" ? "merge record" : "green apply",
@@ -645,7 +594,7 @@ function prLoopGitlabPipeline(
       if (tags && entry) doc[job.jobName] = { ...entry, tags };
     }
   }
-  const yaml = emitGitlabFile(["workflow", "stages", "variables", planJob, noteJob, ...evidenceEntries.map(([name]) => name), ...(staleName ? [staleName] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.name), ...(previewName && previewNoteName ? [previewName, previewNoteName] : []), ...applies.map((a) => a.name), ...earlyJobs.map((j) => j.name), ...refusedJobs.map((j) => j.name), ...(controlJob ? [controlJob] : []), ...(action ? [action.jobName] : []), ...Object.keys(prEnv?.jobs ?? {})].map((key) => [key, doc[key]] as const));
+  const yaml = emitGitlabFile(["workflow", "stages", "variables", planJob, noteJob, ...evidenceEntries.map(([name]) => name), ...(staleName ? [staleName] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.name), ...applies.map((a) => a.name), ...earlyJobs.map((j) => j.name), ...refusedJobs.map((j) => j.name), ...(controlJob ? [controlJob] : []), ...(action ? [action.jobName] : []), ...Object.keys(prEnv?.jobs ?? {})].map((key) => [key, doc[key]] as const));
   return { yaml, stages, jobs, env };
 }
 

@@ -152,6 +152,7 @@ import { gitlabAgentHeader, gitlabAgentJobs, gitlabAgentPushJobName, gitlabAlert
 import { gitlabCommitHeader, gitlabCommitJobs, gitlabCommitPushJobName, gitlabFindingArtifacts, gitlabFindingRunLines } from "./commit-jobs";
 import { COMMIT_DIR, resolveCommitSpec } from "@intentius/chant/ci-commit";
 import { assertScheduledOpCloud, driftIsReported, scheduledOpUpdateJobName } from "@intentius/chant/scheduled-op-cloud";
+import { mergeRequestJobName } from "@intentius/chant/ci-merge-request-job";
 import { applyStage } from "@intentius/chant/ci-apply-stage";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
@@ -345,7 +346,7 @@ export function generateGitlabOpPipeline(
       const jobName = jobPrefix + ciJobName(spec.name);
       jobs.push({ jobName, op: spec.name, trigger: { kind: "pull_request" }, findingMode: "report" });
       opLines.push(...gitlabCommitHeader(jobName, settings, spec.commit.tokenEnv));
-      const { commit, push } = gitlabCommitJobs({
+      const { commit, push, run } = gitlabCommitJobs({
         jobName,
         stage,
         image,
@@ -357,9 +358,10 @@ export function generateGitlabOpPipeline(
         ...(words.bin ? { bin: words.bin } : {}),
       });
       doc[jobName] = commit;
+      doc[mergeRequestJobName(jobName)] = run!;
       const pushName = gitlabCommitPushJobName(jobName);
       doc[pushName] = push;
-      noteJobs.push(pushName);
+      noteJobs.push(mergeRequestJobName(jobName), pushName);
       continue;
     }
     // #5329, #5357: a fact agent is its own pair of jobs: an alert agent's in a pipeline the relay's trigger token starts, every one's in its schedule.

@@ -247,7 +247,7 @@ describe("the GitLab note poll takes the same replies (#4946)", () => {
   test("a root outside the pipeline's is refused before anything starts, and a fork gets the product's sentence", async () => {
     const runs = chantNoteRuns({ preview: true, members: ["envs/dev", "envs/prod"] });
     expect(await runs({ ...ask("/terragucci plan envs/qa"), parsed: { kind: "plan", member: "envs/qa" } })).toEqual({ kind: "reply", text: "envs/qa is not a root of this repository. The roots are `envs/dev`, `envs/prod`." });
-    expect((await runs({ ...ask("/terragucci plan envs/dev"), parsed: { kind: "plan", member: "envs/dev" } })).kind).toBe("pipeline");
+    expect((await runs({ ...ask("/terragucci plan envs/dev"), parsed: { kind: "plan", member: "envs/dev" } })).kind).toBe("merge-request-pipeline");
     expect(await runs({ ...ask("/terragucci plan", mr({ sameRepo: false })), parsed: { kind: "plan" } })).toEqual({ kind: "reply", text: tgInput.replies!.fork });
   });
 

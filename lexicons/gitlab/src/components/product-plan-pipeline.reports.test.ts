@@ -43,8 +43,6 @@ describe("the product plan job's artifacts on GitLab (#5004)", () => {
     // terragucci's own plan job today: name, when, paths, then reports.
     expect(job("plan").artifacts).toEqual({ name: "terragucci-report", when: "always", paths: ["terragucci-report"], reports: { terraform: "terragucci-report/gitlab-terraform.json" } });
     expect(Object.keys(job("plan").artifacts)).toEqual(["name", "when", "paths", "reports"]);
-    // The re-plan runs in the target branch's pipeline, whose reports GitLab reads as the branch's own.
-    expect(job("replan").artifacts).toEqual({ name: "terragucci-report-replan", when: "always", paths: ["terragucci-report"] });
   });
 
   test("each target's plan job gets its own paths and reports, {target} filled", () => {

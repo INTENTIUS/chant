@@ -35,7 +35,7 @@ import { GITLAB_COMMIT_ARG_VAR, GITLAB_COMMIT_NOTE_VAR, GITLAB_COMMIT_PR_VAR, GI
 import { EDITED_NOTE, NOTE_COMMANDS_WINDOW_MINUTES, noteEdited, noteRequester, pipelineStarter, type NoteReads, type Requester } from "./ci-note-requester";
 import { parseProductComment, PRODUCT_ACTION_ENV, productStatusContext, type CiProductCommand, type CiProductWords, type ParsedProductComment } from "./ci-product-words";
 import { commandLine, commentTerms, forkReply, memberReply, notRunReply, rejectNotRecorded } from "./ci-comment-replies";
-import { GITLAB_ACTION_NOTE_VAR, GITLAB_ACTION_PR_VAR, GITLAB_APPLY_PR_VAR, GITLAB_LOCK_PR_VAR, GITLAB_PREVIEW_PR_VAR, GITLAB_UNLOCK_PR_VAR, PREVIEW_COMMENT_ENV } from "./components/pr-pipeline";
+import { GITLAB_ACTION_NOTE_VAR, GITLAB_ACTION_PR_VAR, GITLAB_APPLY_PR_VAR, GITLAB_LOCK_PR_VAR, GITLAB_UNLOCK_PR_VAR } from "./components/pr-pipeline";
 import { azureDevOpsForge } from "./pr-forge-azure-devops";
 import { ForgeApiError, type ForgeFetch, type ForgeKind, type GitlabForgeOptions, type PrForge } from "./pr-forge";
 import type { ForgeReads, PullRequestDetail, PullRequestNote, RunJob, WorkflowRun } from "./pr-forge-reads";
@@ -558,7 +558,7 @@ export async function actionRequester(o: { words: CiProductWords; env: Record<st
 
 /** The jobs chant's GitLab pipeline has, which {@link chantNoteRuns} starts. */
 export interface ChantNoteJobs {
-  /** The comment preview (`--preview-comment`): a plan starts it with `CHANT_PREVIEW_PR`. Without it a plan starts a merge request pipeline. */
+  /** The comment preview (`--preview-comment`). A plan starts a merge request pipeline with it or without it. */
   preview?: boolean;
   /** The apply before merge (`--apply-before-merge`), started with `CHANT_APPLY_PR`. */
   applyBeforeMerge?: boolean;
@@ -624,8 +624,9 @@ export function chantNoteRuns(jobs: ChantNoteJobs, opts: ChantNoteRunsOptions = 
     switch (parsed.kind) {
       case "plan":
         if (!open) return { kind: "reply", text: `${at} is not open, so it is not ${words.verbs.plan[1]}` };
-        if (jobs.preview) return { kind: "pipeline", ref: base, variables: { [GITLAB_PREVIEW_PR_VAR]: iid, [PREVIEW_COMMENT_ENV]: note.body.trim() }, doing: `${words.verbs.plan[0]} ${at}'s head again` };
-        return { kind: "merge-request-pipeline", doing: `${words.verbs.plan[0]} ${at} again` };
+        // Its code runs in its own pipeline, never in one of the default branch, which holds the protected variables. That
+        // pipeline takes no variables, so it plans the whole change.
+        return { kind: "merge-request-pipeline", doing: `${words.verbs.plan[0]} ${at} again${parsed.member !== undefined || parsed.targets !== undefined ? ", the whole of it" : ""}` };
       case "apply":
         if (open) {
           // #4984: the waves before merge decide here, and the pipeline they start runs the decided head.

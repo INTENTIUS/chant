@@ -161,7 +161,7 @@ describe("a member at the repository's root (#5709)", () => {
   test("the note, the re-plan's note and the signed checks are the member's", () => {
     for (const [forge, jobs, prefix] of [["github", github({ ...all, member }).jobs, ""], ["gitlab", gitlab({ ...all, member }), "shop-"]] as const) {
       expect(lines(jobs[`${prefix}plan-note`]!), forge).toMatch(/pr-post .*--member shop/);
-      expect(lines(jobs[`${prefix}replan-note`]!), forge).toMatch(/pr-post .*--member shop/);
+      if (forge === "github") expect(lines(jobs["replan-note"]!), forge).toMatch(/pr-post .*--member shop/);
       expect(lines(jobs[forge === "github" ? "plan-note" : "shop-plan-evidence"]!), forge).toMatch(/ci evidence sign .*--member shop/);
     }
     const pending = github({ ...all, member, productPlan: { ...productPlan, pending: true } }).jobs["plan-start"]!;
