@@ -435,7 +435,7 @@ describe("helpers", () => {
 
   it("spells the run's command line", () => {
     expect(runScript("deploy", { work: { item: "w-1", holder: "ci" } })).toBe(
-      `cd "$HOME/chant-steward" && exec node_modules/.bin/chant run deploy --work w-1 --holder ci --on local --json --progress-json`,
+      `cd "$HOME/chant-steward" && export PATH="$PWD/node_modules/.bin:$PATH" && exec node_modules/.bin/chant run deploy --work w-1 --holder ci --on local --json --progress-json`,
     );
   });
 

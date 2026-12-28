@@ -245,9 +245,12 @@ export function runCommand(op: string, opts: RunCommandInput): string {
   return `node_modules/.bin/${words.map(shellQuote).join(" ")}`;
 }
 
+/** The project's bins on the path, as `npx` has them: activities such as `lifecycleSnapshot` call `chant` by name. */
+const BIN_ON_PATH = 'export PATH="$PWD/node_modules/.bin:$PATH"';
+
 /** The run, in the clone. `exec` so the process the host lists is chant itself. */
 export function runScript(names: Pick<HostScriptNames, "dir">, op: string, opts: RunCommandInput): string {
-  return `cd ${dirWord(names.dir)} && exec ${runCommand(op, opts)}`;
+  return `cd ${dirWord(names.dir)} && ${BIN_ON_PATH} && exec ${runCommand(op, opts)}`;
 }
 
 /**
@@ -440,9 +443,7 @@ export function machineEntrypointScript(o: MachineEntrypointOptions): string {
     `cd ${dir}`,
     "setup=",
     "set +e",
-    o.command
-      ? `( export PATH="$PWD/node_modules/.bin:$PATH"; exec ${o.command.line} ) & child=$!`
-      : `( exec ${runCommand(o.op, o)} ) & child=$!`,
+    `( ${BIN_ON_PATH}; exec ${o.command ? o.command.line : runCommand(o.op, o)} ) & child=$!`,
     "await_child",
     // The run record of an unmerged commit is the line it printed: the forge's record job writes the ledger.
     ...(change ? ['exit "$child_code"'] : [

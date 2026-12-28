@@ -295,6 +295,7 @@ describe("how a build ended", () => {
     ["timed out", ended("TIMED_OUT"), { kind: "lost", reason: "the build reached its timeout of 30 minutes" }],
     ["faulted in the build", ended("FAULT", context("BUILD", "Build container found dead")), { kind: "lost", reason: "BUILD FAILED: Build container found dead" }],
     ["never got to the build", ended("FAILED", context("DOWNLOAD_SOURCE", "Secrets Manager can't find\n the secret")), { kind: "exited", exitCode: 125, reason: "DOWNLOAD_SOURCE FAILED: Secrets Manager can't find the secret" }],
+    ["timed out, as CodeBuild reports it", ended("FAILED", { exportedEnvironmentVariables: [{ name: "CHANT_EXIT_CODE", value: "" }], phases: [{ phaseType: "BUILD", phaseStatus: "TIMED_OUT", contexts: [{ statusCode: "BUILD_TIMED_OUT", message: "Build has timed out." }] }] }), { kind: "lost", reason: "the build reached its timeout of 30 minutes" }],
     ["timed out in the queue", ended("TIMED_OUT", { phases: [{ phaseType: "QUEUED", phaseStatus: "TIMED_OUT" }] }), { kind: "exited", exitCode: 125, reason: "QUEUED TIMED_OUT" }],
   ])("%s", (_name, build, exit) => expect(buildExit(build)).toEqual(exit));
 });

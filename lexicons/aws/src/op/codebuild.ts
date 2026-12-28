@@ -139,8 +139,10 @@ export function buildExit(build: Build): RunMachineExit | undefined {
   if (exitCode !== undefined) return { kind: "exited", exitCode };
   if (build.buildStatus === "STOPPED") return { kind: "stopped" };
   const reason = buildReason(build);
-  if (!build.phases?.some((p) => p.phaseType === "BUILD")) return { kind: "exited", exitCode: SETUP_FAILED_EXIT, reason };
-  if (build.buildStatus === "TIMED_OUT") return { kind: "lost", reason: `the build reached its timeout of ${build.timeoutInMinutes} minutes` };
+  const ran = build.phases?.find((p) => p.phaseType === "BUILD");
+  if (!ran) return { kind: "exited", exitCode: SETUP_FAILED_EXIT, reason };
+  // CodeBuild calls a build that timed out in this phase FAILED, and only the phase TIMED_OUT.
+  if (build.buildStatus === "TIMED_OUT" || ran.phaseStatus === "TIMED_OUT") return { kind: "lost", reason: `the build reached its timeout of ${build.timeoutInMinutes} minutes` };
   return { kind: "lost", reason };
 }
 
