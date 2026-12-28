@@ -48,6 +48,7 @@ export {
   RunMachineExistsError,
   runMachineName,
   runMetadata,
+  withoutCredentials,
 } from "./host/machine-runtime";
 export type {
   MachinePerRunRuntimeOptions,

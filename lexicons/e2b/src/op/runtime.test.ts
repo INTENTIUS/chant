@@ -248,6 +248,23 @@ describe("start", () => {
     }
   });
 
+  it("keeps credentials in the origin URL off the sandbox's disk and uses them as the token", async () => {
+    const run = async (env: NodeJS.ProcessEnv, config?: ChantConfig) => {
+      const fake = fakeSandboxes({ answers: { run: { chunks: [`${JSON.stringify(record())}\n`] } } });
+      const { provider } = runtime(fake, { env, config, git: { "remote get-url origin": "https://ci:t0ken@github.com/acme/infra.git" } });
+      await (await provider.start(OP, {})).result();
+      expect(fake.calls.map((c) => c.script).join("\n")).not.toContain("t0ken");
+      expect(fake.calls[0].script).toContain("git remote set-url origin https://github.com/acme/infra.git");
+      return fake.calls[0].envs.CHANT_GIT_TOKEN;
+    };
+    expect(await run({})).toBe("t0ken");
+    expect(await run({ CHANT_GIT_TOKEN: "s3cret" })).toBe("s3cret");
+    const repo = "https://ci:t0ken@git.example.com/acme/infra.git";
+    const fake = fakeSandboxes();
+    await (await runtime(fake, { config: { e2b: { profiles: { p: { repo } }, defaultProfile: "p" } } as ChantConfig }).provider.start(OP, {})).result();
+    expect(fake.calls[0].script).not.toContain("t0ken");
+  });
+
   it("hands the profile's env to the run's command only", async () => {
     const config = {
       lexicons: ["e2b"],

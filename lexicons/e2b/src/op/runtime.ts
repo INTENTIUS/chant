@@ -54,6 +54,7 @@ import {
   runScript as hostRunScript,
   statusFromRecord,
   stopScript,
+  withoutCredentials,
   type HostScriptNames,
 } from "@intentius/chant/op/host";
 import { resolveProfile, type E2bProfile } from "../config";
@@ -178,11 +179,12 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
         sandboxes = e2bSandboxes({ apiKey, ...(domain ? { domain } : {}) });
       }
 
-      const repo = profile.repo ?? httpsRemote(await git(["remote", "get-url", "origin"]).catch(() => {
+      // The URL is written to the clone's .git/config, on a disk that outlives the run.
+      const { repo, password } = withoutCredentials(profile.repo ?? httpsRemote(await git(["remote", "get-url", "origin"]).catch(() => {
         throw new Error("e2b runtime: this checkout has no `origin` remote for the sandbox to clone. Add one, or set e2b.profiles.<name>.repo.");
-      }));
+      })));
       const tokenVar = profile.gitToken?.env ?? "CHANT_GIT_TOKEN";
-      const gitToken = env[tokenVar];
+      const gitToken = env[tokenVar] || (profile.gitToken ? undefined : password);
       if (profile.gitToken && !gitToken) {
         throw new Error(`e2b runtime: the profile's git token variable ${tokenVar} is not set.`);
       }

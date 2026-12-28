@@ -222,7 +222,7 @@ interface Resolved extends MachinePerRunTarget {
 }
 
 /** An http(s) URL without its user and password, which a CI checkout's `origin` often has: the URL goes into the script and the metadata. */
-function withoutCredentials(repo: string): { repo: string; password?: string } {
+export function withoutCredentials(repo: string): { repo: string; password?: string } {
   const m = /^(https?:\/\/)(?:[^/@:]*(?::([^/@]*))?@)(.+)$/.exec(repo);
   return m ? { repo: m[1] + m[3], ...(m[2] ? { password: decodeURIComponent(m[2]) } : {}) } : { repo };
 }
