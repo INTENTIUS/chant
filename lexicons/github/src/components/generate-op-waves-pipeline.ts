@@ -156,7 +156,6 @@ import {
   opWaveChecksDir,
   opWaveGroupOf,
   opWaveJobCloud,
-  opWaveJobStage,
   opWaveJobRuntime,
   opWaveJobs,
   opWaveJobArtifactName,
@@ -178,6 +177,7 @@ import {
   opWavesResumeCommand,
   type OpWavesSpec,
 } from "@intentius/chant/op/op-waves";
+import { opWaveJobStage } from "@intentius/chant/op/op-waves-stage";
 import { CONTROL_OUTCOME_VAR, controlDispatchJob } from "@intentius/chant/control/dispatch";
 import type { OpWaveJobArtifact, OpWaveJobInputs, OpWaveRunStep, OpWavesPipelineOptions, OpWavesPipelineResult } from "@intentius/chant/lexicon";
 import {
