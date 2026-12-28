@@ -431,6 +431,27 @@ const treeLines = (job: Job & { before_script?: string[]; after_script?: string[
     .filter((l) => (/\bgit (checkout|switch|worktree add|reset|merge|pull|read-tree|archive)\b/.test(l) && !TARGET_REFS.some((ref) => new RegExp(`"\\$\\{?${ref}\\}?"`).test(l))) || /\b(agent|commit) run\b/.test(l));
 const onMergeRequestAlone = (job: Job): boolean => (job.rules ?? []).length > 0 && job.rules!.every((r) => r.when === "never" || r.if?.includes('$CI_PIPELINE_SOURCE == "merge_request_event"') === true);
 
+// An action's process holds the runner's token, which writes on Forgejo, and the variables an OIDC token is requested with.
+describe.each(["github", "forgejo"] as const)("%s: what starts beside the processes a pull request's code left running", (forge) => {
+  test.each(Object.keys(SHAPES))("no action does, but GitHub's artifact upload: %s", (shape) => {
+    const jobs = jobsOf(forge, SHAPES[shape]!(forge));
+    for (const name of runsChange(forge, shape)) {
+      const { steps } = jobs.find((j) => j.name === name)!.job;
+      const after = steps.slice(steps.map((s) => s.run !== undefined).lastIndexOf(true) + 1).map((s) => s.uses ?? "");
+      expect(after.filter((u) => !(forge === "github" && /^actions\/upload-artifact@/.test(u))), name).toEqual([]);
+    }
+  });
+
+  test("the record job saves the apply's attempt for a re-run, from the files the apply handed on", () => {
+    const jobs = jobsOf(forge, SHAPES["a product plan with an apply before merge"]!(forge));
+    const steps = (name: string) => jobs.find((j) => j.name === name)!.job.steps;
+    const saves = (name: string) => steps(name).filter((s) => /cache\/save@/.test(s.uses ?? "")).length;
+    expect([saves("apply"), saves("apply-record")]).toEqual([0, 1]);
+    expect(steps("apply").at(-1)!.run).toContain("trap 'chant_keep; chant_handover' EXIT");
+    expect(steps("apply-record").some((s) => s.run?.includes("cp .chant/pr-apply/apply/pr-apply.json .chant/pr-resume/pr-apply.json"))).toBe(true);
+  });
+});
+
 /** The jobs of a pipeline that hold the project's protected variables and run a merge request's code, whatever their names. */
 const besideProtected = (jobs: Found[]): string[] => jobs.filter(({ job }) => !onMergeRequestAlone(job) && treeLines(job).length > 0).map((j) => j.name);
 

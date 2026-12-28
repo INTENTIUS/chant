@@ -207,6 +207,9 @@ function beforeMergeGithubJobs(o: {
   const varOutput = (phase: PrApplyPhase, name: string): Record<string, string> => ({ [name]: `\${{ steps.${names[phase]}.outputs.${name} }}` });
   // A hand-over too large for the forge's outputs keeps no part of it, so the job after it finds none and applies nothing.
   const handOn = (phase: PrApplyPhase, before?: string): string[] => handoverTrap(prApplyPhaseDir(phase), forge, { noteFiles: ["vars.env"], label: "chant", ...(before ? { before } : {}) });
+  const attempt = `${prApplyPhaseDir("apply")}/${PR_APPLY_RECORD.split("/").pop()!}`;
+  const headApplies = o.phases.some((p) => p.phase === "apply" && p.runsChange);
+  const keepAttempt = `if [ -f ${attempt} ]; then mkdir -p ${PR_APPLY_RECORD.slice(0, PR_APPLY_RECORD.lastIndexOf("/"))} && cp ${attempt} ${PR_APPLY_RECORD}; fi`;
   const from: Record<PrApplyPhase, PrApplyPhase[]> = { check: [], plan: [], gate: ["plan"], apply: ["gate"], record: ["gate", "apply"] };
   const needs: Record<PrApplyPhase, PrApplyPhase[]> = { check: [], plan: ["check"], gate: ["check", "plan"], apply: ["check", "gate"], record: ["check", "gate", "apply"] };
   const starts: Record<PrApplyPhase, string | undefined> = {
@@ -231,7 +234,8 @@ function beforeMergeGithubJobs(o: {
     check: { before: [pullRequestFetch(forge)], after: [readVars("check")] },
     plan: { before: handOn("plan"), after: [] },
     gate: { before: [...lockLines.gate, ...handOn("gate", repoLock ? "chant_unlock" : undefined), APPLY_HEAD_FETCH], after: [readVars("gate")] },
-    apply: { before: handOn("apply"), after: extraScript },
+    // The attempt's record goes with it: the record job saves it to the cache, whose action holds the runner's token.
+    apply: { before: [`chant_keep() { cp ${PR_APPLY_RECORD} ${attempt} 2>/dev/null || true; }`, ...handOn("apply", "chant_keep")], after: extraScript },
     record: { before: [...lockLines.record, APPLY_HEAD_FETCH], after: [] },
   };
   const refused = refusedHandover(forge, loop);
@@ -275,10 +279,11 @@ function beforeMergeGithubJobs(o: {
         checkout,
         ...(p.runsChange ? [o.restoreRecord, ...prLoopSetup(image, loop.engineSetup).map((line) => run([line]))] : []),
         ...beforeScript.map((line) => run([line])),
-        ...from[p.phase].map((job) => run([takeOverScript(names[job], prApplyPhaseDir(job), forge)], { name: `Take what the ${names[job]} job handed on` })),
-        // In a job that runs the change's code, the last step to run a script: one after it would start beside whatever that code left running.
+        ...from[p.phase].map((job) => run([takeOverScript(names[job], prApplyPhaseDir(job), forge), ...(job === "apply" && headApplies ? [keepAttempt] : [])], { name: `Take what the ${names[job]} job handed on` })),
+        // In a job that runs the change's code, the last step: one after it would start beside whatever that code left running,
+        // and an action's process holds the runner's token and the variables an OIDC token is requested with.
         command,
-        ...(p.phase === "apply" && p.runsChange ? [o.saveRecord] : []),
+        ...(p.phase === "record" && headApplies ? [o.saveRecord] : []),
         ...(refusal ? [run([refusal.script], refusal.step)] : []),
         ...(p.phase === "gate" || p.phase === "record"
           ? [
