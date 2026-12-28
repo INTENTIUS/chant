@@ -793,6 +793,14 @@ Lint, type checks and unit tests that already passed on a developer's machine ne
 
 On the developer's machine, `chant ci check --base origin/main` with the key in `CHANT_LOCAL_EVIDENCE_KEY` runs the hooks and signs each one that passed, or `chant ci evidence sign --local --check-id fmt,tflint` signs named checks. Both push `refs/notes/chant/local-evidence` to `origin` unless `--no-push`. `chant ci evidence verify --local --check-id fmt` says, per check, whether CI would skip it: `accepted`, `not-accepted` (the policy doesn't name it), `missing`, `untrusted` (a key the policy at base doesn't list, or an agent's key where the check takes people only) or `refused` (a check that gates an apply). `LOCAL_EVIDENCE_FLOOR` is the first chant with local evidence.
 
+## ci merge-request-job
+
+`chant ci merge-request-job` runs a job of a merge request's own pipeline for a job of the default branch's, on GitLab. Generated pipelines call it where a job of the default branch needs the merge request's code to run, such as the plan of `--apply-before-merge`. A comment command such as `/<product> fmt` starts its job the same way, through `chant commit start`.
+
+A pipeline of the default branch holds the project's protected variables. So the merge request's code runs in the merge request's pipeline, in a manual job named `<job>-run`, with the source branch's subject. The command starts that pipeline, plays the job with the values it needs, waits for it, and takes the files its artifact holds under the directories the job hands back.
+
+It reads its settings from `CHANT_MERGE_REQUEST_JOB`, which the generator writes, and the forge token from `CHANT_FORGE_TOKEN`: a project or group access token with the `api` scope, protected and masked, whose user may start a pipeline of the merge request and play its jobs. The merge request's branch needs the pipeline file that has the `<job>-run` job, so rebase a branch opened before the pipeline was regenerated.
+
 ## ci forge-check
 
 `chant ci forge-check` reads the forge, each cloud identity's trust and Pulumi Cloud's OIDC policies, and compares them with the pull-request pipelines `ci.identity.cloud` gives the workspace ([#4608](https://github.com/INTENTIUS/chant/issues/4608)). Each pipeline has three jobs: the plan job on the pull request, and the record and apply jobs on the default branch. `--env` picks the environment (default `production`), and `--member` one member; without it every member is read. Each identity should trust its own jobs and no other subject. The check prints one row per setting:
@@ -810,6 +818,8 @@ On the developer's machine, `chant ci check --base origin/main` with the key in 
 The plan status is the product's, such as `chant/plan` or `plywood/preview`. Each required status also gets a row for whether it has been posted on the default branch's head. One not posted yet reads `unknown`, since the pipeline may not have run.
 
 For pipelines built with `--ref-gate-status`, pass it here too ([#4913](https://github.com/INTENTIUS/chant/issues/4913)): the default branch then also requires the [ref gate](/chant/cli/workspace-ref-gate/)'s status, named as the `refs` rule for the branch in `.chant/trust.json` names it (by default `chant/ref-gate`), read at `origin/<default>` when the checkout has it, else at `HEAD`. With no rule for the branch the `ref-gate` job sets no status, so none is required and the check says so. A policy that can't be read fails the check. A product's forge check passes the status to `pipelineContract` as `refGateStatus`.
+
+The `apply-trust` row fails until `ci.identity.applyTrust` is `"separate"`, and the command then prints each apply identity's exact trust. Give the identities that trust once, then set the key. The `separate-identity` row fails when a review environment applies as the role that applies the default branch.
 
 A row reads `match` or `mismatch`. It reads `unknown` when the setting could not be read, such as a scope the token lacks or a GitLab edition without protected environments, and `not-checked` when no credentials for that cloud are set. Credentials come from the environment:
 

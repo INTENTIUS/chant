@@ -168,7 +168,7 @@ The token file is a token, and every cloud's tool reads it again whenever its cr
 
 A product that logs in and runs its tool in one step passes `{ restart: true }`, or `{ restart: { shell: "sh", also: FORGE_TOKEN_VARS } }` ([#4912](https://github.com/INTENTIUS/chant/issues/4912)). The step logs in once with the `sameStep` lines, then starts its script again (`restartWithout` in `@intentius/chant/ci-handover`, as `dropForgeTokens` does) without `ACTIONS_ID_TOKEN_REQUEST_URL`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN` and `also`. The tool keeps the login's variables and its token files, and no process in the step can request another token. On Forgejo that request token is the run's runtime token, so the restart keeps it from the change's code too. An `EXIT` trap empties the login's token files when the step ends (`LOGIN_CLEAR_TOKENS`); a step that sets an `EXIT` trap of its own puts that line in it. The lines go first in the step, since the restart runs the script again from its first line. A script given to `bash -c` is not restarted: the variables are unset and the step runs on. On GitLab the login already unsets the `id_tokens` variables in the script's shell, which is no file to restart, so `restart` adds the unset of `also` and the trap.
 
-A login in a step of its own on GitHub or Forgejo can drop less. The runner hands the token request variables to every step of a job with `id-token: write`, and `$GITHUB_ENV` can add a variable but not remove one, so each later step that runs the change's code starts with `dropForgeTokens(shell, OIDC_REQUEST_VARS)`, as chant's plan jobs do. The login lists the token files it wrote in `CHANT_CLOUD_TOKEN_FILES` (never a runner's `tokenFile`), and a step after the tool's last use runs `LOGIN_CLEAR_TOKENS` to empty them. Until then every step of the job can read them, so use the trade, or `restart`, in a job that runs the change's code. A product feature-detects `restart`, the token files list and the full GCP token URL with `CLOUD_LOGIN_RESTART_FLOOR`.
+A login in a step of its own on GitHub or Forgejo can drop less. The runner hands the token request variables to every step of a job with `id-token: write`, and `$GITHUB_ENV` can add a variable but not remove one, so each later step that runs the change's code starts with `dropForgeTokens(shell, OIDC_REQUEST_VARS)`, as chant's plan jobs do. The login lists the token files it wrote in `CHANT_CLOUD_TOKEN_FILES` (never a runner's `tokenFile`), and a step after the tool's last use runs `LOGIN_CLEAR_TOKENS` to empty them. Until then every step of the job can read them, so use the trade, or `restart`, in a job that runs the change's code. A job that runs a pull request's code passes `{ restart: true, keys: true }`: the login then trades the token for each cloud's short-lived credentials in the step, and writes it to no file. `keys` also takes a list of clouds. The azurerm provider reads the OIDC token alone, so a job that runs it passes `keys: ["aws", "gcp"]`; its token file holds a plan token, which the apply identity's trust refuses. A product feature-detects `restart`, the token files list and the full GCP token URL with `CLOUD_LOGIN_RESTART_FLOOR`.
 
 A database reader whose password comes from a cloud OIDC token still has no identity in the commit job ([#4724](https://github.com/INTENTIUS/chant/issues/4724)); this does not cover it.
 
@@ -184,9 +184,13 @@ The trade only asks. The cloud decides whom to answer, so each identity's trust 
 
 | Forge | Plan identity trusts | Apply identity trusts |
 |---|---|---|
-| GitHub | the subject `repo:<owner>/<repo>:pull_request` | the subject `repo:<owner>/<repo>:ref:refs/heads/<branch>`, which the push and green runs carry |
-| GitLab | the merge request pipeline's claims | the protected target branch's `ref` and `ref_protected` claims |
-| Forgejo | the pull request's ref | the target branch's ref, the one claim its token has |
+| GitHub | the subject `repo:<owner>/<repo>:pull_request` | the subject `repo:<owner>/<repo>:environment:chant-apply`, the deployment environment each apply job declares, with the `ref` claim `refs/heads/<branch>` on AWS and GCP |
+| GitLab | the merge request pipeline's claims, with the cloud's audience | the target branch's subject, with the audience `<audience>/apply` |
+| Forgejo | the pull request's subject, with the cloud's audience | the target branch's subject, with the audience `<audience>/apply` |
+
+`chant ci forge-check` prints the exact policy for each apply identity until `ci.identity.applyTrust` is `"separate"`. On GitHub, create the environment (`chant-apply`, or `<product>-apply` in a product's pipeline) and limit its deployment branches to the target branch. On GCP the workload identity provider maps the token to `attribute.chant_stage`, and each service account trusts its own stage.
+
+A review environment's identity trusts the environment `chant-review` on GitHub, and the audience `<audience>/review` on GitLab and Forgejo. Give it a role of its own.
 
 Never trust an apply identity to the pull request's subject.
 
