@@ -57,7 +57,9 @@ export const awsProfileSchema = z.strictObject({
   secrets: z.record(envName, secretRef).optional(),
   /** More environment for the run. CodeBuild shows it in the console. */
   env: z.record(envName, z.string()).optional(),
-  /** Bash run before the clone. What it exports, the op sees. CodeBuild shows it with the build. */
+  /** Bash run before the clone, for a repository git reaches with a credential helper of its own, such as CodeCommit. Its exports reach the clone only. CodeBuild shows it with the build. */
+  beforeClone: z.string().min(1).optional(),
+  /** Bash run once the dependencies are installed. What it exports, the op sees. CodeBuild shows it with the build. */
   preamble: z.string().min(1).optional(),
   /** An image in place of the project's. It needs bash, git and Node. */
   image: z.string().min(1).optional(),

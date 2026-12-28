@@ -163,7 +163,9 @@ export interface MachinePerRunTarget {
   repo?: string;
   /** The environment variable holding a token for the repository. Default `CHANT_GIT_TOKEN`, which may be unset; a named one must be set. */
   gitToken?: { env: string };
-  /** Bash run before the clone; what it exports, the op sees. */
+  /** Bash run before the clone, for what git needs to reach the repository. Its exports reach the clone only. */
+  beforeClone?: string;
+  /** Bash run once the dependencies are installed; what it exports, the op sees. */
   preamble?: string;
   /** Where the clone goes on the machine: an absolute path, or one under the user's home. */
   dir?: string;
@@ -474,6 +476,9 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         return { op: op.name, runId: run.runId, result: async () => cancelled };
       }
 
+      // A machine that runs an unmerged commit gets no forge token, the profile's own variables included: the job hands
+      // it at most one that reads the repository, which the entrypoint drops once it has cloned.
+      const openEnv = change ? withoutTokens(r.env) : r.env ?? {};
       const script = machineEntrypointScript({
         op: op.name,
         repo: r.repo,
@@ -483,7 +488,9 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
         params: startOpts.params,
         work: startOpts.work,
         failOnDrift: startOpts.failOnDrift,
+        beforeClone: r.beforeClone,
         preamble: r.preamble,
+        openEnv: Object.keys(openEnv),
         outputFile: r.outputFile,
         ...(command ? { command: { line: command.line, ...(command.files ? { files: command.files } : {}), ...(change ? { change } : {}), ...(command.check ? { check: command.check } : {}) } } : {}),
       });
@@ -496,9 +503,7 @@ export function createMachinePerRunRuntime(opts: MachinePerRunRuntimeOptions): O
           run,
           name: runMachineName(r.repo, op.name, command?.unit),
           command: ["bash", "-c", script],
-          // A machine that runs an unmerged commit gets no forge token, the profile's own variables included: the job hands
-          // it at most one that reads the repository, which the entrypoint drops once it has cloned.
-          env: { ...(change ? withoutTokens(r.env) : r.env), [HOSTED_RUN_ID_ENV]: run.runId },
+          env: { ...openEnv, [HOSTED_RUN_ID_ENV]: run.runId },
           secretEnv: change
             ? { ...withoutTokens(r.secretEnv), ...(env[GIT_READ_TOKEN_ENV] ? { [GIT_READ_TOKEN_ENV]: env[GIT_READ_TOKEN_ENV]! } : {}) }
             : { ...r.secretEnv, ...(r.token ? { [GIT_TOKEN_ENV]: r.token } : {}) },

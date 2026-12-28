@@ -216,7 +216,7 @@ describe("machineEntrypointScript", () => {
     const head = git(laptop(), "rev-parse", "HEAD");
     git(laptop(), "push", "--quiet", "origin", `${head}:refs/pull/7/head`);
     const change = { commit: head, ref: "refs/pull/7/head" };
-    const m = boot(entrypoint({ commit: head, command: { line: "bash -c './look; chant run deploy'", change } }), { [GIT_READ_TOKEN_ENV]: "s3cret" });
+    const m = boot(entrypoint({ commit: head, openEnv: [], command: { line: "bash -c './look; chant run deploy'", change } }), { [GIT_READ_TOKEN_ENV]: "s3cret" });
     expect(await m.exit, m.out.stderr).toBe(0);
     expect(git(join(m.home, MACHINE_CLONE_DIR), "rev-parse", "HEAD")).toBe(head);
     expect(m.out.stdout).toContain('"id":"r-1"');
@@ -251,7 +251,7 @@ describe("machineEntrypointScript", () => {
       head = git(laptop(), "rev-parse", "HEAD");
       git(laptop(), "push", "--quiet", "origin", `${head}:refs/pull/7/head`);
     });
-    const ofChange = (check: { target?: string } = {}) => entrypoint({ commit: head, command: { line: "chant run deploy", files, check, change: { commit: head, ref: "refs/pull/7/head" } } });
+    const ofChange = (check: { target?: string } = {}) => entrypoint({ commit: head, command: { line: "chant run deploy", files, check, change: { commit: head, ref: "refs/pull/7/head" } }, openEnv: ["CHECK"] });
 
     it("runs both from a commit on the target branch", async () => {
       const m = boot(entrypoint({ command: { line: "chant run deploy", files, check: { target: "main" } } }));
@@ -279,6 +279,37 @@ describe("machineEntrypointScript", () => {
       expect(await broken.exit).toBe(SETUP_FAILED_EXIT);
       expect(broken.out.stderr).not.toContain("run by");
     });
+  });
+
+  it("installs before the credentials and the preamble, and gives both to the op", async () => {
+    // The project's install script tells what it can read, and so does the op.
+    const look = (who: string) => `env | sed 's/^/${who} /'; cat /proc/$PPID/environ 2>/dev/null | tr '\\\\0' '\\\\n'; { ps eww -p $PPID | sed 's/^/${who} /'; } 2>/dev/null; head -c 64 <&9 2>/dev/null; true`;
+    writeFileSync(join(laptop(), "look.sh"), `${look("install")}\n`);
+    writeFileSync(join(laptop(), "op.sh"), `${look("op")}\n`);
+    writeFileSync(join(laptop(), "package.json"), JSON.stringify({ name: "p", version: "1.0.0", scripts: { preinstall: "bash look.sh >&2" } }));
+    writeFileSync(join(laptop(), "package-lock.json"), JSON.stringify({ name: "p", version: "1.0.0", lockfileVersion: 3, packages: { "": { name: "p", version: "1.0.0", hasInstallScript: true } } }));
+    git(laptop(), "add", "look.sh", "op.sh", "package.json", "package-lock.json");
+    git(laptop(), "commit", "--quiet", "-m", "scripts");
+    git(laptop(), "push", "--quiet", "origin", "HEAD:refs/heads/main");
+    const secrets = { [GIT_TOKEN_ENV]: "s3cret-git", API_KEY: "s3cret 'two'\nlines", AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/s3cret" };
+    const m = boot(
+      entrypoint({
+        commit: git(laptop(), "rev-parse", "HEAD"),
+        openEnv: ["REGION", "AWS_ROLE_ARN"],
+        beforeClone: 'export CLONE=s3cret-clone; echo "clone has $CHANT_GIT_TOKEN" | tr s S >&2',
+        preamble: "export ROLE=s3cret-role",
+        command: { line: "bash op.sh" },
+      }),
+      { ...secrets, REGION: "ams", NPM_TOKEN: "reads-registry", AWS_ROLE_ARN: "s3cret-arn" },
+    );
+    expect(await m.exit, m.out.stderr).toBe(0);
+    expect(m.out.stderr).toContain("clone haS S3cret-git");
+    expect(m.out.stderr).toContain("install REGION=ams");
+    expect(m.out.stderr).toContain("install NPM_TOKEN=reads-registry");
+    expect(m.out.stderr).not.toContain("s3cret");
+    for (const line of ["CHANT_GIT_TOKEN=s3cret-git", "API_KEY=s3cret 'two'", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI=/v2/s3cret", "ROLE=s3cret-role"]) expect(m.out.stdout).toContain(`op ${line}\n`);
+    expect(m.out.stdout).not.toContain("op CLONE=");
+    expect(() => entrypoint({ openEnv: ["A) x"] })).toThrow("is not the name of an environment variable");
   });
 
   it("hands git the token from the environment and writes it nowhere", async () => {

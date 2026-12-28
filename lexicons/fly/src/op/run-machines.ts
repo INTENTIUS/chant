@@ -8,7 +8,7 @@
  *   comes back later.
  * - **Output.** The Machines API has no log route, so the run writes its
  *   output to a file and the client reads the file's next bytes with `exec`.
- *   `exec` needs a running machine, so {@link WRAPPER} keeps it up after the
+ *   `exec` needs a running machine, so {@link wrapper} keeps it up after the
  *   run until the reader has everything, for {@link LINGER_S} at most.
  * - **One run at a time.** Fly keeps machine names unique on a best-effort
  *   basis, so after a create the app's machines are listed, and of two with
@@ -19,7 +19,7 @@
 import { createHash } from "node:crypto";
 import {
   MACHINE_STOP_GRACE_S,
-  readTokenToFd,
+  holdEnvToFd,
   runIdentityOf,
   RunMachineExistsError,
   runMetadata,
@@ -48,15 +48,15 @@ const READ_BYTES = 48 * 1024;
 
 /**
  * Runs the entrypoint (`$1`), passes SIGTERM on, and waits for the reader
- * before it exits as the entrypoint did. A token for the clone of an unmerged
- * commit goes on to the entrypoint by descriptor and stays in neither this
- * process's environment nor its open files.
+ * before it exits as the entrypoint did. Every variable but those of an
+ * install and `open` goes on to the entrypoint by descriptor and stays in
+ * neither this process's environment nor its open files.
  */
-export const WRAPPER = [
-  readTokenToFd('chant "$1"'),
+export const wrapper = (open: readonly string[]): string => [
+  holdEnvToFd(open, 'chant "$1"'),
+  "held=$(cat <&9); exec 9<&-",
   "child= ; trap 'again=1; [ -z \"$child\" ] || kill -TERM \"$child\" 2>/dev/null' TERM INT",
-  'bash -c "$1" & child=$!',
-  '[ -z "${CHANT_READ_FD:-}" ] || exec 9<&-',
+  'bash -c "$1" 9<<<"$held" & child=$!; held=',
   "while :; do again=; wait \"$child\"; code=$?; [ -n \"$again\" ] || break; done; child=",
   `printf %s "$code" > ${ENDED_FILE}`,
   `for _ in $(seq 1 ${LINGER_S * 5}); do [ ! -e ${READ_FILE} ] || break; sleep 0.2; done`,
@@ -248,7 +248,7 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
           config: {
             image: opts.image,
             guest: opts.guest,
-            init: { exec: ["bash", "-c", WRAPPER, "chant", spec.command[spec.command.length - 1]] },
+            init: { exec: ["bash", "-c", wrapper(Object.keys(spec.env)), "chant", spec.command[spec.command.length - 1]] },
             env: { ...spec.env, ...spec.secretEnv },
             metadata: runMetadata(spec.run),
             restart: { policy: "no" },

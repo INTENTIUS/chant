@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { RunMachineExistsError, type RunMachineSpec } from "@intentius/chant/op/host";
 import type { FlyHttp } from "./activities/fly-apply";
 import { createMachinesFake, type FakeExecResult, type MachinesFakeOptions } from "./activities/machines-fake";
-import { exitFromEvents, flyRunMachines, READ_SCRIPT, runVolumeName, STOP_TIMEOUT_S, WRAPPER, type FlyRunMachinesOptions } from "./run-machines";
+import { exitFromEvents, flyRunMachines, READ_SCRIPT, runVolumeName, STOP_TIMEOUT_S, wrapper, type FlyRunMachinesOptions } from "./run-machines";
 
 const APP = "acme-ops";
 const spec = (runId = "run-1", name = "chant-deploy-1234"): RunMachineSpec => ({
@@ -46,7 +46,7 @@ describe("start", () => {
     expect(m.config).toEqual({
       image: "node:22-bookworm",
       guest: { cpu_kind: "shared", cpus: 2, memory_mb: 2048 },
-      init: { exec: ["bash", "-c", WRAPPER, "chant", "echo hi"] },
+      init: { exec: ["bash", "-c", wrapper(["CHANT_HOSTED_RUN_ID"]), "chant", "echo hi"] },
       env: { CHANT_HOSTED_RUN_ID: "run-1", CHANT_GIT_TOKEN: "s3cret" },
       metadata: { "chant/run-repo": "https://github.com/acme/infra.git", "chant/run-op": "deploy", "chant/run-id": "run-1", "chant/run-started": "2026-12-01T10:00:00.000Z" },
       restart: { policy: "no" },
@@ -282,7 +282,7 @@ describe("the scripts on the machine", () => {
       const [state, ...rest] = stdout.split("\n");
       return { state, text: Buffer.from(rest.join(""), "base64").toString() };
     };
-    return { dir, wrapper: at(WRAPPER), read };
+    return { dir, wrapper: at(wrapper(["KEEP"])), read };
   };
 
   it("reads the output in parts, keeps the machine up until all is read, and exits as the run did", async () => {
@@ -298,17 +298,17 @@ describe("the scripts on the machine", () => {
     expect(await code).toBe(3);
   });
 
-  it("hands the token for an unmerged commit's clone on by descriptor, out of every process's environment", async () => {
+  it("hands what an install does not need on by descriptor, out of every process's environment", async () => {
     const { dir, wrapper } = await here();
     await writeFile(`${dir}/chant-run.read`, "");
-    const entrypoint = `IFS= read -r got <&9; exec 9<&-; echo "got $got"; env; ps eww -p $PPID 2>/dev/null || tr '\\0' '\\n' < /proc/$PPID/environ`;
+    const entrypoint = `got=$(cat <&9); exec 9<&-; echo "got $got"; env; ps eww -p $PPID 2>/dev/null || tr '\\0' '\\n' < /proc/$PPID/environ`;
     const child = spawn("bash", ["-c", wrapper, "chant", entrypoint], { env: { PATH: process.env.PATH, CHANT_GIT_READ_TOKEN: "s3cret", KEEP: "1" } });
     let out = "";
     child.stdout.on("data", (d) => { out += String(d); });
     expect(await new Promise((done) => child.on("close", done))).toBe(0);
-    expect(out).toContain("got s3cret");
+    expect(out).toContain("got export CHANT_GIT_READ_TOKEN=s3cret");
     expect(out).toContain("KEEP=1");
-    expect(out.replace("got s3cret", "")).not.toContain("s3cret");
+    expect(out.replace("CHANT_GIT_READ_TOKEN=s3cret", "")).not.toContain("s3cret");
   });
 
   it("passes SIGTERM on and keeps the run's own exit code", async () => {

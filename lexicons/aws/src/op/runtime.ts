@@ -43,6 +43,7 @@ export function awsRunTarget(profile: AwsProfile, env: NodeJS.ProcessEnv, { http
       followLog,
     }),
     ...(profile.repo ? { repo: profile.repo } : {}),
+    ...(profile.beforeClone ? { beforeClone: profile.beforeClone } : {}),
     ...(profile.preamble ? { preamble: profile.preamble } : {}),
     ...(profile.env ? { env: profile.env } : {}),
   };

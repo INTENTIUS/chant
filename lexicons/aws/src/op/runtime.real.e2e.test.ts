@@ -159,7 +159,7 @@ describe.skipIf(!PACKS || !(REAL || FLOCI))(`runs in CodeBuild (${REAL ? "AWS" :
       ...(REAL ? {
         secrets: { TEST_SECRET: { secretsManager: NAME } },
         // CodeCommit takes the role's own credentials for git.
-        preamble: `git config --global credential.${CODECOMMIT}.helper '!aws codecommit credential-helper $@'\ngit config --global credential.${CODECOMMIT}.UseHttpPath true`,
+        beforeClone: `git config --global credential.${CODECOMMIT}.helper '!aws codecommit credential-helper $@'\ngit config --global credential.${CODECOMMIT}.UseHttpPath true`,
       } : {}),
     };
     const profiles = { ops: base, short: { ...base, timeoutMinutes: 5 }, nosecret: { ...base, secrets: { TEST_SECRET: { secretsManager: `${NAME}-missing` } } } };

@@ -170,6 +170,12 @@ Azure compares the whole subject, so each Op needs a federated credential.
 
 The run gets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`. The token file is `/run/chant-identity/azure-token`. For a tool that reads other names, set them in the profile's `env`. Terraform's azurerm provider reads `ARM_USE_OIDC`, `ARM_CLIENT_ID`, `ARM_TENANT_ID` and `ARM_OIDC_TOKEN_FILE_PATH`.
 
+### The install
+
+`npm ci` runs before the run has its credentials. The git token, the app's secrets and the cloud token files are absent until it is done. It sees `PATH`, `HOME` and the like, the profile's `env`, and variables whose names start with `NODE_` or `NPM_`.
+
+Fly's token endpoint, `/.fly/api`, answers any process that runs as root, and the install runs as root when the image does. For an AWS role, Fly also writes a token file when the machine boots. An install script that goes looking for either can take the role. A package the Op loads runs with the Op's credentials in any case.
+
 ## The git token
 
 The runtime sends `gitToken` in the machine's config, and it goes when the machine does. A token that can read the app's machines can read it.

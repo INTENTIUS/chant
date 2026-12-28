@@ -177,6 +177,12 @@ A client that dies leaves the run going, and the record still reaches the reposi
 
 Ctrl-C, or `chant run cancel` from any checkout, sends the pod SIGTERM. The run has 60 seconds to stop its step and push its record.
 
+### The install
+
+`npm ci` runs before the Op has its credentials. The git token and the variables that lead to a cloud role are out of the environment until it is done. It sees `PATH`, `HOME` and the like, the profile's `env` without role variables, and variables whose names start with `NODE_` or `NPM_`.
+
+The service account's token files are mounted for the pod's whole life, and on GKE and EKS Pod Identity a local endpoint answers any process in the pod. An install script that goes looking for them can find the role. A package the Op loads runs with the Op's credentials in any case.
+
 ### How a run can end
 
 | Ending | Reported as |

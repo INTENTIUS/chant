@@ -57,7 +57,8 @@ export default {
 | `gitToken` | none | The stored token to fetch a private repository and push `chant/lifecycle`. See [Secrets](#secrets). |
 | `secrets` | none | More secrets, by the variable each becomes. |
 | `env` | none | More environment for the run. CodeBuild shows it in the console. |
-| `preamble` | none | Bash run before the clone. The Op sees the variables it exports. |
+| `beforeClone` | none | Bash run before the clone, for git's access to the repository. The variables it exports reach the clone only. |
+| `preamble` | none | Bash run after the install and before the Op. The Op sees the variables it exports. |
 | `image` | the project's | Another image. See [The image](#the-image). |
 | `computeType` | the project's | Another size, such as `BUILD_GENERAL1_MEDIUM`. |
 | `timeoutMinutes` | the project's | Minutes the build may run, from 5 to 2160. |
@@ -126,13 +127,19 @@ secrets: {
 
 `secretsManager` takes a name or an ARN, then a JSON key after a colon if the secret holds JSON. The build reads each secret with the service role. The runtime sends the names alone. A `CHANT_GIT_TOKEN` on your machine stays there, and the run prints a note when no `gitToken` is named.
 
-A CodeCommit repository takes the service role in place of a token. Give the role `codecommit:GitPull` and `codecommit:GitPush`, and set the credential helper up in `preamble`:
+A CodeCommit repository takes the service role in place of a token. Give the role `codecommit:GitPull` and `codecommit:GitPush`, and set the credential helper up in `beforeClone`:
 
 ```ts
-preamble: `
+beforeClone: `
 git config --global credential.https://git-codecommit.eu-central-1.amazonaws.com.helper '!aws codecommit credential-helper $@'
 git config --global credential.https://git-codecommit.eu-central-1.amazonaws.com.UseHttpPath true`,
 ```
+
+### The install
+
+`npm ci` runs before the Op has its credentials. The secrets, the git token and the variables that lead to the service role are out of the environment until it is done. It sees `PATH`, `HOME` and the like, the profile's `env`, and variables whose names start with `NODE_` or `NPM_`. A registry token named `NPM_TOKEN` or `NODE_AUTH_TOKEN` therefore reaches it.
+
+Two things stay open. The build's credential endpoint answers any process in the build, and CodeBuild's own processes keep the build's environment. An install script that goes looking for them can find the role. A package the Op loads runs with the Op's credentials in any case.
 
 ## Cloud roles
 
