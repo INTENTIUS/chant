@@ -30,6 +30,18 @@ describe("a capability's id", () => {
   });
 });
 
+describe("the CI products page", () => {
+  test("gives terragucci and plywood the delivery the contract gives them", () => {
+    const page = readFileSync(fileURLToPath(new URL("../../../../docs/src/content/docs/concepts/ci-products.mdx", import.meta.url)), "utf8");
+    const row = page.split("\n").find((l) => l.startsWith("| `applyMode` |"))!.split("|").map((c) => c.trim());
+    const header = page.split("\n").find((l) => l.startsWith("| Slot |"))!.split("|").map((c) => c.trim());
+    const mode = (product: "terragucci" | "plywood", config: Record<string, unknown>) => ({ merge: "on-merge", release: "release" })[heldValue(PRODUCT_CONFIG_DEFAULTS["apply.when"]!, product, config) as "merge" | "release"];
+    for (const product of ["terragucci", "plywood"] as const) {
+      expect(row[header.indexOf(product)]).toBe(`\`${mode(product, { promotion: ["dev"] })}\` with \`promotion\` set, else \`${mode(product, {})}\``);
+    }
+  });
+});
+
 describe("the commands the suite runs", () => {
   test("are commands of the contract, and none that serves or writes files", () => {
     const commands = PRODUCT_CONTRACT.filter((c) => c.area === "command" && c.of === undefined).map((c) => c.id);

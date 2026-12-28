@@ -146,10 +146,12 @@ A product passes chant one object of words from `@intentius/chant/ci-product` an
 | `gateName` | `{gate}-wave-{k}` | `wave-{k}` | `wave-{k}` | `yodel-apply-wave-{k}` |
 | `prGate` | `pr-apply` | unused | `up` | unused |
 | `approval` | `pull-request` | `per-wave`, or `apply.approval` | `per-wave`, or `apply.approval` | `per-wave` |
-| `applyMode` | `release` | `on-merge` | `on-merge` | `on-merge` |
+| `applyMode` | `release` | `release` with `promotion` set, else `on-merge` | `release` with `promotion` set, else `on-merge` | `on-merge` |
 | `notify.source` | `chant` | `terragucci` | `plywood` | `yodel` |
 
 SQL Yodeler names no comment command, since its migrations apply only after the merge, and no `/yodel` comment starts an apply. It keeps the op and gate names it recorded before it moved onto chant, so approvals already on `chant/lifecycle` still count.
+
+terragucci and plywood take the mode from `apply.when`. When a config leaves it out, `apply.when` is `release` if `promotion` is set and `merge` if not. With `release`, a merge records the plan and each environment of `promotion` is applied from a release. With `merge`, the merge applies the waves, which is `on-merge`. `apply.when: pull-request` is `before-merge`.
 
 Status contexts come out as `<product>/<stage>`, such as `plywood/preview`, with `/<member>` after it inside a workspace member. A job answers the comment `/<product> <command>`. Job names and note markers stay chant's, and so do ledger paths and artifact names: people never type them, and readers of the ledger key on them. `assertProductWords` refuses a word outside `[a-z0-9-]` or two stages with one word. It also refuses a command the pipeline has no job for.
 
