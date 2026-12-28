@@ -11,7 +11,7 @@ prompt: |
 order: 1
 ---
 
-`chant run <op> --on aws` starts a CodeBuild build for the run. The build clones the repository, runs the Op and pushes the run record to `chant/lifecycle`. It acts as the project's service role, so no cloud key is stored.
+`chant run <op> --on aws` starts a CodeBuild build for the run. The build clones the repository, runs the Op and pushes the run record to `chant/lifecycle`. It acts as the project's service role, so no cloud key is stored. [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/) compares it with the other runtimes.
 
 ## Before the first run
 

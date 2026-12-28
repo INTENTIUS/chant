@@ -13,7 +13,7 @@ prompt: |
   Never deploy to a real cloud account or shared environment (with `chant run`, `chant components` or a platform's own CLI), approve (a pull request review, `chant approve` or `chant run approve`), override a policy denial (`chant approve policy-override`), or merge; never cut or publish a release (`chant release cut --yes` or `chant release publish`), push or delete a `ci/*` tag (`chant ci tick` pushes them), or change the value of an existing flag; never touch `.chant/allowed_signers` or `chant/lifecycle`.
 ---
 
-`chant run <op> --on k8s` runs an Op as a Kubernetes Job. Each run gets a pod of its own, which clones the repository, runs the Op and pushes the run record. The client then removes the Job. If the client died, the Job and its Secret stay until the next run of that Op, or for a day. The Job's service account is the run's identity, and AWS, Google Cloud and Azure accept it, so the run can take a cloud role with no stored key.
+`chant run <op> --on k8s` runs an Op as a Kubernetes Job. Each run gets a pod of its own, which clones the repository, runs the Op and pushes the run record. The client then removes the Job. If the client died, the Job and its Secret stay until the next run of that Op, or for a day. The Job's service account is the run's identity, and AWS, Google Cloud and Azure accept it, so the run can take a cloud role with no stored key. [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/) compares it with the other runtimes.
 
 ## Before the first run
 

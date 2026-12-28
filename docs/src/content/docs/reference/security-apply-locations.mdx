@@ -1,0 +1,198 @@
+---
+title: Choosing Where an Apply Runs
+description: "The threats each apply location stops and leaves open, the reach of a stolen start credential, the proof behind each approval mode, how to stop applies, and the evidence kept."
+diataxis: reference
+---
+
+An apply can run on the forge's hosted runner, on a runner you host, on a Fly Machine, in a CodeBuild build or in a Kubernetes Job. This page answers five questions about that choice:
+
+1. [Which threats does each place stop, and which stay open?](#threats-by-location)
+2. [Who can cause an apply?](#who-can-cause-an-apply)
+3. [How much does an approval prove?](#the-proof-behind-an-approval)
+4. [How do I stop applies, and find one that went around the gate?](#stopping-and-detecting-applies)
+5. [Which evidence is kept, and who can alter it?](#the-evidence)
+
+An [op wave](/chant/guide/op-waves/) takes its location from `runtime`. Without one, the wave applies in the forge's job. [`fly`](/chant/lexicons/fly/runtime/), [`aws`](/chant/lexicons/aws/runtime/) and [`k8s`](/chant/lexicons/k8s/op-runtime/) apply waves. The `e2b` runtime runs single Ops and no waves, so it is not on this page.
+
+## Threats by location
+
+"Machine" below means a Fly Machine, a CodeBuild build or a Kubernetes Job that chant starts for one apply.
+
+| Runs on | Stops | Leaves open |
+|---|---|---|
+| Forge's hosted runner | Leftovers of an earlier job, since the forge gives each job a clean host. No separate start credential exists to steal. | The job holds the apply identity. Any code that gets into a job the identity's trust accepts can use it. |
+| Your own runner | The same as the hosted runner when each job gets a fresh host. State and private endpoints can stay inside your network. | The job holds the apply identity. A host shared between jobs shares its processes and files. |
+| Fly Machine | The apply identity stays off the forge's jobs. Each run gets a new machine and disk. The cloud's trust can name one job's machine: `<org>:<app>:<machine name>`. | The app's token. Its holder can run any command in the app, under any machine name, and read each machine's config. |
+| CodeBuild build | The apply identity stays off the forge's jobs. Each run gets a new container. Builds start through a role, so no start secret is stored. Named secrets stay in the secret store. | The start role. Its holder can run any command as the project's service role. The trust names the project, so Ops that share a project share its role. The script and plain variables stay with the build's record for a year. |
+| Kubernetes Job | The apply identity stays off the forge's jobs. Each run gets a new pod. | The right to create Jobs. Its holder can use any service account and Secret in the namespace. The trust names the namespace and account, so Ops that share them share the role. If the client dies, the Job and its Secret stay for up to a day. |
+
+These stay open in every location:
+
+- The approved change's code runs with the apply identity when it applies before merge. After a merge, the merged code does. An approval covers the code as well as the plan.
+- A provider, plugin or package the apply loads runs with the apply identity.
+- The machine or runner can reach the network. Limit that in the CodeBuild project's VPC, with a Kubernetes NetworkPolicy, or on your own runner's network. [Network Egress](/chant/reference/network-egress/) lists the hosts chant itself calls.
+- An apply started outside chant is held back by the state backend's lock alone. chant refuses a second start of the same job, and its waves take locks on `chant/lifecycle`.
+
+### The order on a machine
+
+A machine takes these steps for a wave:
+
+1. It clones the repository and fetches `chant/lifecycle` itself.
+2. It installs the target branch's dependencies. The git token, the secrets and the variables that lead to the cloud identity are out of the environment.
+3. The target branch's chant checks the decision and its approval. See [the check on the machine](#the-check-on-the-machine).
+4. For a commit that is not on the target branch, it checks that commit out and installs its dependencies, still without the credentials.
+5. It takes the cloud identity and the secrets.
+6. It plans again and compares each plan's digest with the approved one. A plan that moved exits 4.
+7. It applies.
+
+An install script sees less than the apply does, and some access remains:
+
+- A process or file that an install leaves behind is still there when the credentials arrive.
+- Fly's token endpoint answers any process that runs as root. For an AWS role, Fly also writes a token file when the machine boots.
+- CodeBuild's credential endpoint answers any process in the build, and CodeBuild's own processes keep the build's environment.
+- A pod's service account files are mounted for its whole life. On GKE and EKS Pod Identity, a local endpoint answers any process in the pod.
+- `NPM_TOKEN`, `NODE_AUTH_TOKEN` and the other `NODE_` and `NPM_` variables reach the install by design.
+
+### Git tokens on a machine
+
+| | After a merge | Before a merge |
+|---|---|---|
+| Fly, Kubernetes | A token that writes, to push the run record | A token that reads. The clone uses it, and it is gone before the change's code runs |
+| CodeBuild | The secret the profile names, read by the service role | A read token the profile names |
+
+### Unapproved pull request code
+
+This table covers code of a pull request nobody has approved, in the jobs [terragucci](https://intentius.io/terragucci/) and [plywood](https://intentius.io/plywood/) generate, with each identity's trust set as `forge check` prints it. It holds for every location. It names the access that remains.
+
+| | GitHub | GitLab | Forgejo |
+|---|---|---|---|
+| Apply identity, before approval | None. | None. | None in chant's and plywood's jobs. terragucci's `replan`, `ephemeral-plan`, `ephemeral`, `ephemeral-down` and `sweep` can ask for a token with the audience `<audience>/apply`. |
+| Review environment's identity | Only a job in the `<product>-review` environment gets it. Limit that environment's deployment branches. | Anyone who can push a branch can take it without an approval, because the job runs from the merge request's own pipeline file. | The job starts from the default branch's workflow, and plywood's login is in `env-up-identity`. |
+| Apply after the gate | The approved code holds the apply identity. | The same. | The same, and it can ask for a token with any audience. |
+| Forge token that writes | The job's token only reads. Jobs that upload a file after the change's code ran (a wave's plan and apply, and plywood's `record-plans`) expose the upload's token, which writes the run's artifacts and cache, and the variables that request an OIDC token. The apply identity's trust refuses such a token. | `CI_JOB_TOKEN` is in every job. A forge token left unprotected or unscoped reaches the job. An apply before merge and the agent exit 9 when they find one. | Every job's token can write. The scripts drop it before the change's code starts. |
+| Protected variables | Anyone who can push a branch can edit the workflow and read the repository's secrets. | chant checks the variables it has a name for. Scope the others yourself. | As on GitHub. |
+| Model key | The agent holds its model's key beside the change's files. It has file tools, no shell and no access to `/proc`. | The same. Other keys scoped to `<product>-model` are readable in the job's first process. plywood's `plywood-review-model` needs an unprotected key. | As on GitHub. |
+| Runner | A runner that shares a machine between jobs shares its processes and files. | The same. | The same. |
+
+With `runtime`, or `apply.runtime` in the products, the apply identity stays out of the forge's jobs on all three forges, after the gate too. GitLab gives a variable to a whole job, and it stays readable in the job's first process after the script unsets it.
+
+[Cloud Credentials in Each CI Job](/chant/reference/security-cloud-credentials/) lists the identity each generated job holds.
+
+### Start-up times
+
+Seconds from the command to the first line of the apply, measured on 2026-12-28 with a small project. This is one measurement of a few runs each, so expect yours to differ.
+
+| Runtime | First step after |
+|---|---|
+| Fly Machine, 1 CPU and 2 GB | 56, 57, 59 and 64 s |
+| CodeBuild, small | 45 and 71 s |
+
+## Who can cause an apply
+
+Through the pipeline, an apply needs a commit on the target branch, or an approved pull request where applies run before merge, and then the wave's gate. A wave whose `gate` is `never` applies with no approval. So does a wave under `on-destructive`, the default, when its plan destroys nothing.
+
+Outside the pipeline, these can cause one:
+
+- anyone who can take the apply identity in the cloud
+- anyone who can get a job into the forge environment that the identity's trust accepts
+- with a machine, anyone who holds the credential that starts it
+
+### A stolen start credential
+
+The runtime sends the machine its script, so the credential that starts a machine can start one with another script. On every runtime its holder can **run any command with the machine's identity**. Guard it as you guard the apply role.
+
+| Runtime | Narrowest credential | Its holder can | It stops at |
+|---|---|---|---|
+| Fly | A deploy token for the one app, with an expiry | Run any image and command in the app, run commands in a machine that is up, read machine configs, and take every cloud role the app's machines can take | The app |
+| CodeBuild | A role with `codebuild:StartBuild` on the one project, taken through the forge's OIDC token | Run any command as the project's service role | The project, its role and its image, with [the policy on the AWS page](/chant/lexicons/aws/runtime/#start-builds-from-ci) |
+| Kubernetes | A Role that creates Jobs in the one namespace | Run any image and command there, with any of its service accounts and Secrets | The namespace, or one account and image with [an admission rule](/chant/lexicons/k8s/op-runtime/#an-admission-rule-for-the-starter) |
+
+IAM can refuse a build that brings its own buildspec. chant's runs bring one, so that condition would refuse them too.
+
+In a rendered pipeline, the start credential is in the applying jobs alone. They run after the gate, with the target branch's code, in the wave's `environment` on GitHub and GitLab. Protect that environment, and give it the credential. A spec that sets `planEnvironment` to the same environment is refused, since a plan runs before the approval. Forgejo has no environments, so there the credential is a repository secret, and anyone who can push a branch with a workflow can read it.
+
+### The check on the machine
+
+When the machine is started through chant's own script, the target branch's chant checks these before anything has the cloud identity, against the `chant/lifecycle` branch the machine fetched:
+
+- A deciding job recorded this exact decision, for this wave and this commit.
+- The decision's rules are the ones on the target branch.
+- An approval of the plan's digest stands under the wave's approval mode, with its signature, approvers and quorum judged again.
+
+A missing decision or approval exits 3. A decision that differs from the recorded one exits 4.
+
+So the credential does not get an unapproved plan applied through chant's script. It can run an approved wave again while the plan still has the approved digest. It can also replace the script, and then none of these checks run.
+
+The check has limits of its own:
+
+- Under `pr-review`, the machine judges the review facts in the decision and does not ask the forge again.
+- For a decision point, a promotion or an apply resumed from a pull request's approval, the deciding job's record is the proof.
+- Someone who can push `chant/lifecycle` can write that record.
+- A product command named by a relative path comes from the change itself. A plain command name comes from the target branch.
+
+## The proof behind an approval
+
+Each approval names the digest of the plans, so it never covers other plans. The wave's `approval` decides which approvals count.
+
+| `approval` | An approval proves | Who could forge one |
+|---|---|---|
+| `ledger` (default) | Someone who can push `chant/lifecycle` approved these plans. The name on it is the one they typed. | Anyone who can push `chant/lifecycle`, in any name |
+| `pr-review` | A person with write access, other than the author, approved the pull request whose head made these plans. A plain `chant approve` line counts too, and proves as much as under `ledger`. | Anyone who can push `chant/lifecycle` |
+| `pull-request` | An approval at the pull request's gate covered this change. It is a ledger line, as is a plain `chant approve`. | Anyone who can push `chant/lifecycle` |
+| `sealed` | A person whose key is in the signers file on the target branch signed for these plans. | The holder of a listed key |
+
+A quorum rule with `proven: true` counts signed approvals and forge reviews alone, under any mode. Without `proven` or `roles`, one person can write two lines in two names and meet a `count` of 2. See [Approval Rules](/chant/guide/approval-rules/).
+
+For production, use `sealed` with `gate: always`, or `pr-review` with a quorum rule that sets `proven: true`.
+
+Some limits apply to every mode:
+
+- The rules and signers are read from the target branch, so a pull request cannot loosen the rules for itself. Once a change to them merges, it holds for the next one. Require a review for `.chant/` and the wave spec.
+- An administrator of the forge can change branch rules and environments.
+- An approval has no expiry date. By default it also stands after its wave applied. Set `approvals.spend` so that each counts [for one apply](/chant/guide/op-waves/#spend-an-approval).
+- On GitHub and Forgejo a reviewer needs write access, and on GitLab the Developer role. The generated pull request pipeline can count an author's own approval with `countAuthorApprovals`, which is off by default.
+
+## Stopping and detecting applies
+
+### Stopping
+
+| To stop | Do this |
+|---|---|
+| One apply in a forge job | Cancel the job |
+| One wave on a machine | Cancel the forge job. The machine gets a stop signal |
+| One Op on a machine | `chant run cancel <op> --on <runtime> --force` |
+| Releases into one pipeline stage | `chant stage pause <stage> --reason <text>`, or a `hold` or `freeze` in [the pipeline](/chant/reference/pipeline/#pause-and-resume). An apply that is running finishes |
+| Every apply | Take the apply identities away in the cloud, then disable the pipeline at the forge |
+
+chant has no single command that stops every apply. The cloud is the place that works for all of them, whoever started them:
+
+1. Deny the apply role, or remove its trust. On AWS, also revoke its active sessions, since credentials already issued stay valid until they expire.
+2. Revoke the start credential: the Fly token, the CodeBuild start role's trust, or the Kubernetes RoleBinding.
+3. Stop the machines that are up.
+4. Look at the target before you start again. A stopped apply may have done part of its work.
+
+### Detecting an apply outside the gate
+
+- `chant audit-log unrecorded --audit-log aws:<region> --op <name> --since <time>` reads CloudTrail and lists each write that no recorded apply made, with its writer. It exits 2 when it finds one. Run it on a schedule. It reads AWS alone, and leaves writes younger than an hour for the next run. A write made while a recorded apply ran counts as recorded, unless the run's `Principal` label names another identity.
+- `chant lifecycle diff <env> --live` compares the live resources with the declared ones. It finds the change, and not the person who made it.
+- `chant components status --live` marks a live component with no release record as `unrecorded`.
+
+A machine started with a stolen credential also shows in the provider's own records: CodeBuild's build history, Fly's machine list, and the cloud's log of each use of the role. An alert in your cloud on each use of the apply role is the fastest signal.
+
+## The evidence
+
+| Evidence | Where | Who can alter it |
+|---|---|---|
+| Approvals and applied lines | `_gates/` on `chant/lifecycle` | Anyone who can push the branch can add, change or remove lines. The branch's git history keeps the earlier version. A signed approval that was changed fails its check |
+| Run records: the job, commit, digest, exit code and targets of each wave job | `<env>/runs__<name>.jsonl` on `chant/lifecycle` | The same |
+| Signed check results | [`chant ci evidence`](/chant/cli/ci/#ci-evidence) | A change breaks the signature. The key's holder can sign another |
+| The plan, change and rules | Git history of the repository | Whoever can force push the branch |
+| The forge's job log | The forge, for its retention time | The repository's administrators |
+| The machine's log | The forge's job log, and CloudWatch, Fly or the pod's log | Whoever may delete logs there. A pod's log goes with the pod |
+| The cloud's audit log | Your cloud account | The account's administrators |
+
+`chant/lifecycle` is a git branch. chant only adds commits to it. Its history stays complete when the forge refuses force pushes and deletions on it. [`chant release doctor`](/chant/cli/release/doctor/) reads that setting as `lifecycle-protected`. On a plain git server, [the ref gate](/chant/cli/workspace-ref-gate/) refuses both. An administrator can lift the rule, so keep a copy somewhere the administrators cannot write, such as a scheduled mirror into a write-once bucket.
+
+A runtime's log is not redacted by chant. Mark values as sensitive in your engine, and limit who may read the logs.
+
+[The controls table](/chant/reference/security-profiles/#controls) maps these records to NIST SP 800-53 controls, for the FedRAMP Moderate and CCCS Medium baselines. [`chant release evidence`](/chant/cli/release/evidence/) writes a release's records, or a period's, into a directory indexed by those controls.

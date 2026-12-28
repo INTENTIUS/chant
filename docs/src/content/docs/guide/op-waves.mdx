@@ -1256,7 +1256,7 @@ A job that applies with an identity is only as separate as the forge and the clo
 
 ## Apply on an op runtime
 
-A wave with `runtime` applies on a machine of your own in place of the forge's runner. The forge still plans, decides the gate and posts. The machine holds the apply identity.
+A wave with `runtime` applies on a machine of your own in place of the forge's runner. The forge still plans, decides the gate and posts. The machine holds the apply identity. [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/) compares the threats each place stops and leaves open.
 
 ```json
 {
@@ -1292,12 +1292,13 @@ Environments that apply with separate identities take a job group each, with a `
 
 1. The deciding job plans the wave and settles its gate. It takes the wave's `cloud`, so give the wave a plan identity.
 2. The applying job runs `chant run wave --share 1 --on fly --profile prod`. It starts a machine, sends it the decision and waits.
-3. The machine checks out the same commit and plans again with its own identity. It applies each run whose plan digest is in the decision. A plan that moved is refused, and the job exits 4.
-4. The machine writes the run record to `chant/lifecycle` and prints it. The applying job reads its result from that record. A record for another run, commit or decision is refused.
+3. The machine fetches `chant/lifecycle` itself and checks the decision with the target branch's chant, before it has the cloud identity. A deciding job has to have recorded that decision for this wave and commit, and an approval the wave needs has to stand under its approval mode. Otherwise the job exits 3, or 4 when the decision differs from the recorded one.
+4. The machine plans again with its own identity. It applies each run whose plan digest is in the decision. A plan that moved is refused, and the job exits 4.
+5. The machine writes the run record to `chant/lifecycle` and prints it. The applying job reads its result from that record. A record for another run, commit or decision is refused.
 
 The machine's output shows in the applying job's log, and the job exits with the wave's own code. Cancelling the job stops the machine. If the machine is lost, the job fails with `machine-lost`, and the runs that depend on it are blocked. Look at the target before you run it again, since part of the apply may have happened.
 
-The machine takes the same locks as any wave, under its own run. After a merge, the git token must be able to push `chant/lifecycle`.
+The machine takes the same locks as any wave, under its own run. After a merge, the git token must be able to push `chant/lifecycle`. The deciding job has to keep its run record, so leave `--no-record` and `CHANT_NO_RECORD` off it.
 
 The machine gets its environment from the runtime's profile. The wave's `variables` and `setup` stay on the forge's jobs. Put the tool in the profile's image, and set in the profile each variable that changes a plan.
 
@@ -1338,7 +1339,7 @@ A [wave before merge](#waves-before-merge) takes `runtime` too. It keeps its fou
 | the machine | the change's code | one that reads, for the clone | the profile's |
 | `wave-<k>-<name>-record` | the default branch's code | the forge's | none |
 
-The machine checks out the approved commit from the pull request's ref, plans it again with its own identity and applies each run whose plan digest the gate approved. A plan that moved exits 4. A wave with no approval exits 3 at the gate, and no machine starts.
+The machine checks the decision and its approval first, with the target branch's chant and dependencies. Then it checks out the approved commit from the pull request's ref, plans it again with its own identity and applies each run whose plan digest the gate approved. A plan that moved exits 4. A wave with no approval exits 3 at the gate, and no machine starts.
 
 The machine writes nothing to `chant/lifecycle`. It prints its run record, the applying job checks that the record is for its own run, commit and decision, and the record job writes it.
 
@@ -1346,7 +1347,7 @@ The machine writes nothing to `chant/lifecycle`. It prints its run record, the a
 
 ### Who can apply
 
-A person or job that can start a machine can use its identity. Protect the wave's `environment`, and give the start token to that environment alone. Keep an app, a namespace or a CodeBuild project for these runs.
+A person or job that can start a machine can run any command with its identity. Protect the wave's `environment`, and give the start token to that environment alone. A `planEnvironment` with the same name is refused, since the plan runs before the approval. [The reach of a stolen start credential](/chant/reference/security-apply-locations/#a-stolen-start-credential) is listed per runtime. Keep an app, a namespace or a CodeBuild project for these runs.
 
 Each runtime presents its own identity to the cloud:
 

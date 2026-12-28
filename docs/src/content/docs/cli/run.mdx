@@ -34,6 +34,8 @@ chant run --generate <provider> [--spec <file>] [--output <dir>] [--format json]
 
 ## Choosing a runtime with `--on`
 
+For the security side of the choice, see [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/).
+
 Every `run` subcommand addresses one **runtime**, the thing that hosts the run. Without a flag that is the built-in `local` runtime, which executes the Op in the chant process. `--on <lexicon>` hands the run to a configured lexicon that implements the `opRuntime` hook instead, and the subcommands follow it there: `run status`, `run log`, `run list`, `run cancel` and `run approve` all query the runtime named by the same flag.
 
 ```bash
