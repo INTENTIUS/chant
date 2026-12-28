@@ -1,0 +1,41 @@
+import { spawnSync } from "node:child_process";
+import { describe, expect, test } from "vitest";
+import { gitlabForgeEnvironment, gitlabModelEnvironment, gitlabRefuseSecrets, withGitlabForgeEnvironment } from "./ci-gitlab-secrets";
+
+const run = (line: string, env: Record<string, string>) => spawnSync("sh", ["-eu", "-c", `${line}\necho ran`], { env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" });
+
+describe("the line that ends a job a secret reaches", () => {
+  const line = gitlabRefuseSecrets({ product: "plywood", secrets: ["MERGE_TOKEN"], models: ["MODEL_KEY"] });
+
+  test("with GitLab's own job token alone, or a variable set to nothing, the job goes on", () => {
+    expect(run(line, { CI_JOB_TOKEN: "j", MERGE_TOKEN: "" })).toMatchObject({ status: 0, stdout: "ran\n", stderr: "" });
+  });
+
+  test("it names each variable and the environment to scope it to, and prints no value", () => {
+    const r = run(line, { CHANT_FORGE_TOKEN: "s3cret", MERGE_TOKEN: "s3cret", MODEL_KEY: "s3cret" });
+    expect(r).toMatchObject({ status: 9, stdout: "" });
+    expect(r.stderr).toMatch(/environment plywood-forge, protected and masked: CHANT_FORGE_TOKEN MERGE_TOKEN\n/);
+    expect(r.stderr).toMatch(/environment plywood-model, protected and masked: MODEL_KEY\n/);
+    expect(r.stderr).not.toContain("s3cret");
+  });
+});
+
+test("the forge environment goes to each job of the target branch's pipelines that names none and refuses nothing", () => {
+  const mr = [{ if: '$CI_PIPELINE_SOURCE == "merge_request_event"' }];
+  const out = Object.fromEntries(
+    withGitlabForgeEnvironment(
+      [
+        ["stages", ["a"]],
+        ["variables", { A: "b" }],
+        ["note", { script: ["post"] }],
+        ["either", { script: ["x"], rules: [...mr, { if: '$CI_PIPELINE_SOURCE == "schedule"' }] }],
+        ["plan", { script: ["plan"], rules: mr }],
+        ["prod", { script: ["up"], environment: { name: "prod" } }],
+        ["apply", { script: [gitlabRefuseSecrets({ product: "p" }), "apply"] }],
+      ],
+      "p",
+    ),
+  ) as Record<string, { environment?: { name: string } }>;
+  expect(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.environment?.name]))).toEqual({ stages: undefined, variables: undefined, note: gitlabForgeEnvironment("p"), either: "p-forge", plan: undefined, prod: "prod", apply: undefined });
+  expect(gitlabModelEnvironment("p")).toBe("p-model");
+});

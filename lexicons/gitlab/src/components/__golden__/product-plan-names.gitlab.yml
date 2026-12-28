@@ -71,6 +71,9 @@ plan-note:
   script:
     - npm ci
     - terragucci chant components pr-post --open --env default --output terragucci-report --forge gitlab --context terragucci/plan --record-run plan --evidence-dir .chant/evidence/plan
+  environment:
+    name: terragucci-forge
+    action: access
 
 lock:
   stage: lock
@@ -85,6 +88,9 @@ lock:
   script:
     - npm ci
     - terragucci chant lock --reach --open --base "$CI_COMMIT_SHA" --stage plan --forge gitlab
+  environment:
+    name: terragucci-forge
+    action: access
 
 note-commands:
   stage: note-commands
@@ -95,6 +101,9 @@ note-commands:
   script:
     - npm ci
     - terragucci chant components pr-notes --forge gitlab --preview-comment --locks
+  environment:
+    name: terragucci-forge
+    action: access
 
 comment-lock:
   stage: comment-lock
@@ -106,6 +115,9 @@ comment-lock:
   script:
     - npm ci
     - terragucci chant lock --keep --pr "$PR_NUMBER" --forge gitlab
+  environment:
+    name: terragucci-forge
+    action: access
 
 comment-unlock:
   stage: comment-unlock
@@ -117,3 +129,6 @@ comment-unlock:
   script:
     - npm ci
     - terragucci chant unlock --pr "$PR_NUMBER"
+  environment:
+    name: terragucci-forge
+    action: access

@@ -54,6 +54,8 @@ GitLab builds a merge request's pipeline from the merge request's own files, so 
 
 The jobs that run the pull request's code get the forge token in their checkout step alone. Their results reach the gate and the record job as data: the gate refuses a plan whose digest does not match its contents, and the record job refuses an outcome for another commit or plan.
 
+On GitLab, scope `CHANT_FORGE_TOKEN` and the pipeline's other secrets to the environment `chant-forge` ([Scope each secret to its jobs](/chant/guide/security-forge-token-handover/#scope-each-secret-to-its-jobs)). `apply` exits 9 before it fetches the head when one of them reaches it.
+
 With `--report-url` and a cloud identity, `apply-gate` and `apply-record` take the plan identity to store the report.
 
 Give the plan identity every permission the plan reads with. Its role is `ci.identity.cloud`'s plan role.

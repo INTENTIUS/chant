@@ -56,6 +56,8 @@ import { opWaveBinArgv, opWaveJobTimeout, opWaveOutcomeDir, opWaveReleaseCommitP
 import { assertPromoteJobNames, promoteChain, promoteJobFlags, type PromoteChain } from "@intentius/chant/pipeline/promote-chain";
 import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, CONTROL_TOKEN_VARS, controlDispatchJob } from "@intentius/chant/control/dispatch";
 import type { PipelinePromoteInput } from "@intentius/chant/lexicon";
+import { gitlabAccess, gitlabModelEnvironment, withGitlabForgeEnvironment } from "@intentius/chant/ci-gitlab-secrets";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import { emitGitlabFile } from "./ci-jobs";
 import { gitlabRecheckRule } from "./workflow-rules";
 import { applyStage } from "@intentius/chant/ci-apply-stage";
@@ -99,14 +101,15 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     if (clash) throw new Error(`${subject}: stage "${stage.name}" idTokens names ${clash}, which chant declares for the stage's cloud trade already.`);
   }
   const timeout = opWaveJobTimeout(input.jobTimeoutMinutes);
+  const control = input.control;
   const bin = opWaveBinArgv(input.bin).join(" ");
+  const product = pipelineProduct({ ...(control?.words ? { words: control.words } : {}), bin });
   const tags = gitlabTags(input.runner);
   // #5425: the product's image and install lines, as the wave jobs take them.
   const image = input.image ?? CI_IMAGE;
   const install = input.beforeScript ?? [];
   // #5339: with agentFacts, a failed verify or a soak check that starts failing records a fact for the verify-failed agent.
   const facts = input.agentFacts ? (opWavesAgentFactsEnv("gitlab", { ...input.agentFacts, triggers: ["verify-failed"] }) ?? {}) : {};
-  const control = input.control;
   const target = control ? opWavesControlTarget(control.settings) : undefined;
   const dropControl = target ? [`unset ${[...new Set([...CONTROL_TOKEN_VARS, target.tokenSecret, target.readTokenSecret])].join(" ")}`] : [];
   const outcomes = control ? { artifacts: { when: "always", paths: [opWaveOutcomeDir({ name: control.waves }), control.specFile], expire_in: "7 days" } } : {};
@@ -204,6 +207,8 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
               image,
               ...(tags ? { tags } : {}),
               timeout: `${timeout.minutes} minutes`,
+              // The steps' commands read a model's key.
+              ...gitlabAccess(gitlabModelEnvironment(product)),
               variables: { ...GITLAB_FULL_HISTORY },
               rules: [{ if: rule(stage.name) }],
               script: [...dropControl, LEDGER_FETCH, PLAIN_REMOTE, GITLAB_DROP_JOB_TOKENS, ...(stage.reviewRead?.tokenSecret ? [`unset ${stage.reviewRead.tokenSecret}`] : []), ...install, `${bin} pipeline agent run --stage ${stage.name} --release "$CHANT_PROMOTE_RELEASE" --output ${dir}`],
@@ -258,5 +263,5 @@ export function generateGitlabPipelinePromote(input: PipelinePromoteInput): Arra
     "# (one of " + input.stages.map((s) => s.name).join(", ") + ") and CHANT_PROMOTE_RELEASE (the release's label or digest).",
     ...(input.recheck ? [`# A pipeline schedule with the cron line "${input.recheck.schedule}" runs the recheck jobs; each promotes the release a soak holds.`] : []),
   ];
-  return [{ name: `${input.pipeline}-promote.gitlab-ci.yml`, yaml: emitGitlabFile(entries, header) }];
+  return [{ name: `${input.pipeline}-promote.gitlab-ci.yml`, yaml: emitGitlabFile(withGitlabForgeEnvironment(entries, product), header) }];
 }

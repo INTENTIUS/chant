@@ -71,7 +71,8 @@ import {
 import { checkJobOptions } from "@intentius/chant/components/pr-pipeline";
 import { planEvidenceOf } from "@intentius/chant/components/product-plan";
 import { PR_CHECK_REPORT_DIR, prCheckJob, prRefGateJob } from "@intentius/chant/components/pr-checks";
-import { resolveProductWords as resolveLoopWords } from "@intentius/chant/ci-product-words";
+import { pipelineProduct, resolveProductWords as resolveLoopWords } from "@intentius/chant/ci-product-words";
+import { withGitlabForgeEnvironment } from "@intentius/chant/ci-gitlab-secrets";
 import { gitlabCheckJobs, gitlabOpenEvidenceJob, withCheckStages } from "./pr-check-jobs";
 import { memberGitlabChanges, memberRepoPath, memberShellDir } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
@@ -594,7 +595,7 @@ function prLoopGitlabPipeline(
       if (tags && entry) doc[job.jobName] = { ...entry, tags };
     }
   }
-  const yaml = emitGitlabFile(["workflow", "stages", "variables", planJob, noteJob, ...evidenceEntries.map(([name]) => name), ...(staleName ? [staleName] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.name), ...applies.map((a) => a.name), ...earlyJobs.map((j) => j.name), ...refusedJobs.map((j) => j.name), ...(controlJob ? [controlJob] : []), ...(action ? [action.jobName] : []), ...Object.keys(prEnv?.jobs ?? {})].map((key) => [key, doc[key]] as const));
+  const yaml = emitGitlabFile(withGitlabForgeEnvironment(["workflow", "stages", "variables", planJob,noteJob, ...evidenceEntries.map(([name]) => name), ...(staleName ? [staleName] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.name), ...applies.map((a) => a.name), ...earlyJobs.map((j) => j.name), ...refusedJobs.map((j) => j.name), ...(controlJob ? [controlJob] : []), ...(action ? [action.jobName] : []), ...Object.keys(prEnv?.jobs ?? {})].map((key) => [key, doc[key]] as const), pipelineProduct({ words: loop.words })));
   return { yaml, stages, jobs, env };
 }
 

@@ -30,3 +30,6 @@ wave-1-dev:
     paths:
       - .chant/op-waves/shop-dev/outcomes/
     expire_in: '30 days'
+  environment:
+    name: plywood-forge
+    action: access

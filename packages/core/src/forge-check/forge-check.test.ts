@@ -434,6 +434,18 @@ describe("GitLab (#4608)", () => {
     expect(allReads(calls)).toBe(true);
   });
 
+  test("a secret that reaches every job, or an unprotected one, is a mismatch, and one the project does not set has no row", async () => {
+    const secret = async (...defs: Array<Record<string, unknown>>) => {
+      const { fetch } = recorded({ [P]: ok({ path_with_namespace: "group/infra", default_branch: "main" }), [`${P}/variables`]: ok(defs.map((d) => ({ key: "CHANT_FORGE_TOKEN", ...d }))) });
+      const r = await forgeCheck({ target, contract: (live) => pipelineContract({ forge: "gitlab", repository: build(live).repository, pipelines: [{ name: "prod", identity: awsIdentity }], gitlabSecrets: ["MODEL_KEY"] }) }, { fetch, env: NO_CREDS, readFile: () => undefined });
+      return r.rows.filter((x) => x.check === "secret-variable").map((x) => [x.subject, x.status, x.found]);
+    };
+    expect(await secret({ protected: true, environment_scope: "chant-forge" }, { protected: true, environment_scope: "agent-push" })).toEqual([["CHANT_FORGE_TOKEN", "match", "scope chant-forge, protected; scope agent-push, protected"]]);
+    expect(await secret({ protected: true, environment_scope: "*" })).toEqual([["CHANT_FORGE_TOKEN", "mismatch", "scope *, protected"]]);
+    expect(await secret({ protected: false, environment_scope: "chant-forge" })).toEqual([["CHANT_FORGE_TOKEN", "mismatch", "scope chant-forge, not protected"]]);
+    expect(await secret()).toEqual([]);
+  });
+
   test("a project that merges on a failed pipeline does not hold the required status", async () => {
     const { fetch } = recorded({ [P]: ok({ path_with_namespace: "group/infra", default_branch: "main", only_allow_merge_if_pipeline_succeeds: false }), [`${P}/protected_branches`]: ok([{ name: "ma*" }]) });
     const r = await forgeCheck({ target, contract: build }, { fetch, env: NO_CREDS, readFile: () => undefined });

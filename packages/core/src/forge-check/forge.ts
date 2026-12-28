@@ -236,7 +236,8 @@ export async function gitlabRows(fetch: ForgeFetch, t: ForgeTarget, c: ForgeChec
     else rows.push({ where: "gitlab", check: "protected-runners", subject, expected, found: `${runners.length} runner(s), each ref_protected`, status: "match" });
   }
   const names = unique(c.gitlabVariables ?? []);
-  if (envs.length && names.length) {
+  const secrets = unique(c.gitlabSecrets ?? []);
+  if ((envs.length && names.length) || secrets.length) {
     const vars: { key: string; protected?: boolean; environment_scope?: string }[] = [];
     let failed: Read<unknown> | undefined;
     for (let page = 1; page <= 50; page++) {
@@ -247,6 +248,18 @@ export async function gitlabRows(fetch: ForgeFetch, t: ForgeTarget, c: ForgeChec
       }
       vars.push(...(r.value ?? []));
       if ((r.value ?? []).length < 100) break;
+    }
+    for (const name of secrets) {
+      const expected = "protected, and scoped to an environment";
+      if (failed && !failed.ok) {
+        rows.push({ where: "gitlab", check: "secret-variable", subject: name, expected, found: couldNot(failed, SCOPES.gitlab), status: "unknown" });
+        continue;
+      }
+      // A project that does not set the variable, or sets it on its group, has nothing here to compare.
+      const defs = vars.filter((v) => v.key === name);
+      if (defs.length === 0) continue;
+      const found = defs.map((v) => `scope ${v.environment_scope ?? "*"}, ${v.protected ? "protected" : "not protected"}`).join("; ");
+      rows.push({ where: "gitlab", check: "secret-variable", subject: name, expected, found, status: defs.every((v) => v.protected && (v.environment_scope ?? "*") !== "*") ? "match" : "mismatch" });
     }
     for (const env of envs) {
       for (const name of names) {

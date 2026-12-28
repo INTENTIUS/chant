@@ -66,6 +66,8 @@ import {
   type ProductPlanJob,
   type ProductPlanOptions,
 } from "@intentius/chant/components/product-plan";
+import { withGitlabForgeEnvironment } from "@intentius/chant/ci-gitlab-secrets";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import { emitGitlabFile } from "./ci-jobs";
 import { refusedWaveGitlabJobs } from "./refused-wave-jobs";
 import { mergeRequestJobName } from "@intentius/chant/ci-merge-request-job";
@@ -379,5 +381,6 @@ export function generateGitlabProductPlanPipeline(env: string, options: GitlabPr
   }
   // #5038: the note poll's name, the product's, is no other job's.
   if (notes && entries.filter(([k]) => k === notesJob).length > 1) throw new Error(`noteCommandsJob.jobName ${JSON.stringify(notesJob)} is another job's name in the pipeline`);
-  return { yaml: emitGitlabFile(entries, header), entries, jobs, path: productPlanWorkflowFile("gitlab", env, plan, options.member) };
+  const placed = withGitlabForgeEnvironment(entries, pipelineProduct({ words: jobs.words })).map(([k, v]): [string, unknown] => [k, v]);
+  return { yaml: emitGitlabFile(placed, header), entries: placed, jobs, path: productPlanWorkflowFile("gitlab", env, plan, options.member) };
 }

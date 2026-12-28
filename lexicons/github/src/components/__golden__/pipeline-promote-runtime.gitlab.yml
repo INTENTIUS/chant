@@ -110,3 +110,6 @@ promote-prod-finish:
   script:
     - if [ ! -f .chant/op-waves/shop-prod/outcomes/promotion.json ]; then echo "no release entered prod in this pipeline"; exit 0; fi
     - chant components promote --to prod --finish
+  environment:
+    name: chant-forge
+    action: access

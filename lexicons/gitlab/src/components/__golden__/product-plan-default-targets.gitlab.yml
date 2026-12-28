@@ -93,6 +93,9 @@ staging-plan-note:
       when: always
   script:
     - yodel chant components pr-post --open --env default --output .chant/pr --forge gitlab --member staging --evidence-dir .chant/evidence/staging-plan
+  environment:
+    name: yodel-forge
+    action: access
 
 prod-plan-note:
   stage: plan-note
@@ -102,6 +105,9 @@ prod-plan-note:
       when: always
   script:
     - yodel chant components pr-post --open --env default --output .chant/pr --forge gitlab --member prod --evidence-dir .chant/evidence/prod-plan
+  environment:
+    name: yodel-forge
+    action: access
 
 note-commands:
   stage: note-commands
@@ -111,3 +117,6 @@ note-commands:
     - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api|trigger)$/ && $CHANT_NOTE_COMMANDS == "1" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   script:
     - yodel chant components pr-notes --forge gitlab --preview-comment
+  environment:
+    name: yodel-forge
+    action: access

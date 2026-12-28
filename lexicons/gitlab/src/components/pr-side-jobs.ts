@@ -14,8 +14,9 @@ import { applyStage } from "@intentius/chant/ci-apply-stage";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { MERGE_REQUEST_JOB_ENV, mergeRequestFileLines, mergeRequestJobName, type MergeRequestJobSpec } from "@intentius/chant/ci-merge-request-job";
 import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
+import { gitlabRefuseSecrets } from "@intentius/chant/ci-gitlab-secrets";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
-import { PRODUCT_ACTION_ENV } from "@intentius/chant/ci-product-words";
+import { pipelineProduct, PRODUCT_ACTION_ENV } from "@intentius/chant/ci-product-words";
 import { gitlabNotNotePoll } from "./workflow-rules";
 
 type PrLoop = NonNullable<GenerateGitlabOptions["prLoop"]>;
@@ -77,10 +78,12 @@ const LEDGER_FETCH = "git fetch -q --no-tags origin '+refs/heads/chant/lifecycle
  * branch's commit. With a runtime `apply` is one of them, and its machine
  * runs the merge request's code.
  *
- * GitLab gives each job every CI/CD variable its branch may read, and the
- * runner's own process keeps them. A variable scoped to a GitLab environment
- * reaches no job here, and with a runtime none of them reaches the merge
- * request's code that applies.
+ * GitLab gives each job every CI/CD variable its branch and its environment
+ * may read, and the runner's own process keeps them. So `apply`, which runs
+ * the approved commit, names no environment and ends before that code when a
+ * forge token, a model key or another secret chant knows of reaches it
+ * (`@intentius/chant/ci-gitlab-secrets`). With a runtime no job here runs
+ * the merge request's code beside the identity that applies.
  */
 export function beforeMergeGitlabJobs(
   phases: readonly PrApplyPhaseJob[],
@@ -95,8 +98,10 @@ export function beforeMergeGitlabJobs(
   const onlyDecided = `if [ ! -f "$CI_PROJECT_DIR/${dirOf("gate")}/decision.json" ]; then echo "the gate decided nothing to apply"; exit 0; fi`;
   const onlyChecked = `if [ -z "\${${PR_APPLY_HEAD_VAR}:-}" ]; then echo "the merge request is not ready to apply"; exit 0; fi`;
   const starts: Record<PrApplyPhase, string[]> = { check: [], plan: [], gate: [onlyChecked], apply: [onlyDecided], record: [onlyDecided] };
-  const drops = `unset ${[...new Set([EVIDENCE_KEY_ENV, loop.evidence?.runnerKeySecret, loop.applyMerge?.tokenEnv, ...(loop.agentFacts ? ["CHANT_RELAY_KEY", loop.agentFacts.relayKeyEnv] : [])].filter((v): v is string => !!v))].join(" ")}`;
+  const secrets = [...new Set([EVIDENCE_KEY_ENV, loop.evidence?.runnerKeySecret, loop.applyMerge?.tokenEnv, ...(loop.agentFacts ? ["CHANT_RELAY_KEY", loop.agentFacts.relayKeyEnv] : [])].filter((v): v is string => !!v))];
+  const drops = `unset ${secrets.join(" ")}`;
   const modelKeys = gitlabDropModelKeys(pipelineModelKeys(loop));
+  const refuse = gitlabRefuseSecrets({ product: pipelineProduct({ words: loop.words }), secrets, models: pipelineModelKeys(loop) });
   const cache = (policy: "pull" | "pull-push") => ({ cache: { key: prApplyRecordKey(env, "$CI_COMMIT_SHA", member?.name), paths: [inRepo(PR_APPLY_RECORD)], when: "always", policy } });
   const report = [PR_LOOP_REPORT_DIR, ...(loop.respond?.["wave-refused"] === "summary" ? [REFUSED_WAVE_DIR] : [])].map(inRepo);
   const paths: Record<PrApplyPhase, string[]> = { check: [], plan: [dirOf("plan")], gate: [dirOf("gate"), ...report], apply: [dirOf("apply")], record: report };
@@ -162,6 +167,7 @@ export function beforeMergeGitlabJobs(
     const script = p.runsChange
       ? [
           ...starts[p.phase],
+          refuse,
           ...(trade.length > 0 ? trade : [GITLAB_DROP_JOB_TOKENS]),
           ...modelKeys,
           drops,

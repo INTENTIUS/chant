@@ -108,15 +108,15 @@ describe("a split wave before merge on GitLab (#4987)", () => {
       expect(script.some((l) => l.includes(HEAD_CHECKOUT)), name).toBe(false);
       expect(script.some((l) => l.includes("refs/merge-requests/${CHANT_BEFORE_MERGE_PR}/head")), name).toBe(name.endsWith("-gate"));
       expect(script, name).not.toContain(GITLAB_DROP_JOB_TOKENS);
-      expect(doc[name]!.environment, name).toBeUndefined();
+      expect(doc[name]!.environment, name).toEqual({ name: "terragucci-forge", action: "access" });
       expect(doc[name]!.allow_failure, name).toEqual({ exit_codes: [1] });
     }
     expect(doc["wave-2-prod-gate"]!.script!.at(-1)).toBe('terragucci run wave --spec .chant/op-waves/tf-apply.spec.json --wave 2 --base "${CHANT_WAVES_BASE:-HEAD^1}" --phase gate');
     expect(doc["wave-2-prod-gate"]!.artifacts!.paths).toEqual([".chant/op-waves/tf-apply/wave-2.json", ".chant/op-waves/tf-apply/wave-2/", ".chant/op-waves/tf-apply/outcomes/"]);
   });
 
-  test("the plan job prepares the environment and keeps the saved plan; the applying job deploys and lets its record job run on a moved or held apply", () => {
-    expect(doc["wave-2-prod-plan"]!.environment).toEqual({ name: "prod", action: "prepare" });
+  test("the plan job runs where the forge token is and keeps the saved plan; the applying job alone names the wave's environment, and lets its record job run on a moved or held apply", () => {
+    expect(doc["wave-2-prod-plan"]!.environment).toEqual({ name: "terragucci-forge", action: "prepare" });
     expect(doc["wave-2-prod"]!.environment).toEqual({ name: "prod" });
     expect(doc["wave-2-prod-plan"]!.artifacts!.paths).toEqual([".chant/op-waves/tf-apply/wave-2/", ".chant/op-waves/tf-apply/outcomes/", ".chant/op-waves/tf-apply/checks/"]);
     expect(doc["wave-2-prod-plan"]!.allow_failure).toEqual({ exit_codes: [1] });

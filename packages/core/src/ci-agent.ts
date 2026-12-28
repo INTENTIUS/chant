@@ -207,7 +207,9 @@ export const AGENT_CLAUDE_CODE_VERSION = "2.1.290";
  * The default agent command: Claude Code in print mode, the prompt on stdin,
  * the file tools and nothing else. No web tools, no MCP servers, no project
  * settings (the change's own `.claude/settings.json` could grant itself
- * more), nothing written to `.git`, and a permission prompt is a denial.
+ * more), nothing written to `.git`, nothing read from `/proc`, where the
+ * process's own environment has the model's key, and a permission prompt is a
+ * denial.
  */
 export const AGENT_COMMAND = [
   `npx -y @anthropic-ai/claude-code@${AGENT_CLAUDE_CODE_VERSION} -p`,
@@ -219,7 +221,7 @@ export const AGENT_COMMAND = [
   "--no-session-persistence",
   '--tools "Read,Edit,Write,Glob,Grep"',
   '--allowedTools "Read" "Edit" "Write" "Glob" "Grep"',
-  '--disallowedTools "Bash" "WebFetch" "WebSearch" "mcp__*" "Edit(.git/**)" "Write(.git/**)"',
+  '--disallowedTools "Bash" "WebFetch" "WebSearch" "mcp__*" "Read(//proc/**)" "Edit(.git/**)" "Write(.git/**)"',
 ].join(" ");
 
 export const AGENT_KEY_ENV = "ANTHROPIC_API_KEY";

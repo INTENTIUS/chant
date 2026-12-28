@@ -22,6 +22,7 @@
  * runtime no job that runs the change's code holds it at all.
  */
 
+import { spawnSync } from "node:child_process";
 import { describe, expect, test } from "vitest";
 import { FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
 import { contractTrust, pipelineContract } from "@intentius/chant/forge-check";
@@ -153,13 +154,16 @@ function actionsProblems(forge: Forge, { job, doc }: Found): string[] {
   return out;
 }
 
+/** A line of a job that works at the target branch's commit and gives the change's tree to its last line alone. */
+const AT_TARGET = /^chant (agent (prepare|run)|commit prepare)/;
+
 /** What is wrong with a GitLab job that runs the change's code: it has the project's variables until its script drops them. */
 function gitlabProblems({ job }: Found): string[] {
   const out = holds(job.variables).map((v) => `its variables hold ${v}`);
   const cleared = job.script.findIndex(clears);
   if (cleared < 0) return [...out, "never drops the forge tokens"];
   // An agent's and a commit command's job run in a pipeline of the target branch, at its commit: the change's tree is `run`'s alone.
-  const atTarget = job.script.some((l) => /^chant (agent|commit) prepare/.test(l));
+  const atTarget = job.script.some((l) => AT_TARGET.test(l));
   const early = job.script.slice(0, cleared).filter((l) => (atTarget ? /^chant (commit|agent) run/ : /^(npm ci|warm|probe|product|chant (run|components|ci))/).test(l));
   return [...out, ...early.map((l) => `runs \`${l}\` with the forge tokens`)];
 }
@@ -207,11 +211,12 @@ const dropsKeys = (line: string, keys: readonly string[]): boolean => keys.every
 
 /** What is wrong with a GitLab job that runs the change's code beside the model keys `keys`. */
 function keyProblems(job: Job & { after_script?: string[] }, keys: readonly string[]): string[] {
-  const atTarget = job.script.some((l) => /^chant (agent|commit) prepare/.test(l));
+  const atTarget = job.script.some((l) => AT_TARGET.test(l));
   const runs = atTarget ? /^chant (commit|agent) run/ : /(^|\s)(npm ci|warm|probe|product|chant (run|components|ci))\b/;
   const out: string[] = [];
   for (const [at, lines] of [["script", job.script], ["after_script", job.after_script ?? []]] as const) {
-    const code = lines.findIndex((l) => runs.test(l));
+    // The line that refuses a secret prints the product's name and runs nothing of it.
+    const code = lines.findIndex((l) => !l.startsWith("chant_held=") && runs.test(l));
     if (at === "script" && code < 0) out.push("runs none of the change's code");
     if (code >= 0) for (const k of keys) if (!lines.slice(0, code).some((l) => dropsKeys(l, [k]))) out.push(`${at}: runs \`${lines[code]!.split("\n")[0]}\` with ${k}`);
   }
@@ -429,16 +434,71 @@ const onMergeRequestAlone = (job: Job): boolean => (job.rules ?? []).length > 0 
 /** The jobs of a pipeline that hold the project's protected variables and run a merge request's code, whatever their names. */
 const besideProtected = (jobs: Found[]): string[] => jobs.filter(({ job }) => !onMergeRequestAlone(job) && treeLines(job).length > 0).map((j) => j.name);
 
-/** After its gate an apply runs the approved commit in a pipeline of the default branch; the agent's model works on the change's tree there. */
+/** After its gate an apply runs the approved commit in a pipeline of the default branch. */
 const GITLAB_AFTER_GATE = ["apply", "wave-1-prod"];
+/** The agent's model reads and edits the change's tree there, as files. */
+const GITLAB_MODEL = "agent";
+
+/** Runs a GitLab job's script up to and without its first line that fetches or trades, with `env` alone, and answers with its exit code. */
+const startsWith = (job: Job, env: Record<string, string>): { status: number | null; stderr: string } => {
+  const at = job.script.findIndex((l) => l.startsWith("chant_held="));
+  const fetches = job.script.findIndex((l) => /\bgit (fetch|checkout)\b|CHANT_CLOUD_TRADE|\bnpm ci\b/.test(l));
+  if (at < 0 || (fetches >= 0 && fetches < at)) return { status: 0, stderr: "nothing is refused before the merge request's code is there" };
+  const r = spawnSync("sh", ["-eu", "-c", job.script[at]!], { env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" });
+  return { status: r.status, stderr: r.stderr };
+};
+
+test.each(Object.keys(SHAPES))("gitlab: a job beside a merge request's code in a default branch pipeline is out of every secret's scope, and ends when one reaches it: %s", (shape) => {
+  const jobs = jobsOf("gitlab", SHAPES[shape]!("gitlab"));
+  const beside = besideProtected(jobs);
+  for (const { name, job } of jobs) {
+    const at = job.environment?.name;
+    if (!beside.includes(name)) {
+      // Each other job of the default branch's pipelines names an environment the secrets it reads can be scoped to.
+      if (!onMergeRequestAlone(job)) expect(at, name).toBeDefined();
+      continue;
+    }
+    expect(at ?? "", name).not.toMatch(/-(forge|push)$/);
+    expect(startsWith(job, { CI_JOB_TOKEN: "x" }), name).toEqual({ status: 0, stderr: "" });
+    for (const v of ["CHANT_FORGE_TOKEN", "GITLAB_TOKEN", "CHANT_GITLAB_TOKEN"]) {
+      const r = startsWith(job, { [v]: "s3cret" });
+      expect(r.status, `${name} with ${v}`).toBe(9);
+      expect(r.stderr).toContain(v);
+      expect(r.stderr).not.toContain("s3cret");
+    }
+    // The model's own job names the environment its key is scoped to; an apply names none a key is in.
+    if (name === GITLAB_MODEL) expect(at).toBe("chant-model");
+    else expect(at ?? "", name).not.toMatch(/-model$/);
+  }
+});
+
+test("gitlab: an apply of a merge request's code ends when a model key, the runner key or the merge token reaches it", () => {
+  const more = { modelKeys: KEYS, evidence: { runnerKeySecret: "MY_RUNNER_KEY" }, agentFacts: { relayKeyEnv: "MY_RELAY_KEY" } };
+  const files = {
+    apply: productPlan({ applyBeforeMerge: true, applyMerge: { method: "squash", tokenEnv: "MERGE_TOKEN" }, ...more }),
+    "wave-1-prod": generateGitlabOpWavesPipeline(waves(), { ...EARLY, beforeMerge: { merge: "auto", mergeTokenSecret: "MERGE_TOKEN" }, ...more }).files.map((f) => f.yaml),
+  };
+  for (const [name, yaml] of Object.entries(files)) {
+    const { job } = jobsOf("gitlab", yaml).find((j) => j.name === name)!;
+    for (const v of [...KEYS, "MY_RUNNER_KEY", "CHANT_RUNNER_KEY", "MERGE_TOKEN", "CHANT_RELAY_KEY", "MY_RELAY_KEY"]) expect(startsWith(job, { [v]: "s3cret" }).status, `${name} with ${v}`).toBe(9);
+  }
+});
+
+test("gitlab: a wave's environment is its applying job's, and the plan job that starts the merge request's is where the forge token is", () => {
+  const spec = waves() as unknown as { waves: Array<Record<string, unknown>> };
+  spec.waves[0]!.environment = { name: "prod" };
+  const jobs = jobsOf("gitlab", generateGitlabOpWavesPipeline(spec as unknown as OpWavesSpec, EARLY).files.map((f) => f.yaml));
+  const at = (name: string) => jobs.find((j) => j.name === name)!.job.environment?.name;
+  expect(["wave-1-prod-plan", "wave-1-prod-gate", "wave-1-prod", "wave-1-prod-record"].map(at)).toEqual(["product-forge", "product-forge", "prod", "product-forge"]);
+});
 test.each(Object.keys(SHAPES))("gitlab: no job of a default branch pipeline checks out or runs a merge request's code before approval: %s", (shape) => {
   const jobs = jobsOf("gitlab", SHAPES[shape]!("gitlab"));
-  for (const name of besideProtected(jobs).filter((n) => n !== "agent")) {
+  for (const name of besideProtected(jobs).filter((n) => n !== GITLAB_MODEL)) {
     expect(GITLAB_AFTER_GATE, `${name} runs the merge request's code in a pipeline that holds protected variables`).toContain(name);
     expect(needsOf(jobs.find((j) => j.name === name)!.job), name).toContain(DECIDED_BY[name]!.gate);
   }
   // Each job on the list that is not an apply runs where no protected variable is.
-  for (const name of runsChange("gitlab", shape).filter((n) => !GITLAB_AFTER_GATE.includes(n) && n !== "agent")) expect(onMergeRequestAlone(jobs.find((j) => j.name === name)!.job), name).toBe(true);
+  for (const name of runsChange("gitlab", shape).filter((n) => !GITLAB_AFTER_GATE.includes(n) && n !== GITLAB_MODEL)) expect(onMergeRequestAlone(jobs.find((j) => j.name === name)!.job), name).toBe(true);
   // The job that plays one runs none of its code, and names it.
   for (const { name, job } of jobs.filter((j) => j.job.variables?.CHANT_MERGE_REQUEST_JOB !== undefined)) {
     expect((JSON.parse(String(job.variables!.CHANT_MERGE_REQUEST_JOB)) as { job: string }).job).toBe(`${name}-run`);

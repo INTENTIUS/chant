@@ -49,7 +49,9 @@ describe("commit jobs on GitLab (#4722)", () => {
     const run = doc["plywood-fmt-run"]!;
     expect(run.rules).toEqual([{ if: '$CI_PIPELINE_SOURCE == "merge_request_event"', when: "manual", allow_failure: true }]);
     expect(run.script.findIndex((l) => /^unset .*\bCHANT_FORGE_TOKEN\b/.test(l))).toBeLessThan(run.script.findIndex((l) => /commit run --forge gitlab/.test(l)));
-    expect(commit.environment).toBeUndefined();
+    expect(commit.environment).toMatchObject({ action: "access" });
+    expect((commit.environment as { name: string }).name).toMatch(/-forge$/);
+    expect(run.environment).toBeUndefined();
     expect(push.environment).toEqual({ name: "plywood-fmt-push", action: "access" });
     expect(JSON.stringify([commit, push])).not.toContain("id_tokens");
   });

@@ -190,7 +190,9 @@ The trade only asks. The cloud decides whom to answer, so each identity's trust 
 
 `chant ci forge-check` prints the exact policy for each apply identity until `ci.identity.applyTrust` is `"separate"`. On GitHub, create the environment (`chant-apply`, or `<product>-apply` in a product's pipeline) and limit its deployment branches to the target branch. On GCP the workload identity provider maps the token to `attribute.chant_stage`, and each service account trusts its own stage.
 
-A review environment's identity trusts the environment `chant-review` on GitHub, and the audience `<audience>/review` on GitLab and Forgejo. Give it a role of its own.
+A repository created, renamed or transferred on github.com after 2026-07-15 has numeric ids in its subjects: `repo:<owner>@<owner id>/<repo>@<repo id>:` in place of `repo:<owner>/<repo>:`. `chant ci forge-check` asks GitHub which form the repository uses and prints that one, or both when GitHub does not say. `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` shows it too.
+
+A review environment's identity trusts the environment `chant-review` on GitHub, or `<product>-review` in a product's pipeline, and the audience `<audience>/review` on GitLab and Forgejo. Give it an account or a role that reaches review environments alone. On GitLab a review environment runs in the merge request's own pipeline, so anyone who can push a branch can take that role.
 
 Never trust an apply identity to the pull request's subject.
 

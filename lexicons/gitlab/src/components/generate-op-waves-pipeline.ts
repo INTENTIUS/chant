@@ -179,6 +179,7 @@ import { opWaveSavedPlanDir, opWaveSplitJobLabel, opWaveSplitJobs, type OpWaveSp
 import { opWaveSplitResumeEnv } from "@intentius/chant/op/op-waves-split-resume";
 import { assertFirstWaveNeedsOutside, opWavesCommandToken, opWavesControlGroup, opWavesFirstWaveNeeds, opWavesGitlabCache, opWavesNamer, opWavesResumeGroup, type OpWavesStageRef } from "@intentius/chant/op/op-waves-names";
 import type { OpWaveEvidencePlan } from "@intentius/chant/op/op-waves-evidence-jobs";
+import { gitlabForgeEnvironment, gitlabRefuseSecrets, withGitlabForgeEnvironment } from "@intentius/chant/ci-gitlab-secrets";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_FORGE_TOKENS, GITLAB_DROP_JOB_TOKENS, gitlabHeldIdTokens } from "@intentius/chant/ci-handover";
 import { MERGE_REQUEST_JOB_ENV, mergeRequestDirLines, mergeRequestExitFile, mergeRequestExitLine, mergeRequestJobName, type MergeRequestJobSpec } from "@intentius/chant/ci-merge-request-job";
 import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
@@ -186,7 +187,7 @@ import { gitlabTradeIdTokens, gitlabTradeLines, OIDC_REQUEST_VARS, TRADE_SPEC_EN
 import { JOB_GUARD_ENV, jobGuardLine, jobGuardSpec, opWaveJobLabel } from "@intentius/chant/ci-job-guard";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
 import { pipelineProduct } from "@intentius/chant/ci-product-words";
-import { assertPipelineEvidence, evidenceIdTokens, evidenceKeyEnv, evidenceKeyless, GITLAB_EVIDENCE_ENVIRONMENT } from "@intentius/chant/ci-evidence-jobs";
+import { assertPipelineEvidence, EVIDENCE_KEY_ENV, evidenceIdTokens, evidenceKeyEnv, evidenceKeyless, GITLAB_EVIDENCE_ENVIRONMENT } from "@intentius/chant/ci-evidence-jobs";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import {
   EVIDENCE_SOURCES_ENV,
@@ -341,7 +342,8 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
   const stages = [...(byReview ? [plansStage] : []), ...waveStages];
   // #4617: the control repo's token variables, which every job but the dispatch drops first.
   const control = spec.control ? opWavesControlTarget(spec.control) : undefined;
-  const dropControl = control ? [`unset ${[...new Set([...CONTROL_TOKEN_VARS, control.tokenSecret, control.readTokenSecret])].join(" ")}`] : [];
+  const controlTokens = control ? [...new Set([...CONTROL_TOKEN_VARS, control.tokenSecret, control.readTokenSecret])] : [];
+  const dropControl = controlTokens.length > 0 ? [`unset ${controlTokens.join(" ")}`] : [];
   // The model keys reach every job too: each job that runs a merge request's code drops them with the forge tokens.
   const dropModelKeys = gitlabDropModelKeys(pipelineModelKeys({ modelKeys: options.modelKeys, respond: spec.respond, waveSummary: spec.waveSummary }));
   if (bm) stages.push(doneStage);
@@ -419,7 +421,7 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
   const evidenceNeeds = split ? () => [] : opWaveEvidenceNeeds(spec, jobs.map((job) => ({ wave: job.wave, plan: evidenceOf(job) })));
   const onMergeRequest = new Set<string>();
   if (split) {
-    entries.push(...gitlabSplitEntries({ spec, options, product, image, timeout, inputs, renderEnv, split, setupOf, groupSetup, dropControl, dropModelKeys, waveRules, followRules, ...(restWave !== undefined ? { restWave } : {}), stageOf: stageOfWave, evidenceNamed, policyNamed, guardBranches, firstNeeds, cached, onMergeRequest }));
+    entries.push(...gitlabSplitEntries({ spec, options, product, image, timeout, inputs, renderEnv, split, setupOf, groupSetup, dropControl, controlTokens, dropModelKeys, waveRules, followRules, ...(restWave !== undefined ? { restWave } : {}), stageOf: stageOfWave, evidenceNamed, policyNamed, guardBranches, firstNeeds, cached, onMergeRequest }));
   }
   for (const job of split ? [] : jobs) {
     const wave = spec.waves[job.wave - 1]!;
@@ -730,7 +732,7 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
   const name = options.opsFileName ?? `${spec.name}.gitlab-ci.yml`;
   // #5022: in a product's pipeline every rule of every job also needs the product's condition; a rule that leaves a job out stays as it is.
   const placed = runIf === undefined ? entries : entries.map(([key, job]) => [key, key === "stages" || key === "variables" || key === controlKey || onMergeRequest.has(key) ? job : withRunIf(job as Record<string, unknown>, runIf)] as const);
-  return { files: [{ name, yaml: emitGitlabFile(placed, header) }], jobs: split ?? jobs };
+  return { files: [{ name, yaml: emitGitlabFile(withGitlabForgeEnvironment(placed, product), header) }], jobs: split ?? jobs };
 }
 
 /** The exits of a split wave's applying job that let its record job run (#4987): a failed run, a moved plan, a held or stood-down apply. The record job ends with them. */
@@ -755,6 +757,8 @@ interface GitlabSplitInput {
   setupOf: string[][];
   groupSetup: Map<string, string[]>;
   dropControl: string[];
+  /** The control repo's token variables, which {@link GitlabSplitInput.dropControl} drops. */
+  controlTokens: string[];
   /** The line that drops the model keys, for the jobs that run the change's code. The gate and record jobs keep the refused-wave summary's. */
   dropModelKeys: string[];
   waveRules: Array<{ if: string }>;
@@ -809,13 +813,26 @@ interface GitlabSplitInput {
  * with `CHANT_FORGE_TOKEN`.
  */
 function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, unknown]> {
-  const { spec, options, product, image, timeout, inputs, renderEnv, split, setupOf, groupSetup, dropControl, dropModelKeys, waveRules, followRules, restWave, stageOf, evidenceNamed, policyNamed, guardBranches, firstNeeds, cached, onMergeRequest } = input;
+  const { spec, options, product, image, timeout, inputs, renderEnv, split, setupOf, groupSetup, dropControl, controlTokens, dropModelKeys, waveRules, followRules, restWave, stageOf, evidenceNamed, policyNamed, guardBranches, firstNeeds, cached, onMergeRequest } = input;
   const evidenceOf = (job: OpWaveSplitJob) => (job.phase === "plan" && options.evidence !== undefined ? evidenceNamed(job, opWaveEvidencePlan(spec, job, { signs: true, keylessCloud: false, keyOutOfWave: true })) : undefined);
   const evidenceNeeds = opWaveEvidenceNeeds(spec, split.map((job) => ({ wave: job.wave, plan: evidenceOf(job) })));
   const specTags = gitlabTags(spec.runner);
   const summaryEnv = opWavesSummaryEnv(spec, "gitlab");
   const outcomes = `${opWaveOutcomeDir(spec)}/`;
   const checksDir = `${opWaveChecksDir(spec)}/`;
+  // The applying job's first line after its guard: every secret chant knows the pipeline names, but for the identity that applies.
+  const facts = options.agentFacts;
+  const refuse = gitlabRefuseSecrets({
+    product,
+    secrets: [
+      EVIDENCE_KEY_ENV,
+      ...(options.evidence?.runnerKeySecret ? [options.evidence.runnerKeySecret] : []),
+      ...(options.beforeMerge?.mergeTokenSecret ? [options.beforeMerge.mergeTokenSecret] : []),
+      ...(facts ? ["CHANT_RELAY_KEY", ...(facts.relayKeyEnv ? [facts.relayKeyEnv] : [])] : []),
+      ...controlTokens,
+    ],
+    models: pipelineModelKeys({ modelKeys: options.modelKeys, respond: spec.respond, waveSummary: spec.waveSummary }),
+  });
   const out: Array<readonly [string, unknown]> = [];
   for (const job of split) {
     const k = job.wave;
@@ -876,9 +893,10 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
     const runtime = opWaveJobRuntime(spec, job);
     const setup = [...setupOf[k - 1]!, ...(group ? groupSetup.get(`${wave.name}/${group.name}`)! : [])];
     const tags = gitlabTags(group?.runner ?? wave.runner ?? spec.runner);
-    // #4992: the plan job names the wave's planEnvironment when it has one, else its environment, with `action: prepare`
-    // below either way: it deploys nothing, so the environment's approval is asked of the applying job alone.
-    const environment = job.phase === "plan" ? (wave.planEnvironment ?? wave.environment) : (group?.environment ?? wave.environment);
+    // #4992: the plan job names the wave's planEnvironment when it has one, with `action: prepare` below: it deploys nothing.
+    // Before a merge it starts its `-run` job with the forge token, which the wave's own environment may not hold: the
+    // applying job names that one beside the change's code. So with no planEnvironment it names the forge token's.
+    const environment = job.phase === "plan" ? (wave.planEnvironment ?? { name: gitlabForgeEnvironment(product) }) : (group?.environment ?? wave.environment);
     const cloud = job.phase === "plan" ? opWavePlanCloud(spec, wave) : opWaveJobStage("gitlab", spec, job, product).cloud;
     const declared = gitlabIdTokensDoc(runtime ? undefined : job.phase === "plan" ? (wave.planIdTokens ?? wave.idTokens) : (group?.idTokens ?? wave.idTokens));
     const idTokens = cloud ? { ...declared, ...gitlabTradeIdTokens(cloud) } : declared;
@@ -1001,7 +1019,7 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
       variables: { ...variables, ...evidenceEnv, ...(start?.variables ?? {}) },
       rules: restRules,
       ...(needs.length > 0 ? { needs } : {}),
-      script: [jobGuardLine(guard), ...(start ? [start.script] : []), ...head, ...lines, ...command],
+      script: [jobGuardLine(guard), ...(start ? [start.script] : runtime ? [] : [refuse]), ...head, ...lines, ...command],
       // The played job wrote the report itself, and it came back with its files.
       ...(report ? { after_script: [...(start ? [`if [ -n "\${${BEFORE_MERGE_HEAD_ENV}:-}" ]; then exit 0; fi`] : []), ...report] } : {}),
       allow_failure: { exit_codes: plan ? [OP_WAVE_ALLOWED_EXIT] : OP_WAVE_SPLIT_APPLY_ALLOWED_EXITS },

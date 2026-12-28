@@ -41,6 +41,9 @@ plan-note:
     - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api|trigger)$/ && $CHANT_PLAN_NOTES == "1" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   script:
     - terragucci chant components pr-post --open --env default --output terragucci-report --forge gitlab
+  environment:
+    name: terragucci-forge
+    action: access
 
 note-commands:
   stage: note-commands
@@ -50,3 +53,6 @@ note-commands:
     - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api|trigger)$/ && $CHANT_NOTE_COMMANDS == "1" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   script:
     - terragucci chant components pr-notes --forge gitlab --preview-comment
+  environment:
+    name: terragucci-forge
+    action: access

@@ -170,7 +170,17 @@ Each job holds only what its own steps need.
 
 A push made with GitHub's job token starts no workflow, so the pull request is planned again only when `tokenEnv` names a token of a user or an app.
 
-On GitLab the comment agent runs in a pipeline of the default branch, since GitLab starts no pipeline on a note. The note poll (`chant components pr-notes --agent-job`, which the product pipeline writes with `agent` and `noteCommands`) starts it with `CHANT_AGENT_PR` set to the merge request's iid, `CHANT_AGENT_NOTE` to the note's id and `CHANT_AGENT_ASK` to the ask. Both jobs read the note from GitLab, and its author is recorded as the requester, whose own approval does not count where a rule leaves out the people involved. An edited note runs nothing. The agent job reads the note with `CHANT_GITLAB_TOKEN` or `GITLAB_TOKEN`, a CI/CD variable with the `read_api` or `api` scope, and unsets it before the model runs. The push job reads it with the push token, which needs the `api` scope. A person can also start the pipeline from GitLab's form with the first and last variable, and is then the requester.
+On GitLab the comment agent runs in a pipeline of the default branch, since GitLab starts no pipeline on a note. The note poll (`chant components pr-notes --agent-job`, which the product pipeline writes with `agent` and `noteCommands`) starts it with `CHANT_AGENT_PR` set to the merge request's iid, `CHANT_AGENT_NOTE` to the note's id and `CHANT_AGENT_ASK` to the ask. The jobs before and after the model read the note from GitLab, and its author is recorded as the requester, whose own approval does not count where a rule leaves out the people involved. An edited note runs nothing. A person can also start the pipeline from GitLab's form with the first and last variable, and is then the requester.
+
+On GitLab the work is split so that each job gets one secret. Scope each variable to the environment its job names, protected and masked:
+
+| Job | Environment | Its secret |
+|---|---|---|
+| `<agent>-prepare` | `<product>-forge` | the token that reads the note, `CHANT_FORGE_TOKEN`, `CHANT_GITLAB_TOKEN` or `GITLAB_TOKEN` with the `read_api` or `api` scope; for an alert, failed-apply or failed-verify agent, the relay key |
+| `<agent>` | `<product>-model` | the model's key |
+| `<agent>-push` | `<agent>-push` | the push token, with the `api` scope, and the relay key when the agent has one |
+
+`<agent>-prepare` decides whether the agent runs and fetches the change as data. A drift or scheduled agent has no such job, since its decision reads no secret. `<agent>` exits 9 before it fetches the change when a forge token or the relay key reaches it.
 
 The push job runs under environment `<name>-push`. Scope the push token (`CHANT_FORGE_TOKEN` unless `tokenEnv` names another) to that environment, protected and masked, so the agent job never holds the push token.
 

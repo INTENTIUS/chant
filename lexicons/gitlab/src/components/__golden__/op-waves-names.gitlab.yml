@@ -30,6 +30,9 @@ apply-wave-1-policy:
     paths:
       - .chant/op-waves/tf-apply/checks/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-1:
   stage: apply
@@ -65,6 +68,9 @@ apply-wave-1:
       - .chant/op-waves/tf-apply/checks/
       - terragucci-report/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-1-evidence:
   stage: apply
@@ -87,6 +93,9 @@ apply-wave-1-evidence:
     - git checkout --quiet --detach "$CHANT_EVIDENCE_BASE" || exit 1
     - terragucci ci evidence sign --from-job apply-wave-1 --check-id policy:canary --claims .chant/op-waves/tf-apply/checks --at "$CI_COMMIT_SHA" --base "$CHANT_EVIDENCE_BASE"
   allow_failure: true
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-2-policy:
   stage: apply
@@ -110,6 +119,9 @@ apply-wave-2-policy:
     paths:
       - .chant/op-waves/tf-apply/checks/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-2:
   stage: apply
@@ -147,6 +159,9 @@ apply-wave-2:
       - .chant/op-waves/tf-apply/checks/
       - terragucci-report/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-2-evidence:
   stage: apply
@@ -169,6 +184,9 @@ apply-wave-2-evidence:
     - git checkout --quiet --detach "$CHANT_EVIDENCE_BASE" || exit 1
     - terragucci ci evidence sign --from-job apply-wave-2 --check-id policy:wide --claims .chant/op-waves/tf-apply/checks --at "$CI_COMMIT_SHA" --base "$CHANT_EVIDENCE_BASE"
   allow_failure: true
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-2-share-1:
   stage: apply
@@ -198,6 +216,9 @@ apply-wave-2-share-1:
       - .chant/op-waves/tf-apply/outcomes/
       - terragucci-report/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-2-share-2:
   stage: apply
@@ -227,6 +248,9 @@ apply-wave-2-share-2:
       - .chant/op-waves/tf-apply/outcomes/
       - terragucci-report/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-3-policy:
   stage: apply
@@ -251,6 +275,9 @@ apply-wave-3-policy:
     paths:
       - .chant/op-waves/tf-apply/checks/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-3:
   stage: apply
@@ -289,6 +316,9 @@ apply-wave-3:
       - .chant/op-waves/tf-apply/checks/
       - terragucci-report/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-3-evidence:
   stage: apply
@@ -311,6 +341,9 @@ apply-wave-3-evidence:
     - git checkout --quiet --detach "$CHANT_EVIDENCE_BASE" || exit 1
     - terragucci ci evidence sign --from-job apply-wave-3 --check-id policy:regions --claims .chant/op-waves/tf-apply/checks --at "$CI_COMMIT_SHA" --base "$CHANT_EVIDENCE_BASE"
   allow_failure: true
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-3-east:
   stage: apply
@@ -340,6 +373,9 @@ apply-wave-3-east:
       - .chant/op-waves/tf-apply/outcomes/
       - terragucci-report/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-3-west-share-1:
   stage: apply
@@ -369,6 +405,9 @@ apply-wave-3-west-share-1:
       - .chant/op-waves/tf-apply/outcomes/
       - terragucci-report/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-3-west-share-2:
   stage: apply
@@ -398,6 +437,9 @@ apply-wave-3-west-share-2:
       - .chant/op-waves/tf-apply/outcomes/
       - terragucci-report/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-rest-policy:
   stage: apply
@@ -423,6 +465,9 @@ apply-rest-policy:
     paths:
       - .chant/op-waves/tf-apply/checks/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-rest:
   stage: apply
@@ -461,6 +506,9 @@ apply-rest:
       - .chant/op-waves/tf-apply/checks/
       - terragucci-report/
     expire_in: '30 days'
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-rest-evidence:
   stage: apply
@@ -483,6 +531,9 @@ apply-rest-evidence:
     - git checkout --quiet --detach "$CHANT_EVIDENCE_BASE" || exit 1
     - terragucci ci evidence sign --from-job apply-rest --check-id policy:rest --claims .chant/op-waves/tf-apply/checks --at "$CI_COMMIT_SHA" --base "$CHANT_EVIDENCE_BASE"
   allow_failure: true
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-1-status:
   stage: apply
@@ -498,6 +549,9 @@ apply-wave-1-status:
     - unset CHANT_CONTROL_TOKEN CHANT_CONTROL_READ_TOKEN TG_CONTROL_TOKEN
     - terragucci run wave --op tf-apply --wave 1 --of 4 --apply-status terragucci/apply --at "$CI_COMMIT_SHA" --forge gitlab
   allow_failure: true
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-2-status:
   stage: apply
@@ -515,6 +569,9 @@ apply-wave-2-status:
     - unset CHANT_CONTROL_TOKEN CHANT_CONTROL_READ_TOKEN TG_CONTROL_TOKEN
     - terragucci run wave --op tf-apply --wave 2 --of 4 --apply-status terragucci/apply --at "$CI_COMMIT_SHA" --forge gitlab
   allow_failure: true
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-wave-3-status:
   stage: apply
@@ -533,6 +590,9 @@ apply-wave-3-status:
     - unset CHANT_CONTROL_TOKEN CHANT_CONTROL_READ_TOKEN TG_CONTROL_TOKEN
     - terragucci run wave --op tf-apply --wave 3 --of 4 --apply-status terragucci/apply --at "$CI_COMMIT_SHA" --forge gitlab
   allow_failure: true
+  environment:
+    name: terragucci-forge
+    action: access
 
 apply-done:
   stage: apply
@@ -548,6 +608,9 @@ apply-done:
     - unset CHANT_CONTROL_TOKEN CHANT_CONTROL_READ_TOKEN TG_CONTROL_TOKEN
     - terragucci run wave --op tf-apply --wave 4 --of 4 --apply-status terragucci/apply --at "$CI_COMMIT_SHA" --forge gitlab
   allow_failure: true
+  environment:
+    name: terragucci-forge
+    action: access
 
 stale-notes:
   stage: apply
@@ -558,6 +621,9 @@ stale-notes:
     - unset CHANT_CONTROL_TOKEN CHANT_CONTROL_READ_TOKEN TG_CONTROL_TOKEN
     - terragucci chant components pr-post --stale --forge gitlab
   allow_failure: true
+  environment:
+    name: terragucci-forge
+    action: access
 
 control:
   stage: control
@@ -591,3 +657,6 @@ control:
       code="$(printf '%s' "$CHANT_CONTROL_TOKEN" | curl -sS -o "$answer" -w '%{http_code}' -X POST --form 'token=<-' --form 'ref=main' --form "variables[CHANT_CONTROL_MEMBER]=$member" --form "variables[CHANT_CONTROL_OP]=$op" --form "variables[CHANT_CONTROL_SHA]=$sha" --form "variables[CHANT_CONTROL_OUTCOME]=$outcome" 'https://gitlab.com/api/v4/projects/acme%2Fcontrol/trigger/pipeline')" || { echo "chant: the dispatch to gitlab.com/acme/control could not be sent" >&2; exit 1; }
       case "$code" in 2??) echo "chant: told gitlab.com/acme/control that $member ran its waves ($outcome) (HTTP $code)" ;; *) echo "chant: gitlab.com/acme/control refused the dispatch (HTTP $code): $(head -c 400 "$answer")" >&2; exit 1 ;; esac
       CONTROL_DISPATCH
+  environment:
+    name: terragucci-forge
+    action: access

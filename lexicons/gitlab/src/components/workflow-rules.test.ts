@@ -86,7 +86,7 @@ describe("the root's workflow rules admit each included file's pipeline, with it
   const schedule = (vars: Vars = {}) => pipeline(all, { CI_PIPELINE_SOURCE: "schedule", ...vars });
 
   test("the agent, started by the note poll with the merge request and the ask", () => {
-    expect(api({ CHANT_AGENT_PR: "7", CHANT_AGENT_ASK: "plan it again" })).toEqual(["plywood-agent", "plywood-agent-push"]);
+    expect(api({ CHANT_AGENT_PR: "7", CHANT_AGENT_ASK: "plan it again" })).toEqual(["plywood-agent", "plywood-agent-prepare", "plywood-agent-push"]);
     // A value that is no merge request, or another branch, starts nothing.
     expect(api({ CHANT_AGENT_PR: "x", CHANT_AGENT_ASK: "hi" })).toBeUndefined();
     expect(api({ CHANT_AGENT_PR: "7", CHANT_AGENT_ASK: "hi", CI_COMMIT_BRANCH: "feature" })).toBeUndefined();

@@ -487,9 +487,12 @@ describe("generateGitlabOpPipeline: a deployment environment (#2257)", () => {
       `    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_SCHEDULED_OP == "actions-audit"'`,
       "  script:",
       "    - chant run actions-audit",
+      "  environment:",
+      "    name: chant-forge",
+      "    action: access",
     ].join("\n") + "\n";
 
-  test("a spec with no environment emits the bytes it emitted before the option existed", () => {
+  test("a spec with no environment runs where the forge token is scoped", () => {
     expect(generateGitlabOpPipeline([AUDIT]).files[0].yaml).toBe(YAML_BEFORE_2257);
   });
 
@@ -522,7 +525,7 @@ describe("generateGitlabOpPipeline: a deployment environment (#2257)", () => {
       .filter((line) => !line.startsWith("#     deploys to environment"))
       .join("\n");
     expect(withoutHeaderLine.replace("  environment:\n    name: production\n", "")).toBe(
-      YAML_BEFORE_2257,
+      YAML_BEFORE_2257.replace("  environment:\n    name: chant-forge\n    action: access\n", ""),
     );
   });
 

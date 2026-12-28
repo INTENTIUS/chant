@@ -51,7 +51,7 @@ npx chant build --components --generate github --pr-loop --env prod \
 | Forgejo | `forgejo` | `.forgejo/workflows/chant-pr.yml` |
 | GitLab | `gitlab` | `.gitlab-ci.yml` |
 
-`--pr-build-command` builds your file before each plan. The two `--before-script` lines install chant in each job. On GitLab, the second line is `export PATH="$PWD/node_modules/.bin:$PATH"`, and you also set `CHANT_FORGE_TOKEN`, a project access token with the `api` scope, as a masked variable.
+`--pr-build-command` builds your file before each plan. The two `--before-script` lines install chant in each job. On GitLab, the second line is `export PATH="$PWD/node_modules/.bin:$PATH"`, and you also set `CHANT_FORGE_TOKEN`, a project access token with the `api` scope, as a protected and masked variable with the environment scope `chant-forge`.
 
 The plan and record jobs need credentials for your platform, allowed to read what the plan compares against.
 

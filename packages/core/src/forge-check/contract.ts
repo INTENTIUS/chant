@@ -112,6 +112,12 @@ export interface ForgeCheckContract {
   requiredStatuses?: string[];
   /** GitLab: the variables the apply jobs read, each of which should be protected and scoped to their forge environment. */
   gitlabVariables?: string[];
+  /**
+   * GitLab: the variables no job that runs a merge request's code may get,
+   * each of which should be protected and scoped to an environment
+   * (../ci-gitlab-secrets.ts). An unset one is left out of the check.
+   */
+  gitlabSecrets?: string[];
 }
 
 /** What the forge's repository read adds to a contract: its default branch, full path and the ids its subjects hold. */
@@ -228,6 +234,8 @@ export interface PipelineContractInput {
    */
   refGateStatus?: string;
   gitlabVariables?: string[];
+  /** GitLab: more secrets beside `CHANT_FORGE_TOKEN`, such as the models' keys ({@link ForgeCheckContract.gitlabSecrets}). */
+  gitlabSecrets?: string[];
 }
 
 /**
@@ -283,5 +291,6 @@ export function pipelineContract(input: PipelineContractInput): ForgeCheckContra
     protectedBranches: input.protectedBranches ?? [repository.defaultBranch],
     requiredStatuses: required,
     ...(input.gitlabVariables ? { gitlabVariables: input.gitlabVariables } : {}),
+    ...(input.forge === "gitlab" ? { gitlabSecrets: [...new Set(["CHANT_FORGE_TOKEN", ...(input.gitlabSecrets ?? [])])] } : {}),
   };
 }

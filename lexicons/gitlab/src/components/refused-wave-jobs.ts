@@ -13,6 +13,8 @@ import { REFUSED_SUMMARY_DIR, REFUSED_WAVE_DIR, REFUSED_WAVE_RECORD } from "@int
 import { GITLAB_APPLY_PR_VAR, PR_APPLY_PHASE_JOBS } from "@intentius/chant/components/pr-pipeline";
 import { refusedLedgerLines, refusedWaveJobs, REFUSED_LEDGER_DIR_ENV, REFUSED_MODEL_ENV, REFUSED_MODEL_JOB, REFUSED_SUMMARY_JOB } from "@intentius/chant/components/refused-wave-jobs";
 import { memberRepoPath, type ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
+import { gitlabAccess, gitlabModelEnvironment } from "@intentius/chant/ci-gitlab-secrets";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import { chantVersion, installLines } from "./review-jobs";
 
 type PrLoop = NonNullable<GenerateGitlabOptions["prLoop"]>;
@@ -53,6 +55,7 @@ export function refusedWaveGitlabJobs(o: {
         needs: takes,
         rules,
         timeout: `${made.timeout + 10} minutes`,
+        ...gitlabAccess(gitlabModelEnvironment(pipelineProduct({ words: o.loop.words }))),
         variables: { GIT_STRATEGY: "none" },
         script: [
           `chant_model_key="$${made.keyEnv}"; unset ${made.keyEnv}`,
