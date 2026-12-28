@@ -101,7 +101,7 @@ describe("a rest wave before merge on GitHub runs one wave per run (#4992)", () 
     expect(step(doc.jobs["apply-status-2"]!, "Post terragucci/apply after wave 2").run).toContain('--wave 2 --of 3 --apply-status terragucci/apply --at "${CHANT_BEFORE_MERGE_HEAD:-$GITHUB_SHA}"');
     const control = doc.jobs["control-dispatch"]!;
     const send = control.steps.at(-1)!;
-    expect(send.run!.split("\n")[0]).toBe('if [ -z "${CHANT_CONTROL_OUTCOME:-}" ]; then echo "chant: this run started a follow-on run for the next wave, which tells the control repo how the waves ended"; exit 0; fi');
+    expect(send.run!.split("\n")[0]).toBe('if [ -z "${CHANT_CONTROL_OUTCOME:-}" ]; then echo "terragucci: this run started a follow-on run for the next wave, which tells the control repo how the waves ended"; exit 0; fi');
     expect(send.env!.CHANT_CONTROL_SHA).toBe("${{ github.event.inputs.commit || github.sha }}");
   });
 

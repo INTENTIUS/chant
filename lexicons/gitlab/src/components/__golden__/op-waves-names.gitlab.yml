@@ -17,7 +17,7 @@ apply-wave-1-policy:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 1 (canary) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 1 (canary) of tf-apply","product":"terragucci","branches":["main"]}'
   rules:
     - if: ($CI_PIPELINE_SOURCE != "schedule" && $TERRAGUCCI_PLAN_NOTES == null) && ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main")
   script:
@@ -41,7 +41,7 @@ apply-wave-1:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 1 (canary) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 1 (canary) of tf-apply","product":"terragucci","branches":["main"]}'
     CHANT_RUNNER_IDENTITY: oidc
     CHANT_WAVE_EVIDENCE: plan
   rules:
@@ -95,7 +95,7 @@ apply-wave-2-policy:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 2 (wide) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 2 (wide) of tf-apply","product":"terragucci","branches":["main"]}'
   rules:
     - if: ($CI_PIPELINE_SOURCE != "schedule" && $TERRAGUCCI_PLAN_NOTES == null) && ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main")
   needs:
@@ -121,7 +121,7 @@ apply-wave-2:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 2 (wide) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 2 (wide) of tf-apply","product":"terragucci","branches":["main"]}'
     CHANT_RUNNER_IDENTITY: oidc
     CHANT_WAVE_EVIDENCE: plan
   rules:
@@ -177,7 +177,7 @@ apply-wave-2-share-1:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 1 of wave 2 (wide) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 1 of wave 2 (wide) of tf-apply","product":"terragucci","branches":["main"]}'
   rules:
     - if: ($CI_PIPELINE_SOURCE != "schedule" && $TERRAGUCCI_PLAN_NOTES == null) && ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main")
   needs:
@@ -206,7 +206,7 @@ apply-wave-2-share-2:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 2 of wave 2 (wide) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 2 of wave 2 (wide) of tf-apply","product":"terragucci","branches":["main"]}'
   rules:
     - if: ($CI_PIPELINE_SOURCE != "schedule" && $TERRAGUCCI_PLAN_NOTES == null) && ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main")
   needs:
@@ -235,7 +235,7 @@ apply-wave-3-policy:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 3 (regions) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 3 (regions) of tf-apply","product":"terragucci","branches":["main"]}'
   rules:
     - if: ($CI_PIPELINE_SOURCE != "schedule" && $TERRAGUCCI_PLAN_NOTES == null) && ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main")
   needs:
@@ -262,7 +262,7 @@ apply-wave-3:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 3 (regions) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 3 (regions) of tf-apply","product":"terragucci","branches":["main"]}'
     CHANT_RUNNER_IDENTITY: oidc
     CHANT_WAVE_EVIDENCE: plan
   rules:
@@ -319,7 +319,7 @@ apply-wave-3-east:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"job group east of wave 3 (regions) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"job group east of wave 3 (regions) of tf-apply","product":"terragucci","branches":["main"]}'
   rules:
     - if: ($CI_PIPELINE_SOURCE != "schedule" && $TERRAGUCCI_PLAN_NOTES == null) && ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main")
   needs:
@@ -348,7 +348,7 @@ apply-wave-3-west-share-1:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 1 of job group west of wave 3 (regions) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 1 of job group west of wave 3 (regions) of tf-apply","product":"terragucci","branches":["main"]}'
   rules:
     - if: ($CI_PIPELINE_SOURCE != "schedule" && $TERRAGUCCI_PLAN_NOTES == null) && ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main")
   needs:
@@ -377,7 +377,7 @@ apply-wave-3-west-share-2:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 2 of job group west of wave 3 (regions) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 2 of job group west of wave 3 (regions) of tf-apply","product":"terragucci","branches":["main"]}'
   rules:
     - if: ($CI_PIPELINE_SOURCE != "schedule" && $TERRAGUCCI_PLAN_NOTES == null) && ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main")
   needs:
@@ -406,7 +406,7 @@ apply-rest-policy:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 4 (rest) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 4 (rest) of tf-apply","product":"terragucci","branches":["main"]}'
   rules:
     - if: ($CI_PIPELINE_SOURCE != "schedule" && $TERRAGUCCI_PLAN_NOTES == null) && ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main")
   needs:
@@ -434,7 +434,7 @@ apply-rest:
   variables:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 4 (rest) of tf-apply","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 4 (rest) of tf-apply","product":"terragucci","branches":["main"]}'
     CHANT_RUNNER_IDENTITY: oidc
     CHANT_WAVE_EVIDENCE: plan
   rules:

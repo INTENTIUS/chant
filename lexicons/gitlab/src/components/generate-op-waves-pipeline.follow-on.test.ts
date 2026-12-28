@@ -75,7 +75,7 @@ describe("a rest wave before merge on GitLab runs one wave per pipeline (#4992)"
     expect(status.script!.at(-1)).toBe('terragucci run wave --op tf-apply --wave "${CHANT_WAVES_WAVE:-2}" --of 2 --apply-status terragucci/apply --at "${CHANT_BEFORE_MERGE_HEAD:-${CHANT_WAVES_COMMIT:-$CI_COMMIT_SHA}}" --forge gitlab');
     const control = doc["control-dispatch"]!;
     expect(control.rules!.map((r) => r.if)).toContain(follow);
-    expect(control.script).toContain('if [ -z "${CHANT_CONTROL_OUTCOME:-}" ]; then echo "chant: this run started a follow-on run for the next wave, which tells the control repo how the waves ended"; exit 0; fi');
+    expect(control.script).toContain('if [ -z "${CHANT_CONTROL_OUTCOME:-}" ]; then echo "terragucci: this run started a follow-on run for the next wave, which tells the control repo how the waves ended"; exit 0; fi');
     expect(control.script).toContain('export CHANT_CONTROL_SHA="${CHANT_WAVES_COMMIT:-$CI_COMMIT_SHA}"');
     // before-merge-done runs in a before-merge pipeline alone, a follow-on of one included.
     expect(doc["before-merge-done"]!.rules!.map((r) => r.if)).not.toContain(follow);

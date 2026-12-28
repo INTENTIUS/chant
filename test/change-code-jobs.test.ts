@@ -61,8 +61,8 @@ const PREVIEWED = { ...LOOP, prLoop: { ...LOOP.prLoop, words: PRODUCT_WORDS, pre
 const STARTER = { aws: { ...CLOUD.aws, role: "arn:aws:iam::111111111111:role/starter" } };
 const RUNTIME = { name: "fly", profile: "prod", cloud: STARTER };
 const waves = (approval?: "pr-review", runtime?: typeof RUNTIME): OpWavesSpec => ({ name: "up", op: "up", plan: ["product", "plan", "{target}", "{plan}"], apply: ["product", "apply", "{target}", "{plan}"], waves: [{ name: "prod", runs: [{ target: "prod" }], setup: [{ run: "warm" }], ...(runtime ? { runtime } : { cloud: UP }), planCloud: CLOUD, ...(approval ? { approval } : {}) }] }) as unknown as OpWavesSpec;
-const RECORD = { specFile: "waves.json", ...LINES, recordPlans: { cloud: CLOUD, before: [{ name: "Probe", run: ["probe"] }] } };
-const EARLY = { specFile: "waves.json", ...LINES, beforeMerge: { merge: "manual" as const } };
+const RECORD = { specFile: "waves.json", words: PRODUCT_WORDS, ...LINES, recordPlans: { cloud: CLOUD, before: [{ name: "Probe", run: ["probe"] }] } };
+const EARLY = { specFile: "waves.json", words: PRODUCT_WORDS, ...LINES, beforeMerge: { merge: "manual" as const } };
 const REVIEW: ScheduledOpSpec = { name: "review", trigger: { kind: "pull_request" }, reviewAgent: true };
 const KEYED: ScheduledOpSpec = { ...REVIEW, reviewAgent: { keyEnv: "MODEL_KEY", command: "review-it", timeout: 5 } };
 const AGENT: ScheduledOpSpec = { name: "agent", agent: { on: "comment", comment: "/chant agent", maxRuns: 3, timeout: 20 } };
@@ -582,8 +582,7 @@ describe.each(FORGES)("%s: the trust printed for the identity that applies", (fo
       const asked = (JSON.parse(JSON.stringify(found.job).match(/\{\\"aws\\":.*?\}\}/)![0].replaceAll('\\"', '"')) as { aws: { audience: string } }).aws.audience;
       const tokens = tokensOf(forge, jobs, found).filter((t) => t.aud === asked && t.ref !== "topic" && !t.sub.endsWith(":pull_request"));
       expect(tokens.length, found.name).toBeGreaterThan(0);
-      if (shape.startsWith("waves") && forge === "github") expect(found.job.environment?.name, found.name).toBe("chant-apply");
-      else expect(tokens.every(admits), found.name).toBe(true);
+      expect(tokens.every(admits), found.name).toBe(true);
     }
   });
 });

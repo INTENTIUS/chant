@@ -199,7 +199,7 @@ import {
 import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { PLAN_IDENTITY_KEY, type PlanIdentityMark } from "@intentius/chant/ci-identity-handover";
 import { GITHUB_DEFAULT_BRANCH_ENV, JOB_GUARD_ENV, jobGuardLine, jobGuardSpec, opWaveJobLabel } from "@intentius/chant/ci-job-guard";
-import { resolveProductWords } from "@intentius/chant/ci-product-words";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import { assertPipelineEvidence, evidenceKeyEnv, evidenceKeyless } from "@intentius/chant/ci-evidence-jobs";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import {
@@ -367,7 +367,7 @@ export function buildGithubOpWavesDoc(
   // #4992: a split pipeline's rest wave runs one wave per run, each run's record job starting the next.
   const restWave = split ? opWavesRestWave(spec) : undefined;
   assertPipelineEvidence(options.evidence);
-  const product = resolveProductWords(options.words ?? {}).product;
+  const product = pipelineProduct(options);
   const image = options.image ?? OP_WAVES_IMAGE;
   const byReview = opWavesReadPullRequest(spec);
   // #4630: a pr-review or pull-request wave gets the plans workflow and its approval status.

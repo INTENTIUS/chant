@@ -185,7 +185,7 @@ import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-mode
 import { gitlabTradeIdTokens, gitlabTradeLines, OIDC_REQUEST_VARS, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
 import { JOB_GUARD_ENV, jobGuardLine, jobGuardSpec, opWaveJobLabel } from "@intentius/chant/ci-job-guard";
 import { CHANT_EXIT } from "@intentius/chant/exit-codes";
-import { resolveProductWords } from "@intentius/chant/ci-product-words";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import { assertPipelineEvidence, evidenceIdTokens, evidenceKeyEnv, evidenceKeyless, GITLAB_EVIDENCE_ENVIRONMENT } from "@intentius/chant/ci-evidence-jobs";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import {
@@ -320,7 +320,7 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
     }
   }
   const specTags = gitlabTags(spec.runner);
-  const product = resolveProductWords(options.words ?? {}).product;
+  const product = pipelineProduct(options);
 
   // #4630: a pr-review or pull-request wave records each head's plans and posts the approval status.
   const byReview = opWavesPostsApprovalStatus(spec);

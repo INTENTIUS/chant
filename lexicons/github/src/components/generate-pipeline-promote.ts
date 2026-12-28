@@ -68,6 +68,7 @@ import { checkoutStep, concurrency, DOWNLOAD_ARTIFACT, downloadArtifactStep, job
 import { OIDC_REQUEST_VARS, TRADE_SPEC_ENV, tradeLine, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { emitOpPipelineYAML, type GithubOpPipelineDoc } from "./generate-op-pipeline";
 import { applyStage } from "@intentius/chant/ci-apply-stage";
+import { pipelineProduct } from "@intentius/chant/ci-product-words";
 import { opWavesAgentFactsEnv } from "@intentius/chant/ci-agent-triggers";
 import { reviewReadEnv } from "@intentius/chant/ci-review-read";
 
@@ -117,7 +118,7 @@ export function buildGithubPromoteDoc(input: PipelinePromoteInput, dialect: { fo
     if (stage.environment) assertEnvironment(`${input.pipeline}/${stage.name}`, stage.environment);
     // #5348: the stage's own identity, traded for before the checkout, and its config and secret set.
     // With waves on a runtime this job decides, with the plan identity; else it applies.
-    const stands = stage.waves ? { cloud: stage.cloud, environment: stage.environment } : applyStage(forge, stage.cloud, stage.environment ? { environment: stage.environment } : {});
+    const stands = stage.waves ? { cloud: stage.cloud, environment: stage.environment } : applyStage(forge, stage.cloud, { product: pipelineProduct(input), ...(stage.environment ? { environment: stage.environment } : {}) });
     const cloud = stands.cloud;
     // #5427: the tokens the promote's command requests itself, with no trade; its step keeps the request variables.
     const idTokens = stage.idTokens;
@@ -242,7 +243,7 @@ function githubPromoteChain(input: PipelinePromoteInput, stage: PipelinePromoteI
     const earlier = chain.jobs.slice(0, i).filter((j) => j.kind !== "decide" && j.wave < job.wave);
     const env = { ...(job.reads.length > 0 ? jobTokenEnv() : {}), ...job.variables, ...reviewReadEnv(job.reviewRead, "github"), ...idTokenAudienceEnv(job.idTokens) };
     if (job.environment) assertEnvironment(`${input.pipeline}/${stage.name}`, job.environment);
-    const { cloud: jobCloud, environment: jobEnvironment } = job.kind === "decide" ? job : applyStage(common.forge, job.cloud, job.environment ? { environment: job.environment } : {});
+    const { cloud: jobCloud, environment: jobEnvironment } = job.kind === "decide" ? job : applyStage(common.forge, job.cloud, { product: pipelineProduct(input), ...(job.environment ? { environment: job.environment } : {}) });
     return [
       job.name,
       {

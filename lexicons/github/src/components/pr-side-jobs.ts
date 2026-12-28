@@ -12,7 +12,7 @@
 import { memberRepoPath } from "@intentius/chant/lexicon";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGithubOptions } from "@intentius/chant/lexicon";
 import { forgejoRepoLockLines, forgejoRepoUnlockLines, REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
-import { resolveProductWords, type CiProductWords } from "@intentius/chant/ci-product-words";
+import { pipelineProduct, type CiProductWords } from "@intentius/chant/ci-product-words";
 import { GITHUB_JOB_TOKEN, GITHUB_RUNNER } from "@intentius/chant/ci-jobs";
 import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, dropOidcRequest, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { applyStage, type ApplyStage } from "@intentius/chant/ci-apply-stage";
@@ -25,7 +25,7 @@ import { afterEarlierWave,CACHE_RESTORE, CACHE_SAVE, CHECKOUT, checkoutStep, con
 
 type PrLoop = NonNullable<GenerateGithubOptions["prLoop"]>;
 /** The product whose word names the default deployment environments. */
-const productOf = (loop: { words?: PrLoop["words"] }): string => resolveProductWords(loop.words).product;
+const productOf = (loop: { words?: PrLoop["words"] }): string => pipelineProduct({ ...(loop.words ? { words: loop.words } : {}), ...(loop.words?.bin !== undefined ? { bin: loop.words.bin } : {}) });
 type Member = GenerateGithubOptions["member"];
 
 /** The step of a wave's apply, and the job output it hands its commit to the next wave as (#4221). */

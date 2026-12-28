@@ -124,8 +124,8 @@ describe("the root's workflow rules admit each included file's pipeline, with it
     expect(pipeline(all, { CI_PIPELINE_SOURCE: "push", CI_COMMIT_BRANCH: "", CI_COMMIT_TAG: "v1" })).toBeUndefined();
   });
 
-  test("a merge request's own pipeline runs the plan and the waves' recorded plans, and has the comment commands' manual jobs", () => {
-    expect(pipeline(all, { CI_PIPELINE_SOURCE: "merge_request_event", CI_COMMIT_BRANCH: "", CHANT_AGENT_PR: "7", CHANT_AGENT_ASK: "x" })).toEqual(["plan", "pulumi-up-record-plans", "pulumi-up-record-plans-write", "plywood-fmt-run", "plywood-refresh-run"]);
+  test("a merge request's own pipeline runs the plan and the waves' recorded plans, and has the manual jobs a wave's plan and the comment commands play", () => {
+    expect(pipeline(all, { CI_PIPELINE_SOURCE: "merge_request_event", CI_COMMIT_BRANCH: "", CHANT_AGENT_PR: "7", CHANT_AGENT_ASK: "x" })).toEqual(["plan", "pulumi-up-record-plans", "pulumi-up-record-plans-write", "wave-1-w-plan-run", "plywood-fmt-run", "plywood-refresh-run"]);
   });
 
   test("the root's stages, which replace every included file's, name the stage of each job", () => {

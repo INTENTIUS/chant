@@ -24,7 +24,7 @@ wave-1-canary-policy:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 1 (canary) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 1 (canary) of tf-apply","product":"terragucci","branches":["main","release"]}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release"'
@@ -50,7 +50,7 @@ wave-1-canary:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 1 (canary) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 1 (canary) of tf-apply","product":"terragucci","branches":["main","release"]}'
     CHANT_RUNNER_IDENTITY: oidc
     CHANT_WAVE_EVIDENCE: plan
   rules:
@@ -107,7 +107,7 @@ wave-2-wide-decide-policy:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 2 (wide) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 2 (wide) of tf-apply","product":"terragucci","branches":["main","release"]}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release"'
@@ -135,7 +135,7 @@ wave-2-wide-decide:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 2 (wide) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 2 (wide) of tf-apply","product":"terragucci","branches":["main","release"]}'
     CHANT_RUNNER_IDENTITY: oidc
     CHANT_WAVE_EVIDENCE: plan
   rules:
@@ -194,7 +194,7 @@ wave-2-wide-share-1:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 1 of wave 2 (wide) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 1 of wave 2 (wide) of tf-apply","product":"terragucci","branches":["main","release"]}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release"'
@@ -225,7 +225,7 @@ wave-2-wide-share-2:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 2 of wave 2 (wide) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 2 of wave 2 (wide) of tf-apply","product":"terragucci","branches":["main","release"]}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release"'
@@ -256,7 +256,7 @@ wave-3-regions-decide-policy:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 3 (regions) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 3 (regions) of tf-apply","product":"terragucci","branches":["main","release"]}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release"'
@@ -285,7 +285,7 @@ wave-3-regions-decide:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 3 (regions) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"the deciding job of wave 3 (regions) of tf-apply","product":"terragucci","branches":["main","release"]}'
     CHANT_RUNNER_IDENTITY: oidc
     CHANT_WAVE_EVIDENCE: plan
   rules:
@@ -345,7 +345,7 @@ wave-3-regions-east:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"job group east of wave 3 (regions) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"job group east of wave 3 (regions) of tf-apply","product":"terragucci","branches":["main","release"]}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release"'
@@ -376,7 +376,7 @@ wave-3-regions-west-share-1:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 1 of job group west of wave 3 (regions) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 1 of job group west of wave 3 (regions) of tf-apply","product":"terragucci","branches":["main","release"]}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release"'
@@ -407,7 +407,7 @@ wave-3-regions-west-share-2:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 2 of job group west of wave 3 (regions) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"share 2 of job group west of wave 3 (regions) of tf-apply","product":"terragucci","branches":["main","release"]}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release"'
@@ -438,7 +438,7 @@ wave-4-rest-policy:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 4 (rest) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 4 (rest) of tf-apply","product":"terragucci","branches":["main","release"]}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release"'
@@ -468,7 +468,7 @@ wave-4-rest:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["terragucci","waves-spec"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 4 (rest) of tf-apply","branches":["main","release"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 4 (rest) of tf-apply","product":"terragucci","branches":["main","release"]}'
     CHANT_RUNNER_IDENTITY: oidc
     CHANT_WAVE_EVIDENCE: plan
   rules:

@@ -16,7 +16,7 @@ wave-1-dev:
     GIT_DEPTH: '0'
     CHANT_LOCK_WAIT: '10500'
     CHANT_WAVES_SPEC_COMMAND: '["npx","--no-install","plywood","pipeline","spec","--stage","dev"]'
-    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 1 (dev) of shop-dev","branches":["main"]}'
+    CHANT_JOB_GUARD: '{"forge":"gitlab","job":"wave 1 (dev) of shop-dev","product":"plywood","branches":["main"]}'
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
   script:
