@@ -66,6 +66,8 @@ import {
   CLOUD_TARGETS_ENV,
   IDENTITY_KEY,
   idTokenVar,
+  TRADE_SPEC_ENV,
+  tradeLine,
   type Cloud,
   type CloudTradeSpec,
 } from "./ci-identity";
@@ -146,6 +148,18 @@ export interface CloudLoginRestart {
 
 /** How a login is rendered. */
 export interface CloudLoginOptions {
+  /**
+   * Trade the token for each cloud's short-lived credentials in the login
+   * itself (ci-identity's trade), so no token is written to a file: for a
+   * job that runs a pull request's code. `true` is every cloud of the spec,
+   * a list those alone. AWS gives `AWS_ACCESS_KEY_ID` and its two others,
+   * GCP `GOOGLE_OAUTH_ACCESS_TOKEN`, Azure `AZURE_ACCESS_TOKEN`, for an
+   * hour. The azurerm provider reads none of these: a job that runs it
+   * leaves `azure` out of the list, and its token file holds a token the
+   * apply identity's trust refuses. A cloud here takes a role and no
+   * `tokenFile` or `cli`, and AWS with `targets` a `region`. Default none.
+   */
+  keys?: boolean | readonly Cloud[];
   /**
    * The login's variables in the step that runs it (#4930). GitHub and
    * Forgejo then evaluate the `export` lines the login prints, as GitLab
@@ -318,13 +332,52 @@ export function loginLine(out: string, format: "github-env" | "sh", forge: Login
   return `(cd / && node -e '${LOGIN_JS}' "${out}" ${format} ${forge})`;
 }
 
+/** `spec` in two: the clouds {@link CloudLoginOptions.keys} trades, as the trade's spec, and those that keep a token file. */
+function loginParts(spec: CloudLoginSpec, keys: CloudLoginOptions["keys"]): { trade: CloudTradeSpec; files: CloudLoginSpec; region: boolean } {
+  const trade: CloudTradeSpec = {};
+  const files: CloudLoginSpec = { ...spec };
+  const traded = (c: Cloud): boolean => spec[c] !== undefined && (keys === true || (Array.isArray(keys) && keys.includes(c)));
+  for (const c of LOGIN_CLOUDS) if (traded(c) && spec[c]!.tokenFile !== undefined) throw new Error(`the ${c} login's keys are traded for the job's own token, and its tokenFile stays readable; give one`);
+  if (traded("aws")) {
+    const { sessionName: _session, tokenFile: _file, ...aws } = spec.aws!;
+    if (!aws.role && !aws.targets?.length) throw new Error("the aws login's keys are a role's; with no role the job needs the token file");
+    if (!aws.region && aws.targets?.length) throw new Error("the aws login's keys for targets need its region");
+    const first = aws.role ?? "";
+    trade.aws = { ...aws, audience: aws.audience!, region: aws.region ?? (first.startsWith("arn:aws-cn:") ? "cn-north-1" : first.startsWith("arn:aws-us-gov:") ? "us-gov-west-1" : "us-east-1") };
+    delete files.aws;
+  }
+  if (traded("gcp")) {
+    const { tokenFile: _file, ...gcp } = spec.gcp!;
+    trade.gcp = { ...gcp, audience: gcp.audience! };
+    delete files.gcp;
+  }
+  if (traded("azure")) {
+    const { tokenFile: _file, cli, ...azure } = spec.azure!;
+    if (cli) throw new Error("the azure login's cli logs az in with the token itself, so it takes no keys");
+    trade.azure = { ...azure, audience: azure.audience! };
+    delete files.azure;
+  }
+  if (Object.values(trade).some((c) => c?.targets?.length) && Object.values(files).some((c) => c?.targets?.length)) throw new Error("a login with targets takes keys for all of its clouds or for none, since both write the targets file");
+  return { trade, files, region: spec.aws?.region !== undefined };
+}
+
 /**
  * The lines that log in and evaluate the variables in the shell that runs
  * them, then unset what held them and `unset`: GitLab's script, and with
  * `sameStep` (#4930) any forge's step. `exit` stops a script with `-e` off.
  */
-function shellLines(spec: CloudLoginSpec, forge: LoginForge, unset: readonly string[], exit: boolean): string[] {
+function shellLines(all: CloudLoginSpec, forge: LoginForge, unset: readonly string[], exit: boolean, keys?: CloudLoginOptions["keys"]): string[] {
+  const { trade, files: spec, region } = loginParts(all, keys);
+  // With no region of its own the login leaves the job's (#4930), so the trade's stays out.
+  const printed = region || !trade.aws ? `"$${GITLAB_LOGIN_VARS}"` : `"$(printf '%s\\n' "$${GITLAB_LOGIN_VARS}" | sed -e '/^export AWS_REGION=/d' -e '/^export AWS_DEFAULT_REGION=/d')"`;
+  const traded =
+    Object.keys(trade).length === 0
+      ? []
+      : [`export ${TRADE_SPEC_ENV}=${sh(JSON.stringify(trade))}`, `${GITLAB_LOGIN_VARS}="$${tradeLine("-", "sh")}"${exit ? " || exit 1" : ""}`, `eval ${printed}`];
+  if (Object.keys(spec).length === 0) return [...traded, `unset ${[GITLAB_LOGIN_VARS, TRADE_SPEC_ENV, ...unset].join(" ")}`];
   return [
+    ...traded,
+    ...(traded.length > 0 ? [`unset ${TRADE_SPEC_ENV}`] : []),
     `export ${LOGIN_SPEC_ENV}=${sh(JSON.stringify(spec))}`,
     // An assignment's status is its command substitution's, so a failed login stops the script.
     `${GITLAB_LOGIN_VARS}="$${loginLine("-", "sh", forge)}"${exit ? " || exit 1" : ""}`,
@@ -345,10 +398,13 @@ function actionsLogin(forge: "github" | "forgejo", given: CloudLoginSpec, option
   if (Object.keys(spec).length === 0) return { steps: [], idTokens: {} };
   const restart = restartOf(options);
   if (restart) {
-    const lines = [`if [ -z "\${${LOGIN_RESTART_MARKER}:-}" ]; then`, ...shellLines(spec, forge, [], true), "fi", restartWithout(restart.shell ?? "bash", [...ACTIONS_REQUEST_VARS, ...(restart.also ?? [])], LOGIN_RESTART_MARKER), clearOnExit];
+    const lines = [`if [ -z "\${${LOGIN_RESTART_MARKER}:-}" ]; then`, ...shellLines(spec, forge, [], true, options.keys), "fi", restartWithout(restart.shell ?? "bash", [...ACTIONS_REQUEST_VARS, ...(restart.also ?? [])], LOGIN_RESTART_MARKER), clearOnExit];
     return { steps: [{ name: stepName(spec), run: lines }], idTokens: loginIdTokens(spec) };
   }
-  if (options.sameStep) return { steps: [{ name: stepName(spec), run: shellLines(spec, forge, [], true) }], idTokens: loginIdTokens(spec) };
+  if (options.sameStep) return { steps: [{ name: stepName(spec), run: shellLines(spec, forge, [], true, options.keys) }], idTokens: loginIdTokens(spec) };
+  if (options.keys && Object.keys(loginParts(spec, options.keys).trade).length > 0) {
+    throw new Error("a login's keys stay in the step that takes them: give sameStep or restart with keys");
+  }
   return {
     steps: [{ name: stepName(spec), run: [`export ${LOGIN_SPEC_ENV}=${sh(JSON.stringify(spec))}`, loginLine("$GITHUB_ENV", "github-env", forge)] }],
     idTokens: loginIdTokens(spec),
@@ -392,7 +448,7 @@ export function gitlabCloudLogin(given: CloudLoginSpec, options: CloudLoginOptio
   const idTokens = loginIdTokens(spec);
   const restart = restartOf(options);
   // A GitLab script is one shell already; sameStep adds `|| exit 1`, for a script with -e off.
-  const lines = shellLines(spec, "gitlab", Object.keys(idTokens), options.sameStep === true || restart !== undefined);
+  const lines = shellLines(spec, "gitlab", Object.keys(idTokens), options.sameStep === true || restart !== undefined, options.keys);
   // #4912: GitLab's script is no file to restart; the id_tokens variables are unset above, `also` here.
   if (restart) lines.push(...(restart.also?.length ? [`unset ${restart.also.join(" ")}`] : []), clearOnExit);
   return { steps: [{ name: stepName(spec), run: lines }], idTokens };

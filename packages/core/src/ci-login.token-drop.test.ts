@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { cloudLogin, LOGIN_CLEAR_TOKENS, LOGIN_TOKEN_FILES_ENV, type CloudLoginSpec, type LoginForge } from "./ci-login";
+import { cloudLogin, LOGIN_CLEAR_TOKENS, LOGIN_TOKEN_FILES_ENV, type CloudLoginOptions, type CloudLoginSpec, type LoginForge } from "./ci-login";
 import { GITLAB_TRADE_VARS, gitlabTradeLines, idTokenVar, OIDC_REQUEST_VARS, TRADE_SPEC_ENV, type CloudTradeSpec } from "./ci-identity";
 import { emulatedCredentials, EMULATED_JWT_PREFIX, startOidcEmulator, type OidcEmulator } from "./__fixtures__/oidc-emulator";
 
@@ -49,13 +49,13 @@ afterAll(async () => {
  * with a forge token and the job's token request (GitLab: its id_tokens) in
  * the step's environment.
  */
-async function loginStep(forge: LoginForge, spec: CloudLoginSpec, rest: string[]) {
+async function loginStep(forge: LoginForge, spec: CloudLoginSpec, rest: string[], keys?: CloudLoginOptions["keys"]) {
   const dir = mkdtempSync(join(tmpdir(), "chant-login-4912-"));
   const runnerTemp = mkdtempSync(join(dir, "runner-"));
   const scripts = mkdtempSync(join(dir, "scripts-"));
   const githubEnv = join(scripts, "github-env");
   writeFileSync(githubEnv, "");
-  const { steps, idTokens } = cloudLogin(forge, spec, { restart: { also: ["CHANT_FORGE_TOKEN"] } });
+  const { steps, idTokens } = cloudLogin(forge, spec, { restart: { also: ["CHANT_FORGE_TOKEN"] }, ...(keys ? { keys } : {}) });
   const file = join(scripts, "step.sh");
   writeFileSync(file, [...steps[0]!.run, ...rest].join("\n") + "\n");
   const tokens = forge === "gitlab" ? Object.fromEntries(Object.keys(idTokens).map((k) => [k, `${EMULATED_JWT_PREFIX}.${k}.gitlab`])) : emu.requestEnv;
@@ -200,5 +200,45 @@ describe("GCP's stsEndpoint takes a full token URL too (#4912)", () => {
     const r = await run("sh", ["-e", file], { env: { PATH: process.env.PATH!, CI_JOB_ID: "4912", [idTokenVar("gcp")]: `${EMULATED_JWT_PREFIX}.gcp.gitlab`, [TRADE_SPEC_ENV]: JSON.stringify(spec) } });
     expect(parseEnv(r.stdout).GOOGLE_OAUTH_ACCESS_TOKEN).toMatch(/^ya29\./);
     expect(emu.log.impersonated.slice(before)).toEqual(["plan@proj.iam.gserviceaccount.com"]);
+  });
+});
+
+describe("the login with keys, for a job that runs a pull request's code", () => {
+  const { region: _region, ...aws } = SPEC.aws!;
+
+  test.each(FORGES)("%s: the credentials are in the environment, and no process, variable or file of the job holds an OIDC token", async (forge) => {
+    const { r, scripts, runnerTemp } = await loginStep(forge, emu.pointAt(SPEC as CloudTradeSpec) as CloudLoginSpec, ['env > "$SCRATCH/seen"', `${ASK} >> "$SCRATCH/seen"`, 'grep -rl "$PREFIX" "$RUNNER_TEMP" > "$SCRATCH/files" || true'.replace("$PREFIX", EMULATED_JWT_PREFIX)], true);
+    expect(r).not.toHaveProperty("failed");
+    const seen = readFileSync(join(scripts, "seen"), "utf-8");
+    const env = parseEnv(seen);
+    expect(env).toMatchObject({ AWS_ACCESS_KEY_ID: emulatedCredentials(SPEC.aws!.role!).accessKeyId, AWS_REGION: "eu-west-1", ARM_CLIENT_ID: SPEC.azure!.clientId });
+    expect(env.GOOGLE_OAUTH_ACCESS_TOKEN).toMatch(/^ya29\./);
+    expect(env.AZURE_ACCESS_TOKEN).toBeTruthy();
+    expect(seen).toContain("request:none");
+    expect(seen).not.toContain(EMULATED_JWT_PREFIX);
+    for (const v of [...OIDC_REQUEST_VARS, "AWS_WEB_IDENTITY_TOKEN_FILE", "GOOGLE_APPLICATION_CREDENTIALS", "AZURE_FEDERATED_TOKEN_FILE", LOGIN_TOKEN_FILES_ENV]) expect(env[v], v).toBeUndefined();
+    expect(readFileSync(join(scripts, "files"), "utf-8")).toBe("");
+    expect(runnerTemp).toBeTruthy();
+  });
+
+  test.each(FORGES)("%s: with keys for AWS and GCP, Azure alone keeps its token file, and an AWS login with no region leaves the job's", async (forge) => {
+    const at = emu.pointAt({ ...SPEC, aws: { ...aws, region: "x" } } as CloudTradeSpec) as CloudLoginSpec;
+    const { r, scripts } = await loginStep(forge, { ...at, aws: { ...at.aws!, region: undefined } }, ['env > "$SCRATCH/seen"'], ["aws", "gcp"]);
+    expect(r).not.toHaveProperty("failed");
+    const env = parseEnv(readFileSync(join(scripts, "seen"), "utf-8"));
+    expect(env.AWS_ACCESS_KEY_ID).toBe(emulatedCredentials(SPEC.aws!.role!).accessKeyId);
+    expect(env.AWS_REGION).toBeUndefined();
+    expect(env.AWS_DEFAULT_REGION).toBeUndefined();
+    expect(env.ARM_OIDC_TOKEN_FILE_PATH).toMatch(/chant-oidc-azure-/);
+    expect(env[LOGIN_TOKEN_FILES_ENV]!.split(":")).toHaveLength(1);
+  });
+
+  test("the job asks for the same tokens, and what keys cannot give is refused", () => {
+    for (const forge of FORGES) expect(cloudLogin(forge, SPEC, { restart: true, keys: true }).idTokens).toEqual(cloudLogin(forge, SPEC, { restart: true }).idTokens);
+    const keys = (spec: CloudLoginSpec, options: CloudLoginOptions = { restart: true }) => () => cloudLogin("github", spec, { ...options, keys: true });
+    expect(keys({ aws: { audience: "sts.amazonaws.com" } })).toThrow("with no role the job needs the token file");
+    expect(keys({ aws: { ...SPEC.aws!, tokenFile: "/run/token" } })).toThrow("its tokenFile stays readable");
+    expect(keys({ azure: { ...SPEC.azure!, cli: true } })).toThrow("it takes no keys");
+    expect(keys({ aws }, {})).toThrow("give sameStep or restart with keys");
   });
 });
