@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { RunMachineExistsError, runMachineName, type RunMachineHost, type RunMachineSpec } from "@intentius/chant/op/host";
 import type { FlyHttp } from "./activities/fly-apply";
 import { createMachinesFake, type FakeMachine, type MachinesFakeOptions } from "./activities/machines-fake";
-import { flyRunMachines, type FlyRunMachinesOptions } from "./run-machines";
+import { flyRunMachines, HAND_SCRIPT, handLine, type FlyRunMachinesOptions } from "./run-machines";
 import { flyPoolMachineNames, pooledExit } from "./run-pool";
 
 const APP = "acme-ops";
@@ -51,7 +51,7 @@ describe("a run on a pool machine", () => {
     expect(named(POOL_1)).toMatchObject({
       id: machine.id, state: "started", region: "fra",
       config: {
-        env: { CHANT_HOSTED_RUN_ID: "deploy-1", CHANT_GIT_TOKEN: "s3cret" },
+        env: { CHANT_HOSTED_RUN_ID: "deploy-1" },
         metadata: { "chant/run-op": "deploy", "chant/run-id": "deploy-1" },
         restart: { policy: "no" },
       },
@@ -193,7 +193,66 @@ describe("claims made at once", () => {
     expect((both.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toBeInstanceOf(RunMachineExistsError);
     expect(started.length - before).toBe(1);
     // The refused run's machine is without it once Fly has applied the update that gives it back.
-    await expect.poll(() => JSON.stringify(all()).match(/s3cret/g)).toHaveLength(1);
+    await expect.poll(() => all().filter((m) => m.config.metadata?.["chant/run-op"] === "deploy")).toHaveLength(1);
+  });
+});
+
+describe("the credentials of a run on a pool machine", () => {
+  const secret = "s3cret";
+  /** Every body sent to Fly, which keeps each config it was ever given. */
+  const watched = (http: FlyHttp, bodies: { url: string; body: unknown }[]): FlyHttp => (method, url, body, ...rest) => {
+    bodies.push({ url, body });
+    return http(method, url, body, ...rest);
+  };
+  const refuses = { exec: () => ({ exit_code: 1, stderr: "not yet" }) };
+
+  it("arrive on an exec's standard input after the start, and are in no config, first run or later", async () => {
+    const { fake, client, run, named } = setup({ size: 1 });
+    const bodies: { url: string; body: unknown }[] = [];
+    const host = client({}, watched(fake.http, bodies));
+    for (const id of ["deploy-1", "deploy-2"]) {
+      bodies.length = 0;
+      await run(host, spec("deploy", id));
+      const holds = (b: { body: unknown }) => /s3cret|CHANT_GIT_TOKEN/.test(JSON.stringify(b.body) ?? "") || (b.body as { stdin?: string } | undefined)?.stdin !== undefined;
+      const handed = bodies.filter(holds);
+      expect(handed).toHaveLength(1);
+      expect(handed[0].url).toBe(`http://flaps/v1/apps/${APP}/machines/${named(POOL_1).id}/exec`);
+      expect(handed[0].body).toMatchObject({ command: ["bash", "-c", HAND_SCRIPT], stdin: handLine({ CHANT_GIT_TOKEN: secret }) });
+      expect(bodies.indexOf(handed[0])).toBeGreaterThan(bodies.findIndex((b) => b.url.endsWith("/start")));
+    }
+  });
+
+  it("are asked for again while Fly still reads the started machine as stopped", async () => {
+    const { fake, client, run } = setup({ size: 1 });
+    await run(client(), spec("warm"));
+    let stale = 3;
+    const http: FlyHttp = async (method, url, ...rest) => {
+      if (url.endsWith("/exec") && stale > 0) return { status: 412, text: "machine not running" };
+      const res = await fake.http(method, url, ...rest);
+      if (fake.calls.filter((c) => c.endsWith("/start")).length < 2 || method !== "GET" || !/\/machines\/[^/?]+$/.test(url) || stale-- <= 0) return res;
+      const m = JSON.parse(res.text) as { events: { type: string }[] };
+      return { ...res, text: JSON.stringify({ ...m, state: "stopped", events: m.events.filter((e) => e.type === "launch") }) };
+    };
+    const before = fake.execs.length;
+    await client({}, http).start(spec("deploy"));
+    expect(fake.execs.slice(before).map((e) => e.command)).toEqual([["bash", "-c", HAND_SCRIPT]]);
+  });
+
+  it("that a machine does not take leave no machine waiting, and the next run gets one", async () => {
+    let refuse = true;
+    const { client, all, run } = setup({ size: 1, handOverMs: 5 }, { exec: () => (refuse ? refuses.exec() : { exit_code: 0 }) });
+    await expect(client().start(spec("deploy"))).rejects.toThrow("did not get its credentials: exit 1: not yet");
+    expect(all()).toEqual([]);
+    refuse = false;
+    expect((await run(client(), spec("deploy", "deploy-2"))).exit).toEqual({ kind: "exited", exitCode: 0 });
+  });
+
+  it("aside, a claimed machine runs what a machine of its own would, its script and environment included", async () => {
+    const { client, named, fake } = setup();
+    await client().start(spec("deploy"));
+    await client({ pool: undefined }).start(spec("migrate", "deploy-1"));
+    const own = fake.machine(APP, runMachineName(REPO, "migrate"))!;
+    for (const field of ["init", "env", "image", "guest", "restart", "stop_config"]) expect(named(POOL_1).config[field]).toEqual(own.config[field]);
   });
 });
 

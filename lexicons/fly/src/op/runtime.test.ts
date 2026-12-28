@@ -95,7 +95,7 @@ describe("a run on a pool", () => {
       const status = await (await runtime.start(OP, {})).result();
       expect(status).toMatchObject({ state: "completed" });
     }
-    expect(stderr.join("")).toBe("hi\nhi\n");
+    expect(stderr.filter((line) => !line.startsWith("fly: ")).join("")).toBe("hi\nhi\n");
     expect(fake.machines.get("acme-ops")!.map((m) => [m.name, m.state])).toEqual([[NAME, "stopped"]]);
   });
 
@@ -113,13 +113,34 @@ describe("a run on a pool", () => {
     expect(listed.map((m) => [m.share, m.machine, m.kept])).toEqual([1, 2].flatMap((share) => pool.map((name) => [share, name, true])));
   });
 
-  it("is busy and cancelled like any other", async () => {
-    const { fake, runtime } = setup({ profile: POOL, hold: true });
+  it("checks the decision of a share on the machine, with the script a machine of its own gets", async () => {
+    const command = { unit: "wave-1-share-1", line: "chant run wave --share 1", files: { "waves.json": "{}" }, check: { target: "main" } };
+    const scriptOn = async (profile: Partial<FlyProfile>) => {
+      const { fake, runtime } = setup({ profile, hold: true });
+      await runtime.start(OP, { command, runId: "run-1" });
+      const [m] = fake.machines.get("acme-ops")!;
+      return { name: m.name, config: { ...m.config, metadata: undefined } };
+    };
+    const [pooled, own] = [await scriptOn(POOL), await scriptOn({})];
+    expect(pooled.name).toBe(NAME);
+    expect(pooled.config).toEqual(own.config);
+    const script = (pooled.config.init as { exec: string[] }).exec.at(-1)!;
+    const [install, check, identity, apply] = ["npm ci", "CHANT_HOSTED_CHECK=\"", 'eval "$held_env"; held_env=', "exec chant run wave --share 1 ) &"].map((text) => script.lastIndexOf(text));
+    expect(script.indexOf("npm ci")).toBeLessThan(check);
+    expect(Math.min(install, check)).toBeGreaterThan(0);
+    expect(identity).toBeGreaterThan(Math.max(install, check));
+    expect(apply).toBeGreaterThan(identity);
+  });
+
+  it("is busy and cancelled like any other, and recorded as cancelled", async () => {
+    const { fake, runtime, ledger } = setup({ profile: POOL, hold: true });
     const handle = await runtime.start(OP, {});
     expect(await runtime.status("deploy")).toMatchObject({ state: "running", runId: handle.runId });
     await expect(runtime.start(OP, {})).rejects.toThrow("is running op");
     await runtime.cancel("deploy", { force: true });
     expect(await handle.result()).toMatchObject({ state: "cancelled" });
+    expect(ledger.records).toMatchObject([{ id: handle.runId, failure: { code: "cancelled" } }]);
+    expect(await runtime.status("deploy")).toMatchObject({ state: "cancelled" });
     expect(fake.machine("acme-ops", NAME)!.state).toBe("stopped");
   });
 

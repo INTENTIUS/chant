@@ -462,6 +462,7 @@ export function flyRunMachines(opts: FlyRunMachinesOptions): RunMachineHost {
     waitMs: opts.poolWaitMs,
     note: opts.note ?? (() => {}),
     config: runConfig,
+    handOver,
     idleConfig: (from) => ({ image: from?.image ?? opts.image, guest: from?.guest ?? opts.guest, init: { exec: ["bash", "-c", "exit 0"] }, ...restingConfig }),
     startOwn: host.start,
   });

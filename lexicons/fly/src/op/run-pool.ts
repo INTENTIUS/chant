@@ -10,7 +10,10 @@
  * - **Each claim is a new version** of the Machine, so its image and size are
  *   the profile's, and its events are of this run alone. A Machine in another
  *   region, or one Fly cannot resize where it is, is destroyed and made again.
- * - **Giving it back** is an update to a config without the run's environment.
+ * - **Credentials** go to the started Machine on an exec's standard input, as
+ *   on a machine made for one run. Fly keeps each earlier config readable, so
+ *   none of them ever holds a credential.
+ * - **Giving it back** is an update to a config without the run.
  *   A Machine whose client died keeps the run until it is given back by the
  *   op's next run, or claimed {@link RECLAIM_AFTER_MS} after the run ended.
  * - **One run of an op at a time** holds across the pool: after its claim is
@@ -93,6 +96,8 @@ export interface PoolApi {
   config(spec: RunMachineSpec): Record<string, unknown>;
   /** The config a Machine rests with, which ends at once if someone starts it. */
   idleConfig(live?: LiveMachine["config"]): Record<string, unknown>;
+  /** Give a machine that was just started its run's credentials, which are in none of its configs. */
+  handOver(id: string, secrets: Record<string, string>): Promise<void>;
   /** Start a machine for this run alone. */
   startOwn(spec: RunMachineSpec): Promise<RunMachine>;
 }
@@ -125,7 +130,7 @@ export function flyPool(api: PoolApi) {
   const update = (m: LiveMachine, config: Record<string, unknown>, nonce: string) =>
     http("POST", machineUrl(m.id), { config, skip_launch: true, current_version: m.instance_id }, withNonce(nonce));
 
-  /** Take the run, and the credentials in its environment, off a Machine. One that cannot be updated is destroyed. */
+  /** Take the run, its script and its environment off a Machine. One that cannot be updated is destroyed. */
   const giveBack = async (m: LiveMachine, nonce: string): Promise<void> => {
     const res = await update(m, { ...api.idleConfig(m.config), metadata: { [POOL_KEY]: metadataOf(m)![POOL_KEY] } }, nonce);
     if (res.status >= 300 && res.status !== 404) await destroy(m.id, nonce);
@@ -257,6 +262,18 @@ export function flyPool(api: PoolApi) {
     }
   };
 
+  /** After the claim, whose lease may be shorter than this takes. A Machine that did not get its credentials is destroyed: it is up, waiting for them. */
+  const handedOver = async (machine: RunMachine, spec: RunMachineSpec): Promise<RunMachine> => {
+    if (Object.keys(spec.secretEnv).length === 0) return machine;
+    try {
+      await api.handOver(machine.id, spec.secretEnv);
+    } catch (err) {
+      await destroy(machine.id).catch(() => {});
+      throw err;
+    }
+    return machine;
+  };
+
   /** Make a Machine that is not started, to be claimed like any other. */
   const add = async (name: string, prefix: string): Promise<void> => {
     const res = await http("POST", `${appUrl}/machines`, {
@@ -305,7 +322,7 @@ export function flyPool(api: PoolApi) {
         for (const u of free) {
           const machine = await claim(u.m.id, spec);
           if (machine === "leased") u.use = "busy";
-          else if (machine) return machine;
+          else if (machine) return handedOver(machine, spec);
         }
         if ((await rivals(spec)).length > 0) throw new RunMachineExistsError(spec.name);
 
