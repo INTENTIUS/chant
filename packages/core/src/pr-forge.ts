@@ -1043,6 +1043,23 @@ function githubShaped(kind: "github" | "forgejo", opts: GithubForgeOptions): Git
     }
     return [...logins].sort();
   };
+  /**
+   * Each reviewer's newest deciding review, which is their standing one. A
+   * comment review decides nothing; a dismissed one (GitHub's state,
+   * Forgejo's flag) no longer approves.
+   */
+  const standingReviews = async (pr: number) => {
+    const standing = new Map<string, { state: string; commit?: string; official?: boolean }>();
+    for (const r of await api.list(`${repo}/pulls/${pr}/reviews`, pageParams, pageSize)) {
+      const login = loginOf(r);
+      if (!login || !isObject(r) || typeof r.state !== "string") continue;
+      const state = r.dismissed === true ? "DISMISSED" : r.state.toUpperCase();
+      if (state === "COMMENTED" || state === "COMMENT" || state === "PENDING") continue;
+      const commit = str(r.commit_id);
+      standing.set(login, { state, ...(commit ? { commit } : {}), ...(typeof r.official === "boolean" ? { official: r.official } : {}) });
+    }
+    return standing;
+  };
   const branchTip = async (branch: string): Promise<string | undefined> => {
     let b: unknown;
     try {
@@ -1069,19 +1086,7 @@ function githubShaped(kind: "github" | "forgejo", opts: GithubForgeOptions): Git
       await postStatus(sha, status.state, status.context, status.description, status.targetUrl);
     },
     async approvers(pr) {
-      // A reviewer's newest deciding review is their standing one. A comment
-      // review decides nothing; a dismissed one (GitHub's state, Forgejo's
-      // flag) no longer approves.
-      const reviews = await api.list(`${repo}/pulls/${pr}/reviews`, pageParams, pageSize);
-      const standing = new Map<string, string>();
-      for (const r of reviews) {
-        const login = loginOf(r);
-        if (!login || !isObject(r) || typeof r.state !== "string") continue;
-        const state = r.dismissed === true ? "DISMISSED" : r.state.toUpperCase();
-        if (state === "COMMENTED" || state === "COMMENT" || state === "PENDING") continue;
-        standing.set(login, state);
-      }
-      return [...standing].filter(([, state]) => state === "APPROVED").map(([login]) => login).sort();
+      return [...(await standingReviews(pr))].filter(([, r]) => r.state === "APPROVED").map(([login]) => login).sort();
     },
     authors: authorsOf,
     api,
@@ -1090,16 +1095,8 @@ function githubShaped(kind: "github" | "forgejo", opts: GithubForgeOptions): Git
       const got = await api.call("GET", `${repo}/pulls/${pr}`);
       const at = headOf(got);
       if (at !== head) return notCounted(moved(`pull request ${pr}`, head, at));
-      // A reviewer's newest deciding review stands, as in approvers; an approval counts only of this head.
-      const standing = new Map<string, { state: string; commit?: string; official?: boolean }>();
-      for (const r of await api.list(`${repo}/pulls/${pr}/reviews`, pageParams, pageSize)) {
-        const login = loginOf(r);
-        if (!login || !isObject(r) || typeof r.state !== "string") continue;
-        const state = r.dismissed === true ? "DISMISSED" : r.state.toUpperCase();
-        if (state === "COMMENTED" || state === "COMMENT" || state === "PENDING") continue;
-        const commit = str(r.commit_id);
-        standing.set(login, { state, ...(commit ? { commit } : {}), ...(typeof r.official === "boolean" ? { official: r.official } : {}) });
-      }
+      // An approval counts only of this head.
+      const standing = await standingReviews(pr);
       const changes = [...standing].filter(([, r]) => r.state === "CHANGES_REQUESTED" || r.state === "REQUEST_CHANGES").map(([l]) => l).sort();
       if (changes.length > 0) return notCounted(refuse(`${changes.join(", ")} asked for changes`));
       const authors = new Set(await authorsOf(pr));
