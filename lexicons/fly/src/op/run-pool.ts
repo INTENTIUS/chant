@@ -134,7 +134,9 @@ export function flyPool(api: PoolApi) {
   /** `free` can be claimed, `soon` is about to be, `busy` has a run or cannot be reached. */
   const use = async (m: LiveMachine): Promise<"free" | "soon" | "busy"> => {
     if (m.host_status === "unreachable") return "busy";
-    if (m.state === "replacing" || m.state === "stopping") return "soon";
+    // While an update is applied, reads show what it replaces: a run that is being taken off, or a machine at rest that is being claimed.
+    if (m.state === "replacing") return runIdOf(m) ? "soon" : "busy";
+    if (m.state === "stopping") return "soon";
     if (!ENDED_STATES.has(m.state) && m.state !== "created") return "busy";
     if (!runIdOf(m)) return "free";
     // Claimed by a client that is about to start it, whose lease then refuses ours, or by one that died.
@@ -215,11 +217,11 @@ export function flyPool(api: PoolApi) {
   const misplaced = (m: LiveMachine): boolean =>
     m.region !== undefined && regions.length > 0 && regions.every((r) => /^[a-z]{3}$/.test(r) && r !== "any") && !regions.includes(m.region);
 
-  /** Start the run on `id`. `undefined` when another client got there first, or the Machine had to go. */
-  const claim = async (id: string, spec: RunMachineSpec): Promise<RunMachine | undefined> => {
+  /** Start the run on `id`. `"leased"` when another client is claiming it; `undefined` when one got there first, or the Machine had to go. */
+  const claim = async (id: string, spec: RunMachineSpec): Promise<RunMachine | "leased" | undefined> => {
     const leasedAt = Date.now();
     const nonce = await lease(id);
-    if (!nonce) return undefined;
+    if (!nonce) return "leased";
     let taken: LiveMachine | undefined;
     try {
       const m = await get(id);
@@ -297,14 +299,15 @@ export function flyPool(api: PoolApi) {
 
         // One that was given back goes before one whose client died.
         const free = uses.filter((u) => u.use === "free").sort((a, b) => Number(Boolean(runIdOf(a.m))) - Number(Boolean(runIdOf(b.m))) || names.indexOf(a.m.name) - names.indexOf(b.m.name));
-        for (const { m } of free) {
-          const machine = await claim(m.id, spec);
-          if (machine) return machine;
+        for (const u of free) {
+          const machine = await claim(u.m.id, spec);
+          if (machine === "leased") u.use = "busy";
+          else if (machine) return machine;
         }
         if ((await rivals(spec)).length > 0) throw new RunMachineExistsError(spec.name);
 
         // Waiting for one that is about to be free is shorter than making one.
-        const soon = free.length > 0 || uses.some((u) => u.use === "soon");
+        const soon = uses.some((u) => u.use !== "busy");
         if (!soon || Date.now() - asked >= STEP_MS) {
           const missing = names.find((name) => !all.some((m) => m.name === name));
           if (missing) {

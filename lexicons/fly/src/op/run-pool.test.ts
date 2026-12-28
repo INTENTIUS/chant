@@ -121,6 +121,14 @@ describe("claims made at once", () => {
     expect(all().length).toBeLessThanOrEqual(3);
   });
 
+  it("on an empty pool each make a machine, without waiting for the other's to start", async () => {
+    const { fake, client, all } = setup({}, { promoteMs: 100 });
+    await Promise.all(["a", "b"].map((op) => client().start(spec(op))));
+    expect(all().map((m) => m.name).sort()).toEqual([POOL_1, POOL_2]);
+    const made = fake.calls.lastIndexOf(`POST /v1/apps/${APP}/machines`);
+    expect(made).toBeLessThan(fake.calls.findIndex((c) => c.endsWith("/start")));
+  });
+
   it("on one machine: one has it, and the other waits its turn", async () => {
     const { fake, client, run, all } = setup({ size: 1 });
     await run(client(), spec("warm"));
@@ -150,7 +158,8 @@ describe("claims made at once", () => {
     expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect((both.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toBeInstanceOf(RunMachineExistsError);
     expect(started.length - before).toBe(1);
-    expect(JSON.stringify(all()).match(/s3cret/g)).toHaveLength(1);
+    // The refused run's machine is without it once Fly has applied the update that gives it back.
+    await expect.poll(() => JSON.stringify(all()).match(/s3cret/g)).toHaveLength(1);
   });
 });
 
