@@ -119,7 +119,7 @@ pool: { size: 3 },
 
 1. The runtime takes a lease on a stopped Machine, so no other run can have it. The pool starts empty, and a Machine is made when none is free.
 2. It updates the Machine with the run's command, environment, image and size, and starts it. Fly can take some seconds to apply the update.
-3. When the run ends, the Machine is stopped. The runtime takes the command and the environment off it. Fly keeps the Machine's earlier configs, so read [The git token](#the-git-token) before you give the profile one.
+3. When the run ends, the Machine is stopped. The runtime takes the command and the environment off it. Fly keeps the Machine's earlier configs readable, and [the git token](#the-git-token) is in none of them.
 
 Runs of different Ops can go side by side, each on its own Machine. One run of an Op still goes at a time.
 

@@ -120,6 +120,9 @@ The credential is not renewed during the run. Ask for one that lasts longer than
 
 ## Limits
 
+- The runtime has not been run against Sprites 2 infrastructure. Its tests run against local stand-ins for the API.
+- `chant run wave` does not take `--on sprites`. [Choosing Where an Apply Runs](/chant/reference/security-apply-locations/) compares a Sprite with the runtimes that apply waves.
+- An install script and `setup` get no git token and no cloud credentials in their environment. With `state: "disk"`, a process or file an earlier run left can still be there when a later run has its credentials.
 - An Op can read and write everything on the Sprite, and its files stay with `state: "disk"`. A tool that saves its login to the home directory leaves it there. Use a checkpoint for Ops that should not see each other's files.
 - A Sprite made outside the runtime keeps its own idle setting. Set `auto_idle` to `warm` on it to keep a run's memory from being saved.
 - The first rules a Sprite gets from `networkPolicy` restart it. The runtime sets them only while no run is going.
