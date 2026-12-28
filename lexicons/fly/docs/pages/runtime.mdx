@@ -117,7 +117,7 @@ pool: { size: 3 },
 
 1. The runtime takes a lease on a stopped Machine, so no other run can have it. The pool starts empty, and a Machine is made when none is free.
 2. It updates the Machine with the run's command, environment, image and size, and starts it. Fly can take some seconds to apply the update.
-3. When the run ends, the Machine is stopped. The runtime takes the command and the environment off it, the git token included.
+3. When the run ends, the Machine is stopped. The runtime takes the command and the environment off it. Fly keeps the Machine's earlier configs, so read [The git token](#the-git-token) before you give the profile one.
 
 Runs of different Ops can go side by side, each on its own Machine. One run of an Op still goes at a time.
 
@@ -220,7 +220,7 @@ The run gets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FIL
 
 ## The git token
 
-The runtime sends `gitToken` in the machine's config, and it goes when the machine does. A token that can read the app's machines can read it.
+The runtime sends `gitToken` in the machine's config. A Fly token that can read the app's machines can read it, after the run too: Fly's API still returns the config of a destroyed Machine, and the earlier configs of a pool Machine. Use a git token that expires soon after the run.
 
 To keep it out of the config, set it once as a secret on the app and leave `gitToken` out of the profile:
 
