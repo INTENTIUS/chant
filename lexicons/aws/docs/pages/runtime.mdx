@@ -83,7 +83,7 @@ chant run cancel prod-apply --on aws --force
 4. It runs `chant run <op> --on local`. Each step shows here a few seconds after it settles.
 5. It pushes the run record to `chant/lifecycle` and ends. The runtime reads the exit code from the build.
 
-One run of an Op goes at a time. A second one is refused while the first is going. Two different Ops can run side by side.
+One run of an Op goes at a time. A second one is refused while the first is going. Two different Ops can run side by side, and so can the shares of one op wave.
 
 The run goes on if the client dies. `status` has its state from any checkout.
 

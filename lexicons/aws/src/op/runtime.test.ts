@@ -213,6 +213,29 @@ describe("one run at a time", () => {
     expect(aws.builds.map(runIdOf)).toEqual(["a", "c", "b"]);
   });
 
+  it("runs two shares of one wave together, and refuses a second run of the same share", async () => {
+    const share = (runId: string, n: number) => {
+      const s = spec(runId, { name: `chant-deploy-wave-1-share-${n}` });
+      return { ...s, run: { ...s.run, unit: `wave-1-share-${n}` } };
+    };
+    const aws = fakeAws({ ignoreTokens: true });
+    const both = await Promise.all([host(aws).start(share("a", 1)), host(aws).start(share("b", 2))]);
+    expect(both.map((m) => m.run.unit)).toEqual(["wave-1-share-1", "wave-1-share-2"]);
+    await expect(host(aws).start(share("c", 1))).rejects.toThrow('a machine named "chant-deploy-wave-1-share-1" already exists');
+    // A whole-op run is a unit of its own too.
+    await expect(host(aws).start(spec("d"))).resolves.toBeDefined();
+    expect(aws.builds.map((b) => b.buildStatus)).toEqual(Array(3).fill("IN_PROGRESS"));
+  });
+
+  it("stops the later of two builds of one share when CodeBuild made both", async () => {
+    const aws = fakeAws({ ignoreTokens: true });
+    const s = spec("a", { name: "chant-deploy-wave-1-share-1" });
+    const share = { ...s, run: { ...s.run, unit: "wave-1-share-1" } };
+    const both = await Promise.allSettled([host(aws).start(share), host(aws).start({ ...share, run: { ...share.run, runId: "b" } })]);
+    expect(both.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+    expect(aws.builds.map((b) => b.buildStatus)).toEqual(["IN_PROGRESS", "STOPPED"]);
+  });
+
   it("asks again when AWS did not answer, and gets the same build", async () => {
     const aws = fakeAws();
     aws.fail.push({ op: "StartBuild", status: 503, body: { message: "unavailable" } });
