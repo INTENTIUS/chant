@@ -19,9 +19,9 @@
  * the forge token the default branch's jobs hold (`api` scope).
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve, sep } from "node:path";
-import { inflateRawSync } from "node:zlib";
+import { gzipSync, inflateRawSync } from "node:zlib";
 import { ForgeApiError, type ForgeFetch } from "./pr-forge";
 
 /** The variable a starting job's settings are in: a {@link MergeRequestJobSpec} as JSON. */
@@ -39,15 +39,32 @@ export interface MergeRequestJobSpec {
   vars?: string[];
   /** Files handed on, base64 in a variable each: the variable's name to the path. A file that is not there is left out. */
   files?: Record<string, string>;
-  /** The directories whose files are taken from the artifact. */
+  /** Directories handed on with the files in them, packed in a variable each: the variable's name to the path. Their files are this job's own, so none is taken back. */
+  dirs?: Record<string, string>;
+  /** The directories and files, `*` in a name for any, that are taken from the artifact. */
   out: string[];
   /** Files under them that are not taken: this job's own. */
   keep?: string[];
+  /** The artifact's file the played job left its exit code in ({@link mergeRequestExitLine}). The starting job ends with it. */
+  exit?: string;
 }
 
 /** The line that writes the files {@link MergeRequestJobSpec.files} handed on, at the top of the job that is played. */
 export const mergeRequestFileLines = (files: Record<string, string>): string[] =>
   Object.entries(files).map(([name, path]) => `if [ -n "\${${name}:-}" ]; then mkdir -p ${posix.dirname(path)}; printf %s "$${name}" | base64 -d > ${path}; fi; unset ${name}`);
+
+/** The line that unpacks the directories {@link MergeRequestJobSpec.dirs} handed on, before any of the change's code runs. */
+export const mergeRequestDirLines = (dirs: Record<string, string>): string[] =>
+  Object.keys(dirs).map(
+    (name) =>
+      `if [ -n "\${${name}:-}" ]; then node -e 'const fs=require("fs"),path=require("path");for(const [f,d] of Object.entries(JSON.parse(require("zlib").gunzipSync(Buffer.from(process.env.${name},"base64")).toString()))){fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,Buffer.from(d,"base64"))}'; fi; unset ${name}`,
+  );
+
+/** The file {@link mergeRequestExitLine} writes for `job`, which goes in its artifact. */
+export const mergeRequestExitFile = (job: string): string => `.chant/merge-request-job/${job}.exit`;
+
+/** The line that keeps a played job's exit code, since GitLab's API gives only that it failed. */
+export const mergeRequestExitLine = (file: string): string => `mkdir -p "$CI_PROJECT_DIR/${posix.dirname(file)}"; trap 'printf %s "$?" > "$CI_PROJECT_DIR/${file}"' EXIT`;
 
 export interface MergeRequestJobInput {
   spec: MergeRequestJobSpec;
@@ -69,12 +86,31 @@ const DONE = new Set(["success", "failed", "canceled", "skipped"]);
 const POLL_MS = 5000;
 /** The most an artifact may hold, unpacked. */
 const ARTIFACT_LIMIT = 64 << 20;
+/** The most one variable carries: Linux starts no process with a longer one. */
+const VARIABLE_LIMIT = 120_000;
+/** How often a pipeline that a newer one of the same merge request cancelled is started again. */
+const STARTS = 3;
+
+/** The files under `dir`, as paths from `cwd`, links left out. */
+function filesUnder(cwd: string, dir: string): string[] {
+  const at = resolve(cwd, dir);
+  if (!existsSync(at)) return [];
+  return readdirSync(at, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(cwd, posix.join(dir, e.name)) : e.isFile() ? [posix.join(dir, e.name)] : []));
+}
 
 type JobRow = { id: number; name: string; status: string; web_url?: string };
 
-/** Play the job, wait for it, and take its files. Throws with the reason when any of that did not work. */
-export async function runMergeRequestJob(i: MergeRequestJobInput): Promise<{ job: number; files: string[] }> {
-  const { spec, env } = i;
+/**
+ * Play the job, wait for it, and take its files. Answers with the job's exit
+ * code when it left one, and throws with the reason when it did not run to an end.
+ */
+export async function runMergeRequestJob(i: MergeRequestJobInput): Promise<{ job: number; files: string[]; exit: number }> {
+  const { env } = i;
+  // A path may name a variable of this job, such as the wave's number.
+  const expand = (path: string): string => path.replace(/\$(\w+)/g, (all, name: string) => env[name] ?? all);
+  const paths = (of: Record<string, string> | undefined): Record<string, string> => Object.fromEntries(Object.entries(of ?? {}).map(([k, v]) => [k, expand(v)]));
+  const dirs = Object.entries(paths(i.spec.dirs)).map(([key, dir]) => ({ key, files: filesUnder(i.cwd, posix.normalize(dir)) }));
+  const spec = { ...i.spec, files: paths(i.spec.files), out: i.spec.out.map(expand), keep: [...(i.spec.keep ?? []).map(expand), ...dirs.flatMap((d) => d.files)] };
   const iid = env[spec.pr] ?? "";
   if (!/^[1-9][0-9]*$/.test(iid)) throw new Error(`${spec.pr} is not a merge request's number`);
   const root = `${i.api.base.replace(/\/+$/, "")}/projects/${encodeURIComponent(decodeURIComponent(i.api.project))}`;
@@ -97,20 +133,37 @@ export async function runMergeRequestJob(i: MergeRequestJobInput): Promise<{ job
   };
 
   // A played job takes no other values when it runs again, so each run has a pipeline of its own.
-  const started = (await call("POST", `/merge_requests/${iid}/pipelines`)) as { id: number; web_url?: string };
-  i.log(`started merge request pipeline ${started.web_url ?? started.id} for ${spec.job}`);
-  let job = await jobIn(started.id);
+  const start = async (): Promise<number> => {
+    const started = (await call("POST", `/merge_requests/${iid}/pipelines`)) as { id: number; web_url?: string };
+    i.log(`started merge request pipeline ${started.web_url ?? started.id} for ${spec.job}`);
+    return started.id;
+  };
+  let starts = 1;
+  let pipeline = await start();
+  let job = await jobIn(pipeline);
   while (!job || job.status !== "manual") {
+    if (job?.status === "canceled" && starts < STARTS) {
+      starts++;
+      pipeline = await start();
+      job = await jobIn(pipeline);
+      continue;
+    }
     if (job && DONE.has(job.status)) throw new Error(`${spec.job} is ${job.status} in the merge request's pipeline, so it cannot be started`);
     await wait(`${spec.job} to be ready in the merge request's pipeline (its branch needs the pipeline file that has the job)`);
-    job = await jobIn(started.id);
+    job = await jobIn(pipeline);
   }
-  const files = Object.entries(spec.files ?? {}).flatMap(([key, path]) => {
+  const packed = dirs.flatMap(({ key, files }) => {
+    if (files.length === 0) return [];
+    const value = gzipSync(JSON.stringify(Object.fromEntries(files.map((f) => [f, readFileSync(resolve(i.cwd, f)).toString("base64")])))).toString("base64");
+    if (value.length > VARIABLE_LIMIT) throw new Error(`the files ${spec.job} needs (${key}) are larger than a job variable carries`);
+    return [{ key, value }];
+  });
+  const files = Object.entries(spec.files).flatMap(([key, path]) => {
     const file = resolve(i.cwd, path);
     return existsSync(file) ? [{ key, value: readFileSync(file).toString("base64") }] : [];
   });
   const values = (spec.vars ?? []).flatMap((key) => (env[key] !== undefined ? [{ key, value: env[key]! }] : []));
-  await call("POST", `/jobs/${job.id}/play`, { job_variables_attributes: [...values, ...files] });
+  await call("POST", `/jobs/${job.id}/play`, { job_variables_attributes: [...values, ...files, ...packed] });
   i.log(`running ${job.web_url ?? spec.job}`);
   let status = "pending";
   while (!DONE.has(status)) {
@@ -120,8 +173,18 @@ export async function runMergeRequestJob(i: MergeRequestJobInput): Promise<{ job
   const got = await i.download(`${root}/jobs/${job.id}/artifacts`, { [i.api.header]: i.api.token });
   if (got.status !== 200 && got.status !== 404) throw new Error(`could not read ${spec.job}'s artifact (${got.status})`);
   const taken = got.status === 200 ? takeFiles(got.bytes, i.cwd, spec) : [];
-  if (status !== "success") throw new Error(`${spec.job} ended ${status}${job.web_url ? `: ${job.web_url}` : ""}`);
-  return { job: job.id, files: taken };
+  if (status === "success") return { job: job.id, files: taken, exit: 0 };
+  const ended = `${spec.job} ended ${status}${job.web_url ? `: ${job.web_url}` : ""}`;
+  const left = status === "failed" && spec.exit !== undefined && got.status === 200 ? zipFiles(got.bytes).find((f) => f.name === expand(spec.exit!))?.data.toString() : undefined;
+  if (left === undefined || !/^[1-9][0-9]{0,2}$/.test(left) || Number(left) > 255) throw new Error(ended);
+  i.log(`${ended} with exit ${left}`);
+  return { job: job.id, files: taken, exit: Number(left) };
+}
+
+/** Whether `path` is `out`, is under it, or matches the `*` in it. */
+function under(path: string, out: string): boolean {
+  const pattern = posix.normalize(out).replace(/\/+$/, "").split("*").map((t) => t.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*");
+  return new RegExp(`^${pattern}(/|$)`).test(path);
 }
 
 /** Write the archive's files that are under `out` and not in `keep`. */
@@ -132,7 +195,7 @@ export function takeFiles(zip: Uint8Array, cwd: string, spec: Pick<MergeRequestJ
   for (const { name, data } of zipFiles(zip)) {
     const path = posix.normalize(name);
     if (path.startsWith("/") || path.startsWith("..") || path.includes("\\") || path.includes("\0") || keep.has(path)) continue;
-    if (!spec.out.some((dir) => path.startsWith(`${posix.normalize(dir).replace(/\/+$/, "")}/`))) continue;
+    if (/^\.git(\/|$)/.test(path) || !spec.out.some((o) => under(path, o))) continue;
     const file = join(root, path);
     if (!file.startsWith(root + sep)) continue;
     mkdirSync(dirname(file), { recursive: true });
@@ -179,13 +242,13 @@ export function mergeRequestJobSpec(env: Record<string, string | undefined>): Me
   return spec;
 }
 
-/** Run the job {@link MERGE_REQUEST_JOB_ENV} names, with the job's own forge token. */
-export async function startMergeRequestJob(env: Record<string, string | undefined>, log: (line: string) => void): Promise<void> {
+/** Run the job {@link MERGE_REQUEST_JOB_ENV} names, with the job's own forge token. Answers with its exit code. */
+export async function startMergeRequestJob(env: Record<string, string | undefined>, log: (line: string) => void): Promise<number> {
   const { forgeTargetFromEnv } = await import("./pr-forge");
   const spec = mergeRequestJobSpec(env);
   const target = forgeTargetFromEnv(env, { kind: "gitlab" });
   if (target.tokenHeader === "JOB-TOKEN") throw new Error("a job token starts no merge request pipeline: set CHANT_FORGE_TOKEN to a token with the api scope, protected and masked");
-  await runMergeRequestJob({
+  const { exit } = await runMergeRequestJob({
     spec,
     env,
     cwd: env.CI_PROJECT_DIR ?? process.cwd(),
@@ -203,4 +266,5 @@ export async function startMergeRequestJob(env: Record<string, string | undefine
     now: () => Date.now(),
     timeoutMs: 6 * 60 * 60_000,
   });
+  return exit;
 }

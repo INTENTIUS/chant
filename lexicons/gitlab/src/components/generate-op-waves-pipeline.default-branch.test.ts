@@ -58,6 +58,11 @@ describe("Op waves from the default branch on GitLab (#5032)", () => {
       for (const [name, job] of Object.entries(jobsOf(spec, options))) {
         const running = (job.rules ?? []).filter((r) => r.when !== "never" && r.if !== undefined);
         expect(running.length, name).toBeGreaterThan(0);
+        // The merge request pipeline's own jobs, which a job of the default branch plays.
+        if (name.endsWith("-run")) {
+          expect(running, name).toEqual([{ if: '$CI_PIPELINE_SOURCE == "merge_request_event"', when: "manual", allow_failure: true }]);
+          continue;
+        }
         for (const rule of running) {
           expect(rule.if, name).toMatch(/\$CI_COMMIT_BRANCH == \$CI_DEFAULT_BRANCH$/);
           expect(rule.if, name).not.toContain('"main"');

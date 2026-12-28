@@ -795,9 +795,9 @@ On the developer's machine, `chant ci check --base origin/main` with the key in 
 
 ## ci merge-request-job
 
-`chant ci merge-request-job` runs a job of a merge request's own pipeline for a job of the default branch's, on GitLab. Generated pipelines call it where a job of the default branch needs the merge request's code to run, such as the plan of `--apply-before-merge`. A comment command such as `/<product> fmt` starts its job the same way, through `chant commit start`.
+`chant ci merge-request-job` runs a job of a merge request's own pipeline for a job of the default branch's, on GitLab. Generated pipelines call it where a job of the default branch needs the merge request's code to run, such as the plan of `--apply-before-merge` and each wave's plan and policy jobs before a merge. A comment command such as `/<product> fmt` starts its job the same way, through `chant commit start`.
 
-A pipeline of the default branch holds the project's protected variables. So the merge request's code runs in the merge request's pipeline, in a manual job named `<job>-run`, with the source branch's subject. The command starts that pipeline, plays the job with the values it needs, waits for it, and takes the files its artifact holds under the directories the job hands back.
+A pipeline of the default branch holds the project's protected variables. So the merge request's code runs in the merge request's pipeline, in a manual job named `<job>-run`, with the source branch's subject. The command starts that pipeline, plays the job with the values it needs, waits for it, and takes the files its artifact holds under the directories the job hands back. It ends with the exit code the job left in its artifact, so a wave's plan job ends as its plan did. When a newer pipeline of the merge request cancels the one it started, it starts another, three at most.
 
 It reads its settings from `CHANT_MERGE_REQUEST_JOB`, which the generator writes, and the forge token from `CHANT_FORGE_TOKEN`: a project or group access token with the `api` scope, protected and masked, whose user may start a pipeline of the merge request and play its jobs. The merge request's branch needs the pipeline file that has the `<job>-run` job, so rebase a branch opened before the pipeline was regenerated.
 

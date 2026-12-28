@@ -4,7 +4,7 @@
  * The pull request loop (`./generate-pipeline.ts`) and the product plan
  * (`./product-plan-pipeline.ts`) both render them.
  */
-import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_PLAN_NOTES_VAR, prLoopSetup, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, APPLY_HEAD_FETCH, assertApplyRuntimeAtRoot, PR_APPLY_HEAD_VAR, PR_APPLY_PHASE_JOBS, prApplyPhaseDir, pullRequestFetch, type PrActionJob, type PrApplyPhase, type PrApplyPhaseJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
+import { PR_APPLY_RECORD, PR_LOOP_REPORT_DIR, prApplyGroup, prRecordGroup, prApplyRecordKey, GITLAB_APPLY_PR_VAR, GITLAB_PLAN_NOTES_VAR, prLoopSetup, prEnvJobs, PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_CHECK_JOB, PR_ENV_PLAN_JOB, PR_ENV_REPORT_DIR, PR_ENV_POST_JOB, prLoopPassedEnv, APPLY_HEAD_FETCH, assertApplyRuntimeAtRoot, PR_APPLY_HEAD_VAR, PR_APPLY_PHASE_JOBS, prApplyPhaseDir, pullRequestFetch, withProductBin, type PrActionJob, type PrApplyPhase, type PrApplyPhaseJob, type PrEnvJob, type PrLoopJob } from "@intentius/chant/components/pr-pipeline";
 import { REFUSED_WAVE_DIR } from "@intentius/chant/ci-respond-summary-env";
 import { REPO_APPLY_GROUP }from "@intentius/chant/components/repo-lock";
 import { memberRepoPath } from "@intentius/chant/lexicon";
@@ -145,7 +145,7 @@ export function beforeMergeGitlabJobs(
       needs: needs.plan.map((n) => ({ job: o.named(PR_APPLY_PHASE_JOBS[n]), artifacts: true })),
       rules: [{ if: o.rule }],
       variables: { BASE_SHA: base, PR_NUMBER: pr, [MERGE_REQUEST_JOB_ENV]: JSON.stringify(start) },
-      script: [onlyChecked, ...modelKeys, ...enter, ...beforeScript, "chant ci merge-request-job"],
+      script: [onlyChecked, ...modelKeys, ...enter, ...beforeScript, withProductBin("chant ci merge-request-job", loop.words?.bin)],
       ...cache("pull"),
       artifacts: { when: "always", paths: paths.plan },
     };

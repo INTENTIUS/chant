@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
-import { mergeRequestFileLines, runMergeRequestJob, takeFiles, zipFiles, type MergeRequestJobSpec } from "./ci-merge-request-job";
+import { mergeRequestDirLines, mergeRequestExitFile, mergeRequestExitLine, mergeRequestFileLines, runMergeRequestJob, takeFiles, zipFiles, type MergeRequestJobSpec } from "./ci-merge-request-job";
 
 /** A zip of `files`, each deflated, with a Unix mode. */
 function zip(files: Array<{ name: string; data: string; mode?: number }>): Uint8Array {
@@ -52,15 +52,16 @@ const ARCHIVE = zip([
   { name: "src/index.ts", data: "x" },
 ]);
 
-function run(statuses: string[], over: { ends?: string } = {}) {
+function run(statuses: string[], over: { ends?: string; spec?: Partial<MergeRequestJobSpec>; archive?: Uint8Array; env?: Record<string, string>; files?: Record<string, string> } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "chant-mr-job-"));
-  mkdirSync(join(cwd, ".chant"));
+  mkdirSync(join(cwd, ".chant/outcomes"), { recursive: true });
+  for (const [name, data] of Object.entries(over.files ?? {})) writeFileSync(join(cwd, name), data);
   writeFileSync(join(cwd, ".chant/record.json"), "record");
   const calls: Array<{ method: string; path: string; body?: unknown }> = [];
   const row = (status: string) => ({ id: 7, name: "apply-plan-run", status });
   const done = runMergeRequestJob({
-    spec: SPEC,
-    env: { PR_NUMBER: "12", BASE_SHA: "b".repeat(40), SECRET: "s" },
+    spec: { ...SPEC, ...over.spec },
+    env: { PR_NUMBER: "12", BASE_SHA: "b".repeat(40), SECRET: "s", ...over.env },
     cwd,
     api: { base: "https://gitlab.example.com/api/v4", project: "acme/infra", token: "t", header: "PRIVATE-TOKEN" },
     fetch: async (url, init) => {
@@ -69,7 +70,7 @@ function run(statuses: string[], over: { ends?: string } = {}) {
       const body = path.endsWith("/pipelines") ? { id: 3 } : path.startsWith("/pipelines/3/jobs") ? [{ id: 1, name: "plan", status: "running" }, row(statuses.shift()!)] : row(over.ends ?? "success");
       return { ok: true, status: 200, text: async () => JSON.stringify(body) };
     },
-    download: async () => ({ status: 200, bytes: ARCHIVE }),
+    download: async () => ({ status: 200, bytes: over.archive ?? ARCHIVE }),
     log: () => {},
     sleep: async () => {},
     now: () => 0,
@@ -81,7 +82,7 @@ function run(statuses: string[], over: { ends?: string } = {}) {
 describe("runMergeRequestJob", () => {
   test("starts a merge request pipeline, plays the job with the named values alone, and takes the files under out", async () => {
     const { cwd, calls, done } = run(["created", "manual"]);
-    expect(await done).toEqual({ job: 7, files: [".chant/plan/plan.json"] });
+    expect(await done).toEqual({ job: 7, files: [".chant/plan/plan.json"], exit: 0 });
     expect(calls[0]).toEqual({ method: "POST", path: "/merge_requests/12/pipelines" });
     expect(calls.find((c) => c.path === "/jobs/7/play")!.body).toEqual({
       job_variables_attributes: [{ key: "BASE_SHA", value: "b".repeat(40) }, { key: "PR_NUMBER", value: "12" }, { key: "RECORD", value: Buffer.from("record").toString("base64") }],
@@ -93,6 +94,38 @@ describe("runMergeRequestJob", () => {
   test("a job that failed, or that the pipeline skipped, fails this one", async () => {
     await expect(run(["manual"], { ends: "failed" }).done).rejects.toThrow("apply-plan-run ended failed");
     await expect(run(["skipped"]).done).rejects.toThrow("skipped in the merge request's pipeline");
+  });
+
+  test("ends with the exit code the job left, and only with one it can have", async () => {
+    const left = (data: string) => run(["manual"], { ends: "failed", spec: { exit: ".chant/x.exit" }, archive: zip([{ name: ".chant/x.exit", data }, { name: ".chant/plan/plan.json", data: "{}" }]) }).done;
+    expect(await left("3")).toEqual({ job: 7, files: [".chant/plan/plan.json"], exit: 3 });
+    for (const data of ["0", "", "300", "3; true"]) await expect(left(data), data).rejects.toThrow("ended failed");
+  });
+
+  test("starts another pipeline when a newer one cancelled it, three at most", async () => {
+    const { calls, done } = run(["canceled", "manual"]);
+    expect((await done).exit).toBe(0);
+    expect(calls.filter((c) => c.path.endsWith("/pipelines"))).toHaveLength(2);
+    await expect(run(["canceled", "canceled", "canceled"]).done).rejects.toThrow("canceled in the merge request's pipeline");
+  });
+
+  test("hands a directory on in one variable, takes none of its files back, and reads a path's variable", async () => {
+    const archive = zip([{ name: ".chant/outcomes/wave-1.json", data: "forged" }, { name: ".chant/outcomes/wave-2.json", data: "mine" }, { name: ".chant/wave-2/a.json", data: "a" }, { name: ".chant/wave-1/a.json", data: "b" }, { name: ".git/config", data: "x" }]);
+    const { cwd, calls, done } = run(["manual"], { archive, env: { WAVE: "2" }, files: { ".chant/outcomes/wave-1.json": "real" }, spec: { files: {}, dirs: { OUTCOMES: ".chant/outcomes/" }, out: [".chant/outcomes/", ".chant/wave-$WAVE/", "*"] } });
+    expect((await done).files).toEqual([".chant/outcomes/wave-2.json", ".chant/wave-2/a.json", ".chant/wave-1/a.json"]);
+    expect(readFileSync(join(cwd, ".chant/outcomes/wave-1.json"), "utf8")).toBe("real");
+    const body = calls.find((c) => c.path === "/jobs/7/play")!.body as { job_variables_attributes: Array<{ key: string; value: string }> };
+    const packed = body.job_variables_attributes.find((v) => v.key === "OUTCOMES")!.value;
+    const at = mkdtempSync(join(tmpdir(), "chant-mr-job-"));
+    execFileSync("sh", ["-c", mergeRequestDirLines({ OUTCOMES: ".chant/outcomes/" }).join("\n")], { cwd: at, env: { PATH: process.env.PATH ?? "", OUTCOMES: packed } });
+    expect(readFileSync(join(at, ".chant/outcomes/wave-1.json"), "utf8")).toBe("real");
+  });
+
+  test("the exit line keeps the code a shell ends with", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "chant-mr-job-"));
+    const file = mergeRequestExitFile("plan-run");
+    expect(() => execFileSync("sh", ["-c", `set -e\n: | (${mergeRequestExitLine(file)}\n(exit 3)\ntrue)`], { cwd, env: { PATH: process.env.PATH ?? "", CI_PROJECT_DIR: cwd } })).toThrow();
+    expect(readFileSync(join(cwd, file), "utf8")).toBe("3");
   });
 
   test("the lines of the played job write the files back and drop the variables", () => {

@@ -115,7 +115,7 @@ const RUNS_CHANGE: Record<string, readonly string[]> = {
  * the default branch's that needs the change's code run plays `<job>-run`
  * there.
  */
-const ON_GITLAB: Record<string, string | undefined> = { "comment-preview": undefined, replan: undefined, "apply-plan": "apply-plan-run", fmt: "fmt-run" };
+const ON_GITLAB: Record<string, string | undefined> = { "comment-preview": undefined, replan: undefined, "apply-plan": "apply-plan-run", "wave-1-prod-plan": "wave-1-prod-plan-run", fmt: "fmt-run" };
 const runsChange = (forge: Forge, shape: string): string[] => RUNS_CHANGE[shape]!.flatMap((n) => (forge === "gitlab" && n in ON_GITLAB ? (ON_GITLAB[n] ? [ON_GITLAB[n]] : []) : [n]));
 
 type Found = { name: string; job: Job; doc: Record<string, unknown> };
@@ -195,7 +195,7 @@ const KEYED_SHAPES: Record<string, { files: () => string[]; runs: Record<string,
   },
   "waves before merge": {
     files: () => generateGitlabOpWavesPipeline(waves(), KEYED_WAVES).files.map((x) => x.yaml),
-    runs: { "wave-1-prod-plan": undefined, "wave-1-prod": undefined },
+    runs: { "wave-1-prod-plan-run": undefined, "wave-1-prod": undefined },
   },
   "a review": { files: () => op({ ...REVIEW, reviewAgent: { keyEnv: "REVIEW_KEY" } }), runs: { review: undefined } },
   "an agent": { files: () => op({ ...AGENT, agent: { ...AGENT.agent!, keyEnv: "AGENT_KEY" } }), runs: { agent: "AGENT_KEY" } },
@@ -336,7 +336,7 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
       apply: "apply",
     },
     // Both products' waves.
-    "waves before merge": { files: () => G[forge].waves({ ...waves(), ...SUMMARY }, EARLY).files.map((x) => x.yaml), runs: ["wave-1-prod-plan", "wave-1-prod"] },
+    "waves before merge": { files: () => G[forge].waves({ ...waves(), ...SUMMARY }, EARLY).files.map((x) => x.yaml), runs: [forge === "gitlab" ? "wave-1-prod-plan-run" : "wave-1-prod-plan", "wave-1-prod"] },
     "waves that record a head's plans": { files: () => G[forge].waves({ ...waves("pr-review"), ...SUMMARY }, RECORD).files.map((x) => x.yaml), runs: ["record-plans"] },
   };
   test.each(Object.keys(SUMMARIZED))("no job that runs the change's code holds the refused-wave summary's key: %s", (shape) => {
@@ -417,26 +417,45 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
   });
 });
 
-/**
- * The jobs that run a merge request's code in a pipeline of the default
- * branch, which holds the project's protected variables: an apply after its
- * gate, the waves' plan before theirs, and the agent, whose model works on the
- * change's tree.
- */
-const GITLAB_BY_DEFAULT_BRANCH = ["apply", "wave-1-prod", "wave-1-prod-plan", "agent"];
-test.each(Object.keys(SHAPES))("gitlab: a job that runs a merge request's code runs in the merge request's pipeline, with no protected variable: %s", (shape) => {
+/** The refs a job of the default branch may check out: its own commit, the target branch's, and a pushed commit the waves go on with. */
+const TARGET_REFS = ["BASE_SHA", "CHANT_WAVES_BASE", "CHANT_WAVES_COMMIT", "CI_COMMIT_SHA", "CI_MERGE_REQUEST_DIFF_BASE_SHA"];
+/** The lines of a job that put another tree than the target branch's in place, or run a command in one. */
+const treeLines = (job: Job & { before_script?: string[]; after_script?: string[] }): string[] =>
+  [...(job.before_script ?? []), ...job.script, ...(job.after_script ?? [])]
+    .flatMap((l) => l.split("\n"))
+    .filter((l) => (/\bgit (checkout|switch|worktree add|reset|merge|pull|read-tree|archive)\b/.test(l) && !TARGET_REFS.some((ref) => new RegExp(`"\\$\\{?${ref}\\}?"`).test(l))) || /\b(agent|commit) run\b/.test(l));
+const onMergeRequestAlone = (job: Job): boolean => (job.rules ?? []).length > 0 && job.rules!.every((r) => r.when === "never" || r.if?.includes('$CI_PIPELINE_SOURCE == "merge_request_event"') === true);
+
+/** The jobs of a pipeline that hold the project's protected variables and run a merge request's code, whatever their names. */
+const besideProtected = (jobs: Found[]): string[] => jobs.filter(({ job }) => !onMergeRequestAlone(job) && treeLines(job).length > 0).map((j) => j.name);
+
+/** After its gate an apply runs the approved commit in a pipeline of the default branch; the agent's model works on the change's tree there. */
+const GITLAB_AFTER_GATE = ["apply", "wave-1-prod"];
+test.each(Object.keys(SHAPES))("gitlab: no job of a default branch pipeline checks out or runs a merge request's code before approval: %s", (shape) => {
   const jobs = jobsOf("gitlab", SHAPES[shape]!("gitlab"));
-  for (const name of runsChange("gitlab", shape).filter((n) => !GITLAB_BY_DEFAULT_BRANCH.includes(n))) {
-    const { rules } = jobs.find((j) => j.name === name)!.job;
-    expect(rules!.length, name).toBeGreaterThan(0);
-    for (const r of rules!) expect(r.if, name).toContain('$CI_PIPELINE_SOURCE == "merge_request_event"');
+  for (const name of besideProtected(jobs).filter((n) => n !== "agent")) {
+    expect(GITLAB_AFTER_GATE, `${name} runs the merge request's code in a pipeline that holds protected variables`).toContain(name);
+    expect(needsOf(jobs.find((j) => j.name === name)!.job), name).toContain(DECIDED_BY[name]!.gate);
   }
+  // Each job on the list that is not an apply runs where no protected variable is.
+  for (const name of runsChange("gitlab", shape).filter((n) => !GITLAB_AFTER_GATE.includes(n) && n !== "agent")) expect(onMergeRequestAlone(jobs.find((j) => j.name === name)!.job), name).toBe(true);
   // The job that plays one runs none of its code, and names it.
   for (const { name, job } of jobs.filter((j) => j.job.variables?.CHANT_MERGE_REQUEST_JOB !== undefined)) {
     expect((JSON.parse(String(job.variables!.CHANT_MERGE_REQUEST_JOB)) as { job: string }).job).toBe(`${name}-run`);
-    expect(job.script.join("\n"), name).not.toMatch(/git checkout|chant commit run|--phase plan/);
-    expect(job.id_tokens, name).toBeUndefined();
+    expect(treeLines(job), name).toEqual([]);
+    // A wave's plan job plans here on a push alone: with a merge request's head it ends at the job it plays.
+    if (job.script.some((l) => /--phase plan/.test(l))) expect(job.script[1], name).toMatch(/^if \[ -n "\$\{CHANT_BEFORE_MERGE_HEAD:-\}" \]; then\n[^]*ci merge-request-job \|\| code=\$\?; exit "\$code"\nfi$/);
+    else expect(job.id_tokens, name).toBeUndefined();
   }
+});
+
+test("gitlab: a job that checks a merge request out in a default branch pipeline is found whatever its name and way", () => {
+  const job = (script: string[], source = "push"): Found => ({ name: "x", doc: {}, job: { steps: [], script, rules: [{ if: `$CI_PIPELINE_SOURCE == "${source}"` }] } });
+  for (const line of ['git checkout -q "$OTHER"', "git switch --detach FETCH_HEAD", "git worktree add w refs/chant/head", "git merge FETCH_HEAD", "chant commit run"]) {
+    expect(besideProtected([job(["npm ci", line])]), line).toEqual(["x"]);
+    expect(besideProtected([job([line], "merge_request_event")]), line).toEqual([]);
+  }
+  expect(besideProtected([job(['git checkout -q --detach "$BASE_SHA"', "npm ci"])])).toEqual([]);
 });
 
 /** The repository the tokens below are of. */

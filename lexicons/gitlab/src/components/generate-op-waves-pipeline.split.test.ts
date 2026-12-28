@@ -44,7 +44,7 @@ describe("a split wave before merge on GitLab (#4987)", () => {
   const change = jobs.filter(([, job]) => job.script!.some((l) => l.includes(HEAD_CHECKOUT)));
 
   test("each wave is a plan, a gate, an apply and a record job, chained by needs", () => {
-    expect(jobs.map(([n]) => n).filter((n) => n.startsWith("wave-"))).toEqual([
+    expect(jobs.map(([n]) => n).filter((n) => n.startsWith("wave-") && !n.endsWith("-run"))).toEqual([
       "wave-1-dev-plan-policy", "wave-1-dev-plan", "wave-1-dev-plan-evidence", "wave-1-dev-gate", "wave-1-dev", "wave-1-dev-record",
       "wave-2-prod-plan-policy", "wave-2-prod-plan", "wave-2-prod-plan-evidence", "wave-2-prod-gate", "wave-2-prod", "wave-2-prod-record",
     ]);
@@ -59,7 +59,7 @@ describe("a split wave before merge on GitLab (#4987)", () => {
   });
 
   test("no job that runs the change's code has CHANT_FORGE_TOKEN or the job token once the head is fetched", () => {
-    expect(change.map(([n]) => n)).toEqual(["wave-1-dev-plan-policy", "wave-1-dev-plan", "wave-1-dev", "wave-2-prod-plan-policy", "wave-2-prod-plan", "wave-2-prod"]);
+    expect(change.map(([n]) => n)).toEqual(["wave-1-dev-plan-policy-run", "wave-1-dev-plan-run", "wave-1-dev", "wave-2-prod-plan-policy-run", "wave-2-prod-plan-run", "wave-2-prod"]);
     for (const [name, job] of change) {
       const script = job.script!;
       const head = script.findIndex((l) => l.includes(HEAD_CHECKOUT));
@@ -74,6 +74,32 @@ describe("a split wave before merge on GitLab (#4987)", () => {
       if (job.after_script) expect(job.after_script[0], name).toBe(GITLAB_DROP_JOB_TOKENS);
     }
     expect(doc["wave-2-prod"]!.after_script).toEqual([GITLAB_DROP_JOB_TOKENS, "terragucci report"]);
+  });
+
+  test("before a merge the plan and policy jobs play their job in the merge request's pipeline, and on a push they plan the merged commit", () => {
+    for (const [name, dir] of [["wave-2-prod-plan", ".chant/op-waves/tf-apply/wave-2/"], ["wave-2-prod-plan-policy", ".chant/op-waves/tf-apply/checks/"]] as const) {
+      const run = doc[`${name}-run`]! as Job & { rules?: unknown; needs?: unknown; id_tokens?: unknown };
+      const start = doc[name]!;
+      expect(run.rules).toEqual([{ if: '$CI_PIPELINE_SOURCE == "merge_request_event"', when: "manual", allow_failure: true }]);
+      expect(run.needs).toEqual([]);
+      // The wave's own environment is the applying job's.
+      expect(run.environment).toBeUndefined();
+      expect(JSON.stringify(run)).toContain(":role/plan");
+      expect(JSON.stringify(run)).not.toContain(":role/apply");
+      expect(run.script!.at(-1)).toBe(start.script!.at(-1));
+      const spec = JSON.parse(start.variables!.CHANT_MERGE_REQUEST_JOB as string) as { job: string; pr: string; vars: string[]; dirs: unknown; out: string[]; exit: string };
+      expect(spec).toMatchObject({ job: `${name}-run`, pr: "CHANT_BEFORE_MERGE_PR", dirs: { CHANT_WAVE_OUTCOMES: ".chant/op-waves/tf-apply/outcomes/" } });
+      expect(spec.vars).toEqual(["CHANT_BEFORE_MERGE_PR", "CHANT_BEFORE_MERGE_HEAD", "CHANT_BEFORE_MERGE_DIGEST", "CHANT_WAVES_BASE"]);
+      expect(spec.out).toContain(dir);
+      expect(run.artifacts!.paths).toEqual([...spec.out, spec.exit]);
+      // After the guard, and before the trade: with a decided head it ends there.
+      const lines = start.script![1]!.split("\n");
+      expect(lines[0]).toBe('if [ -n "${CHANT_BEFORE_MERGE_HEAD:-}" ]; then');
+      expect(lines.slice(-2)).toEqual(['code=0; terragucci ci merge-request-job || code=$?; exit "$code"', "fi"]);
+      expect(start.script!.join("\n")).not.toContain("refs/merge-requests");
+    }
+    expect(doc["wave-2-prod-plan"]!.after_script![0]).toBe('if [ -n "${CHANT_BEFORE_MERGE_HEAD:-}" ]; then exit 0; fi');
+    expect(doc["wave-2-prod-plan-run"]!.after_script).toEqual([GITLAB_DROP_JOB_TOKENS, "terragucci report"]);
   });
 
   test("the gate job fetches the head without checking it out, and the record job fetches none of it, at the default branch's code", () => {
