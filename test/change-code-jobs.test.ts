@@ -460,6 +460,8 @@ test("gitlab: a job that checks a merge request out in a default branch pipeline
 
 /** The repository the tokens below are of. */
 const TOKEN_REPO = { host: "github.com", path: "acme/infra", defaultBranch: "main", ownerId: "7", repoId: "42" };
+/** What its subjects start with, with the numeric ids each forge writes in them. */
+const SUBJECT_BASE = { github: "repo:acme@7/infra@42", forgejo: "repo:acme-7/infra-42" };
 type Claims = { aud: string; sub: string; ref: string };
 
 /** The identity a pull request's environment applies with, a role of its own. */
@@ -489,7 +491,7 @@ function tokensOf(forge: Forge, jobs: Found[], { job, doc }: Found): Claims[] {
     return auds.flatMap((aud) => ["main", "topic"].map((ref) => ({ aud, sub: `project_path:${TOKEN_REPO.path}:ref_type:branch:ref:${ref}`, ref })));
   }
   if (forge === "github" ? job.permissions?.["id-token"] !== "write" : job["enable-openid-connect"] !== true) return [];
-  const base = forge === "github" ? `repo:${TOKEN_REPO.path}` : "repo:acme-7/infra-42";
+  const base = SUBJECT_BASE[forge];
   const named = [...startedBy(jobs, job).matchAll(/github\.event_name == '(\w+)'/g)].map((m) => m[1]!);
   const events = named.length > 0 ? named : Object.keys(doc.on as Record<string, unknown>);
   const subs = events.flatMap((e): Array<Omit<Claims, "aud">> => {
@@ -546,7 +548,7 @@ describe.each(["github", "forgejo"] as const)("%s: the trust printed for a pull 
 
   test("refuses every token a workflow a branch adds or edits can mint, and admits the environment's own jobs", () => {
     const jobs = jobsOf(forge, SHAPES["the pull request loop"]!(forge));
-    const base = forge === "github" ? `repo:${TOKEN_REPO.path}` : "repo:acme-7/infra-42";
+    const base = SUBJECT_BASE[forge];
     const auds = [CLOUD.aws.audience, `${CLOUD.aws.audience}/apply`, `${CLOUD.aws.audience}/review`];
     const subs = [
       { sub: `${base}:pull_request`, ref: "refs/pull/1/merge" },

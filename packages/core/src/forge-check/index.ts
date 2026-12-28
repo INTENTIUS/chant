@@ -18,7 +18,7 @@
 export * from "./types";
 export * from "./contract";
 export { assertReadOnly, readOnly, ReadOnlyError, READ_ACTIONS } from "./read-only";
-export { read, readRepository, githubRows, gitlabRows, forgejoRows, statusReportedRows } from "./forge";
+export { read, readRepository, githubRows, gitlabRows, forgejoRows, statusReportedRows, subjectRows } from "./forge";
 export {
   awsCredentials,
   awsRows,

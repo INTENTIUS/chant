@@ -37,7 +37,7 @@ describe("awsTrustPolicy", () => {
         Effect: "Allow",
         Principal: { Federated: "arn:aws-us-gov:iam::210987654321:oidc-provider/token.actions.githubusercontent.com" },
         Action: "sts:AssumeRoleWithWebIdentity",
-        Condition: { StringEquals: { "token.actions.githubusercontent.com:aud": AWS, "token.actions.githubusercontent.com:sub": "repo:acme/infra:ref:refs/heads/main" } },
+        Condition: { StringEquals: { "token.actions.githubusercontent.com:aud": AWS, "token.actions.githubusercontent.com:sub": "repo:acme@7/infra@42:ref:refs/heads/main" } },
       },
     ]);
   });
@@ -120,8 +120,19 @@ describe("the apply identity's own trust", () => {
     const { trust } = applyTrustNotice(full("github", "github.com"))!;
     const eq = (role: string) => (JSON.parse(trust.aws.find((r) => r.role === ROLE(role))!.policy) as { Statement: Array<{ Condition: unknown }> }).Statement.map((s) => s.Condition);
     const key = "token.actions.githubusercontent.com";
-    expect(eq("apply")).toEqual([{ StringEquals: { [`${key}:aud`]: AWS, [`${key}:sub`]: "repo:acme/infra:environment:plywood-apply", [`${key}:ref`]: "refs/heads/main" } }]);
-    expect(eq("review")).toEqual([{ StringEquals: { [`${key}:aud`]: AWS, [`${key}:sub`]: "repo:acme/infra:environment:plywood-review", [`${key}:ref`]: "refs/heads/main" } }]);
+    expect(eq("apply")).toEqual([{ StringEquals: { [`${key}:aud`]: AWS, [`${key}:sub`]: "repo:acme@7/infra@42:environment:plywood-apply",[`${key}:ref`]: "refs/heads/main" } }]);
+    expect(eq("review")).toEqual([{ StringEquals: { [`${key}:aud`]: AWS, [`${key}:sub`]: "repo:acme@7/infra@42:environment:plywood-review", [`${key}:ref`]: "refs/heads/main" } }]);
+  });
+
+  test("github.com: with the ids unread the notice has both forms of the subject and the command that says which applies; with them read, the one", () => {
+    const { ownerId: _o, repoId: _r, ...unread } = { ...REPO, host: "github.com" };
+    const notice = (repository: ForgeCheckRepository) => applyTrustNotice(pipelineContract({ forge: "github", repository, pipelines: [{ name: "prod", identity: { plan: spec("plan"), apply: spec("apply") } }] }))!;
+    const { text, trust } = notice(unread);
+    expect(trust.aws[0]!.policy).toContain("repo:acme/infra:environment:chant-apply");
+    expect(text).toContain("repo:acme@<owner-id>/infra@<repo-id> for one created, renamed or transferred after that day");
+    expect(text).toContain("gh api repos/acme/infra/actions/oidc/customization/sub --jq .sub_claim_prefix");
+    expect(notice({ ...REPO, host: "github.com" }).text).not.toContain("one of two forms");
+    expect(notice({ ...unread, host: "ghe.example.com" }).text).not.toContain("one of two forms");
   });
 
   test("GitHub Enterprise Server: AWS has no ref condition for it, and the notice asks for the environment's branch rule", () => {

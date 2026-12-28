@@ -16,7 +16,9 @@
  *   GitHub   repo:ORG/REPO:pull_request, repo:ORG/REPO:environment:NAME,
  *            repo:ORG/REPO:ref:refs/heads/BRANCH; issuer
  *            https://token.actions.githubusercontent.com, or
- *            https://<host>/_services/token on GitHub Enterprise Server
+ *            https://<host>/_services/token on GitHub Enterprise Server. A
+ *            github.com repository created, renamed or transferred after
+ *            2026-07-15 has repo:ORG@<org id>/REPO@<repo id> there
  *   GitLab   project_path:GROUP/PROJECT:ref_type:branch:ref:BRANCH; a merge
  *            request pipeline's ref is its source branch, so the plan job's
  *            subject is a pattern over every branch. A job in a forge
@@ -50,9 +52,29 @@ export interface ForgeCheckRepository {
   /** owner/name, or a GitLab project's full path. */
   path: string;
   defaultBranch: string;
-  /** Forgejo's numeric ids, which its subjects hold. */
+  /**
+   * The numeric ids the repository's subjects hold: every Forgejo
+   * repository's, and on github.com those of a repository with an immutable
+   * subject ({@link GITHUB_IMMUTABLE_SINCE}). `readRepository` (./forge.ts)
+   * gives them for no other GitHub repository.
+   */
   ownerId?: string;
   repoId?: string;
+}
+
+/**
+ * The day after which github.com gives a repository it creates, renames or
+ * transfers a subject with the owner's and the repository's numeric ids,
+ * `repo:<owner>@<owner id>/<repo>@<repo id>:...`. An earlier repository keeps
+ * `repo:<owner>/<repo>:...` until it opts in. GitHub Enterprise Server has
+ * the earlier form alone.
+ */
+export const GITHUB_IMMUTABLE_SINCE = "2026-07-15";
+
+/** What a GitHub subject starts with, with the ids when `repo` gives both. */
+export function githubSubjectBase(repo: Pick<ForgeCheckRepository, "host" | "path" | "ownerId" | "repoId">): string {
+  const [owner, name] = repo.path.split("/");
+  return repo.host.toLowerCase() === "github.com" && repo.ownerId && repo.repoId ? `repo:${owner}@${repo.ownerId}/${name}@${repo.repoId}` : `repo:${repo.path}`;
 }
 
 export interface JobRunner {
@@ -92,12 +114,17 @@ export interface ForgeCheckContract {
   gitlabVariables?: string[];
 }
 
-/** What the forge's repository read adds to a contract: its default branch, full path and Forgejo's ids. */
+/** What the forge's repository read adds to a contract: its default branch, full path and the ids its subjects hold. */
 export interface LiveRepository {
   defaultBranch?: string;
   path?: string;
+  /** Given only when the repository's subjects hold them ({@link ForgeCheckRepository.ownerId}). */
   ownerId?: string;
   repoId?: string;
+  /** github.com: the start of the repository's subjects as GitHub answered it, or why it is not known. */
+  subject?: { base: string } | { unknown: string };
+  /** github.com: the claim keys of a subject template of the repository's own, which replaces the subjects a contract has. */
+  subjectKeys?: string[];
 }
 
 /** The token's issuer: GitHub's service for github.com and Enterprise Server's own, GitLab's instance, Forgejo's /api/actions. */
@@ -117,7 +144,7 @@ export function jobToken(forge: ForgeKind, repo: ForgeCheckRepository, event: Jo
   const branch = event.on === "branch" ? (event.branch ?? repo.defaultBranch) : repo.defaultBranch;
   const env = event.on === "branch" ? event.forgeEnvironment : undefined;
   if (forge === "github") {
-    const base = `repo:${repo.path}`;
+    const base = githubSubjectBase(repo);
     const subject = event.on === "pull-request" ? `${base}:pull_request` : env ? `${base}:environment:${env.replaceAll(":", "%3A")}` : `${base}:ref:refs/heads/${branch}`;
     return { issuer, subject, pattern: false, claims: env ? { ref: `refs/heads/${branch}` } : {}, placeholders };
   }

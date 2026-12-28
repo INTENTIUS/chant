@@ -303,6 +303,47 @@ describe("GitHub and AWS (#4608)", () => {
   });
 });
 
+describe("a GitHub repository's subject, with its numeric ids or without", () => {
+  const SUB = `${GH}/repos/acme/infra/actions/oidc/customization/sub`;
+  const REPOSITORY = { id: 42, full_name: "acme/infra", default_branch: "main", owner: { id: 7 }, created_at: "2025-01-02T03:04:05Z" };
+  const withIds = (live: LiveRepository): ForgeCheckRepository => ({ ...repo(live), ...(live.ownerId ? { ownerId: live.ownerId } : {}), ...(live.repoId ? { repoId: live.repoId } : {}) });
+  const check = async (answer: Answer | undefined, over: Record<string, unknown> = {}, build: (live: LiveRepository) => ForgeCheckRepository = withIds) => {
+    let contract: ForgeCheckContract | undefined;
+    const setup = githubSetup(contractFor(awsIdentity)({}));
+    const { fetch, calls } = recorded({ ...setup, [`${GH}/repos/acme/infra`]: ok({ ...REPOSITORY, ...over }), ...(answer ? { [SUB]: answer } : {}) });
+    const r = await forgeCheck({ target: GH_TARGET, contract: (live) => (contract = pipelineContract({ forge: "github", repository: build(live), pipelines: [{ name: "production", identity: awsIdentity }] })) }, { fetch, env: NO_CREDS, readFile: () => undefined });
+    expect(allReads(calls)).toBe(true);
+    return { subject: contract!.jobs[2]!.token.subject, row: row(r.rows, "github", "oidc-subject", "acme/infra") };
+  };
+  const NAMES = "repo:acme/infra:environment:chant-apply";
+  const IDS = "repo:acme@7/infra@42:environment:chant-apply";
+
+  test("GitHub's answer says which form the contract's subjects take", async () => {
+    expect(await check(ok({ use_default: true, use_immutable_subject: false, sub_claim_prefix: "repo:acme/infra" }))).toMatchObject({ subject: NAMES, row: { status: "match" } });
+    expect(await check(ok({ use_default: true, sub_claim_prefix: "repo:acme@7/infra@42" }))).toMatchObject({ subject: IDS, row: { status: "match", found: "subjects start repo:acme@7/infra@42" } });
+    expect(await check(ok({ use_default: true, use_immutable_subject: true }))).toMatchObject({ subject: IDS, row: { status: "match" } });
+  });
+
+  test("with no answer, a repository created after the change has the ids, and an earlier one is unknown, since a rename leaves no date", async () => {
+    expect(await check(undefined, { created_at: "2026-07-16T00:00:00Z" })).toMatchObject({ subject: IDS, row: { status: "match" } });
+    expect(await check(undefined)).toMatchObject({ subject: NAMES, row: { status: "unknown", expected: "subjects start repo:acme/infra" } });
+    expect((await check(ok({ use_default: true }))).row).toMatchObject({ status: "unknown", found: "GitHub's answer does not say whether the repository's subjects hold its numeric ids" });
+  });
+
+  test("a contract without the ids the subjects hold, and a subject template of the repository's own, are mismatches", async () => {
+    expect((await check(ok({ sub_claim_prefix: "repo:acme@7/infra@42" }), {}, repo)).row).toMatchObject({ status: "mismatch", expected: "subjects start repo:acme/infra", found: "subjects start repo:acme@7/infra@42" });
+    expect((await check(ok({ use_default: false, include_claim_keys: ["repo", "context"], sub_claim_prefix: "repo:acme/infra" }))).row).toMatchObject({ status: "mismatch", found: "a template of the repository's own: repo, context" });
+  });
+
+  test("GitHub Enterprise Server has the names alone, and is not asked", async () => {
+    const host = "ghe.example.com";
+    expect(jobToken("github", { ...repo(), host, ownerId: "7", repoId: "42" }, { on: "branch" }).subject).toBe("repo:acme/infra:ref:refs/heads/main");
+    const { fetch, calls } = recorded({ [`https://${host}/api/v3/repos/acme/infra`]: ok(REPOSITORY) });
+    await forgeCheck({ target: { ...GH_TARGET, host, apiBase: `https://${host}/api/v3` }, contract: contractFor(awsIdentity) }, { fetch, env: NO_CREDS, readFile: () => undefined });
+    expect(calls.filter((c) => c.includes("oidc"))).toEqual([]);
+  });
+});
+
 describe("Pulumi Cloud (#4608, #4549)", () => {
   const issuers = ok({ oidcIssuers: [{ id: "iss-1", name: "github", url: "https://token.actions.githubusercontent.com" }] });
   const policies = (extra: unknown[] = []) =>

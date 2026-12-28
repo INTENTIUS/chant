@@ -10,7 +10,7 @@
 
 import { appliesInEnvironment } from "../ci-apply-stage";
 import type { IdentityCloud } from "../ci-identity";
-import type { ForgeCheckContract, ForgeCheckJob } from "./contract";
+import { GITHUB_IMMUTABLE_SINCE, githubSubjectBase, type ForgeCheckContract, type ForgeCheckJob } from "./contract";
 import { awsReadsRef, contractTrust, issuerKey, type ContractTrust } from "./trust-policy";
 import type { CheckRow } from "./types";
 
@@ -104,6 +104,18 @@ export function applyTrustNotice(contract: ForgeCheckContract, o: { applyTrust?:
   }
   for (const a of trust.azure) out.push(`Azure app ${a.clientId}, federated credentials:\n${JSON.stringify(a.credentials, null, 2)}`);
   for (const p of trust.pulumi) out.push(`Pulumi organization ${p.organization}, policies for ${p.token}:\n${JSON.stringify(p.allow, null, 2)}`);
+  const { repository } = contract;
+  if (forge === "github" && repository.host.toLowerCase() === "github.com" && githubSubjectBase(repository) === `repo:${repository.path}`) {
+    const [owner, name] = repository.path.split("/");
+    out.push(
+      [
+        "GitHub writes a repository's subject in one of two forms:",
+        `  repo:${repository.path}, as above, for a repository created by ${GITHUB_IMMUTABLE_SINCE} that kept its name and owner since and did not opt in to the other form`,
+        `  repo:${owner}@<owner-id>/${name}@<repo-id> for one created, renamed or transferred after that day, or opted in: write this in place of repo:${repository.path} in each trust above`,
+        `\`gh api repos/${repository.path}/actions/oidc/customization/sub --jq .sub_claim_prefix\` prints the form this repository has.`,
+      ].join("\n"),
+    );
+  }
   for (const s of shared) out.push(`${s.id} serves ${s.stages.join(" and ")}. Give each an identity of its own.`);
   if (trust.placeholders.length > 0) out.push(`Fill in ${trust.placeholders.map((p) => `<${p}>`).join(", ")}.`);
   out.push(`Then set ${o.key ?? APPLY_TRUST_KEY} to "${APPLY_TRUST_CONFIRMED}" in the config.`);

@@ -19,7 +19,7 @@ import { CHANT_EXIT } from "../exit-codes";
 import { FORGE_TOKEN_ORDER, type ForgeKind, type ForgeTarget } from "../pr-forge";
 import { applyTrustRows } from "./apply-trust";
 import type { ForgeCheckContract, LiveRepository } from "./contract";
-import { forgejoRows, githubRows, gitlabRows, readRepository, statusReportedRows } from "./forge";
+import { forgejoRows, githubRows, gitlabRows, readRepository, statusReportedRows, subjectRows } from "./forge";
 import { pulumiRows } from "./pulumi";
 import { readOnly } from "./read-only";
 import { awsRows, azureRows, gcpRows } from "./trust";
@@ -76,7 +76,7 @@ export async function forgeCheck(input: ForgeCheckInput, deps: ForgeCheckDeps): 
     const need = t.kind === "github" ? SCOPES.github : t.kind === "gitlab" ? SCOPES.gitlab : SCOPES.forgejo;
     rows.push({ where: t.kind, check: "repository", subject: contract.repository.path, expected: "readable", found: couldNot(repo, `${need}, in ${t.tokenSource}`), status: "unknown" });
   } else {
-    if (t.kind === "github") rows.push(...(await githubRows(fetch, t, contract)));
+    if (t.kind === "github") rows.push(...(await githubRows(fetch, t, contract)), ...subjectRows(contract, live));
     else if (t.kind === "gitlab") rows.push(...(await gitlabRows(fetch, t, contract)));
     else rows.push(...(await forgejoRows(fetch, t, contract)));
     rows.push(...(await statusReportedRows(fetch, t, contract)));
