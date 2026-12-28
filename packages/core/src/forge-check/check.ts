@@ -17,6 +17,7 @@ import { IDENTITY_CLOUDS, type IdentityCloud } from "../ci-identity";
 import { resolveProductWords, type CiProductWords, type CiProductWordsInput } from "../ci-product-words";
 import { CHANT_EXIT } from "../exit-codes";
 import { FORGE_TOKEN_ORDER, type ForgeKind, type ForgeTarget } from "../pr-forge";
+import { applyTrustRows } from "./apply-trust";
 import type { ForgeCheckContract, LiveRepository } from "./contract";
 import { forgejoRows, githubRows, gitlabRows, readRepository, statusReportedRows } from "./forge";
 import { pulumiRows } from "./pulumi";
@@ -39,6 +40,15 @@ export interface ForgeCheckInput {
    * subjects hold them.
    */
   contract: ForgeCheckContract | ((live: LiveRepository) => ForgeCheckContract);
+  /**
+   * The config's `identity.applyTrust`, or null when it sets none
+   * (./apply-trust.ts). Given, the check has a row that fails until it is
+   * `separate`, and one for each identity the apply shares with another
+   * stage. Left out, it has neither.
+   */
+  applyTrust?: string | null;
+  /** How the product's config spells that key. Default `identity.applyTrust`. */
+  applyTrustKey?: string;
   /** Fail a cloud left unchecked for want of credentials too. */
   requireClouds?: boolean;
   words?: CiProductWordsInput | CiProductWords;
@@ -72,6 +82,7 @@ export async function forgeCheck(input: ForgeCheckInput, deps: ForgeCheckDeps): 
     rows.push(...(await statusReportedRows(fetch, t, contract)));
   }
   rows.push(...(await awsRows(contract, fetch, deps, words.product)), ...(await gcpRows(contract, fetch, deps)), ...(await azureRows(contract, fetch, deps)), ...(await pulumiRows(contract, fetch, deps)));
+  if (input.applyTrust !== undefined) rows.push(...applyTrustRows(contract, input.applyTrust, input.applyTrustKey));
   const counts = countRows(rows);
   const unchecked = rows.some((r) => r.status === "not-checked" && (IDENTITY_CLOUDS as readonly string[]).includes(r.where));
   return {

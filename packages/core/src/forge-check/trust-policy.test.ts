@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import type { ForgeKind } from "../pr-forge";
 import { jobToken, pipelineContract, type ForgeCheckRepository } from "./contract";
 import { compareTrust, trustJobs } from "./trust";
+import { applyTrustNotice } from "./apply-trust";
 import { awsTrustPolicy, contractTrust, gcpCondition } from "./trust-policy";
 
 const REPO: ForgeCheckRepository = { host: "git.example.com", path: "acme/infra", defaultBranch: "main", ownerId: "7", repoId: "42" };
@@ -85,7 +86,7 @@ describe("contractTrust", () => {
     const trust = contractTrust(contractOf("github"));
     const base = "repo:acme/infra";
     expect(trust.gcp).toEqual([
-      { provider: GCP, audiences: ["gcp"], jobs: ["prod plan", "prod record"], condition: `(assertion.sub == '${base}:pull_request') || (assertion.sub == '${base}:ref:refs/heads/main')` },
+      { provider: GCP, audiences: ["gcp"], jobs: ["prod plan", "prod record"], condition: `(assertion.sub == '${base}:pull_request') || (assertion.sub == '${base}:ref:refs/heads/main')`, mapping: { "google.subject": "assertion.sub", "attribute.chant_stage": "'plan'" }, bindings: [{ serviceAccount: "plan@p.iam.gserviceaccount.com", members: [`principalSet://iam.googleapis.com/${GCP.replace("/providers/forge", "")}/attribute.chant_stage/plan`] }] },
     ]);
     const issuer = "https://git.example.com/_services/token";
     expect(trust.azure).toEqual([{ clientId: "app-1", jobs: ["prod apply"], credentials: [{ issuer, subject: `${base}:environment:production`, expression: null, audiences: ["api://AzureADTokenExchange"] }] }]);
@@ -104,5 +105,53 @@ describe("contractTrust", () => {
     const trust = contractTrust(contractOf("forgejo", unread));
     expect(trust.placeholders).toEqual(["owner-id", "repo-id"]);
     expect(trust.aws[0]!.policy).toContain("repo:acme-<owner-id>/infra-<repo-id>:pull_request");
+  });
+});
+
+describe("the apply identity's own trust", () => {
+  const SA = (n: string): string => `${n}@p.iam.gserviceaccount.com`;
+  const spec = (n: string) => ({ aws: { role: ROLE(n), region: "eu-west-1", audience: AWS }, gcp: { provider: GCP, serviceAccount: SA(n), audience: "gcp" }, azure: { clientId: n, tenantId: "t", audience: "api://AzureADTokenExchange" } });
+  const full = (forge: ForgeKind, host = REPO.host) =>
+    pipelineContract({ forge, repository: { ...REPO, host }, words: { product: "plywood" }, pipelines: [{ name: "prod", identity: { plan: spec("plan"), apply: spec("apply") }, review: { plan: spec("plan"), apply: spec("review") } }] });
+  // The conditions written here are the part of CEL that reads as JavaScript.
+  const stage = (mapping: string, assertion: Record<string, string>): string => new Function("assertion", `return ${mapping}`)(assertion) as string;
+
+  test("GitHub: the environment's subject, from the default branch alone", () => {
+    const { trust } = applyTrustNotice(full("github", "github.com"))!;
+    const eq = (role: string) => (JSON.parse(trust.aws.find((r) => r.role === ROLE(role))!.policy) as { Statement: Array<{ Condition: unknown }> }).Statement.map((s) => s.Condition);
+    const key = "token.actions.githubusercontent.com";
+    expect(eq("apply")).toEqual([{ StringEquals: { [`${key}:aud`]: AWS, [`${key}:sub`]: "repo:acme/infra:environment:plywood-apply", [`${key}:ref`]: "refs/heads/main" } }]);
+    expect(eq("review")).toEqual([{ StringEquals: { [`${key}:aud`]: AWS, [`${key}:sub`]: "repo:acme/infra:environment:plywood-review", [`${key}:ref`]: "refs/heads/main" } }]);
+  });
+
+  test("GitHub Enterprise Server: AWS has no ref condition for it, and the notice asks for the environment's branch rule", () => {
+    const notice = applyTrustNotice(full("github"))!;
+    expect(notice.trust.aws[0]!.policy).not.toContain(":ref\"");
+    expect(notice.text).toContain("limit their deployment branches to main. That rule is what keeps another branch's workflow");
+  });
+
+  test.each(["gitlab", "forgejo"] as const)("%s: the apply audience, on AWS and Azure", (forge) => {
+    const { trust, text } = applyTrustNotice(full(forge))!;
+    expect(trust.aws.map((r) => r.policy).join()).not.toContain(`:aud":"${AWS}"`);
+    expect(trust.aws[0]!.policy).toContain(`:aud":"${AWS}/apply"`);
+    expect(trust.azure[0]!.credentials[0]!.audiences).toEqual(["api://AzureADTokenExchange/apply"]);
+    expect(text).toContain(`Add ${AWS}/apply, ${AWS}/review to the client IDs`);
+  });
+
+  test.each(["github", "gitlab", "forgejo"] as const)("%s: GCP's mapping gives each job its stage, and each service account one stage", (forge) => {
+    const contract = full(forge);
+    const [gcp] = contractTrust(contract).gcp;
+    for (const j of contract.jobs) {
+      const want = j.review ? "review" : j.identity;
+      expect(stage(gcp!.mapping["attribute.chant_stage"]!, { sub: j.token.subject.replace("*", "topic"), aud: j.gcp!.audience, ...j.token.claims }), j.name).toBe(want);
+    }
+    expect(gcp!.bindings).toEqual(["plan", "apply", "review"].map((n) => ({ serviceAccount: SA(n), members: [`principalSet://iam.googleapis.com/${GCP.replace("/providers/forge", "")}/attribute.chant_stage/${n}`] })));
+  });
+
+  test("the notice says when the config confirmed it, and is undefined with no apply identity", () => {
+    expect(applyTrustNotice(full("gitlab"), { applyTrust: "separate" })!.confirmed).toBe(true);
+    expect(applyTrustNotice(full("gitlab"))!.confirmed).toBe(false);
+    expect(applyTrustNotice(full("gitlab"), { key: "ci.identity.applyTrust" })!.text).toContain('set ci.identity.applyTrust to "separate"');
+    expect(applyTrustNotice({ ...full("gitlab"), jobs: [] })).toBeUndefined();
   });
 });

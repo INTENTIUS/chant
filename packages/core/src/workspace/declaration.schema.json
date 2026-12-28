@@ -275,6 +275,7 @@
           "patternProperties": { "^x-": true },
           "description": "Cloud identities for the pull-request jobs (#4296). Added in schema 1 by chant 0.124.41, so a declaration that uses it sets minReader to 0.124.41 or newer.",
           "properties": {
+            "applyTrust": { "const": "separate", "description": "Confirms that each apply identity's trust asks for the apply job's own token, as chant ci forge-check prints it. The check fails until it is set." },
             "cloud": {
               "type": "object",
               "additionalProperties": false,
@@ -290,6 +291,7 @@
                   "properties": {
                     "region": { "type": "string", "minLength": 1, "description": "The STS region. Default us-east-1." },
                     "audience": { "type": "string", "minLength": 1, "description": "The OIDC token's audience. Default sts.amazonaws.com." },
+                    "applyAudience": { "type": "string", "minLength": 1, "description": "The audience of an apply job's token on GitLab and Forgejo. Default the audience with /apply after it." },
                     "endpoint": { "type": "string", "pattern": "^https?://", "description": "The STS endpoint, for an emulator. Default the region's, or AWS_ENDPOINT_URL_STS in the job." },
                     "rules": { "$ref": "#/$defs/ciCloudIdentityRules" }
                   }
@@ -303,6 +305,7 @@
                   "properties": {
                     "provider": { "type": "string", "pattern": "^(//iam\\.googleapis\\.com/)?projects/[^/]+/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+$", "description": "The workload identity provider: projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>." },
                     "audience": { "type": "string", "minLength": 1, "description": "The OIDC token's audience. Default https://iam.googleapis.com/<provider>." },
+                    "applyAudience": { "type": "string", "minLength": 1, "description": "The audience of an apply job's token on GitLab and Forgejo. Default the audience with /apply after it." },
                     "stsEndpoint": { "type": "string", "pattern": "^https?://", "description": "Google's STS, for an emulator. Default https://sts.googleapis.com." },
                     "iamEndpoint": { "type": "string", "pattern": "^https?://", "description": "IAM credentials, for an emulator. Default https://iamcredentials.googleapis.com." },
                     "rules": { "$ref": "#/$defs/ciCloudIdentityRules" }
@@ -318,6 +321,7 @@
                     "tenantId": { "type": "string", "minLength": 1, "description": "The Entra tenant." },
                     "subscriptionId": { "type": "string", "minLength": 1, "description": "Set as AZURE_SUBSCRIPTION_ID and ARM_SUBSCRIPTION_ID when given." },
                     "audience": { "type": "string", "minLength": 1, "description": "The OIDC token's audience. Default api://AzureADTokenExchange." },
+                    "applyAudience": { "type": "string", "minLength": 1, "description": "The audience of an apply job's token on GitLab and Forgejo. Default the audience with /apply after it." },
                     "authority": { "type": "string", "pattern": "^https?://", "description": "The Entra authority host, for an emulator. Default https://login.microsoftonline.com." },
                     "database": { "type": "boolean", "description": "Also trade each identity for an Azure Database for PostgreSQL token, set as AZURE_DATABASE_ACCESS_TOKEN, which the sql lexicon's entra token source signs in with (#4572). Default false. Added in schema 1 by chant 0.124.55, so a declaration that sets database sets minReader to 0.124.55 or newer." },
                     "rules": { "$ref": "#/$defs/ciCloudIdentityRules" }

@@ -22,7 +22,7 @@ const DEFAULT_ENV = "production";
 
 export async function runCiForgeCheck(ctx: CommandContext): Promise<number> {
   const { args } = ctx;
-  const [{ forgeCheck, forgeCheckExit, describeForgeCheck, forgeCheckTarget, pipelineContract }, { resolveCloudIdentity }, { CHANT_EXIT }, { activeProductWords }, { findWorkspaceRoot }] = await Promise.all([
+  const [{ forgeCheck, forgeCheckExit, describeForgeCheck, forgeCheckTarget, pipelineContract, applyTrustNotice }, { resolveCloudIdentity, resolvePrEnvCloudIdentity }, { CHANT_EXIT }, { activeProductWords }, { findWorkspaceRoot }] = await Promise.all([
     import("../../forge-check/index"),
     import("../../ci-identity"),
     import("../../exit-codes"),
@@ -43,12 +43,16 @@ export async function runCiForgeCheck(ctx: CommandContext): Promise<number> {
 
   const found = findWorkspaceRoot(process.cwd());
   let decl: CloudIdentityDeclaration | undefined;
+  let applyTrust: string | null = null;
+  let prEnv = false;
   let memberNames: string[] = [];
   if (found) {
     const [{ readDeclaration, WorkspaceReadError }, { workingTree }] = await Promise.all([import("../../workspace/declaration"), import("../../workspace/tree")]);
     try {
       const declaration = readDeclaration(workingTree(found.dir));
       decl = declaration.ci?.identity?.cloud;
+      applyTrust = declaration.ci?.identity?.applyTrust ?? null;
+      prEnv = declaration.ci?.prEnvironment !== undefined;
       memberNames = (declaration.members ?? []).map((m) => m.name);
     } catch (err) {
       if (err instanceof WorkspaceReadError) return fail(`${err.describe()} [${err.code}]`);
@@ -61,23 +65,28 @@ export async function runCiForgeCheck(ctx: CommandContext): Promise<number> {
   const members: (string | undefined)[] = args.members?.length ? args.members : memberNames.length ? memberNames : [undefined];
   const pipelines = members.flatMap((member) => {
     const identity = resolveCloudIdentity(decl, env, member);
-    return identity ? [{ name: member ? `${member}/${env}` : env, identity, ...(member ? { member } : {}) }] : [];
+    const review = prEnv ? { plan: resolvePrEnvCloudIdentity(decl, member, "plan"), apply: resolvePrEnvCloudIdentity(decl, member, "apply") } : undefined;
+    const reviews = { ...(review?.plan ? { plan: review.plan } : {}), ...(review?.apply ? { apply: review.apply } : {}) };
+    return identity ? [{ ...(Object.keys(reviews).length > 0 ? { review: reviews } : {}), name: member ? `${member}/${env}` : env, identity, ...(member ? { member } : {}) }] : [];
   });
   const words = activeProductWords();
   const host = target.host;
   // #4913: with --ref-gate-status the default branch requires the ref gate's status too, named as the policy names it.
   let gate: { status?: string; note?: string; problem?: string } = {};
   const statusFor = args.refGateStatus ? (await import("../../ref-gate-rules")).refGateStatusFor : undefined;
+  let contract: ReturnType<typeof pipelineContract> | undefined;
   const result = await forgeCheck(
     {
       target,
       words,
+      applyTrust,
+      applyTrustKey: "ci.identity.applyTrust",
       ...(args.requireClouds ? { requireClouds: true } : {}),
       contract: (live) => {
         const defaultBranch = args.branch ?? live.defaultBranch ?? "main";
         if (statusFor) gate = statusFor(found?.dir ?? process.cwd(), defaultBranch);
         const status = gate.status;
-        return pipelineContract({
+        return (contract = pipelineContract({
           forge: target.kind,
           repository: {
             host,
@@ -89,7 +98,7 @@ export async function runCiForgeCheck(ctx: CommandContext): Promise<number> {
           pipelines,
           words,
           ...(status ? { refGateStatus: status } : {}),
-        });
+        }));
       },
     },
     { fetch: globalThis.fetch as unknown as ForgeFetch, env: process.env },
@@ -98,6 +107,8 @@ export async function runCiForgeCheck(ctx: CommandContext): Promise<number> {
   if (args.json) console.log(JSON.stringify(result, null, 2));
   else console.log(describeForgeCheck(result));
   if (gate.note) console.error(`ci forge-check: ${gate.note}`);
+  const notice = contract && applyTrustNotice(contract, { applyTrust, key: "ci.identity.applyTrust" });
+  if (notice && !notice.confirmed && !args.json) console.error(`\n${notice.text}`);
   if (!decl) console.error("ci forge-check: no ci.identity.cloud in the workspace declaration, so no trust was checked");
   else if (pipelines.length === 0) console.error(`ci forge-check: no rule of ci.identity.cloud covers environment ${env}, so no trust was checked`);
   return forgeCheckExit(result);

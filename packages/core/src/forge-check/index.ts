@@ -35,6 +35,8 @@ export {
   type LiveValue,
 } from "./trust";
 export { awsTrustPolicy, contractTrust, federatedCredential, gcpCondition, issuerKey, type ContractTrust, type FederatedCredential, type TrustToken } from "./trust-policy";
+export { gcpStageMapping, gcpStageMember, GCP_STAGE_ATTRIBUTE, type GcpStage } from "./trust-policy";
+export { applyTrustNotice, applyTrustOf, applyTrustRows, sharedIdentities, APPLY_TRUST_CONFIRMED, APPLY_TRUST_KEY, type ApplyTrustNotice, type SharedIdentity } from "./apply-trust";
 export { pulumiRows, policyGrants, PULUMI_TOKEN_ENV } from "./pulumi";
 /** `refGateStatus` in `pipelineContract` (#4913). */
 export { REF_GATE_PIECES_FLOOR } from "../release-floors";
