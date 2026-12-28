@@ -69,8 +69,10 @@ The pull request's code wrote the report, so the note job reads it as data (`pac
 
 ## What it does not cover
 
-- The plan job holds no `CHANT_RUNNER_KEY`, so the plan's run record is unsigned. The record and apply jobs still sign theirs. The plan job's cloud credentials are its own unless `ci.identity.cloud` splits them, as [Plan and Apply as Separate Cloud Identities](/chant/guide/security-cloud-identities/) describes.
+- The plan job holds no `CHANT_RUNNER_KEY`, so the plan's run record is unsigned. The apply job signs its record when the pipeline is generated with `--evidence-runner-key-secret`, and on GitHub and Forgejo so does the record job. The plan job's cloud credentials are its own unless `ci.identity.cloud` splits them, as [Plan and Apply as Separate Cloud Identities](/chant/guide/security-cloud-identities/) describes.
 - The `chant` the plan job runs is whatever the image or your `--before-script` puts on the path. When that is the pull request's own `node_modules`, the pull request chooses it, as it chooses the rest of its code.
 - On every forge a pull request from the repository can change the workflow file itself. A reviewer sees that change; the handover covers the code a reviewer is less likely to read.
 
-The apply before merge (`--apply-before-merge`) runs the pull request's head with the job token and `CHANT_RUNNER_KEY`. A comment or a target branch pipeline starts it, and `pr-apply` checks the approval before any of the head's code loads. On GitLab the `env-post` job of a pull request environment still runs in the merge request pipeline and posts with `CHANT_FORGE_TOKEN`, so with the token protected it posts nothing.
+The apply before merge (`--apply-before-merge`) keeps the same rule. A comment or a target branch pipeline starts it, and [five jobs](/chant/guide/apply-before-merge/#the-five-jobs) share the work. `apply-plan` and `apply` run the pull request's head and hold no forge token that writes and no `CHANT_RUNNER_KEY`. `apply-check`, `apply-gate` and `apply-record` run the target branch's commit and hold the token.
+
+On GitLab the `env-post` job of a pull request environment still runs in the merge request pipeline and posts with `CHANT_FORGE_TOKEN`, so with the token protected it posts nothing.

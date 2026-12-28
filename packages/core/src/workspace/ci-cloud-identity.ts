@@ -8,6 +8,7 @@
 
 import { relative, resolve, sep } from "node:path";
 import { findWorkspaceRoot } from "../project-root";
+import type { PrEnvIdentityMode } from "../ci-jobs";
 import { resolveCloudIdentity, resolvePrEnvCloudIdentity, resolveTargetCloudIdentity, type CloudTradeSpec, type PipelineCloudIdentity, type TargetNames } from "../ci-identity";
 
 /** The plan and apply identities of the pipeline for `env` and `member`, or undefined. */
@@ -23,13 +24,26 @@ export async function declaredCloudIdentity(cwd: string, env: string, member?: s
   }
 }
 
-/** The trade a pull request environment's jobs take for `member` (#4330, `resolvePrEnvCloudIdentity`), or undefined. */
-export async function declaredPrEnvCloudIdentity(cwd: string, member?: string): Promise<CloudTradeSpec | undefined> {
+/** What `ci.identity.cloud` and `ci.prEnvironment.identity` give a pull request environment's jobs. */
+export interface DeclaredPrEnvIdentity {
+  /** The trade env-plan takes (`resolvePrEnvCloudIdentity`). */
+  plan?: CloudTradeSpec;
+  /** The trade env-up, env-down and env-sweep take. */
+  apply?: CloudTradeSpec;
+  /** `ci.prEnvironment.identity`, when the declaration sets one. */
+  mode?: PrEnvIdentityMode;
+}
+
+/** The trades a pull request environment's jobs take for `member` (#4330, `resolvePrEnvCloudIdentity`), or undefined outside a workspace. */
+export async function declaredPrEnvCloudIdentity(cwd: string, member?: string): Promise<DeclaredPrEnvIdentity | undefined> {
   const found = findWorkspaceRoot(cwd);
   if (!found) return undefined;
   const [{ readDeclaration, WorkspaceReadError }, { workingTree }] = await Promise.all([import("./declaration"), import("./tree")]);
   try {
-    return resolvePrEnvCloudIdentity(readDeclaration(workingTree(found.dir)).ci?.identity?.cloud, member);
+    const ci = readDeclaration(workingTree(found.dir)).ci;
+    const [plan, apply] = (["plan", "apply"] as const).map((which) => resolvePrEnvCloudIdentity(ci?.identity?.cloud, member, which));
+    const mode = ci?.prEnvironment?.identity;
+    return { ...(plan ? { plan } : {}), ...(apply ? { apply } : {}), ...(mode ? { mode } : {}) };
   } catch (err) {
     if (!(err instanceof WorkspaceReadError)) throw err;
     throw Object.assign(new Error(`${err.describe()} [${err.code}]`), { code: err.code });

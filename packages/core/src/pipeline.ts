@@ -139,7 +139,21 @@ export { foldPipelineSource, pipelineFindingLine, PIPELINE_FOLD_RULE, PIPELINE_M
 export { artifactsPublishHook, PIPELINE_FIRST_VERSION, promotionOrderOf, pipelineStage, releaseCutHook, stageHeldAt, stageHeldLine, stageWavesName, stageWavesSpec, type StageHeld } from "./pipeline/stages";
 export { gitShowPipeline, promoteBase, readMemberPipeline, readPipelineAt, type PipelineRead, type PipelineShow } from "./pipeline/read";
 export { pipelineStageSpecFile } from "./pipeline/generate";
-export { pipelineStageShow, PROMOTE_STAGE_WAVES_FLOOR, runStageWaves, stageReleaseItems, stageRunSpec, stageRunsWaves, type StageWaveRan, type StageWavesRun } from "./pipeline/stage-waves";
+export {
+  pipelineStageShow,
+  planStagePromotion,
+  PROMOTE_KEY_FLOOR,
+  PROMOTE_STAGE_WAVES_FLOOR,
+  promotionPlanDigest,
+  runStageWaves,
+  stageReleaseItems,
+  stageRunSpec,
+  stageRunsWaves,
+  type StagePromotionApproval,
+  type StagePromotionPlan,
+  type StageWaveRan,
+  type StageWavesRun,
+} from "./pipeline/stage-waves";
 export {
   isReleaseRisk,
   laterStageRisk,
@@ -235,7 +249,9 @@ export {
   type PipelineEntryRelease,
   type PipelineGatesOutcome,
   type PipelinePromoteStop,
+  type PromotionGatePlan,
 } from "./pipeline/promote";
+export { earlierPlans, gitPromotionLogPort, memoryPromotionLogPort, parsePromotionLines, promotionLogPath, type PromotionLogPort, type PromotionPlanLine } from "./lifecycle/promotion-log";
 export {
   gitStageLogPort,
   memoryStageLogPort,
@@ -352,5 +368,19 @@ export {
   type PipelineEnvironmentConfig,
   type PipelineFileCheck,
   type PipelineSourceOptions,
+  type RiskConfig,
   type StageHookConfig,
 } from "./pipeline/product";
+export {
+  mapReleaseTargets,
+  releaseTargetOf,
+  releaseTargetRun,
+  type ReleaseComponentTargets,
+  type ReleasePlace,
+  type ReleaseTargets,
+  type ReleaseTargetsEngine,
+  type ReleaseTargetsHook,
+  type ReleaseTargetsInput,
+} from "./pipeline/release-targets";
+export { strictestGate, wavesPerStage, type WavesPerStageOptions } from "./pipeline/product-waves";
+export { ENVIRONMENT_ORDER, environmentRank, orderTargetWaves, type OrderedTarget, type OrderedWaves, type TargetEdge, type WaveOrderInput } from "./pipeline/wave-order";

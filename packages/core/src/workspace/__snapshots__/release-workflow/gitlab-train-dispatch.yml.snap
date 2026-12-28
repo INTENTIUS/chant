@@ -303,9 +303,6 @@ chant-release-cut:
   artifacts:
     reports:
       dotenv: chant-release-train.env
-  id_tokens:
-    SIGSTORE_ID_TOKEN:
-      aud: sigstore
   script:
     - "git checkout --detach \"$CHANT_RELEASE_COMMIT\""
     - "npm ci"
@@ -378,9 +375,6 @@ chant-release-cut:
   artifacts:
     reports:
       dotenv: chant-release-train.env
-  id_tokens:
-    SIGSTORE_ID_TOKEN:
-      aud: sigstore
   script:
     - "git checkout --detach \"$CHANT_RELEASE_COMMIT\""
     - "npm ci"
@@ -453,9 +447,6 @@ chant-release-cut:
   artifacts:
     reports:
       dotenv: chant-release-train.env
-  id_tokens:
-    SIGSTORE_ID_TOKEN:
-      aud: sigstore
   script:
     - "git checkout --detach \"$CHANT_RELEASE_COMMIT\""
     - "npm ci"
@@ -528,9 +519,6 @@ chant-release-cut:
   artifacts:
     reports:
       dotenv: chant-release-train.env
-  id_tokens:
-    SIGSTORE_ID_TOKEN:
-      aud: sigstore
   script:
     - "git checkout --detach \"$CHANT_RELEASE_COMMIT\""
     - "npm ci"

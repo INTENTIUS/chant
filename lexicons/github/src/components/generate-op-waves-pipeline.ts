@@ -155,18 +155,25 @@ import {
   opWavesSummaryEnv,
   opWaveChecksDir,
   opWaveGroupOf,
+  opWaveJobCloud,
+  opWaveJobRuntime,
   opWaveJobs,
   opWaveJobArtifactName,
   opWaveJobArtifactPaths,
   opWaveJobInputsByWave,
   opWaveJobTimeout,
   opWaveOutcomeDir,
+  opWavePlanCloud,
+  opWaveSplitJobInputs,
   opWavesControlTarget,
   opWavesLastJobs,
   opWavesApprovalStatusCommand,
   opWavesPostsApprovalStatus,
   opWavesOutcomeCommand,
-  opWavesRecordPlansCommand,
+  HEAD_PLANS_FILE,
+  opWavesHeadPlansCommands,
+  opWavesHeadPlansDir,
+  opWavesReadPullRequest,
   opWavesResumeCommand,
   type OpWavesSpec,
 } from "@intentius/chant/op/op-waves";
@@ -221,7 +228,7 @@ import { applyStatusCommand, applyStatusJobName, assertApplyStatusContext, type 
 import { PR_STALE_JOB } from "@intentius/chant/components/pr-pipeline";
 import { opWaveRunRecordFileName, opWaveSavedPlanDir, opWaveSavedPlanPath, opWaveSplitJobLabel, opWaveSplitJobs, type OpWaveSplitJob } from "@intentius/chant/op/op-waves-split";
 import { opWaveSplitResumeEnv } from "@intentius/chant/op/op-waves-split-resume";
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, packJs, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, dropJobTokens, GIT_READ_TOKEN_ENV, handoverOutputs, packJs, takeOverScript } from "@intentius/chant/ci-handover";
 import {
   FOLLOW_ON_TOKEN_ENV,
   FORGE_TOKEN_VAR,
@@ -236,7 +243,7 @@ import {
   opWavesRestWave,
 } from "@intentius/chant/op/op-waves-follow-on";
 import { assertFirstWaveNeedsOutside, githubFirstWaveIf, opWavesArtifacts, opWavesCommandToken, opWavesControlGroup, opWavesDispatchInputs, opWavesResumeGroup, opWavesFirstWaveNeeds, opWavesInputsRenamed, opWavesNamer, opWavesResumeWorkflowFile, opWavesWorkflowFile, type OpWavesDispatchInput } from "@intentius/chant/op/op-waves-names";
-import { checkoutStep, concurrency, DOWNLOAD_ARTIFACT, downloadArtifactStep, keepRecordStep, runSteps } from "./ci-jobs";
+import { CHECKOUT, checkoutStep, concurrency, DOWNLOAD_ARTIFACT, downloadArtifactStep, keepRecordStep, runSteps } from "./ci-jobs";
 import { emitOpPipelineYAML, type GithubOpPipelineDoc } from "./generate-op-pipeline";
 
 /** The default image: it carries git, which the runner needs to read the base commit. */
@@ -360,8 +367,7 @@ export function buildGithubOpWavesDoc(
   assertPipelineEvidence(options.evidence);
   const product = resolveProductWords(options.words ?? {}).product;
   const image = options.image ?? OP_WAVES_IMAGE;
-  // `approvals.preview` reads the merged pull request from the forge, as a pr-review wave does.
-  const byReview = spec.approvals?.preview === true || spec.waves.some((w) => w.approval === "pr-review");
+  const byReview = opWavesReadPullRequest(spec);
   // #4630: a pr-review or pull-request wave gets the plans workflow and its approval status.
   const statusBeforeMerge = opWavesPostsApprovalStatus(spec);
   for (const wave of spec.waves) {
@@ -381,8 +387,7 @@ export function buildGithubOpWavesDoc(
 
   // #4926: how each wave job signs its checks, and the evidence jobs a later wave's evidence.requires waits for.
   const evidenceOf = (job: (typeof jobs)[number]) => {
-    const wave = spec.waves[job.wave - 1]!;
-    const cloud = opWaveGroupOf(spec, job)?.cloud ?? wave.cloud;
+    const cloud = opWaveJobCloud(spec, job);
     const signs = options.evidence !== undefined && (job.kind === "wave" || job.kind === "decide");
     return names.evidence(job, opWaveEvidencePlan(spec, job, { signs, keylessCloud: signs && evidenceKeyless(options.evidence) && cloud !== undefined }));
   };
@@ -398,9 +403,11 @@ export function buildGithubOpWavesDoc(
     // #3914: a job group's job runs with the group's settings over the wave's.
     const group = opWaveGroupOf(spec, job);
     // #4332: the job's cloud identities, traded before the checkout.
-    const cloud = group?.cloud ?? wave.cloud;
+    const cloud = opWaveJobCloud(spec, job);
     const environment = group?.environment ?? wave.environment;
-    const idTokens = group?.idTokens ?? wave.idTokens;
+    // An applying job on a runtime starts a machine: the wave's own tokens are for its deciding job.
+    const runtime = opWaveJobRuntime(spec, job);
+    const idTokens = runtime ? undefined : (group?.idTokens ?? wave.idTokens);
     // #4870: the deciding job's command signs the wave's checks; #4869: keyless, from the job's own OIDC token.
     // #4926: a wave that trades cloud credentials and signs keyless signs in its evidence job instead, since after
     // the trade no step may request the signing token; a wave's policy is signed there from its own step's result.
@@ -477,7 +484,7 @@ export function buildGithubOpWavesDoc(
       ...(idToken || commandToken ? { permissions: { ...permissions, ...(commandToken?.scopes ?? {}), ...(idToken ? { "id-token": "write" } : {}) } } : {}),
       "timeout-minutes": timeout.minutes,
       // #5022: in a product's workflow the notify variables are the wave jobs' own, not its every job's.
-      env: { ...(names.runIf !== undefined ? notifyEnv : {}), ...timeout.env, ...renderEnv, ...bmEnv, ...(group || idTokens ? { ...wave.variables, ...group?.variables, ...idTokenAudienceEnv(idTokens) } : wave.variables) },
+      env: { ...(names.runIf !== undefined ? notifyEnv : {}), ...timeout.env, ...renderEnv, ...bmEnv, ...(group || idTokens ? { ...wave.variables, ...group?.variables, ...idTokenAudienceEnv(idTokens) } : wave.variables), ...runtime?.variables },
       steps,
     };
     if (evidence?.evidenceJob) jobsDoc[evidence.evidenceJob.name] = evidenceJob(spec, options, forge, job, evidence, commandStep, image, permissions, names, bmEnv);
@@ -623,7 +630,9 @@ export const FOLLOW_ON_DISPATCH_INPUTS: Record<string, { description: string; re
  * The plan and apply jobs run the change's code. Their token can only read
  * (`contents: read`), it reaches the checkout's fetches through the
  * environment of that one step and never the git config, and every later
- * run step starts again without the token variables (`dropForgeTokens`).
+ * run step starts again without the token variables and, bar a step that
+ * requests the wave's own `idTokens`, without the ones an OIDC token is
+ * requested with (`dropJobTokens`).
  * They hold no signing identity: with `evidence`, each wave's evidence job
  * signs the plan job's checks from its step results. The plan job keeps
  * the saved plan as an artifact; the apply job downloads it with the
@@ -634,6 +643,12 @@ export const FOLLOW_ON_DISPATCH_INPUTS: Record<string, { description: string; re
  * and run the command with `contents: write`. They alone carry the notify
  * secrets. Forgejo ignores `permissions:`, so its job token can write; the
  * plan and apply jobs keep it to the checkout step there too.
+ *
+ * The plan job trades for the wave's plan identity (`opWavePlanCloud`). A
+ * wave with a `runtime` has an applying job that stays at the default
+ * branch, trades for the identity that starts the machine when a cloud
+ * hosts it, and runs none of the change's code. On GitHub it hands the
+ * machine the job's token for the clone, which `contents: read` limits.
  *
  * #4992: the rest wave's jobs run the wave `CHANT_WAVES_WAVE` names (the
  * `wave` input of a follow-on run, else their own), keep their files at
@@ -662,7 +677,7 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
   for (const job of split) {
     const k = job.wave;
     const wave = spec.waves[k - 1]!;
-    const add = inputs[k - 1];
+    const add = opWaveSplitJobInputs(inputs[k - 1], job.phase);
     // #4992: the rest wave's jobs run the wave a follow-on names; the jobs of the waves before it do not run in one.
     const rest = job.rest === true;
     const restEnv = rest ? follow : {};
@@ -671,7 +686,7 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
       return restWave !== undefined && k < restWave ? beforeFollowOn(filled, names) : filled;
     };
     const followCommit = rest ? [{ name: "Check out the commit a push's follow-on goes on with", run: followOnCommitScript(product) }] : [];
-    if (!job.runsChange) {
+    if (job.phase === "gate" || job.phase === "record") {
       // The gate and record jobs: the default branch's code, with the token.
       const gate = job.phase === "gate";
       // #4992: on Forgejo the plan and applying jobs hand their files on as job outputs; these jobs take them back and keep them as artifacts.
@@ -736,23 +751,29 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
       );
       continue;
     }
-    // The plan and apply jobs: the change's code, with no write token.
+    // The plan and apply jobs: the change's code, with no write token. The plan job runs ahead of the gate, so it holds the plan
+    // identity. An applying job on a runtime runs the default branch's code, and its machine runs the change's.
     const group = opWaveGroupOf(spec, job);
-    const cloud = group?.cloud ?? wave.cloud;
+    const runtime = opWaveJobRuntime(spec, job);
+    const cloud = job.phase === "plan" ? opWavePlanCloud(spec, wave) : opWaveJobCloud(spec, job);
     // #4992: the applying job is the deployment, so the wave's environment (and its reviewers) is on it alone; the plan
     // job names the wave's `planEnvironment`, one with no reviewers, when the plan needs an environment's secrets or claim.
     const environment = job.phase === "plan" ? wave.planEnvironment : (group?.environment ?? wave.environment);
-    const idTokens = group?.idTokens ?? wave.idTokens;
+    const idTokens = runtime ? undefined : job.phase === "plan" ? (wave.planIdTokens ?? wave.idTokens) : (group?.idTokens ?? wave.idTokens);
     const idToken = idTokens !== undefined || cloud !== undefined;
     const runner = group?.runner ?? wave.runner ?? spec.runner;
     const evidence = evidenceOf(job);
     const noToken = (step: Record<string, unknown>): Record<string, unknown> =>
-      typeof step.run === "string" ? { ...step, run: `${dropForgeTokens("sh", cloud ? OIDC_REQUEST_VARS : [])}\n${step.run}` } : step;
+      typeof step.run === "string" ? { ...step, run: `${dropJobTokens("sh")}\n${step.run}` } : step;
+    // #5715: with the wave's own idTokens and no trade, the product's steps before the command, the policy and the command
+    // request them (a login in `before` or `prelude`), so those steps alone keep the request variables.
+    const requests = (step: Record<string, unknown>): Record<string, unknown> =>
+      idTokens !== undefined && cloud === undefined && typeof step.run === "string" ? { ...step, run: `${dropForgeTokens("sh")}\n${step.run}` } : noToken(step);
     const checkout = {
-      name: "Check out the default branch and the pull request's decided head, with the token in this step alone",
+      name: runtime ? "Check out the default branch and fetch the pull request's decided head, with the token in this step alone" : "Check out the default branch and the pull request's decided head, with the token in this step alone",
       env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN },
       // #4992: a push's follow-on checks out the commit it goes on with, once it is on the branch.
-      run: [checkoutScript(true), beforeMergeCheckoutScript(forge, product), ...(rest ? [followOnCommitScript(product)] : [])].join("\n"),
+      run: [checkoutScript(true), beforeMergeCheckoutScript(forge, product, runtime ? { checkout: false } : {}), ...(rest ? [followOnCommitScript(product)] : [])].join("\n"),
     };
     const steps: Array<Record<string, unknown>> = [
       guardStep({ forge, job: opWaveSplitJobLabel(spec.name, job), product, ...(environment && forge === "github" ? { environment: environment.name } : {}), branches, ...onDefault, ...(runner !== undefined ? { runner } : {}), idToken, beforeMerge: { op: spec.name }, ...(rest ? { rest: k } : {}) }),
@@ -761,21 +782,25 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
     ];
     if (job.phase === "apply") {
       steps.push(downloadArtifactStep(`Download wave ${k}'s decision`, art.decision(k), dirnameOf(job.record!)));
-      steps.push(downloadArtifactStep(`Download wave ${k}'s saved plan`, art.plan(k), restAt(job, opWaveSavedPlanDir(spec, k))));
+      // The machine plans its runs again and gets the decision with its files.
+      if (!runtime) steps.push(downloadArtifactStep(`Download wave ${k}'s saved plan`, art.plan(k), restAt(job, opWaveSavedPlanDir(spec, k))));
     }
     if (job.phase === "apply" || job.needs.length > 0) steps.push(names.earlierStep(spec));
-    const later: Array<Record<string, unknown>> = [...[...(wave.setup ?? []), ...(group?.setup ?? [])].map(setupStepDoc), ...runSteps(options.beforeScript ?? []), ...(add?.before ?? []).map(runStepDoc)];
+    const later: Array<Record<string, unknown>> = [...[...[...(wave.setup ?? []), ...(group?.setup ?? [])].map(setupStepDoc), ...runSteps(options.beforeScript ?? [])].map(noToken), ...(add?.before ?? []).map(runStepDoc).map(requests)];
     const policyStep = evidence?.policyStep === true;
-    if (policyStep) later.push({ name: opWavePolicyStepName(k, wave.name), id: OP_WAVE_POLICY_STEP_ID, run: [...(add?.prelude ?? []), opWavePolicyCommand(job).join(" ")].join("\n") });
+    if (policyStep) later.push(requests({ name: opWavePolicyStepName(k, wave.name), id: OP_WAVE_POLICY_STEP_ID, run: [...(add?.prelude ?? []), opWavePolicyCommand(job).join(" ")].join("\n") }));
     const commandStep = splitStepName(job);
-    later.push({
+    later.push(requests({
       name: commandStep,
       ...(policyStep ? { if: `\${{ !cancelled() && (success() || steps.${OP_WAVE_POLICY_STEP_ID}.outcome == 'failure') }}` } : {}),
       ...(evidence?.commandMode ? { env: { [WAVE_EVIDENCE_ENV]: evidence.commandMode } } : {}),
+      // The machine clones a private repository with the job's token, which `contents: read` limits. Forgejo's job token can
+      // write, so a private repository there names a read token under the runtime's variables.
+      ...(runtime && forge === "github" ? { env: { [GIT_READ_TOKEN_ENV]: GITHUB_JOB_TOKEN } } : {}),
       run: [...(add?.prelude ?? []), job.command.join(" ")].join("\n"),
-    });
-    later.push(...runSteps(options.extraScript ?? []));
-    steps.push(...later.map(noToken));
+    }));
+    later.push(...runSteps(options.extraScript ?? []).map(noToken));
+    steps.push(...later);
     if (handover) {
       // #4992: Forgejo's artifact upload takes the runner's token, which no setting limits, beside whatever the change's
       // code left running. The job's report runs as on GitHub; its files go on as the job's outputs, from a last step
@@ -802,7 +827,7 @@ function githubSplitJobsDoc(input: SplitJobsInput): Record<string, unknown> {
         // The job's token reads; the checkout step alone holds it.
         permissions: { contents: "read", ...(idToken ? { "id-token": "write" } : {}) },
         "timeout-minutes": timeout.minutes,
-        env: { ...timeout.env, ...renderEnv, ...bmEnv, ...restEnv, ...(group || idTokens ? { ...wave.variables, ...group?.variables, ...idTokenAudienceEnv(idTokens) } : wave.variables) },
+        env: { ...timeout.env, ...renderEnv, ...bmEnv, ...restEnv, ...(group || idTokens ? { ...wave.variables, ...group?.variables, ...idTokenAudienceEnv(idTokens) } : wave.variables), ...runtime?.variables },
         ...(handover ? { outputs: handoverOutputs(SPLIT_HANDOVER_STEP, "forgejo") } : {}),
       },
       steps,
@@ -1103,21 +1128,50 @@ function buildResumeDoc(spec: OpWavesSpec, options: OpWavesPipelineOptions, name
 
 /**
  * The pull request workflow a `pr-review` wave needs (#3684): record the
- * digests each head plans. The `approval-status` job after it (#4630) posts
+ * digests each head plans. `record-plans` runs the pull request's code, so
+ * its token reads and reaches the checkout alone; it hands the plans on as
+ * files. `record-plans-write`, at the base commit, reads those files as data
+ * and records them on `chant/lifecycle` with the write token. The
+ * `approval-status` job after it (#4630), at the base commit too, posts
  * `<product>/approval` on the head, and runs alone on each review submitted
  * or dismissed. It holds a read token that may write statuses and nothing
  * else. A `pull-request` wave gets the same workflow: the record keeps its
  * change set, and the status reads the pull request's own approval of it.
  */
 function buildPlansDoc(spec: OpWavesSpec, options: OpWavesPipelineOptions, forge: "github" | "forgejo"): GithubOpPipelineDoc {
-  const steps: Array<Record<string, unknown>> = [checkoutStep(true), ...(spec.waves[0]?.setup ?? []).map(setupStepDoc), ...runSteps(options.beforeScript ?? [])];
   // #4791: the product's steps before the job plans, its variables and its OIDC tokens.
   const add = options.recordPlans;
-  steps.push(...(add?.before ?? []).map(runStepDoc));
+  const cloud = add?.cloud;
   const idTokens = add?.idTokens && Object.keys(add.idTokens).length > 0 ? add.idTokens : undefined;
   const env = { ...(add?.variables ?? {}), ...idTokenAudienceEnv(idTokens) };
-  steps.push({ name: "Plan every wave at the head and record its digests", run: opWavesRecordPlansCommand(options.specFile, options.bin).join(" ") });
-  const statusSteps: Array<Record<string, unknown>> = [checkoutStep(true), ...runSteps(options.beforeScript ?? [])];
+  const commands = opWavesHeadPlansCommands(spec, options.specFile, options.bin);
+  const dir = opWavesHeadPlansDir(spec);
+  const starting = (line: string) => (step: Record<string, unknown>) => (typeof step.run === "string" ? { ...step, run: `${line}\n${step.run}` } : step);
+  const noToken = starting(dropJobTokens("sh"));
+  // The product's own login requests the job's idTokens, unless the job traded for its identities before the checkout.
+  const requests = idTokens && !cloud ? starting(dropForgeTokens("sh")) : noToken;
+  // #4992: Forgejo's artifact upload takes the runner's token, so its files go on as the job's outputs.
+  const handover = forge === "forgejo";
+  const steps: Array<Record<string, unknown>> = [
+    ...(cloud ? [tradeStep(cloud)] : []),
+    // The checkout step alone holds the job's token.
+    { name: "Check out the pull request", env: { [CHECKOUT_TOKEN_ENV]: GITHUB_JOB_TOKEN }, run: checkoutScript(true, true) },
+    ...[...(spec.waves[0]?.setup ?? []).map(setupStepDoc), ...runSteps(options.beforeScript ?? [])].map(noToken),
+    ...(add?.before ?? []).map(runStepDoc).map(requests),
+    requests({ name: "Plan every wave at the head", run: commands.plan.join(" ") }),
+    handover
+      ? noToken({ name: "Hand the plans to the next job as this job's outputs", id: SPLIT_HANDOVER_STEP, run: `node -e '${packJs("forgejo", { noteFiles: [HEAD_PLANS_FILE], label: "chant" })}' "$PWD/${dir}" "\${GITHUB_OUTPUT:-/dev/null}"` })
+      : keepRecordStep("Keep the head's plans", `${spec.name}-head-plans`, `${dir}/`),
+  ];
+  // The jobs after it run the base commit's code, so the token they hold never meets the pull request's.
+  const baseCheckout = { uses: CHECKOUT, with: { ref: "${{ github.event.pull_request.base.sha }}", "fetch-depth": 0 } };
+  const writeSteps: Array<Record<string, unknown>> = [
+    baseCheckout,
+    ...runSteps(options.beforeScript ?? []),
+    handover ? { name: "Take the head's plans from the planning job's outputs", run: takeOverScript("record-plans", dir, "forgejo") } : downloadArtifactStep("Take the head's plans", `${spec.name}-head-plans`, dir),
+    { name: "Record the head's plans", run: commands.record.join(" ") },
+  ];
+  const statusSteps: Array<Record<string, unknown>> = [baseCheckout, ...runSteps(options.beforeScript ?? [])];
   statusSteps.push({
     name: "Post the approval status on the head",
     run: opWavesApprovalStatusCommand(options.specFile, forge, options.bin).join(" "),
@@ -1134,21 +1188,29 @@ function buildPlansDoc(spec: OpWavesSpec, options: OpWavesPipelineOptions, forge
     on: { pull_request: spec.defaultBranch === true ? {} : { branches: pushBranches(spec.branches) }, pull_request_review: { types: ["submitted", "dismissed"] } },
     ...nonEmpty("env", options.variables),
     concurrency: concurrency(spec.name + "-plans-${{ github.event_name }}-${{ github.event.pull_request.number }}", true),
-    // contents: write pushes the record to chant/lifecycle.
-    permissions: { contents: "write" },
+    permissions: { contents: "read" },
     jobsDoc: {
       "record-plans": {
         if: "github.event_name == 'pull_request'",
         "runs-on": githubRunsOn(spec.runner),
         container: options.image ?? OP_WAVES_IMAGE,
-        ...(idTokens ? { permissions: { contents: "write", "id-token": "write" } } : {}),
+        permissions: { contents: "read", ...(idTokens || cloud ? { "id-token": "write" } : {}) },
         ...nonEmpty("env", env),
+        ...(handover ? { outputs: handoverOutputs(SPLIT_HANDOVER_STEP, "forgejo") } : {}),
         steps,
       },
-      "approval-status": {
+      "record-plans-write": {
         needs: ["record-plans"],
-        // On a review the record-plans job is skipped, and the status reads the plans an earlier push recorded.
-        if: "${{ always() && (needs.record-plans.result == 'success' || needs.record-plans.result == 'skipped') }}",
+        "runs-on": githubRunsOn(spec.runner),
+        container: options.image ?? OP_WAVES_IMAGE,
+        // contents: write pushes the record to chant/lifecycle.
+        permissions: { contents: "write" },
+        steps: writeSteps,
+      },
+      "approval-status": {
+        needs: ["record-plans-write"],
+        // On a review no plans are recorded, and the status reads the ones an earlier push recorded.
+        if: "${{ always() && (needs.record-plans-write.result == 'success' || github.event_name == 'pull_request_review') }}",
         "runs-on": githubRunsOn(spec.runner),
         container: options.image ?? OP_WAVES_IMAGE,
         permissions: { contents: "read", "pull-requests": "read", statuses: "write" },

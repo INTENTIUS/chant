@@ -65,7 +65,8 @@ describe("the wave-job runtime bundle (#3896)", () => {
     expect(built.text).toContain('"workspace points"');
     expect(built.text.startsWith("#!/usr/bin/env node\n")).toBe(true);
     // About 2.0 MB minified at #4678, which took it past 2 MiB; the declaration schema and zod's inlined
-    // schemas are a large part of it. The cap catches the 33 MB of the left-out packages, so 2.5 MiB keeps that.
-    expect(built.bytes).toBeLessThan(2.5 * 1024 * 1024);
+    // schemas are a large part of it. The cap catches the 33 MB of the left-out packages, so 2.6 MiB keeps that:
+    // 2.51 MiB with the wave jobs of a promoted stage (`run wave --promotion`).
+    expect(built.bytes).toBeLessThan(2.6 * 1024 * 1024);
   });
 });

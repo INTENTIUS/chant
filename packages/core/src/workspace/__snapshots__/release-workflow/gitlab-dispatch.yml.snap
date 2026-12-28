@@ -780,9 +780,6 @@ chant-release-cut:
   variables:
     GIT_DEPTH: "0"
   needs: [chant-release-gate]
-  id_tokens:
-    SIGSTORE_ID_TOKEN:
-      aud: sigstore
   script:
     - "export CHANT_RELEASE_LABEL=\"$CHANT_RELEASE_NEXT\""
     - "git checkout --detach \"$CHANT_RELEASE_COMMIT\""
@@ -908,9 +905,6 @@ chant-release-cut:
   variables:
     GIT_DEPTH: "0"
   needs: [chant-release-gate]
-  id_tokens:
-    SIGSTORE_ID_TOKEN:
-      aud: sigstore
   script:
     - "export CHANT_RELEASE_LABEL=\"$CHANT_RELEASE_NEXT\""
     - "git checkout --detach \"$CHANT_RELEASE_COMMIT\""
@@ -974,9 +968,6 @@ chant-release-cut:
   variables:
     GIT_DEPTH: "0"
   needs: [chant-release-gate]
-  id_tokens:
-    SIGSTORE_ID_TOKEN:
-      aud: sigstore
   script:
     - "export CHANT_RELEASE_LABEL=\"$CHANT_RELEASE_NEXT\""
     - "git checkout --detach \"$CHANT_RELEASE_COMMIT\""
@@ -1040,9 +1031,6 @@ chant-release-cut:
   variables:
     GIT_DEPTH: "0"
   needs: [chant-release-gate]
-  id_tokens:
-    SIGSTORE_ID_TOKEN:
-      aud: sigstore
   script:
     - "export CHANT_RELEASE_LABEL=\"$CHANT_RELEASE_NEXT\""
     - "git checkout --detach \"$CHANT_RELEASE_COMMIT\""
@@ -1994,9 +1982,6 @@ chant-release-cut:
       - "packages/app/dist/app.tar"
       - ".chant-release-artifacts/"
     expire_in: 1 day
-  id_tokens:
-    SIGSTORE_ID_TOKEN:
-      aud: sigstore
   script:
     - "export CHANT_RELEASE_LABEL=\"$CHANT_RELEASE_NEXT\""
     - "git checkout --detach \"$CHANT_RELEASE_COMMIT\""

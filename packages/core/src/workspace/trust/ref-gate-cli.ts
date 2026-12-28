@@ -36,13 +36,14 @@ import {
   type RefGateErrorCode,
   type RefGateSite,
 } from "./ref-gate";
+import { REF_GATE_HOOK_MARK, refGateHook } from "./ref-gate-hook";
 import { resolveBase } from "./provenance";
 import { spawnSync } from "node:child_process";
 
+export { REF_GATE_HOOK_MARK, refGateHook };
+
 export const REF_GATE_CONTRACT_VERSION = 1;
 export const REF_GATE_OUTPUT_SCHEMA_ID = "https://intentius.io/chant/schemas/workspace/ref-gate/v1/ref-gate.schema.json";
-/** The line a hook chant writes carries, so `install` knows it may replace it. */
-export const REF_GATE_HOOK_MARK = "# chant ref gate (#4867)";
 /** How long a recorded request for an override stands. */
 const OVERRIDE_REQUEST_HOURS = 72;
 
@@ -292,11 +293,6 @@ export async function postRefGateStatus(forge: { setStatus(sha: string, status: 
       ? `missing evidence: ${missing.map((c) => `${c.check} (run ${c.command})`).join(", ")}`
       : `evidence current${overridden.length ? `; overridden: ${overridden.join(", ")}` : ""}`;
   await forge.setStatus(d.new, { context: d.status, state: d.decision === "admit" ? "success" : "failure", description });
-}
-
-/** The hook script: it runs `chant` (or `command`) with the hook's arguments and input. */
-export function refGateHook(hook: "pre-receive" | "pre-push", command = "chant"): string {
-  return `#!/bin/sh\n${REF_GATE_HOOK_MARK}\nexec ${command} workspace ref-gate ${hook} "$@"\n`;
 }
 
 function install(repo: string, hook: string | undefined, gitDir: string | undefined, command: string | undefined): number {

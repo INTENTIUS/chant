@@ -18,7 +18,7 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
-import { FORGE_TOKEN_VARS, GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { gitlabTradeLines, idTokenVar, OIDC_REQUEST_VARS, resolveCloudIdentity, TRADE_SPEC_ENV, tradeIdentities, type PipelineCloudIdentity } from "@intentius/chant/ci-identity";
 import { emulatedCredentials, EMULATED_JWT_PREFIX, startOidcEmulator, type OidcEmulator } from "@intentius/chant/__fixtures__/oidc-emulator";
 import { generateGitlabPipeline } from "./generate-pipeline";
@@ -76,7 +76,7 @@ describe("the generated GitLab jobs' cloud identities (#4296)", () => {
 
   test("without identity the plan script starts as #4295 left it, and no job asks for an id token", () => {
     const plain = pipeline(undefined);
-    expect(plain.plan!.script[0]).toBe(GITLAB_DROP_FORGE_TOKENS);
+    expect(plain.plan!.script[0]).toBe(GITLAB_DROP_JOB_TOKENS);
     for (const [name, job] of Object.entries(plain)) if (typeof job === "object" && job && "script" in job) expect((job as GitlabJob).id_tokens, name).toBeUndefined();
   });
 });

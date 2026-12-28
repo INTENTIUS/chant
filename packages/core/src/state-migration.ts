@@ -48,6 +48,7 @@ import { chantGatedLedger, gatedOp, type GatedRequestLedger } from "./lifecycle/
 import type { GatedRequestRules } from "./lifecycle/gated-request";
 import { gatedRequestAttachmentPath } from "./lifecycle/gated-request-digest";
 import { samePlanDigest } from "./lifecycle/plan-digest";
+import { samePerson } from "./op/gate-quorum";
 
 /** The first chant with the engine-neutral state migration (#4762). */
 export const STATE_MIGRATION_FLOOR = "0.124.77";
@@ -365,9 +366,8 @@ async function approvalMovedFrom(input: StateMigrationInput, roots: MigrationRoo
   let approval: (typeof mine)[number]["approvals"][number] | undefined;
   for (const r of mine) {
     if (samePlanDigest(r.digest, digest) || r.applied) continue;
-    const requester = r.request.by.toLowerCase();
     for (const a of r.approvals) {
-      if (a.resolvedBy.toLowerCase() === requester || t(a.timestamp) < since) continue;
+      if (samePerson(a.resolvedBy, r.request.by) || t(a.timestamp) < since) continue;
       if (!approval || t(a.timestamp) >= t(approval.timestamp)) [prior, approval] = [r, a];
     }
   }

@@ -10,6 +10,7 @@ import { RETENTION_KINDS, type RetentionOverride } from "../lifecycle/retention-
 import type { ReportTarget } from "../pr-report-url";
 import { defaultCiOf, defaultForgeOf, forgeCiProblem, type CiSystem, type ForgeCi } from "../ci-system";
 import type { ForgeKind } from "../pr-forge";
+import type { PrEnvIdentityMode } from "../ci-jobs";
 import type { NotifyConfig } from "../notify";
 import schema from "./declaration.schema.json" with { type: "json" };
 import { routeConflicts } from "./ci-branches";
@@ -508,6 +509,8 @@ export interface CiPrEnvironment {
   template: string;
   /** How long the environment lives after its last apply: `72h` when absent. */
   ttl: string;
+  /** When its jobs take the apply identity (../ci-jobs.ts). Absent: the generators' default, `plan-then-apply`. */
+  identity?: PrEnvIdentityMode;
   /**
    * A command that tears down what no lexicon does (#4330), such as a
    * Terraform root's copy: run by `pr-env down` and `pr-env sweep` after the
@@ -1548,7 +1551,7 @@ function environmentSetsOf(raw: unknown, at: (pointer: string, key?: boolean) =>
 
 function ciOf(raw: unknown, at: (pointer: string, key?: boolean) => ErrorLocation, settings: SettingsChecks | undefined): CiDeclaration | null {
   if (raw === undefined) return null;
-  const block = raw as { forge?: ForgeKind; system?: CiSystem; reportUrl?: string; workflow?: CiWorkflow; hooks?: unknown; identity?: { cloud?: CloudIdentityDeclaration }; environmentSets?: unknown; branches?: Record<string, string[]>; labels?: Record<string, string[]>; locks?: CiLocks; lockGrain?: CiLockGrain; policy?: unknown; cost?: unknown; risk?: unknown; prEnvironment?: { template: string; ttl?: string; teardown?: { name?: string; command: string[]; lexicons?: string[] } }; green?: { branch: string | string[]; window?: string; phases: Record<string, string[] | { runs: string[]; skipped?: CiSkipped; build?: CiBuild }>; require: string[]; preMerge?: string[]; signedSince?: string; source?: CiSource; lanes?: Record<string, { require: string[] }>; notify?: CiNotify; mergeQueue?: boolean | { retries?: unknown; only?: unknown }; quarantine?: { maxDays?: number; phases: Record<string, { test: string; file?: string; issue: string; until: string; why: string }[]> } } };
+  const block = raw as { forge?: ForgeKind; system?: CiSystem; reportUrl?: string; workflow?: CiWorkflow; hooks?: unknown; identity?: { cloud?: CloudIdentityDeclaration }; environmentSets?: unknown; branches?: Record<string, string[]>; labels?: Record<string, string[]>; locks?: CiLocks; lockGrain?: CiLockGrain; policy?: unknown; cost?: unknown; risk?: unknown; prEnvironment?: { template: string; ttl?: string; identity?: PrEnvIdentityMode; teardown?: { name?: string; command: string[]; lexicons?: string[] } }; green?: { branch: string | string[]; window?: string; phases: Record<string, string[] | { runs: string[]; skipped?: CiSkipped; build?: CiBuild }>; require: string[]; preMerge?: string[]; signedSince?: string; source?: CiSource; lanes?: Record<string, { require: string[] }>; notify?: CiNotify; mergeQueue?: boolean | { retries?: unknown; only?: unknown }; quarantine?: { maxDays?: number; phases: Record<string, { test: string; file?: string; issue: string; until: string; why: string }[]> } } };
   const hooks = ciHooksOf(block.hooks, "/ci/hooks", at, settings);
   const policy = ciPolicyOf(block.policy, at, settings);
   const cost = ciCostOf(block.cost, at, settings);
@@ -1580,6 +1583,7 @@ function ciOf(raw: unknown, at: (pointer: string, key?: boolean) => ErrorLocatio
           prEnvironment: {
             template: block.prEnvironment.template,
             ttl: block.prEnvironment.ttl ?? DEFAULT_PR_ENVIRONMENT_TTL,
+            ...(block.prEnvironment.identity !== undefined ? { identity: block.prEnvironment.identity } : {}),
             ...(block.prEnvironment.teardown !== undefined
               ? {
                   teardown: {

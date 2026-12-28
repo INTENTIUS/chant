@@ -64,7 +64,10 @@ The spec is a JSON file committed to the repository. Its jobs read it at run tim
 | `runner`, `waves[].runner` | Where the jobs run: a label, a list of labels, or `{ "group", "labels"? }` (GitHub only). `runs-on` on GitHub and Forgejo, `tags` on GitLab. A wave's wins over the spec's. Default: the forge's default runner ([Runners and job groups](#runners-and-job-groups)) |
 | `parallelism`, `waves[].parallelism` | How many runs of a wave plan and apply at once, a wave's winning over the spec's ([#4625](https://github.com/INTENTIUS/chant/issues/4625), [#4864](https://github.com/INTENTIUS/chant/issues/4864)). Default 1. Over 1 it needs `step`. The plans start in the wave's order and the digest, plan files and after-plan hooks see them in that order. A run waits for each run listed before it in the wave that it depends on to apply, and is blocked when that run failed. `terraform-apply` and `terragrunt-apply` take their inits one at a time when the runs share a provider cache (`TF_PLUGIN_CACHE_DIR`), through the wave's serial section (`DeployContext.serial`) |
 | `waves[].idTokens` | `{ "<VARIABLE>": "<audience>" }`: the OIDC tokens the wave's jobs get ([Runners and job groups](#runners-and-job-groups)) |
+| `waves[].cloud` | The cloud identity the wave's job trades its OIDC token for. With `jobs` or `runtime` it is the deciding job's, a plan identity |
+| `waves[].planCloud`, `waves[].planIdTokens` | The identity and the tokens of the wave's plan job before merge ([The four jobs of a wave](#the-four-jobs-of-a-wave)) |
 | `waves[].jobs` | Job groups: the wave's apply split into one job per group, each with the runs it applies and its own `runner`, `environment`, `variables`, `setup`, `idTokens` and `shares` ([Runners and job groups](#runners-and-job-groups)) |
+| `waves[].runtime` | Apply the wave on an op runtime, with the machine's own identity ([Apply on an op runtime](#apply-on-an-op-runtime)) |
 | `resume` | `{ "schedule": "<cron>" }` renders a scheduled job that resumes waiting waves whose approval arrived ([Resume the waiting job](#resume-the-waiting-job)) |
 | `notify` | The environment variables holding Slack, Teams or signed webhook URLs that hear when a wave waits, is refused or fails ([Notify](/chant/guide/notify/)) |
 
@@ -102,7 +105,7 @@ On GitHub and Forgejo the wave jobs hold no forge token unless the product asks 
 
 On GitLab a product's cache goes in `cache` ([#5045](https://github.com/INTENTIUS/chant/issues/5045)): one `cache:` entry or a list of them, as GitLab takes them, such as terragucci's `{ key: "terragucci-terragrunt", paths: [".terragrunt-cache/"] }`. It goes on each job that runs the wave's command: the wave's own, deciding, share and job group jobs, the policy job, and a split wave's plan and applying jobs. The gate and record jobs plan and apply nothing, so they take none. GitHub and Forgejo refuse it, since a wave's `setup` can carry an `actions/cache` step there. Floor: `OP_WAVES_GITLAB_CACHE_FLOOR`.
 
-`recordPlans` gives the plans job of a `pr-review` or `pull-request` wave its `before` steps, its `variables`, and `idTokens` (`{ <variable>: <audience> }`), which ask for `id-token: write` on GitHub and Forgejo and become `id_tokens:` on GitLab. A wave job's variables and OIDC tokens are the wave's own `variables` and `idTokens` in the spec. A `waveJobs` key that names no wave is refused, and a pipeline generated without these options is the same file as before.
+`recordPlans` gives the plans job of a `pr-review` or `pull-request` wave its `before` steps, its `variables`, and `idTokens` (`{ <variable>: <audience> }`), which ask for `id-token: write` on GitHub and Forgejo and become `id_tokens:` on GitLab. Its `cloud` is the trade spec of the identities the job plans with. The job runs the pull request's code, so give it the preview identities, such as the `plan` side of `resolveCloudIdentity`. It trades its OIDC token for them before the checkout, and the lines after the trade can't request another. A wave job's variables and OIDC tokens are the wave's own `variables` and `idTokens` in the spec. A `waveJobs` key that names no wave is refused, and a pipeline generated without these options is the same file as before.
 
 ```ts
 await generateOpWavesPipeline(spec, "github", {
@@ -183,7 +186,7 @@ With that `chant` on the `PATH`, the generated jobs run unchanged. Where chant i
 The four commands are the CLI's own code behind the same argument parser. Their flags and exit codes match `chant`'s, and so do the ledger lines they write. A gate ledger written by one is read by the other. Build the image from the same chant version the rest of the product runs; `node wave-runtime.mjs --version` prints the version the file was built from. Any other command exits 1 and says it needs the full CLI. Three things need a TypeScript loader, and the file doesn't do them:
 
 - It never evaluates `chant.config.ts`, so `--env` isn't checked against the declared `environments`.
-- `approve` can't load `*.op.ts` files, so it warns that the op was not found among them and records the resolution anyway, as it does for every wave gate.
+- `approve` can't load `*.op.ts` files, so it finds the op by its waves spec at `.chant/op-waves/<name>.spec.json` or by a gate recorded under its name. With neither, it warns that the op was not found and records the resolution anyway.
 - An approval of a gate whose `approval` block names a lexicon's policy can't load that lexicon, so `approve` refuses it, as it would in a checkout without the lexicon.
 
 The file is built by the package's `build` script, which `npm pack` runs before every publish, so it ships in the `@intentius/chant` tarball at the package's version. It needs no package or trusted-publisher record of its own.
@@ -442,6 +445,7 @@ Hooks are commands that run before and after a wave's plan and apply, inside the
 | `perRun` | Run the hook once per run, rather than once for the wave |
 | `onFailure` | `fail` (default) or `approve` |
 | `targets` | Runs the hook is for: targets, or patterns where `*` matches within one `/` segment and `**` across segments ([#4288](https://github.com/INTENTIUS/chant/issues/4288)). A `perRun` hook runs for the matching runs. A hook that runs once runs when any run matches, or before a `discover` wave's plan, when no run is known yet. Default: every run |
+| `runsOn` | `forge`: with a wave's `runtime`, an `after.apply` hook runs on the forge's applying job once the machine applied. For a hook that runs once for the wave |
 
 The spec's `hooks` run first, then the wave's own `hooks`. The environment carries `CHANT_OP_WAVES`, `CHANT_WAVE`, `CHANT_WAVE_NUMBER`, `CHANT_HOOK` (such as `after-plan`) and `CHANT_RUNS`, plus `CHANT_TARGET` and, once the run is planned, `CHANT_PLAN` for a `perRun` hook. A planned run's hook also gets `CHANT_PLAN_DIGEST`. When the plan names a plan document, `CHANT_PLAN_JSON` holds its path. The runs file at `{runs}` lists each run, with its plan once planned.
 
@@ -761,7 +765,7 @@ With `"resume": { "schedule": "*/10 * * * *" }` in the spec, the rendered pipeli
 | Forge | The resume job |
 |---|---|
 | GitHub | `<name>-resume.yml`, on the cron, with `permissions: { contents: read, actions: write }` and the job's own token |
-| GitLab | `<name>-resume` in the same file, run only in scheduled pipelines. Create a pipeline schedule with the cron, and set `CHANT_FORGE_TOKEN` to a project access token as in the table above |
+| GitLab | `<name>-resume` in the same file, run by a pipeline schedule that names no other job. A schedule that sets `CHANT_NOTE_COMMANDS`, `CHANT_PLAN_NOTES`, `CHANT_APPROVAL_STATUS`, `CHANT_REVIEW_NOTES` or `CHANT_SCHEDULED_OP` runs the job it names alone; `noteSchedule` names a product's own note poll schedule. Create a pipeline schedule with the cron, and set `CHANT_FORGE_TOKEN` to a project access token as in the table above |
 | Forgejo | `<name>-resume.yml`, on the cron, with the `CHANT_FORGE_TOKEN` secret |
 
 On GitHub and Forgejo the resume workflow has its own concurrency group, `<name>-resume`, so two scheduled runs queue. On GitLab the resume job has no `resource_group` unless the product names one with `resumeGroup`, such as terragucci's `terragucci-resume` ([#5053](https://github.com/INTENTIUS/chant/issues/5053)); then two scheduled pipelines that overlap do not both retry the same waiting job. GitHub and Forgejo refuse `resumeGroup`. Floor: `OP_WAVES_GROUPS_FLOOR`.
@@ -831,7 +835,7 @@ A wave's `approval` decides which approvals of its digest let it apply. Every mo
 
 ### `pr-review`
 
-The pull request's pipeline records what its head plans. `chant run wave --spec waves.json --record-plans` plans every wave at the head and writes each wave's digest to `_wave-plans/<name>/<head>.json` on `chant/lifecycle`. Each wave's entry also holds `members`, one per run. A member has the run's plan digest and a digest for each resource the run changes. The rendered pipeline runs it on each pull request (`<name>-plans.yml` on GitHub and Forgejo, `<name>-record-plans` in GitLab merge request pipelines), and the job needs to push to `chant/lifecycle`.
+The pull request's pipeline records what its head plans. `chant run wave --spec waves.json --record-plans` plans every wave at the head and writes each wave's digest to `_wave-plans/<name>/<head>.json` on `chant/lifecycle`. Each wave's entry also holds `members`, one per run. A member has the run's plan digest and a digest for each resource the run changes. The rendered pipeline does this in two jobs on each pull request (`<name>-plans.yml` on GitHub and Forgejo, jobs of the merge request pipeline on GitLab). `record-plans` runs the pull request's code with a token that reads. It plans the waves with `--record-plans --output <dir>` and hands the files on. `record-plans-write` checks out the base commit, reads those files as data and pushes them to `chant/lifecycle` with `chant run wave --op <name> --record-plans --from <dir>`. It takes only a record of this spec at the pull request's head. On GitLab the jobs carry the spec's name: `<name>-record-plans` and `<name>-record-plans-write`.
 
 After the merge, a wave with no `chant approve` of its digest reads the review of the pull request that merged the commit:
 
@@ -1102,11 +1106,11 @@ Nothing starts such a run but a decision. The product pipeline's comment job on 
 In such a run each job of a wave:
 
 1. runs the guard first, as on a push. The ref must still be one of the spec's branches. The guard then fetches `chant/lifecycle` with the job's token into a directory of its own, reads the decision for the head, and stops the job (exit 9) unless the pull request and the digest are the decision's and the decision's fields still give its digest. A job of a workflow without `beforeMerge` refuses any run that names a head.
-2. trades its OIDC token, if it has `cloud`, and checks out the default branch, as on a push.
+2. trades its OIDC token, for `planCloud` in the plan job and `cloud` in the applying job, and checks out the default branch, as on a push.
 3. fetches the pull request's head ref (`refs/pull/<n>/head`, GitLab `refs/merge-requests/<n>/head`), stops (exit 9) when the pull request moved since the decision, and keeps the default branch's commit in `CHANT_WAVES_BASE`. The plan and apply jobs then check the head out. This comes before the wave's setup, so none of the change's code runs before it. The gate job leaves the default branch checked out, and the record job fetches nothing of the pull request, so it records what applied whatever the pull request did since.
 4. runs `chant run wave --base "${CHANT_WAVES_BASE:-<spec base>}" --phase <phase>`, so the gate policy, the holds and a spec rendered at run time come from the default branch and never from the pull request. A push run leaves the variable unset and reads its base as before.
 
-The evidence job of a wave signs the plan job's checks at the decided head, measured from the default branch's commit. The control job runs for a push alone, in a product's workflow on the merge commit's push ([Tell the control repo](#tell-the-control-repo)). After the last wave, the `before-merge-done` job runs at the default branch's commit with every job's outcome file: `chant run wave --op <op> --wave <last> --merge auto|manual --forge <kind>`. It reads the decision again and checks that every wave applied. With `merge: "auto"` it asks the forge whether the pull request is still approved at that head, merges it only while the head is still that commit (`mergeAfterApply`), and releases the locks the change holds in `_locks/<gate>.json`. With `manual`, the default, it replies that the head applied, and the locks hold until the pull request merges or closes. GitHub merges with the job's own token unless `mergeTokenSecret` names another. Forgejo refuses a merge made with the job's own token, and GitLab's job token cannot merge, so both need `mergeTokenSecret` with `auto`. `beforeMerge.environment` ([#5037](https://github.com/INTENTIUS/chant/issues/5037)) names the forge environment the job runs in, so a merge token scoped to it reaches that job alone, as terragucci's GitLab `pr-merge` runs in `terragucci-merge`: GitLab `environment: { name, action: access }`, which deploys nothing, and GitHub `environment: <name>`. Forgejo has no environments and refuses it. The product pipeline's `wavesBeforeMerge.environment` carries it there. Floor: `WAVES_BEFORE_MERGE_ENVIRONMENT_FLOOR`. A wave that waits or fails leaves the pull request open. A comment that named `wave-<n>` also wrote a wave stop for the head (`_waves/<op>.stops.json`, as for a merged pull request's re-run), so the waves after n wait.
+The evidence job of a wave signs the plan job's checks at the decided head, measured from the default branch's commit. The control job runs for a push alone, in a product's workflow on the merge commit's push ([Tell the control repo](#tell-the-control-repo)). After the last wave, the `before-merge-done` job runs at the default branch's commit with every job's outcome file: `chant run wave --op <op> --wave <last> --merge auto|manual --forge <kind>`. It reads the decision again and checks that every wave applied. With `merge: "auto"` it asks the forge whether the pull request is still approved at that head, merges it only while the head is still that commit (`mergeAfterApply`), and releases the locks the change holds in `_locks/<gate>.json`. With `manual`, the default, it replies that the head applied, and the locks hold until the pull request merges or closes. GitHub merges with the job's own token unless `mergeTokenSecret` names another. Forgejo refuses a merge made with the job's own token, and GitLab's job token cannot merge, so both need `mergeTokenSecret` with `auto`. `mergeMethod` (`merge`, `squash` or `rebase`) says how `auto` merges; without it the forge's default applies. `beforeMerge.environment` ([#5037](https://github.com/INTENTIUS/chant/issues/5037)) names the forge environment the job runs in, so a merge token scoped to it reaches that job alone, as terragucci's GitLab `pr-merge` runs in `terragucci-merge`: GitLab `environment: { name, action: access }`, which deploys nothing, and GitHub `environment: <name>`. Forgejo has no environments and refuses it. The product pipeline's `wavesBeforeMerge.environment` carries it there. Floor: `WAVES_BEFORE_MERGE_ENVIRONMENT_FLOOR`. A wave that waits or fails leaves the pull request open. A comment that named `wave-<n>` also wrote a wave stop for the head (`_waves/<op>.stops.json`, as for a merged pull request's re-run), so the waves after n wait.
 
 `WAVES_BEFORE_MERGE_FLOOR` (`@intentius/chant/ci-product`) is the first chant with this.
 
@@ -1125,7 +1129,9 @@ On GitHub the plan and apply jobs ask for `contents: read` (and `id-token: write
 
 The applying job runs only when its gate job succeeded. A gate that waits (exit 3) leaves the applying and record jobs unrun; approve the digest and run the gate job again (re-run the failed jobs on GitHub, retry it on GitLab, or `--resume`), and the jobs after it run. On GitLab an applying job's moved, held or stood-down apply is an allowed failure, so its record job writes the run record and then ends with that exit, which stops the waves after it.
 
-The wave's runner, trade, variables, setup and the product's `waveJobs` inputs go on the plan and apply jobs. The wave's `environment` goes on the applying job alone ([#4992](https://github.com/INTENTIUS/chant/issues/4992)): it is the deployment, so a reviewer the environment asks for is asked once a wave. On GitHub the plan job names no environment, or the wave's `planEnvironment` when it sets one: an environment with no required reviewers, for a plan that needs an environment's secrets or the `environment:<name>` claim of its OIDC token. Trust that claim for the plan's identity, or the branch's when the plan job names none. On GitLab the plan job names `planEnvironment`, else `environment`, with `action: prepare`, which deploys nothing and asks no approval. The gate and record jobs run on the spec's `runner` with the wave's setup and `beforeScript`, and the gate job carries the job's timeout and `CHANT_LOCK_WAIT`, since it may wait for rows.
+The plan job runs the change's code before anyone approved it, so it takes the plan identity, `planCloud`. The applying job takes `cloud`, the identity that applies, and starts only after the gate job approved that commit and plan. A wave that sets `cloud` alone is refused before merge. `cloudIdentityWave` gives both. With `jobs` or `runtime`, `cloud` is already a plan identity, and the plan job takes it. A login that reads a token of its own names the plan identity's audience in `planIdTokens`. `waveJobs[<wave>].plan` sets the plan job's own `before` and `prelude`.
+
+The wave's runner, variables, setup and the product's `waveJobs` inputs go on the plan and apply jobs. The wave's `environment` goes on the applying job alone ([#4992](https://github.com/INTENTIUS/chant/issues/4992)): it is the deployment, so a reviewer the environment asks for is asked once a wave. On GitHub the plan job names no environment, or the wave's `planEnvironment` when it sets one: an environment with no required reviewers, for a plan that needs an environment's secrets or the `environment:<name>` claim of its OIDC token. Trust that claim for the plan's identity, or the branch's when the plan job names none. On GitLab the plan job names `planEnvironment`, else `environment`, with `action: prepare`, which deploys nothing and asks no approval. The gate and record jobs run on the spec's `runner` with the wave's setup and `beforeScript`, and the gate job carries the job's timeout and `CHANT_LOCK_WAIT`, since it may wait for rows.
 
 ```json
 { "name": "prod", "runs": [{ "target": "prod" }], "environment": { "name": "prod" }, "planEnvironment": { "name": "prod-plan" } }
@@ -1232,6 +1238,7 @@ This renders `wave-<k>-apply-decide`, `wave-<k>-apply-dev`, and `wave-<k>-apply-
 | `variables` | Added over the wave's variables |
 | `setup` | Run after the wave's setup steps |
 | `idTokens` | Replace the wave's id tokens |
+| `profile` | With the wave's [`runtime`](#apply-on-an-op-runtime): the profile the group's machine runs under. Default: the runtime's |
 
 Each run of the wave is in exactly one group. A run in two groups or in none is a spec error that names the run. On a `discover` wave the runs are known only at plan time, so the deciding job checks them and fails (exit 1) before the gate when one is in no group or in two. A group that holds none of the runs found applies nothing and exits 0. A wave with `jobs` cannot have its own `shares` or `rest`.
 
@@ -1246,6 +1253,117 @@ How each forge renders a job's settings:
 On GitHub and Forgejo the job asks for its token at run time, with the audience it names in the request (`$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$CLOUD_TOKEN_AUDIENCE`), so the variable is how the job's own code finds it. GitLab mints the token into `$<VARIABLE>` before the job starts, with only the audiences the job declares.
 
 A job that applies with an identity is only as separate as the forge and the cloud make it. The forge's environment rules and protected runners decide which refs may run a group's job, and the cloud role's trust decides which token may assume it.
+
+## Apply on an op runtime
+
+A wave with `runtime` applies on a machine of your own in place of the forge's runner. The forge still plans, decides the gate and posts. The machine holds the apply identity.
+
+```json
+{
+  "name": "prod",
+  "runs": [{ "target": "live/prod/vpc" }],
+  "environment": { "name": "production" },
+  "runtime": {
+    "name": "fly",
+    "profile": "prod",
+    "variables": { "FLY_API_TOKEN": "${{ secrets.FLY_API_TOKEN }}", "CHANT_GIT_TOKEN": "${{ github.token }}" }
+  }
+}
+```
+
+| Runtime field | Meaning |
+|---|---|
+| `name` | A lexicon in `chant.config.ts` with a runtime that runs a command line: [`fly`](/chant/lexicons/fly/runtime/), [`k8s`](/chant/lexicons/k8s/op-runtime/) or [`aws`](/chant/lexicons/aws/runtime/) |
+| `profile` | The runtime's profile: the machine's identity, image and region |
+| `variables` | Variables of the applying jobs alone, such as the runtime's API token |
+| `cloud` | The identity the applying jobs trade for to start the machine, where a cloud hosts it |
+
+This renders `wave-<k>-prod-decide` and `wave-<k>-prod-share-1`, or a job per share or group.
+
+Environments that apply with separate identities take a job group each, with a `profile` of its own. A group without one uses the runtime's:
+
+```json
+"runtime": { "name": "fly", "profile": "prod" },
+"jobs": [
+  { "name": "eu", "runs": ["live/prod-eu/**"], "profile": "prod-eu" },
+  { "name": "us", "runs": ["live/prod-us/**"], "profile": "prod-us" }
+]
+```
+
+1. The deciding job plans the wave and settles its gate. It takes the wave's `cloud`, so give the wave a plan identity.
+2. The applying job runs `chant run wave --share 1 --on fly --profile prod`. It starts a machine, sends it the decision and waits.
+3. The machine checks out the same commit and plans again with its own identity. It applies each run whose plan digest is in the decision. A plan that moved is refused, and the job exits 4.
+4. The machine writes the run record to `chant/lifecycle` and prints it. The applying job reads its result from that record. A record for another run, commit or decision is refused.
+
+The machine's output shows in the applying job's log, and the job exits with the wave's own code. Cancelling the job stops the machine. If the machine is lost, the job fails with `machine-lost`, and the runs that depend on it are blocked. Look at the target before you run it again, since part of the apply may have happened.
+
+The machine takes the same locks as any wave, under its own run. After a merge, the git token must be able to push `chant/lifecycle`.
+
+The machine gets its environment from the runtime's profile. The wave's `variables` and `setup` stay on the forge's jobs. Put the tool in the profile's image, and set in the profile each variable that changes a plan.
+
+Hooks around the apply run on the machine. An `after.apply` hook with `"runsOn": "forge"` runs on the applying job instead, with that job's token, once the machine exits 0. The release cut of a pipeline's first stage is one, since it reads the commit's checks. If the hook fails, the job fails and the runs stay applied.
+
+### A promoted stage
+
+A stage a [promotion](/chant/reference/pipeline/#promote) reaches takes `runtime` on its waves too, when the pipeline applies through a `defaults.step`. The promote file then holds a chain of jobs for that stage:
+
+| Job | It does | It holds |
+|---|---|---|
+| `promote-<stage>`, `recheck-<stage>` | Passes the stage's holds, soaks and gate, and writes the promotion file | The stage's plan identity, variables and secrets |
+| `promote-<stage>-wave-<k>-<name>-decide` | Plans the wave and settles its gate | The same |
+| `promote-<stage>-wave-<k>-<name>-share-<i>` | Starts the machine and waits for it | The runtime's `variables` and `cloud` |
+| `promote-<stage>-finish` | Writes the stage log, publishes the stage's artifacts and gives the promotion its result | The job token. The plan identity as well when the stage has `publish` |
+
+Every job can push `chant/lifecycle`. A wave with no `runtime` in the same stage applies in the forge's job, with the stage's apply identity. The stage's `forgeEnvironment` is on each job that plans or applies, so a protection rule asks for each of them.
+
+The promotion file names the release, its commit, the commit the pipeline is read at and the stage's approval. With `promote.approval: "promotion"` it also holds the digest approved for each wave. A wave's decision records the file it was made for, and the machine gets both. An apply under another promotion's decision starts no machine and exits 4.
+
+A wave that waits exits 3 and starts no machine. Approve it, then run the same promote again. On GitHub you can re-run the failed jobs instead. A wave whose plan moved exits 4, and no later wave runs.
+
+With [`onVerifyFail: "rollback"`](/chant/ci/roll-back/#when-a-verify-or-soak-fails) on the stage, a run that fails on its machine requests the rollback, as a failed verify does.
+
+The machine runs the chant of the release's commit. Cut the release from a commit whose chant has `run wave --promotion`.
+
+Promote one release into a stage at a time. A second promote started meanwhile applies only what its own file names, and the target locks keep the two apart.
+
+### On a runtime before merge
+
+A [wave before merge](#waves-before-merge) takes `runtime` too. It keeps its four jobs, and a machine runs the change's code in the apply:
+
+| Job | Runs | Token | Cloud identity |
+|---|---|---|---|
+| `wave-<k>-<name>-plan` | the change's code | none that can write | `planCloud`, or the wave's `cloud` |
+| `wave-<k>-<name>-gate` | the default branch's code | the forge's | none |
+| `wave-<k>-<name>-share-<i>` | the default branch's code | the forge's, held to reading on GitHub | the runtime's `cloud`, which starts the machine |
+| the machine | the change's code | one that reads, for the clone | the profile's |
+| `wave-<k>-<name>-record` | the default branch's code | the forge's | none |
+
+The machine checks out the approved commit from the pull request's ref, plans it again with its own identity and applies each run whose plan digest the gate approved. A plan that moved exits 4. A wave with no approval exits 3 at the gate, and no machine starts.
+
+The machine writes nothing to `chant/lifecycle`. It prints its run record, the applying job checks that the record is for its own run, commit and decision, and the record job writes it.
+
+`CHANT_GIT_READ_TOKEN` is the one git token such a machine gets. The clone uses it, and it is gone before the change's code runs. chant leaves every other forge token out, whatever the profile names. On GitHub the job passes its own token, which is held to `contents: read`. On GitLab and Forgejo a private repository needs a token that can only read, under the runtime's `variables`. On `aws`, name it in the profile's `secrets`.
+
+### Who can apply
+
+A person or job that can start a machine can use its identity. Protect the wave's `environment`, and give the start token to that environment alone. Keep an app, a namespace or a CodeBuild project for these runs.
+
+Each runtime presents its own identity to the cloud:
+
+| Runtime | Identity the cloud trusts |
+|---|---|
+| `fly` | The subject `<org>:<app>:<machine name>`. Each share and group has a name of its own, the same for every run |
+| `k8s` | `system:serviceaccount:<namespace>:<account>`, or the account's Pod Identity association |
+| `aws` | The CodeBuild project's service role |
+
+`opWaveMachines(spec, repo)` in `@intentius/chant/cli/handlers/wave-host` lists the machine names of a spec. A profile can keep machines that its runs take turns on. Pass `{ kept: await opWaveKeptMachines(spec, { cwd }) }` as the third argument, and each job is listed with every machine that may take it.
+
+### Limits
+
+- The last wave of a first stage that publishes artifacts on a merge refuses `runtime`.
+- A `rest` wave cannot have a `runtime`. A job group takes no `cloud` or `idTokens` of its own beside it.
+- GitHub, GitLab and Forgejo render it. Azure Pipelines refuses it.
+- The decision and the script fit in 96 KB, compressed. Split a larger wave.
 
 ## Stand down for a newer commit
 

@@ -34,7 +34,7 @@
  * them.
  */
 
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { COMMENT_ALLOW_TOKEN_ENV } from "@intentius/chant/ci-comment-allow";
 import { githubRunsOn, GITHUB_JOB_TOKEN, githubSecret, githubSecretOrJobToken, type CiRunner } from "@intentius/chant/ci-jobs";
 import {
@@ -171,7 +171,7 @@ export function githubAgentJobs(i: GithubAgentJobsInput): { agent: Record<string
   const s = i.settings;
   // #5357: the settings' digest on every line, so the commands refuse variables that are not these.
   const lines = agentCommandLines(i.forge, i.bin, AGENT_DIR, agentSettingsDigest(s));
-  const drop = dropForgeTokens("sh");
+  const drop = dropJobTokens("sh");
   const comment = s.on === "comment";
   const alert = isFactTrigger(s.on);
   const settingsEnv = agentSettingsEnv(s);

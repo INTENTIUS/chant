@@ -476,6 +476,42 @@ export interface ProductWaveHook {
    * called back into a long-lived product process over a socket.
    */
   hooks?: Readonly<Record<string, import("./stage-hooks").OpWaveInProcessHook>>;
+  /** The questions the product's config asks under `holds.risk` (`RunOpWaveOptions.riskQuestions`). */
+  riskQuestions?: import("./op-waves-run").RunOpWaveOptions["riskQuestions"];
+  /** The pull request's review, read by the product (`RunOpWaveOptions.review`): from the artifact its review run kept, say, rather than from the note. One that throws gives the questions no answer. */
+  review?: import("./op-waves-run").RunOpWaveOptions["review"];
+  /**
+   * Told how the job ended, once, after its record is written: the result
+   * `runOpWave` gave, or the error it threw. For a job whose apply ran on a
+   * runtime's machine, `result` holds what the machine's record says and
+   * `result.hosted` the run, so the product writes its report from the forge's
+   * job. It changes no exit code; one that throws is a line in the log.
+   */
+  onEnd?: (end: ProductWaveEnd) => void | Promise<void>;
+}
+
+/** What {@link ProductWaveHook.onEnd} is told. */
+export interface ProductWaveEnd {
+  /** The spec the job ran. */
+  spec: import("./op-waves").OpWavesSpec;
+  /** 1-based. */
+  wave: number;
+  job: "wave" | "decide" | "share" | "group";
+  share?: number;
+  group?: string;
+  /** Absent when the job threw. */
+  result?: import("./op-waves-run").RunOpWaveResult;
+  error?: string;
+}
+
+/** Tell the product's hook how a wave job ended. Never throws. */
+export async function tellProductWaveEnd(hook: Pick<ProductWaveHook, "onEnd"> | undefined, end: ProductWaveEnd, log: (line: string) => void = (line) => console.error(line)): Promise<void> {
+  if (!hook?.onEnd) return;
+  try {
+    await hook.onEnd(end);
+  } catch (err) {
+    log(`wave ${end.wave}: the product's report of it failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 let activeWave: ProductWaveHook | undefined;

@@ -107,6 +107,30 @@ describe("a reject comment", () => {
     expect(w.posted).toEqual([]);
   });
 
+  test.each([
+    ["its own list", { reject: ["carol", "team:acme/release"] }],
+    ["the default list", { default: ["carol", "team:acme/release"] }],
+  ])("a writer %s leaves out records nothing, and one it names or whose team it names records", async (_which, allow) => {
+    const out = world({});
+    expect(await answerProductComment({ ...out.opts, allow, teams: { teamMember: async () => false } })).toMatchObject({ command: "reject", ran: false, replied: true });
+    expect(out.port.rejections).toEqual([]);
+    expect(out.posted[0]).toContain("alice may not run `reject` here: it is limited to `carol`, `team:acme/release`");
+
+    const member = world({});
+    await answerProductComment({ ...member.opts, allow, teams: { teamMember: async (team, login) => team === "acme/release" && login === "alice" } });
+    expect(member.port.rejections).toHaveLength(1);
+
+    const unread = world({});
+    expect(await answerProductComment({ ...unread.opts, allow })).toMatchObject({ ran: false, fail: true });
+    expect(unread.port.rejections).toEqual([]);
+  });
+
+  test("a list for another command leaves a reject open to every writer", async () => {
+    const w = world({});
+    await answerProductComment({ ...w.opts, allow: { apply: ["carol"] } });
+    expect(w.port.rejections).toHaveLength(1);
+  });
+
   test("a job with no reject set up replies with the reject line and records nothing", async () => {
     const w = world({});
     const { reject: _r, ...opts } = w.opts;

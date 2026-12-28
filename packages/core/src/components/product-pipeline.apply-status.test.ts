@@ -42,9 +42,11 @@ describe("the apply statuses and the stale notes in the product pipeline (#4987)
     expect(productPipelineJobs("github", "default", { words, waves, productPlan }).waves!.pipeline).toEqual({});
   });
 
-  test("refused without waves", () => {
+  test("without waves the stale marking is the plan workflow's own job, and the apply status is refused", () => {
     const planOnly = { ...words, commands: { plan: "plan" as const } };
     expect(() => productPipelineJobs("github", "default", { words: planOnly, productPlan, applyStatus: true })).toThrow("applyStatus posts the waves' apply statuses, and there are none");
-    expect(() => productPipelineJobs("github", "default", { words: planOnly, productPlan, staleNotes: true })).toThrow("staleNotes with the product plan marks the notes from the waves workflow's push run");
+    const jobs = productPipelineJobs("github", "default", { words: planOnly, productPlan, staleNotes: true });
+    expect(jobs.stale!.command).toContain("--stale");
+    expect(jobs.stale!.command).toContain("--member dev --member prod");
   });
 });

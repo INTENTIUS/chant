@@ -9,7 +9,7 @@
  */
 import { describe, expect, test } from "vitest";
 import type { OpWavesSpec } from "@intentius/chant/op/op-waves";
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { parseYAML } from "@intentius/chant/yaml";
 import { generateGitlabOpWavesPipeline } from "./generate-op-waves-pipeline";
 
@@ -22,7 +22,7 @@ const spec: OpWavesSpec = {
   holds: { policy: true },
   waves: [
     { name: "dev", runs: [{ target: "dev" }], setup: [{ run: "npm ci" }] },
-    { name: "prod", runs: [{ target: "prod" }], cloud, environment: { name: "prod" } },
+    { name: "prod", runs: [{ target: "prod" }], cloud, planCloud: { aws: { ...cloud.aws, role: "arn:aws:iam::123456789012:role/plan" } }, environment: { name: "prod" } },
   ],
 } as OpWavesSpec;
 const options = {
@@ -64,16 +64,16 @@ describe("a split wave before merge on GitLab (#4987)", () => {
       const script = job.script!;
       const head = script.findIndex((l) => l.includes(HEAD_CHECKOUT));
       // The scrub and the drop come right after the head's fetch, before the setup, the product's lines and the command.
-      expect(script.slice(head + 1, head + 3), name).toEqual([SCRUB, GITLAB_DROP_FORGE_TOKENS]);
+      expect(script.slice(head + 1, head + 3), name).toEqual([SCRUB, GITLAB_DROP_JOB_TOKENS]);
       for (const line of ["npm i -g terragucci", ...script.filter((l) => l.startsWith("terragucci run wave"))]) {
         expect(script.indexOf(line), `${name}: ${line}`).toBeGreaterThan(head + 2);
       }
-      expect(GITLAB_DROP_FORGE_TOKENS).toContain("CHANT_FORGE_TOKEN");
-      expect(GITLAB_DROP_FORGE_TOKENS).toContain("CI_JOB_TOKEN");
+      expect(GITLAB_DROP_JOB_TOKENS).toContain("CHANT_FORGE_TOKEN");
+      expect(GITLAB_DROP_JOB_TOKENS).toContain("CI_JOB_TOKEN");
       expect(JSON.stringify(job.variables ?? {}), name).not.toContain("CHANT_FORGE_TOKEN");
-      if (job.after_script) expect(job.after_script[0], name).toBe(GITLAB_DROP_FORGE_TOKENS);
+      if (job.after_script) expect(job.after_script[0], name).toBe(GITLAB_DROP_JOB_TOKENS);
     }
-    expect(doc["wave-2-prod"]!.after_script).toEqual([GITLAB_DROP_FORGE_TOKENS, "terragucci report"]);
+    expect(doc["wave-2-prod"]!.after_script).toEqual([GITLAB_DROP_JOB_TOKENS, "terragucci report"]);
   });
 
   test("the gate job fetches the head without checking it out, and the record job fetches none of it, at the default branch's code", () => {
@@ -81,7 +81,7 @@ describe("a split wave before merge on GitLab (#4987)", () => {
       const script = doc[name]!.script!;
       expect(script.some((l) => l.includes(HEAD_CHECKOUT)), name).toBe(false);
       expect(script.some((l) => l.includes("refs/merge-requests/${CHANT_BEFORE_MERGE_PR}/head")), name).toBe(name.endsWith("-gate"));
-      expect(script, name).not.toContain(GITLAB_DROP_FORGE_TOKENS);
+      expect(script, name).not.toContain(GITLAB_DROP_JOB_TOKENS);
       expect(doc[name]!.environment, name).toBeUndefined();
       expect(doc[name]!.allow_failure, name).toEqual({ exit_codes: [1] });
     }

@@ -19,7 +19,7 @@
  *   sets the ref gate's status (`statuses: write`).
  */
 
-import { CHECKOUT_TOKEN_ENV, checkoutScript, dropForgeTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
+import { CHECKOUT_TOKEN_ENV, checkoutScript, dropJobTokens, handoverOutputs, handoverTrap, takeOverScript } from "@intentius/chant/ci-handover";
 import { githubRunsOn } from "@intentius/chant/ci-jobs";
 import { PR_CHECK_ARTIFACT, type PrCheckJob, type PrCheckService, type PrRefGateJob } from "@intentius/chant/components/pr-checks";
 import { CHECKOUT, runSteps, UPLOAD_ARTIFACT } from "./ci-jobs";
@@ -72,7 +72,7 @@ export function githubCheckJobs(input: GithubCheckJobsInput): Record<string, unk
   const { forge, image, check, refGate } = input;
   const trusted = input.trustedWhen ?? input.when;
   const out: Record<string, unknown> = {};
-  const drop = dropForgeTokens("sh");
+  const drop = dropJobTokens("sh");
   const runsOn = (runner: unknown) => githubRunsOn(runner as Parameters<typeof githubRunsOn>[0]);
   // #4964: in a member's directory, the checkout runs at the root and the report is kept from the member's directory.
   const member = input.memberDir && input.memberDir !== "." ? input.memberDir.replace(/\/+$/, "") : undefined;

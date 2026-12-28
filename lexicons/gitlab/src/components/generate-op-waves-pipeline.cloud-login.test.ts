@@ -42,7 +42,7 @@ describe("generateGitlabOpWavesPipeline: chant's cloud login (#4788)", () => {
     const lines = login.steps[0]!.run;
     const audience = Object.values(login.idTokens)[0]!;
     const variable = `CHANT_ID_TOKEN_${cloud.toUpperCase()}`;
-    for (const [job, next] of [[doc["wave-1-dev"]!, "chant run wave --spec waves.json --wave 1"], [doc["migrations-record-plans"]!, "chant run wave --spec waves.json --record-plans"]] as const) {
+    for (const [job, next] of [[doc["wave-1-dev"]!, "chant run wave --spec waves.json --wave 1"], [doc["migrations-record-plans"]!, "chant run wave --spec waves.json --record-plans --output .chant/op-waves/migrations/head-plans"]] as const) {
       const at = job.script.indexOf(lines[0]!);
       expect(job.script.slice(at, at + lines.length + 1)).toEqual([...lines, next]);
       expect(job.id_tokens).toEqual({ [variable]: { aud: audience } });

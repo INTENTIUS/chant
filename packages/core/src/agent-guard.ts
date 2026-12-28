@@ -33,6 +33,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { CHANT_EXIT } from "./exit-codes";
 
 /** The first chant with the shared agent guard (#4770). Products feature-detect on it, or on `installAgentGuard`. */
 export const AGENT_GUARD_FLOOR = "0.124.77";
@@ -63,10 +64,13 @@ export interface AgentGuardRules {
    * The product's own commands refused anywhere inside the repo: each is the
    * leading non-flag words (`["stage", "tf-apply"]`, `["approve"]`), and
    * `flagValues` a flag with the value it is refused with, with any command
-   * (`["--mode", "apply"]`).
+   * (`["--mode", "apply"]`). `flags` is a flag refused whether or not it has
+   * a value: the flag last, after the leading words of the one command it is
+   * refused with (`["rollout", "--apply"]`), or alone for any command
+   * (`["--apply"]`).
    */
-  product?: { commands: string[][]; flagValues?: Array<[string, string]> };
-  /** The exit code a wrapper refuses with. Default 3. The hook always exits 2, Claude Code's block code. */
+  product?: { commands: string[][]; flagValues?: Array<[string, string]>; flags?: string[][] };
+  /** The exit code a wrapper refuses with. Default 1, a command that failed; 3 is a run that waits for an approval. The hook always exits 2, Claude Code's block code. */
   wrapperExit?: number;
 }
 
@@ -204,6 +208,13 @@ export function makeGuard(config: AgentGuardConfig, deps: AgentGuardDeps): Agent
     for (const [flag, value] of p.flagValues || []) {
       const i = args.findIndex((a) => a === flag || a.startsWith(flag + "="));
       if (i >= 0 && (args[i] === flag + "=" + value || (args[i] === flag && args[i + 1] === value))) return found(((ws[0] === undefined ? "" : ws[0] + " ") + flag + " " + value).trim());
+    }
+    for (const rule of p.flags || []) {
+      const flag = rule[rule.length - 1];
+      const command = rule.slice(0, -1);
+      if (!command.every((w, i) => ws[i] === w) || !args.some((a) => a === flag || a.startsWith(flag + "="))) continue;
+      const named = command.length ? command.join(" ") : ws[0];
+      return found((named === undefined ? "" : named + " ") + flag);
     }
     return undefined;
   }
@@ -373,7 +384,7 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
     const v = verdict(bin, args, process.cwd());
     if (v) {
       process.stderr.write(v.message + "\\n");
-      process.exit(${config.rules.wrapperExit ?? 3});
+      process.exit(${config.rules.wrapperExit ?? CHANT_EXIT.failed});
     }
     const exe = realBinary(bin, self);
     if (!exe) {
@@ -452,6 +463,23 @@ export function withAgentGuardHook(text: string | undefined, command: string, at
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
+/** What names a product's hook in a settings file: the script `project` writes, and the one `local` does. */
+const hookMarker = (product: string, install: "local" | "project"): string => (install === "local" ? `${product}/guard/guard.mjs` : `${product}-guard.mjs`);
+
+/**
+ * The Claude Code settings files of `repo` that hold the product's hook, the
+ * shared one first. Claude Code reads both, so a hook in the local file
+ * guards the checkout too. Empty where the guard is not installed.
+ */
+export function agentGuardSettings(repo: string, product: string): string[] {
+  return ([[CLAUDE_SETTINGS_SHARED, "project"], [CLAUDE_SETTINGS_LOCAL, "local"]] as const).filter(([file]) => {
+    const path = join(repo, file);
+    if (!existsSync(path)) return false;
+    const text = readFileSync(path, "utf-8");
+    return text.includes(hookMarker(product, "local")) || text.includes(hookMarker(product, "project"));
+  }).map(([file]) => file);
+}
+
 export interface AgentGuardInstallOptions extends AgentGuardSpec {
   /** The checkout's top directory. */
   repo: string;
@@ -518,7 +546,7 @@ export function installAgentGuard(o: AgentGuardInstallOptions): AgentGuardInstal
     for (const b of Object.keys(o.rules.engines)) put(join(bin, b), agentGuardWrapper(product, b, script, node), 0o755);
     settings = CLAUDE_SETTINGS_LOCAL;
     hookCommand = `"${node}" "${script}" hook`;
-    markers = [`${product}/guard/guard.mjs`];
+    markers = [hookMarker(product, "local")];
   } else {
     const rel = `.claude/hooks/${product}-guard.mjs`;
     script = join(repo, rel);
@@ -527,7 +555,7 @@ export function installAgentGuard(o: AgentGuardInstallOptions): AgentGuardInstal
     for (const b of Object.keys(o.rules.engines)) put(join(bin, b), agentGuardWrapper(product, b, relative(bin, script)), 0o755);
     settings = CLAUDE_SETTINGS_SHARED;
     hookCommand = `node "$CLAUDE_PROJECT_DIR/${rel}" hook`;
-    markers = [`${product}-guard.mjs`];
+    markers = [hookMarker(product, "project")];
   }
 
   let hook: string | undefined;

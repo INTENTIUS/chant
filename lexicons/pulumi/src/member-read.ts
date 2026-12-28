@@ -8,10 +8,11 @@ import { DECLARABLE_MARKER, type Declarable } from "@intentius/chant/declarable"
 import type { EntityReference } from "@intentius/chant/graph-ir";
 import type { EngineFacts } from "@intentius/chant/engine-facts";
 import { isPulumiNodeless, pulumiNodeKey } from "@intentius/chant/pulumi-urn";
+import { parseYAML } from "@intentius/chant/yaml";
 import { PULUMI_ENGINE_GRAPH_FILE, readPlungeEngineGraph } from "./engine-graph";
 import { pulumiMemberEngineOn } from "./member-engine-read";
 import type { ReaderHost } from "./member-host";
-import { PULUMI_EXPORT_FILE } from "./member-report";
+import { PULUMI_EXPORT_FILE, type PulumiMemberRead } from "./member-report";
 import { referenceProps } from "./reference-props";
 
 export interface PulumiMemberConfig {
@@ -77,6 +78,25 @@ interface ExportedResource {
   type?: unknown;
   parent?: unknown;
   dependencies?: unknown;
+}
+
+/** `name` from the member's `Pulumi.yaml`, or undefined when it has none or does not parse. */
+export function pulumiProjectName({ fs, path }: ReaderHost, dir: string): string | undefined {
+  const file = path.join(dir, "Pulumi.yaml");
+  if (!fs.existsSync(file)) return undefined;
+  try {
+    const doc = parseYAML(fs.readFileSync(file, "utf-8")) as { name?: unknown };
+    return typeof doc?.name === "string" && doc.name.length > 0 ? doc.name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the checks compare the config and the export with: the project's name, and the engine its files name (PUL009, PUL015). */
+export function pulumiMemberFacts(host: ReaderHost, member: PulumiMemberConfig, env: Record<string, string | undefined>): Pick<PulumiMemberRead, "project" | "implied"> {
+  const project = pulumiProjectName(host, member.dir);
+  const implied = member.engine ? pulumiMemberEngineOn(host, member.dir, undefined, { env }) : undefined;
+  return { ...(project ? { project } : {}), ...(implied ? { implied: { engine: implied.engine, because: implied.because } } : {}) };
 }
 
 /** An export the index store held for the member, read by the caller (#4546). */

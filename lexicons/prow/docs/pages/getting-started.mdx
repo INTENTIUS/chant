@@ -153,7 +153,7 @@ Actions.
 | `--preview-comment` | Its note job holds the token, and Prow starts no job after a presubmit |
 | `--action-job` | A comment starts only presubmits on Prow, and the action holds a credential |
 | `ci.locks: plan` | The lock jobs hold the token, after the plan and on a close, and Prow has neither trigger |
-| `--pr-env` | `env-up` applies the pull request's own code with the environment's credentials |
+| `--pr-env` | `env-plan` and `env-up` run the pull request's own code with the environment's credentials |
 | `--ref-gate-status` | It sets a status with the token while the pull request is open |
 | The evidence flags | Signing takes the runner key after the pull request's code ran |
 | `--control` | The control repo's token is a repository secret this generator does not map yet |

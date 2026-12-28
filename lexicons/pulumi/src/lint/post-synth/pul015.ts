@@ -14,26 +14,23 @@
  * config may mean it.
  */
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
-import { pulumiMemberEngine } from "../../run";
-import { lastMemberRead } from "../../member-report";
-import { finding } from "./member-read-helpers";
+import { finding, memberReads } from "./member-read-helpers";
 
 export const pul015: PostSynthCheck = {
   id: "PUL015",
   description: "pulumi.member.engine says pulumi, but the resolved engine is plunge",
 
-  check(_ctx: PostSynthContext): PostSynthDiagnostic[] {
-    const read = lastMemberRead();
-    if (read?.engine !== "pulumi") return [];
-    const implied = pulumiMemberEngine(read.dir);
-    if (implied.engine !== "plunge") return [];
-    return [
-      finding(
-        "PUL015",
-        "warning",
-        `pulumi.member.engine is "pulumi", but ${implied.because}. chant runs the configured engine, so the member's ` +
-          `preview, outputs and drift run stock pulumi against a backend only plunge opens. Drop \`engine\` or set it to "plunge".`,
-      ),
-    ];
+  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
+    return memberReads(ctx).flatMap(({ read }) => {
+      if (read?.engine !== "pulumi" || read.implied?.engine !== "plunge") return [];
+      return [
+        finding(
+          "PUL015",
+          "warning",
+          `pulumi.member.engine is "pulumi", but ${read.implied.because}. chant runs the configured engine, so the member's ` +
+            `preview, outputs and drift run stock pulumi against a backend only plunge opens. Drop \`engine\` or set it to "plunge".`,
+        ),
+      ];
+    });
   },
 };

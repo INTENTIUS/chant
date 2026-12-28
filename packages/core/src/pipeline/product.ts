@@ -20,11 +20,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { GateQuorumNode, GateQuorumRule } from "../op/gate-quorum";
 import { OP_WAVE_HOOK_MOMENTS, type OpWaveHook, type OpWaveHooks } from "../op/op-waves";
+import { productApprovalSource, ruleLeavesOutAuthor } from "../product/defaults";
 import { NEXT_RELEASE } from "../release-floors";
 import type { OpEnvironment } from "../lexicon";
 import { foldPipelineSource, pipelineFindingLine, PIPELINE_MODULE } from "./fold";
 import { lineDiff } from "./diff";
-import { asPipelineSpec, PIPELINE_FILE, type PipelineDeclaration, type PipelineDefaults, type PipelineFailureTolerance, type PipelineFreezeWindow, type PipelineGate, type PipelineHold, type PipelineRecheck, type PipelineRelease, type PipelineStage, type PipelineWave } from "./spec";
+import { asPipelineSpec, PIPELINE_FILE, type PipelineDeclaration, type PipelineDefaults, type PipelineFailureTolerance, type PipelineFreezeWindow, type PipelineGate, type PipelineHold, type PipelinePromote, type PipelineRecheck, type PipelineRelease, type PipelineStage, type PipelineWave } from "./spec";
 import type { Soak, SoakCheck } from "./soak";
 
 /**
@@ -103,11 +104,11 @@ export interface RiskConfig {
 }
 
 /** A stage's `gate.holds.risk` from `environments.<name>.risk` (#5325). */
-function riskOf(risk: RiskConfig | undefined, stage: string): NonNullable<NonNullable<PipelineGate["holds"]>["risk"]> | undefined {
+function riskOf(risk: RiskConfig | undefined, where: string): NonNullable<NonNullable<PipelineGate["holds"]>["risk"]> | undefined {
   if (!risk) return undefined;
   const approveAbove = risk.approve_above ?? risk.approveAbove;
-  const rules = rulesOf(risk.approval_rules ?? risk.approvalRules);
-  if (rules?.some((n) => "all" in n || "any" in n)) throw new Error(`environments.${stage}.risk.approval_rules holds a group; a risk hold takes rules only`);
+  const rules = rulesOf(risk.approval_rules ?? risk.approvalRules, asWritten);
+  if (rules?.some((n) => "all" in n || "any" in n)) throw new Error(`${where}.approval_rules holds a group; a risk hold takes rules only`);
   const out: NonNullable<NonNullable<PipelineGate["holds"]>["risk"]> = {
     ...(approveAbove !== undefined ? { approveAbove } : {}),
     ...(rules && rules.length > 0 ? { quorum: rules as GateQuorumRule[] } : {}),
@@ -216,25 +217,66 @@ export interface PipelineConfigInput {
   defaults?: PipelineDefaults;
   /** `release`: `{ cut, label }`, and the product's bin the cut runs as. */
   release?: PipelineRelease;
+  /** `promote`: how a promote takes a release into a stage (#5677), kept as given. */
+  promote?: PipelinePromote;
   /** `control`: the control repo told after the first stage. */
   control?: PipelineDeclaration["control"];
   /** `recheck`: `{ schedule }`, the cron line pending promotions are tried again on (#5326). */
   recheck?: PipelineRecheck;
+  /**
+   * `risk` for every stage (#5710): lands on `defaults.holds.risk`, over what
+   * `defaults` holds there. A stage whose own `risk` has no `approve_above`
+   * takes this one's.
+   */
+  risk?: RiskConfig;
+  /** `replan_dependents` for every stage (#5710): lands on `defaults.replanDependents`. A stage's own replaces it. */
+  replanDependents?: readonly string[];
+  /**
+   * The waves' `canary` marks (#5710). `as-given`, the default: each is kept,
+   * and a mark no wave can wait on is refused. `where-it-holds`: a mark is
+   * taken off a wave that is the stage's only one, or that has no soak check
+   * of its own or the stage's, and the wave still applies first.
+   */
+  canary?: "as-given" | "where-it-holds";
 }
 
-function rulesOf(config: ApprovalRulesConfig | undefined): GateQuorumNode[] | undefined {
+/** `waves` with the canary mark only where a wave waits for it (#5710): the stage has another wave, and the wave or the stage has a soak check. */
+function canaryWhereItHolds(waves: PipelineWave[], stageSoak: SoakConfig | undefined): PipelineWave[] {
+  return waves.map((w) => {
+    if (w.canary !== true || (waves.length > 1 && ((w.soak ?? stageSoak)?.checks?.length ?? 0) > 0)) return w;
+    const { canary: _canary, ...rest } = w;
+    return rest;
+  });
+}
+
+/** `defaults` with the config's top-level `risk` and `replan_dependents` (#5710). */
+function defaultsOf(input: PipelineConfigInput): PipelineDefaults | undefined {
+  const risk = riskOf(input.risk, "risk");
+  const replan = input.replanDependents;
+  if (!risk && !replan?.length) return input.defaults ? structuredClone(input.defaults) : undefined;
+  const defaults: PipelineDefaults = structuredClone(input.defaults ?? {});
+  if (risk) defaults.holds = { ...defaults.holds, risk: { ...defaults.holds?.risk, ...risk } };
+  if (replan?.length) defaults.replanDependents = [...replan];
+  return defaults;
+}
+
+/** Whether a rule that says nothing of the author leaves them out: a rule of `approval_rules` does, a risk hold's own does not. */
+type AuthorDefault = (rule: ApprovalRuleConfig) => boolean;
+const asWritten: AuthorDefault = (r) => (r.not_author ?? r.notAuthor) === true;
+
+function rulesOf(config: ApprovalRulesConfig | undefined, notAuthor: AuthorDefault): GateQuorumNode[] | undefined {
   if (config === undefined) return undefined;
   const list = Array.isArray(config) ? config : Object.keys(config).sort().map((k) => config[k]!);
   return list.map((r): GateQuorumNode => {
     // #5354: a rule or group is named by its own `name`. A map's key stays the config's own label, so a spec written before names stays the same.
     const named = r.name !== undefined ? { name: r.name } : {};
-    if ("all" in r) return { ...named, all: rulesOf(r.all) ?? [] };
-    if ("any" in r) return { ...named, any: rulesOf(r.any) ?? [] };
+    if ("all" in r) return { ...named, all: rulesOf(r.all, notAuthor) ?? [] };
+    if ("any" in r) return { ...named, any: rulesOf(r.any, notAuthor) ?? [] };
     const rule: GateQuorumRule = {
       ...named,
       count: r.count,
       ...(r.roles ? { roles: [...r.roles] } : {}),
-      ...(r.not_author ?? r.notAuthor ? { notAuthor: true } : {}),
+      ...(notAuthor(r) ? { notAuthor: true } : {}),
       ...(r.targets ? { targets: [...r.targets] } : {}),
       ...(r.proven ? { proven: true } : {}),
     };
@@ -301,9 +343,12 @@ export function pipelineFromConfig(input: PipelineConfigInput): PipelineDeclarat
     if (!waves || waves.length === 0) throw new Error(`promotion names ${name}, and no waves were given for it`);
     const policy = env.gate ?? input.gate;
     const approvalRaw = env.approval ?? input.approval;
-    const approval = typeof approvalRaw === "object" ? approvalRaw.mode : approvalRaw;
-    const quorum = rulesOf(env.approval_rules ?? env.approvalRules ?? input.approvalRules);
-    const risk = riskOf(env.risk, name);
+    const rules = env.approval_rules ?? env.approvalRules ?? input.approvalRules;
+    // With rules and no `approval`, the pull request's review is the approval, and a rule leaves out the author.
+    const approval = (typeof approvalRaw === "object" ? approvalRaw.mode : approvalRaw) ?? (rules && Object.keys(rules).length > 0 ? productApprovalSource(rules) : undefined);
+    const quorum = rulesOf(rules, ruleLeavesOutAuthor);
+    const fallback = input.risk?.approve_above ?? input.risk?.approveAbove;
+    const risk = riskOf(env.risk && (env.risk.approve_above ?? env.risk.approveAbove) === undefined && fallback !== undefined ? { ...env.risk, approveAbove: fallback } : env.risk, `environments.${name}.risk`);
     const gate: PipelineGate = { ...(policy ? { policy } : {}), ...(approval ? { approval } : {}), ...(quorum ? { quorum } : {}), ...(env.urgent ? { urgent: { role: env.urgent.role } } : {}), ...(risk ? { holds: { risk } } : {}) };
     const replan = env.replan_dependents ?? env.replanDependents;
     const pauseAfterRollback = env.pause_after_rollback ?? env.pauseAfterRollback;
@@ -317,7 +362,7 @@ export function pipelineFromConfig(input: PipelineConfigInput): PipelineDeclarat
       name,
       ...(env.canary ? { canary: true } : {}),
       ...(replan && replan.length > 0 ? { replanDependents: [...replan] } : {}),
-      waves: waves.map((w) => structuredClone(w)),
+      waves: structuredClone(input.canary === "where-it-holds" ? canaryWhereItHolds(waves, env.soak) : waves),
       ...(Object.keys(gate).length > 0 ? { gate } : {}),
       ...(hooks ? { hooks } : {}),
       ...(hold ? { hold } : {}),
@@ -335,11 +380,13 @@ export function pipelineFromConfig(input: PipelineConfigInput): PipelineDeclarat
       ...(onVerifyFail !== undefined && onVerifyFail !== "hold" ? { onVerifyFail } : {}),
     };
   });
+  const defaults = defaultsOf(input);
   const declaration: PipelineDeclaration = {
     name: input.name,
     stages,
-    ...(input.defaults ? { defaults: structuredClone(input.defaults) } : {}),
+    ...(defaults ? { defaults } : {}),
     ...(input.release ? { release: { ...input.release } } : {}),
+    ...(input.promote ? { promote: { ...input.promote } } : {}),
     ...(input.control ? { control: structuredClone(input.control) } : {}),
     ...(input.recheck ? { recheck: { schedule: input.recheck.schedule } } : {}),
   };

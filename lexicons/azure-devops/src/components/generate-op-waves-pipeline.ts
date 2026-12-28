@@ -47,7 +47,7 @@
 import { CI_IMAGE, wavesNamedBranches } from "@intentius/chant/ci-jobs";
 import { JOB_GUARD_ENV, jobGuardLine, jobGuardSpec, opWaveJobLabel } from "@intentius/chant/ci-job-guard";
 import { resolveProductWords } from "@intentius/chant/ci-product-words";
-import { notifyVariables, opWaveGroupOf, opWaveJobs, opWaveJobTimeout, opWaveOf, type OpWaveJob, type OpWavesSpec } from "@intentius/chant/op/op-waves";
+import { notifyVariables, opWaveGroupOf, opWaveJobCloud, opWaveJobs, opWaveJobTimeout, opWaveOf, type OpWaveJob, type OpWavesSpec } from "@intentius/chant/op/op-waves";
 import { opWavesWorkflowFile } from "@intentius/chant/op/op-waves-names";
 import type { OpWavesPipelineOptions, OpWavesPipelineResult } from "@intentius/chant/lexicon";
 import { emitPipelineYAML } from "../serializer";
@@ -70,6 +70,7 @@ function assertAdoWaves(spec: OpWavesSpec, options: OpWavesPipelineOptions): voi
   if (spec.respond && Object.values(spec.respond).includes("summary")) refuse("respond wave-refused: summary", "a model's summary posted on the pull request through the forge's API");
   for (const wave of spec.waves) {
     const where = `wave "${wave.name}"`;
+    if (wave.runtime) refuse(`${where} runtime`, "an apply on an op runtime, which chant starts from GitHub, GitLab and Forgejo jobs");
     if (wave.rest) refuse(`${where} rest`, "a wave whose record job starts the next run through the forge's API");
     if (wave.approval === "pr-review" || wave.approval === "pull-request") refuse(`${where} approval ${wave.approval}`, "an approval read from the pull request's reviews through the forge's API");
     if (wave.idTokens && Object.keys(wave.idTokens).length > 0) refuse(`${where} idTokens`, "OIDC tokens by audience, which an Azure Pipelines job requests per service connection; use cloud");
@@ -138,7 +139,7 @@ export function buildAzureDevOpsOpWavesDoc(spec: OpWavesSpec, options: OpWavesPi
     const jobsDoc = waveJobs.map((job) => {
       const group = opWaveGroupOf(spec, job);
       const where = group ? `${subject} wave "${wave.name}" job group "${group.name}"` : `${subject} wave "${wave.name}"`;
-      const cloud = job.kind === "decide" ? wave.cloud : (group?.cloud ?? wave.cloud);
+      const cloud = opWaveJobCloud(spec, job);
       const trade = cloud ? adoTradeLines(where, cloud, options.azureDevOps) : [];
       const environment = job.kind === "decide" ? undefined : (group?.environment ?? wave.environment);
       // The guard first, before the checkout and the trade.

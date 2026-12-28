@@ -12,7 +12,8 @@ import { describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
 import { githubBaseFallback, greenCheckout, prApplyGroup, prApplyRecordKey, prLoopJobs } from "@intentius/chant/components/pr-pipeline";
-import { dropForgeTokens } from "@intentius/chant/ci-handover";
+import { dropJobTokens } from "@intentius/chant/ci-handover";
+import type { PipelineEvidence } from "@intentius/chant/ci-evidence-jobs";
 import { generateGithubPipeline } from "./generate-pipeline";
 import { ACTION_PINS, usesRef } from "@intentius/chant/action-pins";
 
@@ -43,7 +44,7 @@ interface Step {
 /** A plan job's run step without the line that drops the forge tokens (#4295). */
 const headLines = (run: string | undefined): string[] => {
   const lines = (run ?? "").trimEnd().split("\n");
-  return lines[0] === dropForgeTokens("sh") ? lines.slice(1) : lines;
+  return lines[0] === dropJobTokens("sh") ? lines.slice(1) : lines;
 };
 /** The plan step's command: its last line. */
 const lastLine = (run: string | undefined): string | undefined => (run ?? "").trimEnd().split("\n").at(-1);
@@ -75,6 +76,17 @@ describe("the GitHub pull-request workflow", () => {
     expect(result.jobs.find((j) => j.jobName === "apply")!.needs).toEqual([]);
   });
 
+  test("the record and the apply get the runner key from the secret evidence names, and a keyless pipeline has none", () => {
+    const holds = (evidence: PipelineEvidence, prLoop = {}) => {
+      const jobs = (parseYAML(generateGithubPipeline(ESTATE, { env: "prod", prLoop: { evidence, ...prLoop } }).yaml) as { jobs: Record<string, Job> }).jobs;
+      return Object.fromEntries(Object.entries(jobs).flatMap(([name, job]) => job.steps.filter((s) => s.env?.CHANT_RUNNER_KEY).map((s) => [name, s.env!.CHANT_RUNNER_KEY])));
+    };
+    const key = "${{ secrets.RUNNER_PEM }}";
+    expect(holds({ runnerKeySecret: "RUNNER_PEM" }, { applyOnMerge: true })).toEqual({ "plan-note": key, record: key, apply: key });
+    expect(holds({ runnerKeySecret: "RUNNER_PEM" }, { applyBeforeMerge: true })).toEqual({ "plan-note": key, record: key, "apply-record": key });
+    expect(holds({ identity: "oidc" }, { applyOnMerge: true })).toEqual({});
+  });
+
   test("the plan job measures from the pull request's base and cannot push; the apply job can, one at a time", () => {
     const plan = doc.jobs.plan.steps.find((s) => s.run?.includes("ci run plan"))!;
     // #4156: the job runs pr-plan through chant ci run, in its own checkout, and pushes no record from the pull request's code.
@@ -92,7 +104,9 @@ describe("the GitHub pull-request workflow", () => {
     expect(apply.run).not.toContain("--require-review");
     expect(apply.run).not.toContain("--no-push");
     // #4168 step 9: the apply measures from the last applied green commit, so it reads no push base.
-    expect(apply.env).toEqual({ GITHUB_TOKEN: "${{ github.token }}", CHANT_RUNNER_KEY: "${{ secrets.CHANT_RUNNER_KEY }}" });
+    // With no evidence the pipeline signs nothing, so no job holds a runner key.
+    expect(apply.env).toEqual({ GITHUB_TOKEN: "${{ github.token }}" });
+    expect(result.yaml).not.toContain("CHANT_RUNNER_KEY");
     expect(doc.jobs.apply.permissions.contents).toBe("write");
     expect(doc.jobs.apply.concurrency).toEqual({ group: "chant-apply-prod", "cancel-in-progress": false });
     for (const [name, job] of Object.entries(doc.jobs)) if (!name.startsWith("plan")) expect(job.steps[0].with).toEqual({ "fetch-depth": 0 });

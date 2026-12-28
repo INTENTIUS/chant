@@ -31,7 +31,7 @@ describe("generateGitlabOpWavesPipeline", () => {
     const { files } = generateGitlabOpWavesPipeline({ ...spec, resume: { schedule: "*/10 * * * *" } }, { specFile: "waves.json" });
     const yaml = files[0]!.yaml;
     expect(yaml).toContain(`${spec.name}-resume:`);
-    expect(yaml).toContain('$CI_PIPELINE_SOURCE == "schedule"');
+    expect(yaml).toContain('$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1"');
     expect(yaml).toContain(`chant run resume --op ${spec.name}`);
     expect(yaml).toContain('give the schedule the cron "*/10 * * * *"');
     expect(generateGitlabOpWavesPipeline(spec, { specFile: "waves.json" }).files[0]!.yaml).not.toContain("resume");
@@ -130,6 +130,23 @@ describe("an Op wave's jobs by cloud identity (#4332)", () => {
     }
     expect(JSON.stringify(doc["wave-1-prod-decide"])).not.toContain("apply\"");
     expect(JSON.stringify(doc["wave-1-prod-default"])).not.toContain("prod-apply");
+  });
+
+  test.each(["on merge", "before merge"] as const)("%s: a group no rule covers trades for nothing, and takes none of the deciding job's identities", async (when) => {
+    const { parseYAML } = await import("@intentius/chant/yaml");
+    const { cloudIdentityWave } = await import("@intentius/chant/ci-identity");
+    const decl = { aws: { rules: [{ targets: ["envs/prod/**"], plan: "prod-plan", apply: "prod-apply" }] } };
+    const roots = ["envs/prod/net", "shared/dns"];
+    const grouped: OpWavesSpec = { ...spec, waves: [{ name: "prod", gate: "always", runs: roots.map((target) => ({ target })), ...cloudIdentityWave(decl, "prod", "infra", roots) }] };
+    const files = generateGitlabOpWavesPipeline(grouped, { specFile: "waves.json", ...(when === "before merge" ? { beforeMerge: { merge: "manual" as const } } : {}) }).files;
+    const jobs = Object.entries(Object.assign({}, ...files.map((f) => parseYAML(f.yaml))) as Record<string, Record<string, unknown>>);
+    const uncovered = jobs.filter(([name]) => /-default(-|$)/.test(name));
+    expect(uncovered.length).toBeGreaterThan(0);
+    for (const [name, job] of uncovered) {
+      expect(job.id_tokens, name).toBeUndefined();
+      expect(JSON.stringify(job), name).not.toMatch(/"CHANT_CLOUD_TRADE":|prod-(plan|apply)/);
+    }
+    expect(jobs.some(([, job]) => JSON.stringify(job).includes("prod-apply"))).toBe(true);
   });
 
   test("words.bin is the command in every job line: the waves, resume and the plans job (#4607)", () => {

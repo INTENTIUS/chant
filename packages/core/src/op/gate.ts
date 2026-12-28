@@ -69,6 +69,9 @@ import { gateCheckpointDigest, gateCheckpointText, readGateCheckpointText, write
 import type { ResolvedGateAlias } from "./gate-alias";
 import type { GateRuleNotice } from "../workspace/identity";
 
+/** Writes a pending fact on `chant/lifecycle`, for a product's test of a command that answers one. */
+export { appendPendingGate };
+
 /**
  * What appending a pending fact learned about reaching the remote.
  *

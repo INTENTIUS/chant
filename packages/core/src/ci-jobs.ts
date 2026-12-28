@@ -52,6 +52,28 @@ export const DEFAULT_BRANCH = "main";
 export const PR_ENV_REPORT_DIR = ".chant/pr-env";
 
 /**
+ * The file `pr-env check` writes its answer to, one `NAME=true` or
+ * `NAME=false` line under the name below. It sits outside
+ * {@link PR_ENV_REPORT_DIR}, which holds what the plan job handed on: that
+ * job ran the change's code, so it could have written an answer of its own.
+ */
+export const PR_ENV_APPROVED_FILE = ".chant/pr-env-approved.env";
+
+/**
+ * When a pull request environment's jobs take the apply identity.
+ * `plan-then-apply`: the change's code plans with the plan identity, a
+ * person approves that head commit with that plan, and a job takes the apply
+ * identity only then. `apply`: one job takes the apply identity, runs the
+ * change's code, and applies once its plan is approved.
+ */
+export type PrEnvIdentityMode = "plan-then-apply" | "apply";
+export const PR_ENV_IDENTITY_MODES: readonly PrEnvIdentityMode[] = ["plan-then-apply", "apply"];
+export const PR_ENV_IDENTITY_DEFAULT: PrEnvIdentityMode = "plan-then-apply";
+
+/** The job output (a dotenv variable on GitLab) that carries the answer to the apply job. */
+export const PR_ENV_APPROVED_VAR = "CHANT_PR_ENV_APPROVED";
+
+/**
  * The branches a push trigger filters on: the ones given, or
  * {@link DEFAULT_BRANCH} when none are. An empty list is none, on every
  * forge.
@@ -207,6 +229,12 @@ export function githubRunsOn(runner: CiRunner | undefined): string | string[] | 
   if (isRunnerGroup(runner)) return { group: runner.group, ...(runner.labels && runner.labels.length > 0 ? { labels: [...runner.labels] } : {}) };
   return [...runner];
 }
+
+/** The job that cuts a pipeline's release on a merge that applies nothing (`promote.first`, #5677), on every forge. */
+export const PIPELINE_RELEASE_CUT_JOB = "release-cut";
+
+/** That job's timeout: longer than the hour `release cut --wait-checks` waits for the merge commit's checks. */
+export const PIPELINE_RELEASE_CUT_TIMEOUT_MINUTES = 90;
 
 /** The job token, which GitHub and Forgejo both mint for every run. */
 export const GITHUB_JOB_TOKEN = "${{ github.token }}";

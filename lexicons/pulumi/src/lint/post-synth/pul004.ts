@@ -10,23 +10,23 @@
  */
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { PULUMI_EXPORT_FILE } from "../../member-report";
-import { entityOf, finding, flagged, memberExport } from "./member-read-helpers";
+import { entityOf, finding, flagged, memberExports } from "./member-read-helpers";
 
 export const pul004: PostSynthCheck = {
   id: "PUL004",
   description: "The pulumi member's stack export holds replaced resources whose delete failed (delete: true)",
 
-  check(_ctx: PostSynthContext): PostSynthDiagnostic[] {
-    const exp = memberExport();
-    if (!exp) return [];
-    return flagged(exp.resources, "delete").map((r) =>
-      finding(
-        "PUL004",
-        "warning",
-        `${PULUMI_EXPORT_FILE} holds ${r.urn} marked delete: true, the old object of a replacement whose delete failed. ` +
-          `The stack owns two objects for this URN and the graph shows one. Run \`pulumi up\` to retry the delete, then export again.`,
-        entityOf(exp.read, r.urn),
-      ),
-    );
+  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
+    return memberExports(ctx).flatMap((exp) => {
+      return flagged(exp.resources, "delete").map((r) =>
+        finding(
+          "PUL004",
+          "warning",
+          `${PULUMI_EXPORT_FILE} holds ${r.urn} marked delete: true, the old object of a replacement whose delete failed. ` +
+            `The stack owns two objects for this URN and the graph shows one. Run \`pulumi up\` to retry the delete, then export again.`,
+          entityOf(exp.read, r.urn),
+        ),
+      );
+    });
   },
 };

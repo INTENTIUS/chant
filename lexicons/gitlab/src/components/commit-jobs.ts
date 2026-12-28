@@ -4,25 +4,28 @@
  * agent's are laid out (./agent-jobs.ts):
  *
  * - a comment commit job runs in a pipeline of the default branch that the
- *   API, a trigger or a person starts with `CHANT_COMMIT_PR` (the merge
- *   request's iid) and `CHANT_COMMIT` (the command's word). Whoever starts
- *   that pipeline is who asked.
+ *   note poll starts with `CHANT_COMMIT_PR` (the merge request's iid),
+ *   `CHANT_COMMIT_NOTE` (the note's id) and `CHANT_COMMIT` (the command's
+ *   word), or a person starts from the form without the note. Both jobs read
+ *   the note from GitLab, and its author is who asked.
  * - a check commit job follows the Op's job in the merge request pipeline
  *   and runs when its run exits with one of the spec's finding codes. It is
  *   off unless the spec sets `gitlabCheck`: the push token is a protected
  *   variable, which a merge request pipeline of an unprotected branch does
  *   not get.
  * - the commit job unsets every forge token variable before the command
- *   runs and keeps the commit directory as an artifact. The push job runs
- *   under environment `<job>-push` and pushes with `tokenEnv`
- *   (`CHANT_FORGE_TOKEN` by default), which is scoped to that environment.
+ *   runs, after a comment job's decision has read the note, and keeps the
+ *   commit directory as an artifact. The push job runs under environment
+ *   `<job>-push` and pushes with `tokenEnv` (`CHANT_FORGE_TOKEN` by
+ *   default), which is scoped to that environment.
  *   A job token cannot push on GitLab, so a spec's `jobToken` is refused.
  * - after a check in a branch pipeline (`onPush`, #4749), both jobs fetch the
  *   pushed commit as the head, and chant finds the branch's merge request
  *   from `CI_OPEN_MERGE_REQUESTS`.
  */
 
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
+import { gitlabDropModelKeys, modelKeyNames } from "@intentius/chant/ci-model-keys";
 import { gitlabTags, type CiRunner } from "@intentius/chant/ci-jobs";
 import { agentGitAuthLines, agentHeadFetchLine } from "@intentius/chant/ci-agent";
 import {
@@ -94,6 +97,8 @@ export interface GitlabCommitJobsInput {
   after?: { job: string; rules: unknown[] };
   /** For `check`: the check runs in a branch pipeline, not a merge request pipeline (#4749). */
   onPush?: boolean;
+  /** The CI/CD variables that hold AI provider keys, which the commit job drops before its command runs on the change's tree. */
+  modelKeys?: readonly string[];
 }
 
 /** The commit job and the push job. */
@@ -106,7 +111,9 @@ export function gitlabCommitJobs(i: GitlabCommitJobsInput): { commit: Record<str
   const rules = comment ? [{ if: gitlabCommitRule(s) }] : i.after!.rules.map((r) => ({ ...(r as Record<string, unknown>), when: "always" }));
   if (s.jobToken) throw new Error(`commit job ${s.name}: jobToken pushes with the job's own token, which GitLab's job token cannot do; name tokenEnv`);
   if (i.onPush && comment) throw new Error(`commit job ${s.name}: onPush is for a check's commit job, not a comment's`);
-  const head = [i.onPush ? commitPushedHeadFetchLine("CI_COMMIT_SHA", COMMIT_HEAD_REF) : agentHeadFetchLine("gitlab", comment ? GITLAB_COMMIT_PR_VAR : "CI_MERGE_REQUEST_IID", COMMIT_HEAD_REF)];
+  // A merge request pipeline starts at the merge request's commit, whose setup lines would run beside the project's variables.
+  const base = comment || i.onPush ? [] : ['git checkout --quiet --detach "$CI_MERGE_REQUEST_DIFF_BASE_SHA"'];
+  const head = [i.onPush ? commitPushedHeadFetchLine("CI_COMMIT_SHA", COMMIT_HEAD_REF) : agentHeadFetchLine("gitlab", comment ? GITLAB_COMMIT_PR_VAR : "CI_MERGE_REQUEST_IID", COMMIT_HEAD_REF), ...base];
   const findingGate = comment ? [] : [`if [ "\${CHANT_COMMIT_FINDING:-0}" != "1" ]; then echo "the check found nothing, so ${s.name} does not run"; exit 0; fi`];
   const commit: Record<string, unknown> = {
     stage: i.stage,
@@ -123,9 +130,11 @@ export function gitlabCommitJobs(i: GitlabCommitJobsInput): { commit: Record<str
       LEDGER_FETCH,
       PLAIN_REMOTE,
       ...i.script,
-      // No forge token reaches the command: the decision needs none on GitLab, and the push job checks the merge request.
-      GITLAB_DROP_FORGE_TOKENS,
+      // No forge token reaches the command. A comment job's decision reads who wrote the note first; a check's needs none.
+      ...(comment ? [] : [GITLAB_DROP_JOB_TOKENS]),
+      ...gitlabDropModelKeys(modelKeyNames(i.modelKeys)),
       lines.prepare,
+      ...(comment ? [GITLAB_DROP_JOB_TOKENS] : []),
       lines.run,
     ],
     artifacts: { when: "always", paths: [COMMIT_DIR], expire_in: COMMIT_ARTIFACT_EXPIRY },
@@ -162,6 +171,6 @@ export function gitlabCommitHeader(jobName: string, s: CommitSettings, tokenVar 
       ? `#   ${jobName}: answers ${s.comment} from a pipeline of the default branch started with ${GITLAB_COMMIT_PR_VAR}=<iid> and ${GITLAB_COMMIT_WORD_VAR}=${s.comment!.split(" ")[1]}`
       : `#   ${jobName}: after the check exits ${s.findings.join(" or ")} on a merge request, runs ${s.command.join(" ")} and pushes its change`,
     `#     ${gitlabCommitPushJobName(jobName)} pushes with ${tokenVar}: scope it to environment ${gitlabCommitEnvironment(jobName)}, protected and masked`,
-    `#     the change may touch ${s.allowed.join(", ")}; at most ${s.maxRuns} commits per merge request, counted on the ledger`,
+    `#     the change may touch ${[...s.allowed, ...s.allowedFiles].join(", ")}; at most ${s.maxRuns} commits per merge request, counted on the ledger`,
   ];
 }

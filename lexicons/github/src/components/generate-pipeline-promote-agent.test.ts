@@ -34,7 +34,7 @@ describe("a stage's agent steps on GitHub", () => {
     expect(promote.needs).toBe("agent-prod");
     expect(promote.if).toBe("${{ !cancelled() && inputs.stage == 'prod' }}");
     const run = promote.steps.at(-1)!.run!.split("\n");
-    expect(run).toEqual(['chant pipeline agent record --stage prod --release "$CHANT_PROMOTE_RELEASE" --from .chant/agent-steps/prod', 'chant components promote --to prod --release "$CHANT_PROMOTE_RELEASE"']);
+    expect(run).toEqual(['chant pipeline agent record --stage prod --release "$CHANT_PROMOTE_RELEASE" --from .chant/agent-steps/prod', 'chant components promote --to prod --release "$CHANT_PROMOTE_RELEASE" --checkout-release']);
     expect(promote.steps.some((s) => s.name === "Take the answers of prod's agent steps")).toBe(true);
   });
 

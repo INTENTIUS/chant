@@ -16,6 +16,7 @@
  * shape from whatever it does know.
  */
 
+import type { ChantConfig } from "../config";
 import type { OpConfig } from "./types";
 import type { StepRecord, OpRunResult } from "./local-executor";
 import type { WaitingPoint } from "./steward-points";
@@ -420,6 +421,35 @@ export interface OpRunStartOptions {
    * ignores it.
    */
   signRecord?: (record: OpRunRecord) => NonNullable<OpRunRecord["statement"]>;
+  /** Run this in place of the op's own `chant run`. Only for a runtime that declares {@link OpRuntimeProvider.runsCommands}. */
+  command?: OpRunCommand;
+}
+
+/**
+ * A command line a runtime runs in place of `chant run <op>`, such as one
+ * job of an op wave. The command writes a run record for the op under the
+ * run's id and prints it as one JSON line, as `chant run --json` does.
+ */
+export interface OpRunCommand {
+  /**
+   * Which part of the op this is, such as `wave-1-share-2`: lowercase
+   * letters, digits, `-` and `_`. One run per unit at a time; two units of
+   * an op run beside each other, each under a machine name of its own.
+   */
+  unit: string;
+  /** One simple command, its words quoted for the shell: no pipe, list or redirection. It runs at the root of the clone with `node_modules/.bin` on the path, and gets a stop's SIGTERM. */
+  line: string;
+  /** Files written into the clone before the line runs, by path from its root. */
+  files?: Record<string, string>;
+  /**
+   * Run a commit that has not merged, in place of the checkout's own: a pull
+   * request's head, fetched by its `ref`. The machine then gets no token
+   * that writes to the repository and pushes nothing. Its record is the line
+   * it prints, which the caller writes to the ledger or hands on.
+   */
+  change?: { commit: string; ref?: string };
+  /** Called with the run's record when it left one, before `result()` resolves. */
+  record?: (record: OpRunRecord) => void;
 }
 
 /** What a caller hands {@link OpRuntimeProvider.resolveGate} besides the resolution. */
@@ -429,6 +459,11 @@ export interface OpGateResolveOptions {
    * runs in. Omitted, a runtime keeps the environment the gated run had.
    */
   env?: string;
+}
+
+/** The connection profile a read or a cancel goes to: `--profile`, as {@link OpRunStartOptions.profile} is for a run. */
+export interface OpRuntimeProfileOptions {
+  profile?: string;
 }
 
 /**
@@ -451,20 +486,33 @@ export interface OpRuntimeProvider {
    */
   readonly carriesWork?: boolean;
 
+  /**
+   * Whether `start` takes `opts.command`, a command line run in place of the
+   * op's own. An op wave's apply runs only on a runtime that does.
+   */
+  readonly runsCommands?: boolean;
+
+  /**
+   * The names of the machines a profile keeps and its runs take turns on, for
+   * a cloud's trust policy. `undefined`, or no such method, when each run
+   * gets a machine named for it. No request is made.
+   */
+  machineNames?(input: { repo: string; profile?: string; config: ChantConfig }): readonly string[] | undefined;
+
   /** Start a run. Rejects with an actionable Error when it cannot. */
   start(op: OpConfig, opts: OpRunStartOptions): Promise<OpRunHandle>;
 
   /** The latest run's state, or `undefined` when this runtime has none recorded. */
-  status(op: string): Promise<OpRunStatus | undefined>;
+  status(op: string, opts?: OpRuntimeProfileOptions): Promise<OpRunStatus | undefined>;
 
   /** Run history, newest first. Empty when nothing is recorded. */
-  log(op: string, opts?: { limit?: number }): Promise<OpRunRecord[]>;
+  log(op: string, opts?: { limit?: number } & OpRuntimeProfileOptions): Promise<OpRunRecord[]>;
 
   /** Latest state for each of `ops`, keyed by op name. */
-  list(ops: OpConfig[]): Promise<Map<string, OpRunStatus | undefined>>;
+  list(ops: OpConfig[], opts?: OpRuntimeProfileOptions): Promise<Map<string, OpRunStatus | undefined>>;
 
   /** Cancel the active run. `force` is the CLI's confirmation, already checked. */
-  cancel(op: string, opts: { force: boolean }): Promise<void>;
+  cancel(op: string, opts: { force: boolean } & OpRuntimeProfileOptions): Promise<void>;
 
   /**
    * Wake a run whose gate has just been resolved. The ledger write is the

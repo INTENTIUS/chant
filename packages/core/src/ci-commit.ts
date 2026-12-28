@@ -31,6 +31,8 @@ import { join } from "node:path";
 import { CHANT_EXIT } from "./exit-codes";
 import { FORGE_TOKEN_VARS } from "./ci-handover";
 import { agentForbiddenPaths, AgentError, branchOk, errText, LOGIN, readSmall, SHA, type AgentGit } from "./ci-agent";
+import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_TOKEN_ENV, commentAllowFromEnv, commentAllowProblems, decideCommentAllow, type CommentAllow, type CommentAllowReads } from "./ci-comment-allow";
+import { commentRequester, type NoteReads } from "./ci-note-requester";
 import { COMMIT_COMMENT_ARG, parseProductComment, type CiProductWords } from "./ci-product-words";
 import type { OpRunRecord, OpRunRecordInput } from "./op/runtime";
 import type { RunOrigin } from "./lifecycle/release-ledger";
@@ -134,6 +136,22 @@ export interface OpCommitSpec {
    * GitLab the pipeline's {@link GITLAB_COMMIT_ARG_VAR} carries it.
    */
   commentArg?: CommitCommentArg;
+  /**
+   * For `on: "comment"`: who may ask, beyond write access
+   * (`./ci-comment-allow.ts`): the map's `commit` list, else its `default`.
+   * The generated jobs carry it as `CHANT_COMMENT_ALLOW`, so it is read from
+   * the workflow on the default branch. GitHub and Forgejo; on GitLab the
+   * note poll checks the list before it starts the job.
+   */
+  commentAllow?: CommentAllow;
+  /** The secret that holds the token team membership is read with, for `commentAllow`. Default: the job's token. The command never sees it. */
+  commentAllowTokenEnv?: string;
+  /**
+   * GitHub: give the push job's own token `contents: read` alone. The push,
+   * the reply and the record are all made with `tokenEnv`, so it is refused
+   * with `jobToken`.
+   */
+  pushReadOnly?: boolean;
 }
 
 /** Where a commit job's command takes the comment's argument (#4820). */
@@ -164,6 +182,12 @@ export interface CommitSettings {
   commandEnv: string[];
   /** The comment's argument and where it goes in the argv (#4820). */
   commentArg?: CommitCommentArg;
+  /** See {@link OpCommitSpec.commentAllow}. */
+  commentAllow?: CommentAllow;
+  /** See {@link OpCommitSpec.commentAllowTokenEnv}. */
+  commentAllowTokenEnv?: string;
+  /** See {@link OpCommitSpec.pushReadOnly}. */
+  pushReadOnly?: boolean;
 }
 
 export const COMMIT_MAX_RUNS = 3;
@@ -199,6 +223,8 @@ export const GITLAB_COMMIT_PR_VAR = "CHANT_COMMIT_PR";
 export const GITLAB_COMMIT_WORD_VAR = "CHANT_COMMIT";
 /** With `commentArg` (#4820): the argument, as the comment would give it after the word. */
 export const GITLAB_COMMIT_ARG_VAR = "CHANT_COMMIT_ARG";
+/** The note that asked, which the note poll sends: its author is who asked. */
+export const GITLAB_COMMIT_NOTE_VAR = "CHANT_COMMIT_NOTE";
 
 /** Where the jobs keep the decision, the exit code and the patch, from the job's directory. */
 export const COMMIT_DIR = ".chant/commit";
@@ -283,7 +309,14 @@ export function resolveCommitSpec(name: string, spec: OpCommitSpec, product = "c
   if (!Array.isArray(after) || !after.every((l) => typeof l === "string" && l.trim() !== "" && !l.includes("\n"))) throw new AgentError(`${where}: after is a list of shell lines, one command each`);
   const commandEnv = spec.commandEnv ?? [];
   if (!Array.isArray(commandEnv) || !commandEnv.every((v) => typeof v === "string" && VAR.test(v))) throw new AgentError(`${where}: commandEnv is a list of variable names`);
-  const tokens = commandEnv.filter((v) => (FORGE_TOKEN_VARS as readonly string[]).includes(v) || v === spec.tokenEnv || v.startsWith("CHANT_COMMIT_"));
+  if (spec.commentAllow !== undefined) {
+    if (spec.on !== "comment") throw new AgentError(`${where}: commentAllow is for the comment trigger, which has someone who asked`);
+    const problems = commentAllowProblems(spec.commentAllow, `${where}: commentAllow`);
+    if (problems.length > 0) throw new AgentError(problems.join("; "));
+  }
+  if (spec.commentAllowTokenEnv !== undefined && !VAR.test(spec.commentAllowTokenEnv)) throw new AgentError(`${where}: commentAllowTokenEnv is a variable name`);
+  if (spec.pushReadOnly && spec.jobToken) throw new AgentError(`${where}: pushReadOnly leaves the push to tokenEnv, and jobToken pushes with the job's own token; set one`);
+  const tokens = commandEnv.filter((v) => (FORGE_TOKEN_VARS as readonly string[]).includes(v) || v === spec.tokenEnv || v === spec.commentAllowTokenEnv || v === COMMENT_ALLOW_TOKEN_ENV || v.startsWith("CHANT_COMMIT_"));
   if (tokens.length > 0) throw new AgentError(`${where}: commandEnv may not pass ${tokens.join(", ")}: the command never sees a forge token or the job's own settings`);
   let commentArg: CommitCommentArg | undefined;
   if (spec.commentArg !== undefined) {
@@ -316,6 +349,9 @@ export function resolveCommitSpec(name: string, spec: OpCommitSpec, product = "c
     after: [...after],
     commandEnv: [...new Set(commandEnv)],
     ...(commentArg ? { commentArg } : {}),
+    ...(spec.commentAllow !== undefined ? { commentAllow: spec.commentAllow } : {}),
+    ...(spec.commentAllowTokenEnv !== undefined ? { commentAllowTokenEnv: spec.commentAllowTokenEnv } : {}),
+    ...(spec.pushReadOnly ? { pushReadOnly: true } : {}),
   };
 }
 
@@ -354,6 +390,7 @@ export function commitSettingsEnv(s: CommitSettings): Record<string, string> {
     ...(s.mergeBase ? { [COMMIT_ENV.mergeBase]: "1" } : {}),
     ...(s.commandEnv.length > 0 ? { [COMMIT_ENV.commandEnv]: JSON.stringify(s.commandEnv) } : {}),
     ...(s.commentArg ? { [COMMIT_ENV.commentArg]: JSON.stringify(s.commentArg) } : {}),
+    ...(s.commentAllow ? { [COMMENT_ALLOW_ENV]: JSON.stringify(s.commentAllow) } : {}),
   };
 }
 
@@ -394,8 +431,15 @@ export function commitSettingsFromEnv(env: Record<string, string | undefined>, p
       throw new AgentError(`${COMMIT_ENV.commentArg} is a JSON object with pattern and position (${(e as Error).message})`);
     }
   }
+  let commentAllow: CommentAllow | undefined;
+  try {
+    commentAllow = env[COMMIT_ENV.on] === "comment" ? commentAllowFromEnv(env[COMMENT_ALLOW_ENV]) : undefined;
+  } catch (e) {
+    throw new AgentError((e as Error).message);
+  }
   const spec: OpCommitSpec = {
     on: env[COMMIT_ENV.on] as CommitTrigger,
+    ...(commentAllow ? { commentAllow } : {}),
     ...(env[COMMIT_ENV.comment] ? { comment: env[COMMIT_ENV.comment] } : {}),
     command: list(COMMIT_ENV.command) ?? [],
     allowed: list(COMMIT_ENV.allowed) ?? [],
@@ -469,11 +513,13 @@ function askedLine(body: string): string {
  * The request from the run. `comment`: the event's comment on GitHub and
  * Forgejo, read against the product's grammar, which must name this job's
  * word; on GitLab the pipeline's {@link GITLAB_COMMIT_PR_VAR} and
- * {@link GITLAB_COMMIT_WORD_VAR}, and the user who started it. `check`: the
- * pull request the check ran for, from the `pull_request` event or the
- * merge request pipeline.
+ * {@link GITLAB_COMMIT_WORD_VAR}, and the author of the note
+ * {@link GITLAB_COMMIT_NOTE_VAR} names, once GitLab shows that it asks for
+ * this word and argument, or the person who started the pipeline from the
+ * form. `check`: the pull request the check ran for, from the
+ * `pull_request` event or the merge request pipeline.
  */
-export function commitRequestFromRun(words: CiProductWords, s: Pick<CommitSettings, "on" | "comment"> & Partial<Pick<CommitSettings, "commentArg">>, env: Record<string, string | undefined>, event: unknown): CommitRequest | CommitRequestRefusal {
+async function commitRequestFromRun(words: CiProductWords, s: Pick<CommitSettings, "on" | "comment"> & Partial<Pick<CommitSettings, "commentArg">>, env: Record<string, string | undefined>, event: unknown, from: { notes?: NoteReads; now?: Date }): Promise<CommitRequest | CommitRequestRefusal> {
   const gitlab = env.GITLAB_CI === "true";
   let pr: unknown;
   if (s.on === "check") {
@@ -488,7 +534,19 @@ export function commitRequestFromRun(words: CiProductWords, s: Pick<CommitSettin
     pr = Number(env[GITLAB_COMMIT_PR_VAR]);
     const arg = env[GITLAB_COMMIT_ARG_VAR];
     body = env[GITLAB_COMMIT_WORD_VAR] === word ? `${s.comment}${arg ? ` ${arg}` : ""}` : `/${words.product} ${env[GITLAB_COMMIT_WORD_VAR] ?? ""}`;
-    user = env.GITLAB_USER_LOGIN;
+    const who = await commentRequester({
+      env,
+      vars: { pr: GITLAB_COMMIT_PR_VAR, note: GITLAB_COMMIT_NOTE_VAR },
+      ...(from.notes ? { reads: from.notes } : {}),
+      asks: (text) => {
+        const asked = parseProductComment(words, text, env, commentArgPatterns(s));
+        return asked?.kind === "commit" && asked.word === env[GITLAB_COMMIT_WORD_VAR] && (asked.arg ?? "") === (arg ?? "");
+      },
+      what: "the command",
+      ...(from.now ? { now: from.now } : {}),
+    });
+    if ("refused" in who) return who;
+    user = who.login;
   } else {
     const e = event as { comment?: { body?: unknown; user?: { login?: unknown } }; issue?: { number?: unknown } } | undefined;
     body = e?.comment?.body;
@@ -535,10 +593,10 @@ function pushedBranch(env: Record<string, string | undefined>): string | undefin
 }
 
 /**
- * {@link commitRequestFromRun}, and for the `check` trigger of a check that
- * runs on push (as terragucci's does), the open pull request whose head is
- * the pushed branch, asked of the forge on GitHub and Forgejo. A branch with
- * no open pull request is refused as before, which the check trigger skips.
+ * The request from the run, and for the `check` trigger of a check that runs
+ * on push (as terragucci's does), the open pull request whose head is the
+ * pushed branch, asked of the forge on GitHub and Forgejo. A branch with no
+ * open pull request is refused as before, which the check trigger skips.
  */
 export async function resolveCommitRequest(
   words: CiProductWords,
@@ -546,8 +604,10 @@ export async function resolveCommitRequest(
   env: Record<string, string | undefined>,
   event: unknown,
   forge?: Partial<Pick<PrForge, "findPullRequest">>,
+  /** On GitLab: the reads that name who asked, the author of the note the poll sent. Absent: a run started for a note is refused. */
+  from: { notes?: NoteReads; now?: Date } = {},
 ): Promise<CommitRequest | CommitRequestRefusal> {
-  const req = commitRequestFromRun(words, s, env, event);
+  const req = await commitRequestFromRun(words, s, env, event, from);
   if (!("refused" in req) || s.on !== "check" || env.GITLAB_CI === "true" || !forge?.findPullRequest) return req;
   const branch = pushedBranch(env);
   if (!branch) return req;
@@ -695,8 +755,12 @@ export interface CommitPrepareInput {
   dir: string;
   env: Record<string, string | undefined>;
   event?: unknown;
-  /** A read client: who may write, and the pull request's head. Absent on GitLab, where this job holds no token. */
+  /** A read client: who may write, and the pull request's head. Absent on GitLab, where the push job checks the merge request. */
   forge?: Pick<PrForge, "pullRequestHead" | "userCanWrite"> & Partial<Pick<PrForge, "findPullRequest">>;
+  /** On GitLab: the reads that name who asked, the author of the note the poll sent. Absent: a run started for a note is refused. */
+  notes?: NoteReads;
+  /** With `settings.commentAllow`: the reads of a token that can read teams. Absent: a list that names a team fails closed. */
+  teams?: CommentAllowReads;
   /** The branch pull request `pr` merges into, asked of the forge (./pr-forge-base.ts), for `mergeBase` (#4723). */
   pullRequestBase?: (pr: number) => Promise<string | undefined>;
   readRuns: () => Promise<OpRunRecord[]>;
@@ -720,10 +784,20 @@ export async function prepareCommitRun(i: CommitPrepareInput): Promise<CommitDec
   };
   const no = (reason: string, stop: CommitDecision["stop"], extra: Partial<CommitDecision> = {}): CommitDecision => write({ ...base, go: false, reason, stop, ...extra });
 
-  const req = await resolveCommitRequest(i.words, s, i.env, i.event, i.forge);
+  const req = await resolveCommitRequest(i.words, s, i.env, i.event, i.forge, { ...(i.notes ? { notes: i.notes } : {}), now: i.now });
   if ("refused" in req) return no(req.refused, s.on === "check" ? "skipped" : "refused");
   const who = { pr: req.pr, ...(req.user ? { user: req.user } : {}), ...(req.arg !== undefined ? { arg: req.arg } : {}) };
   if (req.user && i.forge?.userCanWrite && !(await i.forge.userCanWrite(req.user))) return no(`${req.user} cannot write to the repository, so ${s.name} does not run for them`, "refused", who);
+  // The pipeline's list, from the workflow on the default branch.
+  if (req.user && s.commentAllow) {
+    let decision;
+    try {
+      decision = await decideCommentAllow(s.commentAllow, "commit", req.user, i.teams);
+    } catch (e) {
+      return no(`could not check who may ask for ${s.comment} (${errText(e)}), so ${s.name} does not run`, "refused", who);
+    }
+    if (!decision.ok) return no(decision.reason, "refused", who);
+  }
 
   let sha: string;
   try {
@@ -971,6 +1045,8 @@ export interface CommitLandInput {
   event?: unknown;
   /** A write client. */
   forge: Pick<PrForge, "pullRequestHead" | "addComment"> & Partial<Pick<PrForge, "findPullRequest">>;
+  /** As {@link CommitPrepareInput.notes}: this job reads the note again and takes nothing from the commit job. */
+  notes?: NoteReads;
   /** As {@link CommitPrepareInput.pullRequestBase}: the land checks the base is still the one the command ran on. */
   pullRequestBase?: (pr: number) => Promise<string | undefined>;
   git: AgentGit;
@@ -1041,7 +1117,7 @@ export async function landCommitChange(i: CommitLandInput): Promise<CommitLandOu
   };
 
   // Who asked and for which pull request: from the event, never from the commit job's files.
-  const req = await resolveCommitRequest(i.words, s, i.env, i.event, i.forge);
+  const req = await resolveCommitRequest(i.words, s, i.env, i.event, i.forge, { ...(i.notes ? { notes: i.notes } : {}), now: i.now() });
   if ("refused" in req) {
     // #4838: a comment refused as it was read is answered, naming it and why.
     if (!req.replyOn) return finish({ result: s.on === "check" ? "skipped" : "refused", reason: req.refused });

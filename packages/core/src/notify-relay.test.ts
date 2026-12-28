@@ -141,6 +141,10 @@ describe("chant notify relay (#4611)", () => {
     await r.slack(slackBody("URELAY", RELAY_APPROVE_ACTION, token));
     await r.slack(slackBody("UBO", RELAY_APPROVE_ACTION, token));
     expect(approvals).toEqual([]);
+    // A CI job records the bare login, and the click names the forge principal: one person.
+    request.by = "bo";
+    await r.slack(slackBody("UBO", RELAY_APPROVE_ACTION, token));
+    expect(approvals).toEqual([]);
     // Someone other than the requester approves it.
     await r.slack(slackBody("UANA", RELAY_APPROVE_ACTION, token));
     expect(approvals).toEqual([{ op: "state-export", gate: "net", planDigest: digest, resolvedBy: "github:ana", relayedBy: "chant-relay" }]);

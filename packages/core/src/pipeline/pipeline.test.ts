@@ -306,7 +306,7 @@ describe("the product helpers on each product's config shape", () => {
       waves: Object.fromEntries(terragucci.promotion.map((env) => [env, [{ name: env, runs: [], discover: true, together: true }]])),
       release: { bin: ["terragucci"] },
     });
-    expect(d.stages.map((s) => [s.name, s.gate?.policy, s.gate?.approval])).toEqual([["dev", "never", undefined], ["staging", "on-destructive", undefined], ["prod", "always", "sealed"]]);
+    expect(d.stages.map((s) => [s.name, s.gate?.policy, s.gate?.approval])).toEqual([["dev", "never", "pr-review"], ["staging", "on-destructive", "pr-review"], ["prod", "always", "sealed"]]);
     expect(d.stages[2]!.gate?.quorum).toEqual([{ count: 2, roles: ["sre"], notAuthor: true }]);
     expect(d.stages[2]!.forgeEnvironment).toEqual({ name: "production" });
     expect(stageWavesSpec(asPipelineSpec(d), "dev").waves[0]!.hooks?.after?.apply?.[0]!.command).toEqual(["terragucci", "release", "cut", "auto", "--first", "0.1.0", "--yes", "--wait-checks"]);
@@ -321,7 +321,10 @@ describe("the product helpers on each product's config shape", () => {
       defaults: { op: "shop", step: { kind: "pulumi-up", stack: "{target}" } },
       waves: { dev: [{ name: "dev", runs: [{ target: "shop-dev" }] }], prod: [{ name: "prod", runs: [{ target: "shop-prod" }] }] },
     });
-    expect(d.stages[0]!.gate?.quorum).toEqual([{ count: 1, notAuthor: true }, { count: 1, roles: ["ops"] }]);
+    expect(d.stages[0]!.gate).toEqual({ approval: "pr-review", quorum: [{ count: 1, notAuthor: true }, { count: 1, roles: ["ops"], notAuthor: true }] });
+    // The ledger stays selectable, and a rule may count the author.
+    const ledger = pipelineFromConfig({ name: "shop", promotion: ["dev"], approval: "ledger", approvalRules: { all: { count: 2, not_author: false } }, defaults: { op: "shop", step: { kind: "pulumi-up", stack: "{target}" } }, waves: { dev: [{ name: "dev", runs: [{ target: "shop-dev" }] }] } });
+    expect(ledger.stages[0]!.gate).toEqual({ approval: "ledger", quorum: [{ count: 2 }] });
     expect(d.stages[1]).toMatchObject({ hold: { reason: "launch", until: "2026-12-01T00:00:00Z" }, freeze: [{ from: "2026-12-20T00:00:00Z", until: "2027-01-04T00:00:00Z" }] });
   });
 
@@ -466,7 +469,7 @@ describe("the forge jobs", () => {
     const out = await generatePipeline(spec, "github", { bin: "npx --no-install plywood" }, plugin);
     expect(out.files?.map((f) => f.name)).toEqual(["shop-dev.yml", "shop-promote.yml"]);
     expect(calls[0]).toEqual(["waves", stageWavesSpec(spec, "dev"), expect.objectContaining({ specFile: ".chant/op-waves/shop-dev.spec.json", renderSpec: { command: ["npx", "--no-install", "plywood", "pipeline", "spec", "--stage", "dev"] } })]);
-    expect(calls[1]).toEqual(["promote", { pipeline: "shop", stages: [{ name: "staging", environment: { name: "staging" } }, { name: "prod" }], bin: "npx --no-install plywood", runner: "ubuntu-latest" }]);
+    expect(calls[1]).toEqual(["promote", { pipeline: "shop", stages: [{ name: "staging", environment: { name: "staging" } }, { name: "prod", forgeReads: ["pull-requests"] }], bin: "npx --no-install plywood", runner: "ubuntu-latest" }]);
     await expect(generatePipeline(spec, "prow", {}, null)).resolves.toMatchObject({ success: false, error: expect.stringContaining("does not render a pipeline") });
   });
 

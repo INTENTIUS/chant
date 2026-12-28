@@ -45,21 +45,7 @@
  * first two, and providers have no node. The read still runs nothing. A
  * stock member's `engine-graph.json`, if one is there, is not read.
  */
-import * as fs from "node:fs";
-import * as path from "node:path";
-import type { Declarable } from "@intentius/chant/declarable";
-import { readPulumiMemberOn, type PulumiMemberConfig, type PulumiMemberReport, type PulumiMemberStoredExport } from "./member-read";
-
 export type { PulumiMemberConfig, PulumiMemberEngineGraphReport, PulumiMemberReport, PulumiMemberStoredExport } from "./member-read";
 
-export function readPulumiMember(opts: { member: PulumiMemberConfig; stored?: PulumiMemberStoredExport }): {
-  entities: Map<string, Declarable>;
-  warnings: string[];
-  report: PulumiMemberReport;
-  /** The parsed export, when there is one that reads as JSON. The post-synth checks read it; `meta` does not carry it. */
-  doc?: unknown;
-} {
-  return readPulumiMemberOn({ fs, path }, { ...opts, env: process.env });
-}
-
+export { readPulumiMember } from "./member-reader";
 export { PULUMI_EXPORT_FILE, lastMemberRead, lastMemberReport, setLastMemberRead, setLastMemberReport, type PulumiMemberRead } from "./member-report";

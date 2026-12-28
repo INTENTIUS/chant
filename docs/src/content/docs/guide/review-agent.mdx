@@ -79,7 +79,29 @@ Forgejo's runner ignores `permissions:`, so the dialect drops them. The step sti
 
 ## Give the model its key
 
-The default command is Claude Code in print mode with no tools (`packages/core/src/op/activities/review-agent.ts:52`). It reads `ANTHROPIC_API_KEY`. Set that variable in the job from a secret.
+The default command is Claude Code in print mode with no tools (`packages/core/src/op/activities/review-agent.ts:52`). It reads `ANTHROPIC_API_KEY`.
+
+In a generated pipeline, name the key on the Op's spec:
+
+```typescript
+const spec: ScheduledOpSpec = {
+  name: "pr-review",
+  trigger: { kind: "pull_request" },
+  reviewAgent: { keyEnv: "ANTHROPIC_API_KEY" },
+};
+```
+
+The generator then writes three jobs. `pr-review` runs the pull request's code without the key and hands on the prompt. `pr-review-model` checks nothing out, installs the pinned chant release, and runs the review command on that prompt. On GitHub and Forgejo the key comes from the secret of the same name and is in that one step. On GitLab it comes from the CI/CD variable of the same name, which `pr-review` unsets first. `pr-review-note` posts the review. `command` and `timeout` go on the spec beside `keyEnv`.
+
+GitLab gives a project's CI/CD variables to every job their scope covers. List the variables that hold model keys in the pipeline's `modelKeys` option, and each generated GitLab job that runs a merge request's code unsets them before that code runs. The pull request pipeline, the Op pipeline and the waves pipeline each take it:
+
+```json
+{ "modelKeys": ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"] }
+```
+
+An agent's job keeps the key of the model it runs. A review Op with `reviewAgent: true` runs its model in the review job, so that job keeps the keys. The apply before merge drops them too. With `wave-refused: summary` it hands the refused plan to `apply-model`, which checks nothing out and gives the key to the line that runs the model, and `apply-summary` writes the note at the target branch's commit.
+
+In a job you write yourself, set the variable from a secret on the step that runs the Op.
 
 The command sees that one key and a few process variables, such as `PATH` and `HOME` (`packages/core/src/op/activities/review-agent.ts:282`). A forge token or a cloud credential in the job does not reach it. For another model, pass `command`, and name its key in `keyEnv`:
 

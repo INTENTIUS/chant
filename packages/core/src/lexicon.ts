@@ -621,6 +621,16 @@ export interface ComponentPipelineOptions {
    */
   opsFileName?: string;
   /**
+   * GitLab: the CI/CD variables that hold AI provider keys, such as a
+   * product's review and agent keys (`./ci-model-keys.ts`). GitLab hands a
+   * project's variables to every job, so each generated Op or wave job that
+   * runs a merge request's code unsets them first. A job that runs a model
+   * keeps that model's key. GitHub and Forgejo hand a secret to the step
+   * that names it, and their files are unchanged. The pull request loop
+   * takes its own (`prLoop.modelKeys`).
+   */
+  modelKeys?: readonly string[];
+  /**
    * An environment to promote to after the deploy (#2575). The component
    * generators add one job that needs every component job and runs
    * `chant components promote --from <env> --to <promoteTo>`. Each component
@@ -1012,8 +1022,14 @@ export interface ScheduledOpSpec {
    * every open merge request's review (`postOpenReviewNotes`). The trigger
    * must be `pull_request` and the finding-mode `report`, since the first job
    * posts nothing.
+   *
+   * An object names the model's key and puts the model in a job of its own,
+   * `<job>-model`, between the two. The first job then runs the change's code
+   * without the key and hands on the prompt. The model's job checks nothing
+   * out and holds `keyEnv` in the step that runs `command` alone. `command`
+   * and `timeout` (minutes) take the place of the step's own.
    */
-  reviewAgent?: boolean;
+  reviewAgent?: boolean | { keyEnv: string; command?: string; timeout?: number };
   /**
    * Where this Op's generated jobs run (#4616): a runner label, a list of
    * labels, or on GitHub a runner group, as an Op wave's `runner` (#3914).
@@ -1057,6 +1073,14 @@ export interface ScheduledOpSpec {
    * check. A cron or pull_request trigger only.
    */
   update?: ScheduledOpUpdate;
+  /**
+   * What a cron run that exits with chant's `drift` code does to its
+   * pipeline. `reported`: the finding is kept where the finding-mode keeps
+   * it, the job says so and the pipeline does not fail, with every other
+   * code failing it as before. `failed`: the code fails the pipeline.
+   * Default: `reported` for a CI product, `failed` for chant's own Ops.
+   */
+  driftExit?: "reported" | "failed";
   /**
    * Files the Op's job keeps after its run (#4622), such as a drift report
    * for a repository with no bucket to put it in. Kept whether the run
@@ -1200,7 +1224,7 @@ export interface OpPipelineResult {
  * of the spec file the jobs read.
  */
 export interface OpWavesPipelineOptions
-  extends Pick<ComponentPipelineOptions, "image" | "beforeScript" | "extraScript" | "variables" | "opsStage" | "opsFileName" | "runGroup" | "azureDevOps"> {
+  extends Pick<ComponentPipelineOptions, "image" | "beforeScript" | "extraScript" | "variables" | "opsStage" | "opsFileName" | "modelKeys" | "runGroup" | "azureDevOps"> {
   /** The spec's path from the repository root. Every job runs `chant run wave --spec <specFile>`. */
   specFile: string;
   /**
@@ -1432,6 +1456,14 @@ export interface OpWavesPipelineOptions
    * spec. Absent: no resource group, as before.
    */
   resumeGroup?: string;
+  /**
+   * GitLab: the variable and value that start the note poll's schedule, the
+   * product's `noteCommandsJob.schedule`. That schedule starts no resume
+   * job, so a token among its variables reaches the poll job alone.
+   * `productPipelineJobs` gives it in `waves.pipeline`. Default
+   * `CHANT_NOTE_COMMANDS` and `1`.
+   */
+  noteSchedule?: { variable: string; value: string };
 }
 
 /** A run step a product adds to a generated job (#4791): its name, and its shell lines in order. */
@@ -1457,6 +1489,13 @@ export interface OpWaveJobInputs {
    * lines before the command in the job's script.
    */
   prelude?: string[];
+  /**
+   * With `beforeMerge`: the plan job's own `before` and `prelude`, each in
+   * place of the one above. The plan job runs ahead of the gate with the
+   * plan identity, so a product whose lines above log in with the apply
+   * identity gives the plan identity's lines here.
+   */
+  plan?: { before?: OpWaveRunStep[]; prelude?: string[] };
   /**
    * A step run after the job whatever its exit, since a wave that waits at
    * its gate exits 3. GitHub and Forgejo: a step with `if: always()` after
@@ -1499,6 +1538,15 @@ export interface OpWaveJobArtifact {
 
 /** What a product adds to the plans job, `record-plans` (#4791, {@link OpWavesPipelineOptions.recordPlans}). */
 export interface OpWavesRecordPlansInputs {
+  /**
+   * The cloud identities the job plans with: the plan (preview) identities
+   * of the waves' targets, since the job runs the pull request's code. Never
+   * the identities the waves apply with. The job trades its OIDC token for
+   * them before the checkout. Every line after the trade, `before` included,
+   * starts without the variables a token is requested with and without the
+   * job's `idTokens`. Absent: the job trades nothing.
+   */
+  cloud?: import("./ci-identity").CloudTradeSpec;
   /** Steps run just before the job plans, after `beforeScript`, as {@link OpWaveJobInputs.before}. */
   before?: OpWaveRunStep[];
   /** The job's own variables: GitHub and Forgejo `env:`, GitLab `variables:`. */
@@ -1516,7 +1564,7 @@ export interface OpWavesRecordPlansInputs {
 export interface PipelinePromoteInput {
   /** The pipeline's name: the workflow is `<name>-promote`. */
   pipeline: string;
-  /** The stages a promote reaches, in order: every stage after the first. */
+  /** The stages a promote reaches, in order: every stage after the first, and the first too under `promote.first`. */
   stages: Array<{ name: string; environment?: OpEnvironment } & PipelinePromoteStageInputs>;
   /** The command each job runs in place of `chant`, such as `npx --no-install plywood`. Absent: `chant`. */
   bin?: string;
@@ -1531,6 +1579,30 @@ export interface PipelinePromoteInput {
    * --pending`. Absent: no scheduled job, and the file is as before.
    */
   recheck?: { schedule: string };
+  /**
+   * GitLab: the variable and value that start the note poll's schedule, the
+   * product's `noteCommandsJob.schedule`. That schedule starts no recheck
+   * job, so a token among its variables reaches the poll job alone. A
+   * product names each of its scheduled jobs with that variable, so a
+   * schedule that sets it to anything starts no recheck job either. Default
+   * `CHANT_NOTE_COMMANDS` and `1`.
+   */
+  noteSchedule?: { variable: string; value: string };
+  /**
+   * GitLab: the variable and value of the one schedule that starts the
+   * recheck jobs, such as `{ variable: "TERRAGUCCI_SCHEDULE", value:
+   * "recheck" }`. Absent: any schedule that names no other job starts them.
+   */
+  recheckSchedule?: { variable: string; value: string };
+  /**
+   * One shell line each promote and recheck job runs on the release's commit
+   * before the stage's waves (`--after-checkout`), for a project whose roots
+   * are synthesised, such as `npm ci && npx cdktf synth`. Absent: none, and
+   * the file is as before.
+   */
+  afterCheckout?: string;
+  /** The shell `afterCheckout` runs in (`--after-checkout-shell`): `bash` runs it with `-eo pipefail`. Absent: `sh -e`. */
+  afterCheckoutShell?: "sh" | "bash";
   /**
    * The verify-failed agent's facts (#5339): each promote and recheck job's
    * command step gets `CHANT_AGENT_FACTS=verify-failed` and the relay key
@@ -1552,6 +1624,28 @@ export interface PipelinePromoteInput {
    * (#5425). Absent: none, and the file is as before.
    */
   beforeScript?: string[];
+  /**
+   * The control repo, told once the first stage applied (#5677): under
+   * `promote.first` the first stage applies in its promote job, so the
+   * `control-dispatch` job a merge's waves would have follows that job and
+   * its recheck. It sends the waves' outcome and the commit the release was
+   * cut from, and sends nothing for a promote that ran no wave. Absent: no
+   * such job, and the file is as before.
+   */
+  control?: PipelinePromoteControl;
+}
+
+/** The control dispatch after a promote ({@link PipelinePromoteInput.control}). */
+export interface PipelinePromoteControl {
+  /** The stage whose promote it follows. */
+  stage: string;
+  /** The pipeline's `control`. */
+  settings: import("./op/op-waves").OpWavesControl;
+  /** The name of the stage's op waves spec, and the file the promote writes it to. */
+  waves: string;
+  specFile: string;
+  /** The product's words, for the dispatch event's name and the step's messages. */
+  words?: import("./ci-product-words").CiProductWordsInput;
 }
 
 /**
@@ -1559,6 +1653,8 @@ export interface PipelinePromoteInput {
  * gives it from the stage's config and secret set and its cloud identity.
  */
 export interface PipelinePromoteStageInputs {
+  /** Where the stage's promote and recheck jobs run. Default: {@link PipelinePromoteInput.runner}. */
+  runner?: import("./ci-jobs").CiRunner;
   /** The job's variables, as the forge reads them: the set's config, its record and its forge secrets. */
   variables?: Record<string, string>;
   /** Shell lines run in the promote's step before the command, after the trade: the read of the set's store secrets. */
@@ -1584,6 +1680,50 @@ export interface PipelinePromoteStageInputs {
    * `pipeline agent record` before it promotes.
    */
   agentSteps?: { keyEnvs: string[] };
+  /**
+   * What the promote reads from the forge (#5677), as GitHub's permission
+   * scopes: `pull-requests` for a wave's `pr-review` approval, the change's
+   * author and `approvals.preview`; `issues` for a soak's drift check. Given,
+   * the promote's step gets the job's token as `GITHUB_TOKEN`, and on GitHub
+   * the job asks to read these beside its `contents: write`. A GitLab job
+   * reads the `CHANT_FORGE_TOKEN` CI/CD variable. Absent: no token.
+   */
+  forgeReads?: Array<"pull-requests" | "issues" | "actions">;
+  /** What the stage's jobs that settle a gate read the pull request's review with, for the questions under `holds.risk`. Beside `forgeReads`' `pull-requests`. */
+  reviewRead?: import("./ci-review-read").ReviewRead;
+  /**
+   * The stage's op waves, given when one of them applies on an op runtime
+   * (`runtime`). The stage's promote and recheck jobs then decide only
+   * (`--decide`, with `cloud` the stage's plan identity), and the wave jobs
+   * and the finish job of `./pipeline/promote-chain.ts` follow them. Absent:
+   * the promote job applies the stage, and the file is as before.
+   */
+  waves?: {
+    /** The stage's spec, each wave with the identity of its own jobs. */
+    spec: import("./op/op-waves").OpWavesSpec;
+    /** The file each wave job writes it to. */
+    specFile: string;
+    /** The stage publishes artifacts, which the finish job reads with the plan identity. */
+    publishes?: boolean;
+  };
+}
+
+/** What a lexicon renders the release cut of a `promote.first` pipeline from (#5677, {@link LexiconPlugin.generatePipelineReleaseCut}). */
+export interface PipelineReleaseCutInput {
+  /** The pipeline's name: the workflow is `<name>-release`. */
+  pipeline: string;
+  /** The command the job runs, core's `releaseCutHook` for the pipeline. */
+  command: readonly string[];
+  /** The branches a merge pushes to, as an Op waves spec names them. Default core's default branch. */
+  branches?: readonly string[];
+  /** The repository's default branch too, by its run-time name. */
+  defaultBranch?: boolean;
+  /** Where the job runs. Default the forge's default runner. */
+  runner?: import("./ci-jobs").CiRunner;
+  /** The job's container image. Default the forge's default image. */
+  image?: string;
+  /** Install lines the job runs before the command. */
+  beforeScript?: string[];
 }
 
 export interface OpWavesPipelineResult {
@@ -1709,6 +1849,8 @@ export interface AuditEntitiesInput {
   dir?: string;
   /** Absolute path of the audited root: the boundary a lexicon may read within. */
   baseDir?: string;
+  /** A bundle's files by path inside it (a Pulumi project's `Pulumi.yaml` and `stack-export.json`), also where no directory can be read. */
+  files?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -1782,6 +1924,102 @@ export interface LexiconStackReads {
     /** The output read, where the files show it. */
     output?: string;
   }[];
+}
+
+/**
+ * The hooks and readers a CI product relies on in the lexicon of its engine
+ * (chant#5712). A name is a member of {@link LexiconPlugin}; one starting
+ * with `./` is a module the lexicon's package exports, for a reader a product
+ * or a page imports on its own. A lexicon behind a CI product says for each,
+ * in `productHooks`, that it implements it or why its engine rules it out.
+ */
+export const PRODUCT_LEXICON_HOOKS = [
+  // The pipeline: the engine's install lines, the check stage, what a change touches, the note.
+  "ciSetup",
+  "checkSteps",
+  "changedUnits",
+  "prNoteDetail",
+  // A pull request's environment.
+  "prEnvTemplate",
+  "prEnvTeardown",
+  // The graph of a member, and the reads between members.
+  "buildRoots",
+  "graphMeta",
+  "referenceCatalog",
+  "workspaceStackReads",
+  // What is deployed.
+  "describeResources",
+  "readDrift",
+  "classifyDisruption",
+  "healthTargets",
+  "ownershipChannel",
+  "ambientKinds",
+  "observeAmbient",
+  "teardownOwned",
+  "behaviourKinds",
+  "predictBehaviour",
+  "capabilityPack",
+  // Checks and the audit.
+  "postSynthChecks",
+  "auditCatalog",
+  "auditEntities",
+  "lintPresets",
+  "detectTemplate",
+  "commands",
+  // Readers of the plan, importable without the plugin.
+  "./change-set",
+  "./plan-shape",
+  "./plan-policy",
+  "./cost-hold",
+  "./lock-rows",
+  "./exit-codes",
+  // Where a release applies in each environment (`ReleaseTargetsHook` in ./pipeline/release-targets.ts).
+  "./release-targets",
+  // Readers for a page.
+  "./browser",
+  "./lint/browser",
+] as const;
+
+/** One of {@link PRODUCT_LEXICON_HOOKS}. */
+export type ProductLexiconHook = (typeof PRODUCT_LEXICON_HOOKS)[number];
+
+/** What a lexicon says of one hook: it has it, or the engine concept that rules it out. */
+export type ProductHookSupport = "implemented" | { readonly refused: string };
+
+/** What a lexicon says of every hook. */
+export type ProductHooks = Readonly<Record<ProductLexiconHook, ProductHookSupport>>;
+
+/**
+ * What is wrong with the hooks a lexicon behind a CI product declares: a hook
+ * it says nothing of, one it says it has and does not, one it refuses and
+ * has, a refusal with no reason, and a name that is no hook. Empty when they
+ * are right, and for a lexicon that declares none.
+ *
+ * `hasModule` answers for the readers (`./plan-policy`): whether the
+ * lexicon's package has that module. Without it a reader's declaration is
+ * read and its module is not looked for.
+ */
+export function productHookProblems(plugin: Pick<LexiconPlugin, "name" | "productHooks">, hasModule?: (subpath: string) => boolean): string[] {
+  const declared = plugin.productHooks as Readonly<Record<string, unknown>> | undefined;
+  if (declared === undefined) return [];
+  const problems: string[] = [];
+  const say = (hook: string, what: string): void => void problems.push(`${plugin.name}: ${hook} ${what}`);
+  for (const hook of PRODUCT_LEXICON_HOOKS) {
+    const support = Object.prototype.hasOwnProperty.call(declared, hook) ? declared[hook] : undefined;
+    const has = hook.startsWith("./") ? hasModule?.(hook) : (plugin as unknown as Record<string, unknown>)[hook] !== undefined;
+    if (support === undefined) {
+      say(hook, 'is neither implemented nor refused; say "implemented" or { refused: "<the engine concept that rules it out>" } in productHooks');
+    } else if (support === "implemented") {
+      if (has === false) say(hook, "is declared implemented and is not there");
+    } else {
+      const refused = (support as { refused?: unknown } | null)?.refused;
+      if (typeof refused !== "string" || refused.trim() === "") say(hook, "is refused with no reason; name the engine concept that rules it out");
+      if (has === true) say(hook, "is refused and is there");
+    }
+  }
+  const known = new Set<string>(PRODUCT_LEXICON_HOOKS);
+  for (const name of Object.keys(declared)) if (!known.has(name)) say(name, "is not one of PRODUCT_LEXICON_HOOKS");
+  return problems;
 }
 
 export interface LexiconPlugin {
@@ -2098,13 +2336,20 @@ export interface LexiconPlugin {
 
   /**
    * Render a pipeline's promote jobs (#5324, `./pipeline.ts`): one manual
-   * job per stage after the first, each running `components promote --to
+   * job per stage it is given (after the first, or every one under `promote.first`), each running `components promote --to
    * <stage> --release <release>` behind that stage's gate, started by a
    * person with the stage and the release as inputs. The first stage's
    * waves render through {@link generateOpWavesPipeline}. Only CI-provider
    * lexicons implement this.
    */
   generatePipelinePromote?(input: PipelinePromoteInput): OpPipelineFile[];
+
+  /**
+   * Render the job that cuts a pipeline's release on a merge (#5677), for a
+   * pipeline with `promote.first`, whose merge applies nothing and so has no
+   * wave to cut the release after. Only CI-provider lexicons implement this.
+   */
+  generatePipelineReleaseCut?(input: PipelineReleaseCutInput): OpPipelineFile[];
 
   /**
    * The shell lines that install this lexicon's engine into the default CI
@@ -2313,6 +2558,15 @@ export interface LexiconPlugin {
    * from the files alone and a throw counts as no reads.
    */
   workspaceStackReads?(ctx: { root: string; env?: string; members: readonly { name: string; dir: string; kind: string }[] }): Promise<LexiconStackReads | undefined> | LexiconStackReads | undefined;
+
+  /**
+   * For a lexicon behind a CI product (terraform, pulumi): what it says of
+   * each of {@link PRODUCT_LEXICON_HOOKS}, "implemented" or refused with the
+   * engine concept that rules it out (#5712). Declaring it is how a lexicon
+   * says a product runs on it. {@link productHookProblems} checks it, in
+   * `chant dev check-lexicon` too. Omit for every other lexicon.
+   */
+  readonly productHooks?: ProductHooks;
 
   // LSP
   /** Provide completions for LSP */

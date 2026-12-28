@@ -95,7 +95,8 @@ describe("an op wave job's run events and trace (#4555)", () => {
     const h = harness(spec);
     const events: RunEventBody[] = [];
     const records: OpRunRecordInput[] = [];
-    const exporter = createOtlpExporter(otlpFromEnv({ OTEL_EXPORTER_OTLP_ENDPOINT: c.url }, { prefix: "terragucci" })!);
+    const exporter = createOtlpExporter(otlpFromEnv({ OTEL_EXPORTER_OTLP_ENDPOINT: c.url }, { prefix: "terragucci" })!, undefined, "https://tempo.example/trace/{trace_id}");
+    const lines: string[] = [];
     const result = await runOpWave({
       spec,
       specFile: "waves.json",
@@ -107,8 +108,11 @@ describe("an op wave job's run events and trace (#4555)", () => {
       capabilities: capability({ network: digest("1"), app: digest("2") }, ["app"]),
       events: (b) => events.push(b),
       otlp: exporter,
-      log: () => {},
+      log: (l) => void lines.push(l),
     });
+    // telemetry.trace_url: the job's log links the trace it sent.
+    const sent = (c.bodies[0] as { resourceSpans: { scopeSpans: { spans: { traceId: string }[] }[] }[] }).resourceSpans[0]!.scopeSpans[0]!.spans[0]!.traceId;
+    expect(lines).toContain(`wave 1: trace: https://tempo.example/trace/${sent}`);
     expect(result).toMatchObject({ exitCode: 1, applied: ["network"], failed: ["app"] });
 
     // The stream: run-start, the phase, each target as it applied, then the settles.

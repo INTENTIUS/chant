@@ -114,13 +114,15 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { ChangeSetPart } from "@intentius/chant/change-set";
+import { CLOUD_TARGETS_ENV, targetCloudEnv } from "@intentius/chant/ci-identity";
 import type { DriftAdapterBase, DriftRecord } from "@intentius/chant/drift-record";
 import type { SnapshotStore } from "@intentius/chant/lifecycle/snapshot-store";
 import type { UnobservedReason } from "@intentius/chant/observation";
 import { isPulumiNodeless, parsePulumiUrn } from "@intentius/chant/pulumi-urn";
+import { parseYAML } from "@intentius/chant/yaml";
 import { pulumiExportResources, pulumiPreviewPart } from "./change-set";
 import { pulumiRefreshArgs, pulumiRefreshDocumentRecords, pulumiRefreshDriftRecords, type PulumiRefreshRead } from "./drift-record";
 import { plungeDriftArgs, plungeDriftStreamRecords, type PlungeDriftRead } from "./drift-record";
@@ -136,6 +138,52 @@ const execFileAsync = promisify(execFile);
  * `PULUMI_ENABLE_STREAMING_JSON_PREVIEW` for the pulumi-up preview (#4541).
  */
 export type PulumiRunner = (args: string[], opts: { cwd: string; env?: Record<string, string> }) => Promise<{ stdout: string }>;
+
+/** The stack an argv acts on: its `--stack`, or the one `stack init` makes. */
+function stackOf(args: readonly string[]): string | undefined {
+  if (args[0] === "stack" && args[1] === "init") return args[2];
+  const at = args.indexOf("--stack");
+  return at < 0 ? undefined : args[at + 1];
+}
+
+/**
+ * The target a stack is matched as in `ci.identity.cloud`'s `targets`:
+ * `<project>/<stack>`, the project as `Pulumi.yaml` in `dir` names it (else
+ * the directory's name) and the stack's last segment.
+ */
+export function pulumiIdentityTarget(dir: string, stack: string): string {
+  let project: unknown;
+  for (const name of ["Pulumi.yaml", "Pulumi.yml"]) {
+    const file = join(dir, name);
+    if (!existsSync(file)) continue;
+    try {
+      project = parseYAML(readFileSync(file, "utf-8"))?.name;
+    } catch {
+      // A project file that does not parse is the engine's to report.
+    }
+    break;
+  }
+  return `${typeof project === "string" && project !== "" ? project : basename(resolve(dir))}/${stack.split("/").at(-1)}`;
+}
+
+/**
+ * Run `args` with the credentials of the identity its stack takes. A job
+ * that reads several stacks (a preview, a wave's `decide` job) trades for
+ * each identity they plan with and names them in the `CHANT_CLOUD_TARGETS`
+ * file; core's `targetCloudEnv` picks one stack's. In a job whose trade
+ * names no targets, and for an argv that names no stack, the job's own
+ * environment stands. `env` is the caller's and wins over both. A credential
+ * the stack's identity does not have is set to undefined, which leaves the
+ * variable out of the engine's environment.
+ */
+function runAsStack(run: PulumiRunner, args: string[], cwd: string, env?: Record<string, string>): Promise<{ stdout: string }> {
+  const stack = process.env[CLOUD_TARGETS_ENV] ? stackOf(args) : undefined;
+  if (stack === undefined) return run(args, env ? { cwd, env } : { cwd });
+  const own = targetCloudEnv(process.env, pulumiIdentityTarget(cwd, stack));
+  const changed: Record<string, string | undefined> = {};
+  for (const key of new Set([...Object.keys(process.env), ...Object.keys(own)])) if (own[key] !== process.env[key]) changed[key] = own[key];
+  return run(args, { cwd, env: { ...changed, ...env } as Record<string, string> });
+}
 
 /**
  * The engine's environment: no update check, and no PULUMI_SKIP_CONFIRMATIONS, which stands for `--yes` and
@@ -215,7 +263,7 @@ export async function runAllowedPulumi(run: PulumiRunner, args: string[], cwd: s
       `chant runs only pulumi preview and pulumi refresh --preview-only, pulumi stack output --json --show-secrets=false and pulumi stack export --stack <stack>, for a Pulumi member, not pulumi ${args.join(" ")}`,
     );
   }
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 /**
@@ -274,7 +322,7 @@ export async function runAllowedPlunge(run: PulumiRunner, args: string[], cwd: s
       `chant runs only plunge drift --resource <urn> --stream, plunge preview, plunge stack output --json --show-secrets=false, plunge stack export --stack <stack>, ${PLUNGE_ADOPT_COMMANDS[0]}, ${PLUNGE_GATED_COMMANDS[0]} and ${PLUNGE_GRAPH_COMMANDS.join(", ")} for a Pulumi member, not plunge ${args.join(" ")}`,
     );
   }
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 export const defaultPlungeRunner: PulumiRunner = (args, opts) =>
@@ -421,7 +469,7 @@ export async function runApplyPulumi(run: PulumiRunner, args: string[], cwd: str
   if (!allowedPulumiUp(args)) {
     throw new Error(`chant applies a Pulumi stack only as ${PULUMI_APPLY_COMMANDS[1]}, not pulumi ${args.join(" ")}`);
   }
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 /**
@@ -434,7 +482,7 @@ export async function runApplyPlunge(run: PulumiRunner, args: string[], cwd: str
   if (!allowedPlungeUp(args)) {
     throw new Error(`chant applies a plunge stack only as ${PULUMI_APPLY_COMMANDS[0]}, not plunge ${args.join(" ")}`);
   }
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 /**
@@ -482,7 +530,7 @@ export async function runAdoptPlunge(run: PulumiRunner, args: string[], cwd: str
   if (!allowedPlungeAdopt(args, true)) {
     throw new Error(`chant adopts a stack onto plunge only as ${PLUNGE_ADOPT_COMMANDS[1]}, not plunge ${args.join(" ")}`);
   }
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 /**
@@ -610,7 +658,7 @@ function allowedStackOpRead(args: string[]): boolean {
 /** Run one of {@link PULUMI_STACK_OP_READS}, refusing any other argv. Only `./stack-ops.ts` calls it. */
 export async function runStackOpReadPulumi(run: PulumiRunner, args: string[], cwd: string, env?: Record<string, string>): Promise<{ stdout: string }> {
   if (!allowedStackOpRead(args)) throw new Error(`chant reads a stack's versions only as ${PULUMI_STACK_OP_READS.join(" or ")}, not pulumi ${args.join(" ")}`);
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 /** Run one of {@link PULUMI_GATED_COMMANDS}, refusing any other argv. Only `./stack-ops.ts` calls it, after the request is spent. */
@@ -618,7 +666,7 @@ export async function runGatedPulumi(run: PulumiRunner, args: string[], cwd: str
   if (!allowedGatedPulumi(args)) {
     throw new Error(`chant runs a gated Pulumi stack operation only as ${PULUMI_GATED_COMMANDS.join(" or ")}, not pulumi ${args.join(" ")}`);
   }
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 /** Run a writing form of {@link PLUNGE_GATED_COMMANDS}, the move or a stack action's update, refusing any other argv. Only `./stack-ops.ts` calls it, after the request is spent. */
@@ -628,7 +676,7 @@ export async function runGatedPlunge(run: PulumiRunner, args: string[], cwd: str
   } else if (!allowedPlungeMove(args, true)) {
     throw new Error(`chant moves plunge resources only as ${PLUNGE_GATED_COMMANDS[1]}, not plunge ${args.join(" ")}`);
   }
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 /**
@@ -707,13 +755,13 @@ function reviewStackRefusal(engine: "pulumi" | "plunge", args: readonly string[]
 /** Run one of {@link PULUMI_REVIEW_STACK_COMMANDS} under `pulumi`, refusing any other argv or stack. */
 export async function runReviewStackPulumi(run: PulumiRunner, args: string[], cwd: string, env?: Record<string, string>): Promise<{ stdout: string }> {
   if (!allowedReviewStack(args)) throw reviewStackRefusal("pulumi", args);
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 /** The same forms under `plunge`, for a member on plunge. */
 export async function runReviewStackPlunge(run: PulumiRunner, args: string[], cwd: string, env?: Record<string, string>): Promise<{ stdout: string }> {
   if (!allowedReviewStack(args)) throw reviewStackRefusal("plunge", args);
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 /**
@@ -730,7 +778,7 @@ export async function runReleaseInstall(run: PulumiRunner, args: string[], cwd: 
   if (args.length !== 1 || args[0] !== "install") {
     throw new Error(`chant installs a release copy's dependencies only as ${PULUMI_INSTALL_COMMANDS.join(" or ")}, not ${args.join(" ")}`);
   }
-  return run(args, env ? { cwd, env } : { cwd });
+  return runAsStack(run, args, cwd, env);
 }
 
 /**
@@ -753,6 +801,7 @@ export async function runCheckPulumi(run: PulumiRunner, args: string[], cwd: str
   if (!allowedCheck(args)) {
     throw new Error(`the check stage runs only ${PULUMI_CHECK_COMMANDS.join(", ")} for a Pulumi member, not ${args.join(" ")}`);
   }
+  // Never runAsStack: a check runs with no cloud credential.
   return run(args, env ? { cwd, env } : { cwd });
 }
 

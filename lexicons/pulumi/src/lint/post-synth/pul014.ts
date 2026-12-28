@@ -10,23 +10,23 @@
 import type { PostSynthCheck, PostSynthContext, PostSynthDiagnostic } from "@intentius/chant/lint/post-synth";
 import { isPulumiNodeless } from "@intentius/chant/pulumi-urn";
 import { PULUMI_EXPORT_FILE } from "../../member-report";
-import { finding, memberExport } from "./member-read-helpers";
+import { finding, memberExports } from "./member-read-helpers";
 
 export const pul014: PostSynthCheck = {
   id: "PUL014",
   description: "The pulumi member's stack export reads but holds no resources besides the stack and its providers",
 
-  check(_ctx: PostSynthContext): PostSynthDiagnostic[] {
-    const exp = memberExport();
-    if (!exp) return [];
-    if (exp.resources.some((r) => !isPulumiNodeless(r.type))) return [];
-    return [
-      finding(
-        "PUL014",
-        "info",
-        `${PULUMI_EXPORT_FILE} holds no resources besides the stack and its providers, so the member has no nodes. ` +
-          `If the stack has been deployed since, export it again after \`pulumi up\`.`,
-      ),
-    ];
+  check(ctx: PostSynthContext): PostSynthDiagnostic[] {
+    return memberExports(ctx).flatMap((exp) => {
+      if (exp.resources.some((r) => !isPulumiNodeless(r.type))) return [];
+      return [
+        finding(
+          "PUL014",
+          "info",
+          `${PULUMI_EXPORT_FILE} holds no resources besides the stack and its providers, so the member has no nodes. ` +
+            `If the stack has been deployed since, export it again after \`pulumi up\`.`,
+        ),
+      ];
+    });
   },
 };

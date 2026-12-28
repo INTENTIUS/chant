@@ -58,6 +58,7 @@ import { dirname, isAbsolute, join, posix } from "node:path";
 import { OP_WAVE_PHASES, OP_WAVE_RUN_RECORD_FILE, opWaveRunRecordFileName, opWaveSavedPlanPath, type OpWavePhase } from "./op-waves-split";
 import { CHANT_EXIT } from "../exit-codes";
 import type { ResolvedGatePolicySource } from "../policy-source";
+import { sortedJsonReplacer } from "../sorted-json";
 import {
   decideWaveGate,
   runWaveLoop,
@@ -80,8 +81,8 @@ import {
   writeWaveOutcomeFile,
   type WaveMemberOutcome,
 } from "../wave-blocked";
-import { approveCommand, evaluateGate, gitGateLedgerPort, type GateCheck, type GateCheckInput, type GateDigestMismatch, type GateLedgerPort } from "./gate";
-import type { GateAnswerRef, PendingGateInput, PendingGateRecord, PendingGateWave } from "../lifecycle/gate-ledger";
+import { approveCommand, evaluateGate, gitGateLedgerPort, tallyGateApprovals, type GateCheck, type GateCheckInput, type GateDigestMismatch, type GateLedgerPort } from "./gate";
+import type { GateAnswerRef, GateResolutionRecord, PendingGateInput, PendingGateRecord, PendingGateWave } from "../lifecycle/gate-ledger";
 import type { GatePointAsker } from "../point-decision";
 import type { WaitingPoint } from "./steward-points";
 import { finishedApply, isApprovalSpent, type AppliedGateChange, type AppliedGateRecord, type FinishedGateRecord } from "../lifecycle/gate-applied";
@@ -96,6 +97,9 @@ import { ciRunIdFromEnv, resolveGateRunLocator } from "./gate-run-locator";
 import { opWaveSplitResumeLocator } from "./op-waves-split-resume";
 import { appendRunRecord, DEFAULT_RUN_ENV } from "../lifecycle/run-ledger";
 import { LifecyclePushLostError, pushLifecycleRebasing } from "../lifecycle/git";
+import { HOSTED_RUN_ID_ENV } from "./host/scripts";
+import { runHostedOpWave, type HostedOpWaveEnd, type OpWaveHost } from "./op-waves-host";
+import { beforeMergeHeadRef, beforeMergeRunFromEnv } from "./before-merge";
 import { opWaveEvidenceRefusal, signOpWaveChecks } from "./op-waves-evidence";
 import { writeCheckClaimFile } from "../ci-evidence-claims";
 import { opWavesEvidenceProblems, type OpWavesEvidence } from "./op-waves-evidence-spec";
@@ -107,7 +111,8 @@ import { activeOtlp, RunEventTrace, type CapabilityTraceFacts, type OtlpExporter
 import { joinRunEventSinks, resolveRunEventRun, type RunEventSink } from "../run-event-stream";
 import { OpWaveRunEvents } from "./op-waves-events";
 import type { ChangeSetDocument, ChangeSetPart } from "../change-set";
-import { changeRiskQuorum, scoreChangeRisk, type ChangeRisk } from "../change-risk";
+import { changeRiskQuorum, joinRiskQuestions, scoreChangeRisk, type ChangeRisk, type ChangeRiskQuestion } from "../change-risk";
+import type { PolicyReview } from "../components/pr-policy";
 import type { CapabilityRegistry } from "../components/capability";
 import type { RunEventResource } from "../run-event";
 import { opWaveReleaseNames, type OpWaveReleaseOutcome, type OpWaveReleasePort, type OpWaveReleaseRequest } from "./op-waves-release";
@@ -115,7 +120,7 @@ import { gitOpWaveReleasePort } from "./op-waves-release-port";
 import type { LockGrain } from "../lifecycle/lock-rows";
 import type { LockLiveness, LockRowsLease } from "../lifecycle/resource-lock";
 import type { GatePolicyExec } from "../gate-policy";
-import { gitOpWaveNewerCommit, opWaveDefaultBranch, opWaveStandDownReason, tipAppliesTargets, type OpWaveNewerCommitPort } from "./op-waves-stand-down";
+import { gitOpWaveNewerCommit, opWaveDefaultBranch, opWaveRunBranch, opWaveStandDownReason, tipAppliesTargets, type OpWaveNewerCommitPort } from "./op-waves-stand-down";
 import { keyedSerial, mapLimited, type SerialSection } from "../parallelism";
 import {
   applyOpWaveStep,
@@ -157,6 +162,7 @@ import {
   opWaveHooksAt,
   opWaveHookRuns,
   opWaveChecksDir,
+  HEAD_PLANS_FILE,
   opWaveOutcomeDir,
   opWavePointAt,
   opWavePointProblems,
@@ -327,6 +333,8 @@ export interface OpWaveDecision {
   base: string;
   digest: string;
   members: OpWaveMember[];
+  /** The digest of the promotion file the wave was decided under, when a promoted stage's waves apply on a runtime. */
+  promotionId?: string;
   /**
    * `approved`: an approval of this digest stands. `not-required`: the policy
    * lets it through. `waiting`: neither. `refused`: the product's policy
@@ -337,13 +345,18 @@ export interface OpWaveDecision {
   /**
    * How the approval arrived: a resolution on the ledger, the merged pull
    * request's review (#3684), a decision point's answer (#3836), or the pull
-   * request's approval covering the wave's plans (#4550).
+   * request's approval covering the wave's plans (#4550), or the one approval
+   * of a promotion that named this wave's digest (#5677).
    */
-  via?: "ledger" | "pr-review" | "point" | "pull-request";
+  via?: "ledger" | "pr-review" | "point" | "pull-request" | "promotion";
   /** Under `pull-request` (#4550): the gate the pull request's approval is recorded at, read at base. */
   pullRequestGate?: string;
-  /** Under `pull-request`: the approved change set that covered the wave, or why none did. */
-  coveredBy?: { digest?: string; reason?: string };
+  /**
+   * Under `pull-request`: the approved change set that covered the wave, or
+   * why none did. `approved` is then the newest approved change set that
+   * planned a run of this wave and no longer covers it (#5677).
+   */
+  coveredBy?: { digest?: string; reason?: string; approved?: string };
   /**
    * The decision point the gate asks, as read at base (#3836), and what it
    * said: the open `question` while the wave waits, the `answer` once it is
@@ -925,6 +938,18 @@ export interface RunOpWaveOptions {
   head?: string;
   /** The forge's reviews, for a `pr-review` gate. Default: the CI job's forge (`reviewSourceFromEnv`). */
   reviews?: ReviewSource;
+  /** The review of the pull request that `head`, the applied commit, came from, which answers `ci.risk.questions` under `holds.risk`. Default: read from the CI job's forge. */
+  review?: (head: string) => Promise<PolicyReview>;
+  /**
+   * Questions the product's own config asks of a wave under `holds.risk`,
+   * after `ci.risk.questions`. Called with the base commit the wave's rules
+   * are read at: read the config there, so a change can't drop a question it
+   * would have to answer. The answers come from `review`, whose agent has to
+   * be given the same questions (`reviewAgent`'s `questions`), and are on the
+   * risk record: `changeRiskAnswers(result.decision.risk)`, or a hook's
+   * `risk`. A malformed question, or an id `ci.risk.questions` has, fails the wave.
+   */
+  riskQuestions?: (base: string) => readonly ChangeRiskQuestion[] | Promise<readonly ChangeRiskQuestion[]>;
   /** The plans recorded for a pull request's head. Default: read from `chant/lifecycle`. */
   headPlans?: (name: string, head: string) => Promise<HeadPlans | null>;
   /**
@@ -1007,6 +1032,21 @@ export interface RunOpWaveOptions {
   lockPollMs?: number;
   /** Overrides the spec's `standDown` (#4581). */
   standDown?: boolean;
+  /**
+   * The approval of a promotion this wave applies under (#5677): it named the
+   * wave's set digest beside those of the stage's other waves. A plan with
+   * that digest is approved with no approval at the wave's own gate; one with
+   * another digest is refused as moved (exit 4), unless it changes nothing.
+   */
+  promotion?: { digest: string; approvedBy: string; approvedAt: string };
+  /** The digest of the promotion file the job runs under, which the decision records. */
+  promotionId?: string;
+  /**
+   * The ops whose ledgers hold a pull request's approval beside the spec's
+   * own (#5677). A stage's waves run under a spec named for the stage, and
+   * the pull request was approved under the pipeline's op.
+   */
+  pullRequestOps?: readonly string[];
   /** How the job finds a newer commit on its branch (#4581). Default: fetch the branch from `origin` ({@link gitOpWaveNewerCommit}). */
   newerCommit?: OpWaveNewerCommitPort;
   /** The repository's default branch, for a spec with `defaultBranch` (#5032). Default {@link opWaveDefaultBranch} of the job's environment. */
@@ -1057,6 +1097,19 @@ export interface RunOpWaveOptions {
   inProcessHooks?: Readonly<Record<string, OpWaveInProcessHook>>;
   /** The seams of the soak of the wave before this one (#5326): its check reader, what it applied, and the time. Default: the job's own. */
   soak?: OpWaveSoakOptions;
+  /**
+   * Run this applying job (`share` or `group`) on an op runtime and take its
+   * result from the record the machine wrote (`./op-waves-host.ts`). The
+   * machine plans its runs again and applies those whose plan digest the
+   * decision holds; this process holds no apply identity.
+   */
+  host?: OpWaveHost;
+  /**
+   * This job is the one a runtime's machine runs: its run record takes this
+   * id and is printed as one JSON line. Default for an applying job: the id
+   * in `CHANT_HOSTED_RUN_ID`, which is then taken out of the environment.
+   */
+  hosted?: { runId: string; print?: (line: string) => void };
 }
 
 /** Where an op wave job's run record goes (#4551). */
@@ -1115,6 +1168,13 @@ export interface RunOpWaveResult {
   policyRows?: OpRunPolicyRow[];
   /** A split wave's applying job (#4992): what its record job writes with the token, beside the run record. */
   handoff?: OpWaveSplitHandoff;
+  /**
+   * An applying job that started a machine: the runtime, the run's id as
+   * `chant run log <id>` takes it, how the run ended, and why its record was
+   * not taken when it was not. `applied`, `failed`, `moved`, `targets` and
+   * `plans` are then the machine's, from its record.
+   */
+  hosted?: { runtime: string; runId: string; state: string; problem?: string };
 }
 
 /** What one wave job works with. */
@@ -1145,6 +1205,8 @@ interface WaveContext {
   risk?: ChangeRisk;
   /** The approval rules an over risk adds to the wave's gate (#5325). */
   riskQuorum?: GateQuorumRule[];
+  /** In a split wave's plan job: the facts its gate job scores. */
+  riskFacts?: OpWaveRiskFacts;
 }
 
 function planRun(opts: { spec: OpWavesSpec; wave: number; cwd: string; exec: OpWaveExec }, waveName: string, run: OpWaveRun): OpWaveMember {
@@ -1619,31 +1681,76 @@ function waveCostsOf(
   return opWaveCosts(hold, runs, cwd, exec);
 }
 
-/**
- * The change risk of a wave's plans (#5325, `../change-risk.ts`): the runs'
- * change-set parts, the engine's destructive classes and the stage's
- * environment. Over its threshold, or with a run whose change set it cannot
- * read, the wave waits: the hold lines say why. It never lets a wave through.
- */
-function waveRiskOf(
-  ctx: WaveContext,
-  settings: NonNullable<OpWaveHolds["risk"]>,
-  members: readonly OpWaveMember[],
-  parts: ReadonlyMap<string, ChangeSetPart> | undefined,
-): { record: ChangeRisk; holds: string[] } {
-  const { spec, wave } = ctx;
+/** What a wave's plans give its change risk (#5325). A split wave's plan job hands them to its gate job, which scores them with the review. */
+export interface OpWaveRiskFacts {
+  changeSet: Pick<ChangeSetDocument, "members" | "entries">;
+  destructive?: string[];
+  environments?: string[];
+  /** The runs whose plan gave no change set to score. */
+  unread: string[];
+}
+
+/** The facts of a wave's plans: the runs' change-set parts, the engine's destructive classes and the stage's environment. */
+function waveRiskFacts(ctx: WaveContext, members: readonly OpWaveMember[], parts: ReadonlyMap<string, ChangeSetPart> | undefined): OpWaveRiskFacts {
   const read = members.map((m) => parts?.get(m.member) ?? ctx.steps?.get(m.member)?.part).filter((p): p is ChangeSetPart => p !== undefined);
   const unread = members.filter((m) => m.empty !== true && !parts?.has(m.member) && !ctx.steps?.get(m.member)?.part).map((m) => m.member);
   const destructive = [...new Set(members.flatMap((m) => ctx.steps?.get(m.member)?.destructiveClasses ?? []))].sort();
-  const env = spec.labels?.Env;
-  const record = scoreChangeRisk(
-    { changeSet: { members: read.map((p) => p.member), entries: read.flatMap((p) => p.entries) }, ...(destructive.length ? { destructive } : {}), ...(env ? { environments: [env] } : {}) },
-    settings,
-  );
+  const env = ctx.spec.labels?.Env;
+  return { changeSet: { members: read.map((p) => p.member), entries: read.flatMap((p) => p.entries) }, ...(destructive.length ? { destructive } : {}), ...(env ? { environments: [env] } : {}), unread };
+}
+
+/**
+ * The change risk of a wave's plans (#5325, `../change-risk.ts`): their
+ * facts, and when `ci.risk` at base has questions, the pull request's review
+ * and its answers. Over its threshold, or with a run whose change set it
+ * cannot read, the wave waits: the hold lines say why. It never lets a wave
+ * through. The record, the quorum and the log line go on the job.
+ */
+async function waveRiskOf(ctx: WaveContext, settings: NonNullable<OpWaveHolds["risk"]>, facts: OpWaveRiskFacts, base: string): Promise<{ record: ChangeRisk; holds: string[] }> {
+  const { k, wave, cwd, log } = ctx;
+  const { prLoopRiskAt, reviewRiskFact } = await import("../components/pr-risk");
+  const own = prLoopRiskAt(cwd, base).settings?.questions ?? [];
+  const questions = ctx.options.riskQuestions ? joinRiskQuestions(own, await ctx.options.riskQuestions(base)) : own;
+  const review = questions.length > 0 ? await waveReviewOf(ctx) : undefined;
+  if (review && !review.found) log(`wave ${k} (${wave.name}): risk: ${review.reason ?? "no review was found"}, so its questions have no answer`);
+  const { unread, ...scored } = facts;
+  const record = scoreChangeRisk({ ...scored, ...(review ? { review: reviewRiskFact(review) } : {}) }, { ...settings, ...(questions.length > 0 ? { questions } : {}) });
   const holds: string[] = [];
   if (record.over) holds.push(`risk ${record.score.toFixed(2)} (${record.level}): ${record.overBy.join("; ")}`);
   if (unread.length > 0) holds.push(`risk: the plans of ${unread.join(", ")} gave no change set to score`);
+  ctx.risk = record;
+  ctx.riskQuorum = changeRiskQuorum(record, settings);
+  log(`wave ${k} (${wave.name}): risk ${record.score.toFixed(2)} (${record.level})${record.over ? `, ${record.overBy.join("; ")}` : ""}`);
   return { record, holds };
+}
+
+/**
+ * The review of the pull request a wave applies: the one a before-merge run
+ * names, else the merged one that produced the applied commit. A split
+ * wave's plan job holds no token, so its gate job reads the review. A job
+ * that cannot read one finds none, and each question then has no answer.
+ */
+async function waveReviewOf(ctx: WaveContext): Promise<PolicyReview> {
+  const { options, cwd } = ctx;
+  const none = (reason: string): PolicyReview => ({ found: false, risk: "unknown", head: null, reason });
+  if (options.phase === "plan") return none("the gate job reads the review");
+  const head = options.head ?? execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  try {
+    if (options.review) return await options.review(head);
+    const { detectForge } = await import("../pr-forge");
+    const kind = detectForge();
+    if (!kind) return none("this run is in no forge's job, so no review was read");
+    const { forgeFromJobEnv } = await import("../pr-forge-job");
+    const { policyReviewOf } = await import("../components/pr-policy");
+    const { REVIEW_AUTHOR_ENV, REVIEW_TOKEN_ENV } = await import("../ci-review-read");
+    const token = process.env[REVIEW_TOKEN_ENV];
+    const forge = forgeFromJobEnv(kind, token ? { ...process.env, CHANT_FORGE_TOKEN: token } : process.env);
+    const author = process.env[REVIEW_AUTHOR_ENV];
+    const named = Number((await import("./before-merge")).beforeMergeRunFromEnv().pr);
+    return await policyReviewOf(forge, Number.isInteger(named) && named > 0 ? named : await forge.pullRequestFor(head), author ? { author } : {});
+  } catch (err) {
+    return none(`the pull request's review could not be read: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /**
@@ -1664,12 +1771,17 @@ async function runWaveHolds(
   const out: { holds: string[]; extras: WaveMember[]; rows: Map<string, OpRunPolicyRow>; policySource?: ResolvedGatePolicySource } = { holds: [], extras: [], rows: new Map<string, OpRunPolicyRow>() };
   if (!holds) return out;
   // #5325: the wave's change set is scored once, before the policy, so each run's policy reads it as input.risk.
-  const risk = holds.risk ? waveRiskOf(ctx, holds.risk, members, parts) : undefined;
-  if (risk) {
-    ctx.risk = risk.record;
-    log(`wave ${k} (${wave.name}): risk ${risk.record.score.toFixed(2)} (${risk.record.level})${risk.record.over ? `, ${risk.record.overBy.join("; ")}` : ""}`);
-    out.holds.push(...risk.holds);
-    ctx.riskQuorum = changeRiskQuorum(risk.record, holds.risk);
+  let risk: { record: ChangeRisk; holds: string[] } | undefined;
+  if (holds.risk) {
+    const facts = waveRiskFacts(ctx, members, parts);
+    try {
+      risk = await waveRiskOf(ctx, holds.risk, facts, base);
+    } catch (err) {
+      return { failed: `wave ${k} (${wave.name}): ${err instanceof Error ? err.message : String(err)}, so nothing in it was applied` };
+    }
+    // A split wave's gate job scores the facts again with the pull request's review, and holds the wave on that score.
+    if (options.phase === "plan") ctx.riskFacts = facts;
+    else out.holds.push(...risk.holds);
   }
   // #5334: the wave is priced once, before the policy, so each run's policy reads the estimate as input.cost.
   const costs = holds.cost ? waveCostsOf(holds.cost, spec, k, members, ctx.steps, cwd, options.holdExec, ctx.runEnv) : undefined;
@@ -2582,6 +2694,22 @@ export async function runOpWave(options: RunOpWaveOptions): Promise<RunOpWaveRes
   if (runHooksWrong.length > 0) throw new Error(`Op waves "${options.spec.name}": ${runHooksWrong.join("; ")}`);
   // #4926: the policy step applies nothing, so it keeps no run record and no outcome file.
   if (options.policyOnly) return runOpWavePolicyOnly(options);
+  const applying = options.share !== undefined || options.group !== undefined;
+  if (options.host && (!applying || (options.phase !== undefined && options.phase !== "apply"))) {
+    throw new Error(`Op waves "${options.spec.name}": only a share's or a job group's job applies on a runtime; wave ${options.wave}'s ${options.phase ?? (options.decide ? "deciding" : "whole-wave")} job runs here`);
+  }
+  if (applying && (options.phase === undefined || options.phase === "apply") && !options.host && !options.hosted && process.env[HOSTED_RUN_ID_ENV]) {
+    // Taken out of the environment first: a command of the wave that runs chant again starts a run of its own.
+    options = { ...options, hosted: { runId: process.env[HOSTED_RUN_ID_ENV]! } };
+    delete process.env[HOSTED_RUN_ID_ENV];
+  }
+  const runtime = opWaveAt(options.spec, options.wave)?.runtime;
+  if (runtime && !options.decide && !options.host && !options.hosted) {
+    throw new Error(
+      `Op waves "${options.spec.name}": wave ${options.wave} applies on the ${runtime.name} runtime, and this job was given none, so it applies nothing. ` +
+        (applying ? `Run it with --on ${runtime.name}, as a rendered pipeline does.` : "Run its deciding job (--decide), then its applying jobs."),
+    );
+  }
   // #4551: one run record per job, on every way the job ends.
   const started = new Date().toISOString();
   // #4555: the job's run events and its trace, when a reader or an exporter wants them.
@@ -2592,14 +2720,126 @@ export async function runOpWave(options: RunOpWaveOptions): Promise<RunOpWaveRes
   try {
     result = await runOpWaveJob(options);
   } catch (err) {
-    const { lost: _lost, ...record } = await recordOpWaveRun(options, started, { error: err });
+    const { lost, ...record } = await recordOpWaveRun(options, started, { error: err });
+    printHostedRecord(options, record, lost);
     await closeOpWaveEvents(options, events, record);
     throw err;
   }
   const { lost, ...record } = await recordOpWaveRun(options, started, { result });
+  printHostedRecord(options, record, lost, result.handoff);
   await closeOpWaveEvents(options, events, record, result);
   // plywood#22 finding 9: a run record that never reached the remote fails a job that would have passed.
   if (lost !== undefined && result.exitCode === CHANT_EXIT.done) result.exitCode = CHANT_EXIT.failed;
+  return result;
+}
+
+/** On a runtime's machine: the job's record as one JSON line, which the forge job waiting for the run reads. */
+function printHostedRecord(options: RunOpWaveOptions, record: OpRunRecordInput, lost: string | undefined, handoff?: OpWaveSplitHandoff): void {
+  if (!options.hosted) return;
+  // A record that never reached the remote fails the job here, so it says so there too.
+  const wave = record.wave && lost !== undefined && record.wave.exitCode === CHANT_EXIT.done ? { ...record.wave, exitCode: CHANT_EXIT.failed } : record.wave;
+  (options.hosted.print ?? ((line: string) => void process.stdout.write(`${line}\n`)))(JSON.stringify({ version: 1, ...record, id: options.hosted.runId, ...(wave ? { wave } : {}), ...(handoff ? { handoff } : {}) }));
+}
+
+/** How each hosted applying job's run ended, by its options: whose record the job's is. */
+const hostedEnds = new WeakMap<RunOpWaveOptions, HostedOpWaveEnd>();
+
+/**
+ * An applying job on its runtime. Undefined when there is nothing to start a
+ * machine for (no run left, a wave that waits or was refused, a job the wave
+ * does not have), which the ordinary job answers without planning. A missing
+ * decision throws there too.
+ */
+async function runOpWaveOnHost(options: RunOpWaveOptions, on: OpWaveHost, log: (line: string) => void, dir: string, blocked: ReadonlyMap<string, string>): Promise<RunOpWaveResult | undefined> {
+  const { spec, wave: k } = options;
+  const cwd = options.cwd ?? process.cwd();
+  let decision: OpWaveDecision;
+  try {
+    decision = JSON.parse(readFileSync(join(cwd, opWaveRecordPath(spec, k)), "utf-8")) as OpWaveDecision;
+  } catch {
+    return undefined;
+  }
+  if (decision.status === "waiting" || decision.status === "refused") return undefined;
+  // Before merge this checkout is the target branch's, whose spec may not list a run the pull request adds. The machine cuts
+  // its share from the runs the plan job planned and blocked, so this side cuts the same ones.
+  const beforeMerge = options.phase === "apply";
+  const found = opWaveAt(spec, k)?.discover ? decision.members.map((m) => ({ target: m.member })) : beforeMerge ? decidedRuns(decision, blocked.keys()) : undefined;
+  // The job groups are the target branch's too: a run they do not hold would apply in no job and be missed.
+  const holds = opWaveAt(spec, k);
+  const ungrouped = beforeMerge && found && holds?.jobs ? opWaveGroupsProblem(holds, found.map((r) => r.target)) : undefined;
+  if (ungrouped !== undefined) {
+    log(`${ungrouped}, as the target branch has them, so nothing is applied; merge the job groups first, then apply the pull request`);
+    return { exitCode: CHANT_EXIT.failed, decision, applied: [], failed: [], moved: [], hooks: [] };
+  }
+  const targets = jobRuns(options, found).filter((t) => !blocked.has(t));
+  if (targets.length === 0) return beforeMerge ? { exitCode: CHANT_EXIT.done, decision, applied: [], failed: [], moved: [], hooks: [] } : undefined;
+  let commit = options.head;
+  if (commit === undefined) {
+    try {
+      commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      // The runtime reads the commit itself, and refuses a checkout with none.
+    }
+  }
+  const decided = readWaveOutcomeFile([dir], waveOutcomeFileName(k));
+  let host = on;
+  if (options.standDown ?? spec.standDown === true) {
+    // The machine checks out a commit, so it is told the branch a newer commit would be on.
+    const branch = await opWaveRunBranch(cwd);
+    const main = options.defaultBranch ?? opWaveDefaultBranch();
+    host = { ...host, env: { ...(branch ? { GITHUB_REF_NAME: branch } : {}), ...(main ? { CHANT_DEFAULT_BRANCH: main } : {}), ...host.env } };
+  }
+  const run = beforeMerge ? beforeMergeRunFromEnv() : undefined;
+  const ref = beforeMergeHeadRef(run?.pr);
+  const end = await runHostedOpWave(host, {
+    spec,
+    specFile: options.specFile,
+    wave: k,
+    ...(options.share !== undefined ? { share: options.share } : {}),
+    ...(options.group !== undefined ? { group: options.group } : {}),
+    ...(commit ? { commit } : {}),
+    decision,
+    ...(decided ? { decided } : {}),
+    targets,
+    ...(beforeMerge ? { beforeMerge: ref !== undefined ? { ref } : {} } : {}),
+  }, log);
+  hostedEnds.set(options, end);
+  const hosted = { runtime: on.provider.name, runId: end.runId, state: end.status.state, ...(end.problem !== undefined ? { problem: end.problem } : {}) };
+  if (!end.record) {
+    log(`wave ${k}: ${end.problem}; ${shareLabel(options)} fails, and its runs (${targets.join(", ")}) may have changed something`);
+    return { exitCode: CHANT_EXIT.failed, decision, applied: [], failed: targets, moved: [], hooks: [], hosted };
+  }
+  const w = end.record.wave;
+  for (const t of w.moved) log(`${t}: its plan moved since wave ${k} was decided, so the machine did not apply it`);
+  const result: RunOpWaveResult = {
+    exitCode: w.exitCode,
+    decision,
+    applied: [...w.applied],
+    failed: [...w.failed],
+    moved: [...w.moved],
+    hooks: [],
+    hosted,
+    // The releases and the hold the machine recorded nothing of: the wave's record job writes them with its token.
+    ...(beforeMerge && (end.record as OpWaveRunRecordFile).handoff ? { handoff: (end.record as OpWaveRunRecordFile).handoff } : {}),
+    ...(w.outcome ? { outcome: { outcome: w.outcome } } : {}),
+    ...(w.supersededBy ? { supersededBy: w.supersededBy } : {}),
+    ...(w.blocked ? { blocked: w.blocked } : {}),
+    ...(w.targets ? { targets: w.targets } : {}),
+    ...(w.plans ? { plans: w.plans } : {}),
+  };
+  // The hooks that run on the forge's job, once the machine's part ended well: the machine left them out.
+  const own = decision.hooks?.["after-apply"]?.filter((h) => h.runsOn === "forge") ?? [];
+  if (own.length > 0 && result.exitCode === CHANT_EXIT.done) {
+    const wave = opWaveAt(spec, k)!;
+    const exec = options.exec ?? spawnExec;
+    const ctx: WaveContext = { spec, k, wave, cwd, exec, log, result, options, gateRule: { approval: decision.approval, base: decision.base, neverOverMcp: decision.neverOverMcp === true } };
+    const runs = targets.map((target) => wave.runs?.find((r) => r.target === target) ?? { target });
+    const after = await runHooks(ctx, "after-apply", own, runs, new Map(decision.members.map((m) => [m.member, m])), decision.digest);
+    if (after.failed) {
+      log(`wave ${k} (${wave.name}) applied on the ${on.provider.name} runtime, and then a hook after the apply failed on this job`);
+      result.exitCode = CHANT_EXIT.failed;
+    }
+  }
   return result;
 }
 
@@ -2630,7 +2870,10 @@ async function closeOpWaveEvents(options: RunOpWaveOptions, events: OpWaveRunEve
   jobEvents.delete(options);
   events.finish(record, { ...(result ? { moved: result.moved } : {}), ...(result?.blocked ? { blocked: result.blocked } : {}) });
   const problem = await events.trace?.flush();
-  if (problem) (options.log ?? ((line: string) => console.error(line)))(`wave ${options.wave}: the trace was not sent: ${problem}`);
+  const log = options.log ?? ((line: string) => console.error(line));
+  if (problem) return log(`wave ${options.wave}: the trace was not sent: ${problem}`);
+  const link = events.trace?.link();
+  if (link) log(`wave ${options.wave}: trace: ${link}`);
 }
 
 /** A target's apply began (#4555): its start time for the record, and its `step-start`. */
@@ -2784,9 +3027,17 @@ async function recordOpWaveRun(options: RunOpWaveOptions, started: string, outco
     }
   }
   const ci = resolveCiJob();
-  const record = opWaveRunRecord(options, { started, ended: new Date().toISOString(), ...(gitSha ? { gitSha } : {}), ...(ci ? { runOrigin: ci.runOrigin } : {}) }, outcome);
+  // On a machine, and for a hosted run that left no record of its own, the record takes the hosted run's id.
+  const end = hostedEnds.get(options);
+  // Before merge a machine writes no ledger, so the forge job's file is the one record, under the machine's run id.
+  const id = options.hosted?.runId ?? (end && (end.recorded === false || options.phase === "apply") ? end.runId : undefined);
+  const record: OpRunRecordInput = {
+    ...opWaveRunRecord(options, { started, ended: new Date().toISOString(), ...(gitSha ? { gitSha } : {}), ...(ci ? { runOrigin: ci.runOrigin } : {}) }, outcome),
+    ...(id !== undefined ? { id } : {}),
+  };
+  if (end && !end.record) record.failure = { code: end.status.failure?.code ?? "command-failed", reason: end.problem!, exitCode: CHANT_EXIT.failed };
   // The record is built either way: the job's run events settle from it (#4555).
-  if (!port) return record;
+  if (!port || (end?.recorded && options.phase !== "apply")) return record;
   try {
     const wrote = await port.append(record);
     if (wrote && wrote.pushWarning) log(`wave ${options.wave}: the run record was written and not pushed: ${wrote.pushWarning}`);
@@ -2847,7 +3098,7 @@ async function runOpWaveJob(options: RunOpWaveOptions): Promise<RunOpWaveResult>
     }
   }
   if (blocked.size > 0) log(`wave ${options.wave}: ${blockedWords(blocked)}, so not planned or applied`);
-  const mine = jobRuns(options);
+  const mine = options.host && options.phase === "apply" ? [] : jobRuns(options);
   if (mine.length > 0 && mine.every((t) => blocked.has(t))) {
     // Every run of this job is blocked: nothing to plan, decide or apply.
     const none: RunOpWaveResult = { exitCode: options.decide ? 0 : 1, applied: [], failed: [], moved: [], hooks: [], blocked: Object.fromEntries(blocked) };
@@ -2859,7 +3110,8 @@ async function runOpWaveJob(options: RunOpWaveOptions): Promise<RunOpWaveResult>
   let result: RunOpWaveResult;
   const applied: string[] = [];
   try {
-    result = await runOpWaveLoop(options, log, applied, blocked);
+    const hosted = options.host ? await runOpWaveOnHost(options, options.host, log, dir, blocked) : undefined;
+    result = hosted ?? (await runOpWaveLoop(options, log, applied, blocked));
   } catch (err) {
     writeOpWaveOutcome(options, dir, { exitCode: 1, applied, failed: [], moved: [], hooks: [], ...(blocked.size > 0 ? { blocked: Object.fromEntries(blocked) } : {}) });
     throw err;
@@ -2918,6 +3170,48 @@ async function runOpWavePolicyOnly(options: RunOpWaveOptions): Promise<RunOpWave
   return end(CHANT_EXIT.done, rows, `wave ${options.wave} (${wave.name}): ci.policy ran over its ${rows.length} plans and denied none`);
 }
 
+/** What {@link planOpWaveOnly} planned: the wave's decision as far as a plan settles it, and what an approval of it takes. */
+export interface OpWavePlanOnly {
+  wave: number;
+  name: string;
+  /** The set digest the wave's own gate would bind. */
+  digest: string;
+  members: OpWaveMember[];
+  /** Whether the wave's gate policy at base, or a hold, asks for an approval of these plans. */
+  needsApproval: boolean;
+  /** The approval rules at base its targets take, a risk hold's included. */
+  quorum: GateQuorumNode[];
+  /** Which approvals the wave's own gate counts, read at base. */
+  approval: GateApprovalSource;
+}
+
+/**
+ * Plan one wave as its job would and stop before its gate (#5677): the hooks
+ * before the plan, the plans, the holds and the in-process after-plan hooks,
+ * to the set digest the wave decides. Reads no earlier wave's outcome, asks
+ * and records nothing at the gate, and writes no run record. A wave that
+ * could not be planned resolves to its exit code.
+ */
+export async function planOpWaveOnly(options: Omit<RunOpWaveOptions, "decide" | "share" | "group" | "phase" | "policyOnly">): Promise<{ planned: OpWavePlanOnly } | { exitCode: number }> {
+  assertOpWavesSpec(options.spec);
+  const step = await planOpWave(options, { k: options.wave, pass: 0 });
+  if ("end" in step) return { exitCode: step.end.exitCode === 0 ? CHANT_EXIT.failed : step.end.exitCode };
+  if (step.go.kind !== "decide") throw new Error(`wave ${options.wave} of "${options.spec.name}" is a share job's, which has no plan of its own`);
+  const { ctx, rules, members, extras, holds, before } = step.go;
+  const targets = members.map((m) => m.member);
+  return {
+    planned: {
+      wave: ctx.k,
+      name: ctx.wave.name,
+      digest: opWaveSetDigest(ctx.spec, members, extras),
+      members,
+      needsApproval: opWaveNeedsApproval(rules.policy, members) || holds.length > 0 || before.length > 0 || members.some((m) => m.held !== undefined),
+      quorum: [...(rules.quorum ? quorumRulesFor(rules.quorum, targets) : []), ...(ctx.riskQuorum?.length ? quorumRulesFor(ctx.riskQuorum, targets) : [])],
+      approval: rules.approval,
+    },
+  };
+}
+
 /**
  * What a split wave's plan job saves for its gate and applying jobs
  * (#4987), at {@link opWaveSavedPlanPath} beside the run plan files: the
@@ -2940,6 +3234,8 @@ export interface OpWaveSavedPlan {
   changeSet?: ChangeSetDocument;
   /** The holds of the rules at base, the wave's holds and the in-process after-plan hooks. */
   holds?: string[];
+  /** Under `holds.risk` (#5325): what the gate job scores, with the pull request's review it reads with its token. */
+  risk?: OpWaveRiskFacts;
   /** The holds of the before-plan hooks. */
   before?: string[];
   blocked?: Record<string, string>;
@@ -3059,6 +3355,7 @@ async function runOpWavePlanPhase(options: RunOpWaveOptions, dir: string, blocke
     ...(p.overridersSource ? { overridersSource: p.overridersSource } : {}),
     ...(p.changeSet ? { changeSet: p.changeSet } : {}),
     holds: p.holds,
+    ...(p.ctx.riskFacts ? { risk: p.ctx.riskFacts } : {}),
     before: p.before,
     ...(blocked.size > 0 ? { blocked: Object.fromEntries(blocked) } : {}),
     ...(p.ctx.report !== undefined ? { report: p.ctx.report } : {}),
@@ -3163,6 +3460,11 @@ async function runOpWaveGatePhase(options: RunOpWaveOptions, dir: string): Promi
   if (saved.ciPolicySource) decision.ciPolicySource = saved.ciPolicySource;
   if (saved.report !== undefined) ctx.report = saved.report;
   if (saved.answerApprovals?.length) ctx.answerApprovals = saved.answerApprovals;
+  const riskSettings = rules.holdsRefused ? undefined : opWaveHoldsAt(rules.holds, spec.holds)?.risk;
+  if (riskSettings) {
+    if (saved.risk) holds.push(...(await waveRiskOf(ctx, riskSettings, saved.risk, rules.base)).holds);
+    else holds.push("risk: the plan job handed on no change set to score");
+  }
   const planned: Extract<OpWavePlanned, { kind: "decide" }> = {
     kind: "decide",
     ctx,
@@ -3448,6 +3750,11 @@ function opWaveBefore(options: RunOpWaveOptions, dir: string): OpWaveBefore {
   return { blocked };
 }
 
+/** The runs a decision covers, with the ones its deciding job blocked: the wave as the change's own spec lists it. */
+function decidedRuns(decision: OpWaveDecision, blocked: Iterable<string>): OpWaveRun[] {
+  return [...new Set([...decision.members.map((m) => m.member), ...blocked])].map((target) => ({ target }));
+}
+
 /** The runs of wave `options.wave` this job holds (#4322): its slice for a share job, every run otherwise. Empty for a discovering wave. */
 function jobRuns(options: RunOpWaveOptions, runs?: readonly OpWaveRun[]): string[] {
   const wave = opWaveAt(options.spec, options.wave);
@@ -3468,7 +3775,10 @@ function writeOpWaveOutcome(options: RunOpWaveOptions, dir: string, result: RunO
   const out: Record<string, WaveMemberOutcome> = { ...(members ?? {}) };
   if (!members) {
     // #4987: a split wave's gate job decides the runs its plan job planned, which the spec at the default branch may not list.
-    const found = result.decision?.discovered !== undefined || (options.phase === "gate" && result.decision) ? result.decision.members.map((m) => ({ target: m.member })) : undefined;
+    // An applying job that starts a machine runs at the default branch too, and cuts its share as the machine does.
+    const found = options.phase === "apply" && options.host && result.decision
+      ? decidedRuns(result.decision, Object.keys(result.blocked ?? {}))
+      : result.decision?.discovered !== undefined || (options.phase === "gate" && result.decision) ? result.decision.members.map((m) => ({ target: m.member })) : undefined;
     const targets = new Set([...jobRuns(options, found), ...result.applied, ...result.failed, ...result.moved, ...Object.keys(result.blocked ?? {})]);
     const applied = new Set(result.applied);
     const failed = new Set(result.failed);
@@ -3603,6 +3913,7 @@ async function openWaveDecision(
     digest: "",
     members: [],
     status: "not-required",
+    ...(options.promotionId !== undefined ? { promotionId: options.promotionId } : {}),
     ...(Object.keys(hooks).length > 0 ? { hooks } : {}),
     ...(rules.spend ? { spend: "base" as const } : spec.approvals?.spend === true ? { spend: "change" as const } : {}),
     ...(rules.remainder ? { remainder: true as const } : {}),
@@ -3660,6 +3971,10 @@ async function planOpWave(options: RunOpWaveOptions, { k, pass }: WaveAttempt<Ru
     } catch {
       throw new Error(`${part} of wave ${k} (${wave.name}) found no decision at ${opWaveRecordPath(spec, k)}. Run the deciding job first.`);
     }
+    // On a runtime's machine: the forge's waiting job runs these itself, with its own token.
+    if (options.hosted && decision.hooks?.["after-apply"]?.some((h) => h.runsOn === "forge")) {
+      decision.hooks = { ...decision.hooks, "after-apply": decision.hooks["after-apply"].filter((h) => h.runsOn !== "forge") };
+    }
     result.decision = decision;
     ctx.gateRule = { approval: decision.approval, base: decision.base, neverOverMcp: decision.neverOverMcp === true };
     if (decision.status === "waiting" || decision.status === "refused") {
@@ -3682,11 +3997,12 @@ async function planOpWave(options: RunOpWaveOptions, { k, pass }: WaveAttempt<Ru
     if (slice.length === 0) return { end: result };
     // #4987: an applying job of a split wave plans nothing and runs no plan hooks (its plan and gate jobs did): it takes
     // the plan files the plan job saved, and shareUnmoved applies those whose digest the decision holds.
-    if (options.phase === "apply" && spec.step) {
+    // On a runtime's machine there are no plan files either: the decision came with it, and the runs are planned again there.
+    if (options.phase === "apply" && (spec.step || options.hosted)) {
       // #4992: a step's plan lives in the process that made it (the engine's saved plan, the artifact it hands its
       // apply), so the applying job plans its runs again through the step, as a share does, and shareUnmoved applies
       // each whose plan digest the decision holds. Its hooks ran in the plan and gate jobs.
-      ctx.steps = new Map();
+      if (spec.step) ctx.steps = new Map();
       const { members } = await planWaveRuns(ctx, slice);
       return { go: { kind: "share", ctx, decision, slice, planned: new Map(members.map((m) => [m.member, m])), holds: [] } };
     }
@@ -3907,6 +4223,8 @@ async function decideOpWave(
     for (const key of ["via", "approvedBy", "approvedAt", "review", "spentAt", "changes", "resumes"] as const) if (was[key] !== undefined) (decision as unknown as Record<string, unknown>)[key] = was[key];
     decision.status = "approved";
     log(`wave ${k} (${wave.name}): planned again to the same digest, so the approval by ${was.approvedBy} still holds`);
+  } else if (options.promotion && decision.status !== "refused") {
+    settlePromotion(ctx, decision, options.promotion);
   } else if (decision.resumes && decision.status !== "refused" && (opWaveNeedsApproval(policy, members) || holds.length > 0)) {
     // #5047: the rest of a stopped apply goes out under the approval it applied under, which its applied line already spent.
     decision.status = "approved";
@@ -4068,6 +4386,32 @@ function refuseUnseen(ctx: WaveContext, decision: OpWaveDecision): void {
   const how = decision.approve ? ` Approve these plans to apply them: ${decision.approve}` : "";
   decision.status = "refused";
   decision.refused = { reason: "moved", runs: decision.members.map((m) => m.member).sort(), message: `${preview.reason}.${how}` };
+}
+
+/**
+ * Settle a wave under the one approval of its promotion (#5677): the digest
+ * planned now is the one the approval named, or the wave is refused as moved.
+ * A wave whose plans change nothing goes on, since it applies nothing.
+ */
+function settlePromotion(ctx: WaveContext, decision: OpWaveDecision, promotion: NonNullable<RunOpWaveOptions["promotion"]>): void {
+  if (samePlanDigest(decision.digest, promotion.digest)) {
+    decision.status = "approved";
+    decision.via = "promotion";
+    decision.approvedBy = promotion.approvedBy;
+    decision.approvedAt = promotion.approvedAt;
+    return;
+  }
+  if (decision.members.every((m) => m.empty === true)) {
+    decision.status = "not-required";
+    ctx.log(`wave ${ctx.k} (${ctx.wave.name}): the plans change nothing now, so there is nothing of the approved plan left to apply`);
+    return;
+  }
+  decision.status = "refused";
+  decision.refused = {
+    reason: "moved",
+    runs: decision.members.map((m) => m.member).sort(),
+    message: `the plans moved since the promotion was approved: ${promotion.approvedBy} approved ${promotion.digest}, and the wave now plans ${decision.digest}. Run the promote again to plan every wave and approve those plans`,
+  };
 }
 
 /** Apply a decided wave, or a share's unmoved runs (exit 4 when any moved). */
@@ -4306,7 +4650,7 @@ async function settleGate(options: RunOpWaveOptions, ctx: WaveContext, decision:
   if (decision.point) return settlePointGate(options, ctx, decision, decision.point);
   if (decision.quorum?.length) return settleQuorumGate(options, ctx, decision, decision.quorum);
   // terragucci issue 1303: with no rule, `approvals.involved.exclude` and a review ledger still judge each approval, as one approver's rule does.
-  if ((decision.involved?.exclude || decision.reviewLedger) && decision.approval !== "pull-request") return settleQuorumGate(options, ctx, decision, [{ count: 1 }], true);
+  if (decision.involved?.exclude || decision.reviewLedger) return settleQuorumGate(options, ctx, decision, [{ count: 1 }], true);
   const { spec, k, wave, cwd } = ctx;
   const { gate, digest, approval, base, policy, members } = decision;
   // #4574: the run target a product's approve line names.
@@ -4357,7 +4701,7 @@ async function settleGate(options: RunOpWaveOptions, ctx: WaveContext, decision:
   }
   if (approval === "pull-request") {
     const covered = await approveByPullRequest(options, ctx, decision, ledger);
-    decision.coveredBy = covered.digest ? { digest: covered.digest } : { reason: covered.reason };
+    decision.coveredBy = covered.digest ? { digest: covered.digest } : { reason: covered.reason, ...(covered.approved ? { approved: covered.approved } : {}) };
     if (covered.digest) {
       for (const key of ["pendingFact", "recorded", "waitingSince", "mismatch"] as const) delete decision[key];
       decision.status = "approved";
@@ -4409,21 +4753,42 @@ async function approveByPullRequest(
   ctx: WaveContext,
   decision: OpWaveDecision,
   ledger: GateLedgerPort,
-): Promise<{ digest?: string; approvedBy?: string; approvedAt?: string; reason: string }> {
+): Promise<{ digest?: string; approvedBy?: string; approvedAt?: string; reason: string; approved?: string }> {
+  const { covering, reason, approved } = await pullRequestApprovals(options, ctx, decision, ledger, true);
+  const first = covering[0];
+  if (first) return { digest: first.digest, approvedBy: first.record.resolvedBy, approvedAt: first.record.timestamp, reason: "" };
+  return { reason, ...(approved ? { approved } : {}) };
+}
+
+/**
+ * The approvals at the pull request's gate whose change set covers this
+ * wave's plans, newest first (the newest alone with `one`), and with none,
+ * why. {@link settleQuorumGate} judges each by the rules at base.
+ */
+async function pullRequestApprovals(
+  options: RunOpWaveOptions,
+  ctx: WaveContext,
+  decision: OpWaveDecision,
+  ledger: GateLedgerPort,
+  one = false,
+): Promise<{ covering: { digest: string; record: GateResolutionRecord }[]; reason: string; approved?: string }> {
+  const covering: { digest: string; record: GateResolutionRecord }[] = [];
   const prGate = decision.pullRequestGate;
-  if (!prGate) return { reason: "the spec at base names no approvals.pullRequest.gate" };
+  if (!prGate) return { covering, reason: "the spec at base names no approvals.pullRequest.gate" };
   const fresh = ctx.changeSetDoc;
-  if (!fresh) return { reason: "the plans file carries no change set to check the approval against" };
+  if (!fresh) return { covering, reason: "the plans file carries no change set to check the approval against" };
   const { planCoveredBy } = await import("../components/pr-run");
   const read = options.changeSets ?? (async (d: string) => {
     const { readStoredChangeSet } = await import("../lifecycle/change-set-store");
     const got = await readStoredChangeSet(d, { cwd: ctx.cwd });
     return got.status === "found" ? got.document : undefined;
   });
-  const { resolutions } = await ledger.read(ctx.spec.name);
+  const ops = [...new Set([ctx.spec.name, ...(options.pullRequestOps ?? [])])];
+  const resolutions = (await Promise.all(ops.map((op) => ledger.read(op)))).flatMap((l) => l.resolutions);
   const spent = decision.spend === "base" ? ((await ledger.readApplied?.(ctx.spec.name)) ?? []).filter((a) => a.gate === prGate) : [];
+  let stale: string | undefined;
   const approvals = resolutions.filter((r) => r.gate === prGate && (r.changeSet ?? r.planDigest)).sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
-  if (approvals.length === 0) return { reason: `no approval stands at ${prGate}` };
+  if (approvals.length === 0) return { covering, reason: `no approval stands at ${prGate}` };
   let reason = `no approval at ${prGate} covers it`;
   for (const r of approvals) {
     const digest = (r.changeSet ?? r.planDigest)!;
@@ -4437,14 +4802,19 @@ async function approveByPullRequest(
       continue;
     }
     const why = fresh.members.map((m) => planCoveredBy(approved, fresh, m.member)).find((w) => w !== undefined);
-    if (why === undefined) return { digest, approvedBy: r.resolvedBy, approvedAt: r.timestamp, reason: "" };
+    if (why === undefined) {
+      covering.push({ digest, record: r });
+      if (one) break;
+      continue;
+    }
     reason = why;
+    if (fresh.members.some((m) => approved.members.some((a) => a.member === m.member))) stale ??= digest;
   }
-  return { reason };
+  return { covering, reason, ...(stale ? { approved: stale } : {}) };
 }
 
 /** The commits after `base` up to `head`, merge commits left out, for the `Requested-by:` trailers on them (#4333). */
-const gitCommitsBetween = (cwd: string) => (base: string, head: string): { sha: string; message: string }[] => {
+export const gitCommitsBetween = (cwd: string) => (base: string, head: string): { sha: string; message: string }[] => {
   try {
     const out = execFileSync("git", ["log", "--no-merges", "--format=%H%x00%B%x01", `${base}..${head}`], { cwd, encoding: "utf-8" });
     return out.split("\x01").map((c) => c.replace(/^\n/, "")).filter((c) => c.includes("\x00")).map((c) => ({ sha: c.slice(0, c.indexOf("\x00")), message: c.slice(c.indexOf("\x00") + 1) }));
@@ -4576,6 +4946,34 @@ async function settleQuorumGate(options: RunOpWaveOptions, ctx: WaveContext, dec
     decision.reviewLedger === spec.name && recordedReviewOf(r) !== null
       ? { proven: false, roles: [], excluded: `the review line by ${r.resolvedBy} counts each of its reviewers on their own` }
       : sayExcluded(judgeBase(r));
+  // Under the pull request's approval the same people are judged at the pull request's gate. Unmet there, the wave waits at its own gate under the same rules.
+  if (approval === "pull-request") {
+    const found = await pullRequestApprovals(options, ctx, decision, ledger);
+    const tally = tallyGateApprovals(found.covering.map((c) => c.record), decision.pullRequestGate ?? "", new Date(0).toISOString(), undefined, { quorum: nodes, mode: "log-only" }, undefined, judge);
+    // With the author not known, an approval by the author would count, so none does here.
+    const noAuthor = decision.involved?.exclude === true && merged === null;
+    if (tally.met && !noAuthor) {
+      const newest = tally.counted[tally.counted.length - 1]!;
+      const by = tally.counted.map((r) => r.resolvedBy).join(", ");
+      const covered = found.covering.find((c) => c.record === newest)!.digest;
+      decision.coveredBy = { digest: covered };
+      decision.status = "approved";
+      decision.via = "pull-request";
+      decision.approvedBy = by;
+      decision.approvedAt = newest.timestamp;
+      log(`${label} applies under the pull request's approval of ${covered} at ${decision.pullRequestGate} by ${by}, which covers its plans`);
+      return;
+    }
+    const why = found.covering.length === 0
+      ? found.reason
+      : noAuthor
+      ? `the change's author is not known (${unknown ?? "no merged pull request"}), and approvals.involved.exclude leaves the author out`
+      : oneApprover
+        ? `no approval at ${decision.pullRequestGate} counts once the people behind the change are left out`
+        : `the approval rules at ${base.slice(0, 12)} are not met at ${decision.pullRequestGate} (${quorumWaiting(tally.rules ?? [])})`;
+    decision.coveredBy = { reason: why, ...(found.approved ? { approved: found.approved } : {}) };
+    log(`${label}: the pull request's approval does not cover it (${why}), so it waits at its own gate ${gate}`);
+  }
   const held = decision.heldBy?.length ? `, held by ${decision.heldBy.join(", ")}` : "";
   const check = await decideWaveGate(port, {
     op: spec.name,
@@ -5640,6 +6038,84 @@ export async function recordOpWaveHeadPlans(options: RecordHeadPlansOptions): Pr
   return plans;
 }
 
+/** The change sets beside {@link HEAD_PLANS_FILE}, one array. */
+const HEAD_CHANGE_SETS_FILE = "change-sets.json";
+
+/**
+ * `chant run wave --spec <file> --record-plans --output <dir>`: plan every
+ * wave at the head as {@link recordOpWaveHeadPlans} does, and write the
+ * record and its change sets to files in place of the ledger. The job that
+ * runs a pull request's code needs no write token this way.
+ */
+export async function writeOpWaveHeadPlansFiles(options: Omit<RecordHeadPlansOptions, "write" | "storeChangeSet">, dir: string): Promise<HeadPlans> {
+  const changeSets: ChangeSetDocument[] = [];
+  return recordOpWaveHeadPlans({
+    ...options,
+    storeChangeSet: async (doc) => void changeSets.push(doc),
+    write: async (plans) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, HEAD_PLANS_FILE), `${JSON.stringify(plans, null, 2)}\n`);
+      writeFileSync(join(dir, HEAD_CHANGE_SETS_FILE), `${JSON.stringify(changeSets, sortedJsonReplacer)}\n`);
+    },
+  });
+}
+
+export interface KeepHeadPlansOptions extends Pick<RecordHeadPlansOptions, "cwd" | "write" | "storeChangeSet"> {
+  /** The spec's name, as the job's own command gives it. */
+  name: string;
+  /** The directory `--output` wrote. */
+  dir: string;
+  /** The pull request's head. Default: the CI job's environment, and there is no other default. */
+  head?: string;
+}
+
+/**
+ * `chant run wave --op <name> --record-plans --from <dir>`: record on
+ * `chant/lifecycle` the plans a job without a write token made. The files
+ * come from the pull request's code, so they are read as data: the record
+ * must be this spec's, at the head the CI event names, and a change set is
+ * stored only when the record names its digest and its content hashes to it.
+ */
+export async function keepOpWaveHeadPlans(options: KeepHeadPlansOptions): Promise<{ plans: HeadPlans; warnings: string[] }> {
+  const cwd = options.cwd ?? process.cwd();
+  const head = options.head ?? (await import("./gate-review")).pullRequestHeadFromEnv();
+  if (!head) throw new Error("--record-plans --from records a pull request's plans: this job's event names no pull request head");
+  const read = (file: string): string | null => {
+    const path = join(options.dir, file);
+    return existsSync(path) ? readFileSync(path, "utf-8") : null;
+  };
+  const text = read(HEAD_PLANS_FILE);
+  if (text === null) throw new Error(`${options.dir} has no ${HEAD_PLANS_FILE}: the job that planned the waves handed on no plans`);
+  const { parseHeadPlans } = await import("../lifecycle/wave-plans");
+  const plans = parseHeadPlans(text);
+  if (!plans) throw new Error(`${join(options.dir, HEAD_PLANS_FILE)} is not a plans record`);
+  if (plans.name !== options.name) throw new Error(`the plans are for ${JSON.stringify(plans.name)}, and this job records ${JSON.stringify(options.name)}`);
+  if (plans.head !== head) throw new Error(`the plans are for the commit ${JSON.stringify(plans.head.slice(0, 40))}, and the pull request's head is ${head}`);
+  const { parseStoredChangeSet } = await import("../lifecycle/change-set-store");
+  const handed = new Map<string, ChangeSetDocument>();
+  let docs: unknown;
+  try {
+    docs = JSON.parse(read(HEAD_CHANGE_SETS_FILE) ?? "[]");
+  } catch {
+    docs = [];
+  }
+  for (const doc of Array.isArray(docs) ? docs : []) {
+    const digest = (doc as { digest?: unknown } | null)?.digest;
+    if (typeof digest !== "string") continue;
+    const got = parseStoredChangeSet(JSON.stringify(doc), digest);
+    if (got.status === "found") handed.set(digest, got.document);
+  }
+  const warnings: string[] = [];
+  for (const wave of plans.waves) {
+    if (wave.changeSet === undefined) continue;
+    const doc = handed.get(wave.changeSet);
+    if (doc) await (options.storeChangeSet ?? ((d) => storeHeadChangeSet(d, cwd)))(doc);
+    else warnings.push(`wave ${wave.wave} (${wave.name}) names the change set ${JSON.stringify(wave.changeSet.slice(0, 80))}, which the planning job did not hand on, so its approval status stays pending`);
+  }
+  await (options.write ?? ((p) => writeHeadPlans(p, cwd)))(plans);
+  return { plans, warnings };
+}
+
 async function storeHeadChangeSet(doc: ChangeSetDocument, cwd: string): Promise<void> {
   const { requireLifecycleLedger } = await import("../lifecycle/git");
   const { persistChangeSet } = await import("../lifecycle/change-set-store");
@@ -5661,11 +6137,10 @@ async function writeHeadPlans(plans: HeadPlans, cwd: string): Promise<void> {
 /**
  * Whether a wave no approval rule covers is still judged approver by
  * approver (terragucci issue 1303): `approvals.involved.exclude`, or a
- * review ledger under `pr-review`, at base. Not under `pull-request`, whose
- * approval is the pull request's gate.
+ * review ledger under `pr-review`, at base. Under `pull-request` the
+ * approvals judged are the pull request's gate's.
  */
 function opWaveOneApprover(approval: GateApprovalSource, rules: Pick<OpWaveBaseRules, "involved" | "reviewLedger">): boolean {
-  if (approval === "pull-request") return false;
   return rules.involved?.exclude === true || (rules.reviewLedger !== undefined && approval === "pr-review");
 }
 

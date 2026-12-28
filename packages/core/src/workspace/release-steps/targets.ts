@@ -21,7 +21,8 @@ export const NPM_TRUSTED_PUBLISHING_SETUP = `have="$(npm --version)"; if [ "$(pr
  *
  * - an `oci` target, or a `helm` target's `oci` (#5233), on `ghcr.io` that
  *   names no credentials pushes with the job's token: `packages: write`, and `OCI_USERNAME` and `OCI_PASSWORD`
- *   from `github.actor` and `github.token`;
+ *   from `github.actor` and `github.token` for the publish alone, since the
+ *   cut runs the project's build and pushes nothing;
  * - an `npm` target on npmjs publishes with trusted publishing, which needs
  *   npm {@link NPM_TRUSTED_PUBLISHING_MIN}: the jobs upgrade npm when the
  *   runner's is older.
@@ -31,7 +32,7 @@ export const NPM_TRUSTED_PUBLISHING_SETUP = `have="$(npm --version)"; if [ "$(pr
  * push's `packages: write` away (#5486). Other forges, and configs without such targets, get
  * nothing.
  */
-export function targetExtras(forge: ReleaseWorkflowForge, targets: ReadonlyArray<ReleaseWorkflowTarget>, p: ReleasePipelineConfig): Pick<ReleasePipelineConfig, "permissions" | "env" | "setup"> {
+export function targetExtras(forge: ReleaseWorkflowForge, targets: ReadonlyArray<ReleaseWorkflowTarget>, p: ReleasePipelineConfig): Pick<ReleasePipelineConfig, "permissions" | "publishEnv" | "setup"> {
   if (forge !== "github") return {};
   const ghcr = targets.some(
     (t) => (t.type === "oci" && /^ghcr\.io\//.test(t.repository ?? "") && !t.usernameEnv && !t.passwordEnv) || (t.type === "helm" && /^ghcr\.io\//.test(t.oci?.repository ?? "") && !t.oci?.usernameEnv && !t.oci?.passwordEnv),
@@ -39,9 +40,9 @@ export function targetExtras(forge: ReleaseWorkflowForge, targets: ReadonlyArray
   const npm = targets.some((t) => t.type === "npm" && (t.registry === undefined || /^https:\/\/registry\.npmjs\.org\/?$/.test(t.registry)));
   // #5486: a `packages: read` in the config, for the cut's pulls, does not lower the push's write.
   const permissions = ghcr && p.permissions?.packages !== "write" ? { packages: "write" as const } : undefined;
-  const env = ghcr ? Object.fromEntries((["OCI_USERNAME", "OCI_PASSWORD"] as const).filter((k) => p.env?.[k] === undefined).map((k) => [k, k === "OCI_USERNAME" ? "${{ github.actor }}" : "${{ github.token }}"])) : {};
+  const publishEnv = ghcr ? Object.fromEntries((["OCI_USERNAME", "OCI_PASSWORD"] as const).filter((k) => p.env?.[k] === undefined && p.publishEnv?.[k] === undefined).map((k) => [k, k === "OCI_USERNAME" ? "${{ github.actor }}" : "${{ github.token }}"])) : {};
   const setup = npm && !(p.setup ?? []).some((s) => !("uses" in s) && s.run === NPM_TRUSTED_PUBLISHING_SETUP) ? [{ run: NPM_TRUSTED_PUBLISHING_SETUP }] : [];
-  return { ...(permissions ? { permissions } : {}), ...(Object.keys(env).length > 0 ? { env } : {}), ...(setup.length > 0 ? { setup } : {}) };
+  return { ...(permissions ? { permissions } : {}), ...(Object.keys(publishEnv).length > 0 ? { publishEnv } : {}), ...(setup.length > 0 ? { setup } : {}) };
 }
 
 /** The targets' setup after the config's own, so a config that set it by hand renders the same file without it. Their permissions and variables the frame merges. */

@@ -943,8 +943,6 @@ jobs:
       packages: write
     env:
       GITHUB_TOKEN: ${{ github.token }}
-      OCI_USERNAME: "${{ github.actor }}"
-      OCI_PASSWORD: "${{ github.token }}"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -965,6 +963,9 @@ jobs:
       - run: npm run build
       - run: git fetch origin 'refs/tags/ci/*:refs/tags/ci/*'
       - run: npx chant release publish "$CHANT_RELEASE_LABEL" --yes
+        env:
+          OCI_USERNAME: "${{ github.actor }}"
+          OCI_PASSWORD: "${{ github.token }}"
 
 # ==== toolchains ====
 name: chant release publish

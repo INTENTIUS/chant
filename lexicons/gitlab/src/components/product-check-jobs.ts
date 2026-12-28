@@ -17,6 +17,7 @@
  */
 
 import { CI_IMAGE, GITLAB_MERGE_REQUEST_SOURCE } from "@intentius/chant/ci-jobs";
+import { pipelineModelKeys } from "@intentius/chant/ci-model-keys";
 import { GITLAB_PLAN_NOTES_VAR, prLoopSetup } from "@intentius/chant/components/pr-pipeline";
 import { productPipelineJobs, type ProductPipelineJobs, type ProductPipelineOptions } from "@intentius/chant/components/product-pipeline";
 import { GITLAB_CHECK_STAGES, gitlabCheckJobs } from "./pr-check-jobs";
@@ -55,7 +56,7 @@ export function gitlabProductCheckJobs(env: string, options: GitlabProductCheckJ
     beforeScript,
     onMergeRequest: GITLAB_MERGE_REQUEST_SOURCE,
     onPlanNotes: planNotes,
-    ...(options.evidence?.runnerKeySecret ? { unset: [options.evidence.runnerKeySecret] } : {}),
+    unset: [...(options.evidence?.runnerKeySecret ? [options.evidence.runnerKeySecret] : []), ...pipelineModelKeys(options)],
     ...(jobs.check ? { check: jobs.check } : {}),
     ...(jobs.refGate ? { refGate: jobs.refGate } : {}),
   });

@@ -39,11 +39,17 @@ describe("the refused wave's summary on Forgejo (#5335)", () => {
     expect(waves({ ...spec, waveSummary: SUMMARY })).toBe(waves(spec));
   });
 
-  test("the pull request loop's apply job carries them with summary, and nothing else changes with diff or off", () => {
-    const yaml = loop({ respond: { "wave-refused": "summary" }, waveSummary: SUMMARY });
-    expect(parsed(yaml)).toContain(entry("CHANT_RESPOND", "wave-refused=summary"));
-    expect(parsed(yaml)).toContain(entry("MODEL_KEY", "${{ secrets.MODEL_KEY }}"));
-    expect(parsed(yaml)).toContain(entry("CHANT_WAVE_SUMMARY_KEY_ENV", "MODEL_KEY"));
+  test("an apply on merge carries them, an apply before merge hands the refusal on without the key, and nothing changes with diff or off", () => {
+    const summary = { respond: { "wave-refused": "summary" }, waveSummary: SUMMARY };
+    const apply = (prLoop: Record<string, unknown>) => JSON.stringify((parseYAML(loop(prLoop)) as { jobs: { apply: unknown } }).jobs.apply);
+    const onMerge = apply({ applyBeforeMerge: false, applyOnMerge: true, ...summary });
+    expect(onMerge).toContain(entry("MODEL_KEY", "${{ secrets.MODEL_KEY }}"));
+    expect(onMerge).toContain(entry("CHANT_WAVE_SUMMARY_KEY_ENV", "MODEL_KEY"));
+    const early = JSON.stringify((({ "apply-gate": gate, "apply-record": record }) => [gate, record])((parseYAML(loop(summary)) as { jobs: Record<string, unknown> }).jobs));
+    expect(apply(summary)).not.toContain("MODEL_KEY");
+    expect(early).toContain(entry("CHANT_RESPOND", "wave-refused=summary"));
+    expect(early).toContain(entry("CHANT_REFUSED_WAVE_DIR", ".chant/refused-wave"));
+    expect(early).not.toContain("MODEL_KEY");
     for (const mode of ["diff", "off"] as const) expect(loop({ respond: { "wave-refused": mode }, waveSummary: SUMMARY })).toBe(loop({ respond: { "wave-refused": mode } }));
     expect(loop({ waveSummary: SUMMARY })).toBe(loop({}));
   });

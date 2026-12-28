@@ -81,6 +81,7 @@ const NO_PROW_FORM: Array<[keyof PrLoopPipelineOptions, string]> = [
   ["control", "reads the control repo's token from a repository secret, which this generator does not map to a Secret yet"],
   ["identity", "trades the job's OIDC token for a cloud identity, and a Prow job has none; give the postsubmits a service account the cluster binds to the identity (prow.serviceAccounts)"],
   ["prEnvIdentity", "trades the job's OIDC token for a cloud identity, and a Prow job has none"],
+  ["prEnvPlanIdentity", "trades the job's OIDC token for a cloud identity, and a Prow job has none"],
   ["runners", "picks GitHub runners, and Prow jobs run on prow.untrustedCluster and prow.trustedCluster"],
   ["secrets", "maps repository secrets, and a Prow job reads a Secret through its pod spec"],
   ["noteCommands", "polls GitLab's merge request notes"],
@@ -193,7 +194,8 @@ function prLoopDoc(components: DriverComponent[], env: string, ctx: ProwRenderCo
   const problem = prowLoopProblem(loop);
   if (problem) throw new Error(problem);
   const member = options.member?.name;
-  const [plan, apply, record] = prLoopJobs("github", env, loop, member);
+  // A Prow job reads its runner key from the optional Secret `prow.runnerKeySecret` names, so the record and the apply ask for it here.
+  const [plan, apply, record] = prLoopJobs("github", env, { ...loop, evidence: { runnerKeySecret: "CHANT_RUNNER_KEY" } }, member);
   const s = ctx.settings;
   const name = (kind: string) => prowJobName("chant", member, kind, env);
   const presubmits: ProwJobSpec[] = [

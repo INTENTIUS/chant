@@ -85,6 +85,17 @@ describe("the pipeline generator hands the promote jobs the product's image and 
     expect(promotes[0]).toMatchObject({ image: "ghcr.io/intentius/plunge:1", beforeScript: ["npm ci"] });
   });
 
+  test("a stage whose waves all name one runner promotes on it", async () => {
+    const { promotes, plugin } = capture();
+    const on = (name: string, runner: string) => ({ ...wave(name), runner });
+    const own = asPipelineSpec(pipelineFromConfig({ name: "shop", promotion: ["dev", "staging", "prod"], defaults: { op: "shop", runner: "shared", step: { kind: "pulumi-up", stack: "{target}" } }, waves: { dev: [wave("dev")], staging: [on("a", "small"), on("b", "big")], prod: [on("prod", "prod-only")] } }));
+    const got = await generatePipeline(own, "github", {}, plugin);
+    expect(got.error).toBeUndefined();
+    expect(promotes[0]).toMatchObject({ runner: "shared" });
+    const stages = promotes[0]!.stages as { name: string; runner?: string }[];
+    expect(stages.map((s) => [s.name, s.runner])).toEqual([["staging", undefined], ["prod", "prod-only"]]);
+  });
+
   test("with neither, the input has neither key", async () => {
     const { promotes, plugin } = capture();
     const got = await generatePipeline(spec, "github", { beforeScript: [] }, plugin);

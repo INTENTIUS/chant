@@ -12,6 +12,8 @@ import {
   productConfigProblems,
   productConfigWord,
 } from "./ci-product";
+import { PROMOTE_APPROVAL_DEFAULT, PROMOTE_APPROVALS } from "./pipeline/spec";
+import { PRODUCT_CONFIG_DEFAULTS } from "./product/contract";
 import { NEXT_RELEASE } from "./release-floors";
 
 const PAGE = readFileSync(fileURLToPath(new URL("../../../docs/src/content/docs/reference/ci-product-config.mdx", import.meta.url)), "utf8");
@@ -55,11 +57,57 @@ describe("the vocabulary (#5343)", () => {
     expect(productConfigWord("config_sets.<set>")?.section).toBe("stage");
   });
 
+  test("terragucci and plywood both read the rollout's other repositories and canary, the review's questions and the merge's method", () => {
+    const config = {
+      rollouts: { repositories: ["acme/orders", "acme/web"], canary: ["acme/web"] },
+      risk: { questions: [{ id: "data", text: "Does it touch customer data?", weight: 0.5 }] },
+      apply: { when: "pull-request", merge: "auto", merge_method: "squash" },
+    };
+    for (const product of ["terragucci", "plywood"]) expect(productConfigProblems(config, { product }), product).toEqual([]);
+    for (const key of ["rollouts.repositories", "rollouts.canary", "risk.questions", "apply.merge_method"]) expect(productConfigWord(key)?.products, key).toEqual(expect.arrayContaining(["terragucci", "plywood"]));
+  });
+
+  test("a request's and a rollout's token are secret names under their own keys", () => {
+    const check = (name: string, product: string) => productConfigProblems({ templates: { token_env: name }, rollouts: { token_env: name } }, { product }).map((p) => p.path).sort();
+    for (const product of ["terragucci", "plywood"]) {
+      expect(check("DELIVERY_TOKEN", product)).toEqual([]);
+      expect(check("not a name", product)).toEqual(["rollouts.token_env", "templates.token_env"]);
+    }
+  });
+
+  test("the control token, the audit log and the review agent have one key, and each product's older one is read as it", () => {
+    const check = (config: unknown, product: string) => productConfigProblems(config, { product }).map((p) => [p.level, p.path, p.key]);
+    const shared = { control: { repo: "o/control", token_env: "CONTROL" }, drift: { schedule: "0 6 * * *", audit_log: "aws:eu-west-1" }, review: { agent: true, timeout: 5 } };
+    for (const product of ["terragucci", "plywood"]) expect(check(shared, product), product).toEqual([]);
+    expect(check({ audit_region: "eu-west-1" }, "terragucci")).toEqual([["warning", "audit_region", "drift.audit_log"]]);
+    expect(check({ control: { token_secret: "CONTROL" } }, "plywood")).toEqual([["warning", "control.token_secret", "control.token_env"]]);
+    expect(check({ review: true }, "plywood")).toEqual([["warning", "review", "review.agent"]]);
+    for (const product of ["terragucci", "plywood"]) expect(check({ control: { repo: "o/control", read_token_env: "CONTROL_READ" } }, product), product).toEqual([]);
+    expect(check({ control: { read_token_secret: "CONTROL_READ" } }, "plywood")).toEqual([["warning", "control.read_token_secret", "control.read_token_env"]]);
+    // A map under review is the key's own, not the older switch.
+    expect(check({ review: { timeout: 5 } }, "plywood")).toEqual([]);
+    expect(check({ control: { token_secret: "A", token_env: "B" } }, "plywood")).toContainEqual(["error", "control.token_secret", "control.token_env"]);
+  });
+
+  test("the commit comment is off by default, and both products take its switch and who may ask", () => {
+    const config = { respond: { commit: true }, comment_allow: { commit: ["alice", "team:acme/release"] } };
+    for (const product of ["terragucci", "plywood"]) expect(productConfigProblems(config, { product }), product).toEqual([]);
+    expect(PRODUCT_CONFIG_DEFAULTS["respond.commit"]).toEqual({ value: false });
+  });
+
   test("the canary stage has its own key, which pipelineFromConfig reads (#5327)", () => {
     const word = productConfigWord("environments.<name>.canary");
     expect(word?.section).toBe("stage");
     expect(word?.chant).toContain("`canary`");
     expect(PAGE).toContain("| `environments.<name>.canary` |");
+  });
+
+  test("release mode's words (#5677): plywood's config takes them, and what one approval covers has three values and defaults to each wave's plan", () => {
+    const config = { promotion: ["dev", "prod"], apply: { when: "release" }, promote: { approval: "promotion" }, release: { first: "1.0.0" } };
+    expect(productConfigProblems(config, { product: "plywood" })).toEqual([]);
+    expect(paths(productConfigProblems({ ...config, promote: { approval: "both" }, apply: { when: "later" } }, { product: "plywood" }))).toEqual(["apply.when", "promote.approval"]);
+    expect(productConfigWord("promote.approval")?.values).toEqual([...PROMOTE_APPROVALS]);
+    expect(PRODUCT_CONFIG_DEFAULTS["promote.approval"]).toEqual({ value: PROMOTE_APPROVAL_DEFAULT });
   });
 
   test("the floor names the next release", () => {
@@ -139,6 +187,25 @@ describe("productConfigProblems", () => {
         "telemetry.headers_env",
       ].sort(),
     );
+  });
+
+  test("apply.runtime is { on, profile, secrets, issuer, role }, and terragucci's name reads as on", () => {
+    const runtime = { profile: "apply", secrets: ["FLY_API_TOKEN"], issuer: "https://oidc.fly.io/acme" };
+    const check = (more: Record<string, unknown>, product = "terragucci") => productConfigProblems({ apply: { runtime: { ...runtime, ...more } } }, { product }).map((p) => [p.level, p.path, p.key]);
+    expect(check({ on: "fly" })).toEqual([]);
+    expect(check({ name: "fly" })).toEqual([["warning", "apply.runtime.name", "apply.runtime.on"]]);
+    expect(check({ on: "fly", name: "fly" })).toContainEqual(["error", "apply.runtime.name", "apply.runtime.on"]);
+    expect(check({ on: "nomad" })).toEqual([["error", "apply.runtime.on", "apply.runtime.on"]]);
+    for (const field of ["on", "profile", "secrets", "issuer", "role"]) expect(productConfigWord(`apply.runtime.${field}`), field).toBeDefined();
+    // plywood reads every field too.
+    expect(check({ on: "fly", role: "start" }, "plywood")).toEqual([]);
+    for (const field of ["secrets", "issuer"]) expect(productConfigWord(`apply.runtime.${field}`)?.products, field).toContain("plywood");
+  });
+
+  test("rollouts.repositories and rollouts.canary are shared words, which plywood's config takes", () => {
+    const config = { rollouts: { repositories: ["acme/orders", "acme/billing"], canary: ["acme/orders"] } };
+    expect(productConfigProblems(config, { product: "plywood" })).toEqual([]);
+    for (const key of ["rollouts.repositories", "rollouts.canary"]) expect(productConfigWord(key)?.section).toBe("delivery");
   });
 
   test("an alias set beside its key is an error", () => {
@@ -224,6 +291,29 @@ describe("productConfigProblems", () => {
     expect(check(["dev", "prod"], { dev: {} })).toEqual(["names prod, which environments does not declare"]);
     // plywood's environments maps globs to forge environments, so it names no steps.
     expect(productConfigProblems({ promotion: ["dev", "prod"], environments: { "*-dev": "dev" } }, { product: "plywood" }).filter((p) => p.level === "error")).toEqual([]);
+  });
+
+  test("a key the product does not support is a warning, at the outermost place it is set (#5708)", () => {
+    const check = (config: unknown, product: string) => productConfigProblems(config, { product }).map((p) => [p.level, p.path, p.message]);
+    expect(check({ locks: { when: "apply", grain: "stack" }, labels: { hotfix: ["envs/*"] } }, "terragucci")).toEqual([["warning", "locks.grain", "is not supported by terragucci"]]);
+    expect(check({ image_base: "chainguard" }, "plywood")).toEqual([["warning", "image_base", expect.stringContaining("image.base")]]);
+    expect(productConfigProblems({ image_base: "debian", image: { base: "debian" } }, { product: "plywood" }).map((p) => p.level)).toContain("error");
+    expect(check({ environments: { dev: { canary: true } } }, "plywood")).toEqual([["warning", "environments.dev.canary", "is not supported by plywood"]]);
+    // Keys both products read give no warning in either.
+    const both = {
+      approval_rules: [{ roles: ["sre"], count: 1, not_author: true }],
+      environments: { dev: { hooks: { "before-apply": [{ command: ["make", "check"] }] }, targets: { net: "envs/dev/net" } }, prod: {} },
+      promotion: ["dev", "prod"],
+      promote: { approval: "per-wave" },
+      release: { first: "0.1.0" },
+      notify: { relay_name: "deploys" },
+    };
+    for (const product of ["terragucci", "plywood"]) expect(check(both, product), product).toEqual([]);
+    expect(productConfigProblems({ ci: { locks: { when: "apply" } } }, { product: "sql-yodeler", case: "camel", scopes: ["ci"] }).map((p) => p.path)).toEqual(["ci.locks.when"]);
+    // The outermost key alone: agent.schedule, and not its cron and task too.
+    expect(productConfigProblems({ ci: { agent: { schedule: { cron: "0 6 * * *", task: "tidy" } } } }, { product: "sql-yodeler", case: "camel", scopes: ["ci"] }).map((p) => p.path)).toEqual(["ci.agent.schedule"]);
+    // A name chant holds no list for is not judged.
+    expect(check({ labels: { hotfix: ["envs/*"] } }, "acme")).toEqual([]);
   });
 
   test("keys the vocabulary does not hold, and configs that are not maps, give nothing", () => {

@@ -131,8 +131,8 @@ inline ingress rule is a property tree inside one node, a Terraform policy is
 a direct reference, and every Terraform resource is `Terraform::Resource`. So
 rules read a view built through each lexicon's mapping:
 
-- a label per kind (`AWS::EC2::Instance` and `aws_instance` are both
-  `Instance`), and an edge name per referencing attribute (`SubnetId` and
+- a label per kind (`AWS::EC2::Instance`, `aws_instance` and
+  `aws:ec2/instance:Instance` are all `Instance`), and an edge name per referencing attribute (`SubnetId` and
   `subnet_id` are both `subnet`);
 - a `Statement` node per policy statement, joined to its holder by
   `statement` and to what it names by `resource` and `principal`;
@@ -143,12 +143,15 @@ rules read a view built through each lexicon's mapping:
   table by name.
 
 The mapping ships as data in each lexicon: `src/capabilities/mapping.json` in
-`@intentius/chant-lexicon-aws` and `@intentius/chant-lexicon-terraform`. The
+`@intentius/chant-lexicon-aws`, `@intentius/chant-lexicon-terraform` and
+`@intentius/chant-lexicon-pulumi`. The
 kinds core's [derived attributes](/chant/cli/search/#derived-attributes) read
 are core's base mapping, so `internetFacing` and `effectiveIngress` work on a
 graph read without the lexicon loaded, and the mapping extends it. What a
-mapping can't say as data comes as code: the terraform lexicon reads `jsonencode(...)` policies. Both reach `chant search` through the
-plugin's `capabilityPack`.
+mapping can't say as data comes as code: the terraform lexicon reads `jsonencode(...)` policies. A Pulumi stack export holds resolved ids, ARNs and names in place of references, so the
+pulumi lexicon's pack names its reference catalog, and the view draws the
+edges from the values. All of it reaches `chant search` through the plugin's
+`capabilityPack`.
 
 The two derived attributes are rules too: `internetFacing` is
 `internet-facing`, and `effectiveIngress` is the ingress rules of every group
@@ -165,6 +168,7 @@ the labels gives `capability-not-derivable`, naming them.
 |---|---|
 | `aws` | all of them |
 | `terraform` | all of them, for the AWS provider's types |
+| `pulumi` | all of them, for the AWS provider's types in the stack export |
 | any other | none (`lexicon-has-no-mapping`) |
 
 ## The capabilities document

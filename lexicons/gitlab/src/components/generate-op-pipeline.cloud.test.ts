@@ -2,6 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { ScheduledOpSpec } from "@intentius/chant/lexicon";
+import { withProductWords } from "@intentius/chant/ci-product-words";
 import { generateGitlabOpPipeline } from "./generate-op-pipeline";
 
 interface Job { needs?: unknown; rules?: Array<Record<string, unknown>>; id_tokens?: Record<string, { aud: string }>; variables?: Record<string, string>; script: string[]; artifacts?: Record<string, unknown> }
@@ -23,6 +24,17 @@ describe("cloud identities on a GitLab scheduled Op (#4631)", () => {
     expect(check.script.join("\n")).toContain('echo "CHANT_AGENT_DRIFT=1"');
     expect(check.artifacts).toMatchObject({ reports: { dotenv: ".chant/agent/drift.env" } });
     expect(JSON.stringify(check)).not.toContain("role/update");
+  });
+
+  test("a product's drift job is allowed the drift code alone; chant's own is not", async () => {
+    const read = (s: ScheduledOpSpec) => (parseYAML(generateGitlabOpPipeline([s]).files[0]!.yaml) as unknown as Record<string, Job & { allow_failure?: unknown }>)["drift-dev"]!.allow_failure;
+    expect(read(spec)).toBeUndefined();
+    expect(read({ ...spec, driftExit: "reported" })).toEqual({ exit_codes: [2] });
+    await withProductWords({ product: "plywood" }, async () => {
+      expect(read(spec)).toEqual({ exit_codes: [2] });
+      expect(read({ ...spec, driftExit: "failed" })).toBeUndefined();
+      expect(read({ ...spec, update: undefined, trigger: { kind: "pull_request" } })).toBeUndefined();
+    });
   });
 
   test("the update job needs the check, stops with no drift, and trades for its own identity", () => {

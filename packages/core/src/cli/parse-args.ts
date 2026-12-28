@@ -20,6 +20,7 @@ import type { ParsedArgs } from "./registry";
 const BOOLEAN_FLAGS = new Set([
   "--help",
   "--open",
+  "--refused",
   "--note-commands",
   "--check-job",
   "--ref-gate-status",
@@ -107,6 +108,7 @@ const BOOLEAN_FLAGS = new Set([
   "--allow-skip",
   "--urgent",
   "--pending",
+  "--checkout-release",
   "--requested",
   "--allow-unsigned",
   "--override-green",
@@ -115,6 +117,7 @@ const BOOLEAN_FLAGS = new Set([
   "--root-only",
   "--generated",
   "--decide",
+  "--finish",
   "--policy-only",
   "--render-spec",
   "--record-plans",
@@ -287,8 +290,9 @@ export function parseArgs(args: string[]): ParsedArgs {
     } else if (arg === "--from") {
       // Shared by `migrate --from <lexicon>`, `import --from <env>`,
       // `components promote --from <env>`, `init --from <repo>@<ref>` and
-      // `ci last-green --from <rev>` (#4031) and `release doctor --from cut`; the commands never run
-      // together, so one field carries all six.
+      // `ci last-green --from <rev>` (#4031), `release doctor --from cut` and
+      // `run wave --record-plans --from <dir>`; the commands never run
+      // together, so one field carries them all.
       result.migrateFrom = args[++i];
     } else if (arg === "--kustomize") {
       // `chant import --kustomize <dir>` (#1548): render the overlay, import
@@ -487,6 +491,11 @@ export function parseArgs(args: string[]): ParsedArgs {
       result.base = args[++i];
     } else if (arg === "--head") {
       result.head = args[++i];
+    } else if (arg === "--approve-head") {
+      // `chant components pr-env up --approve-head <sha>`: an approval names this head commit with the plan.
+      const sha = args[++i];
+      if (!sha || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) throw new Error("--approve-head needs the pull request's head as a full commit sha: --approve-head <sha>");
+      result.approveHead = sha;
     } else if (arg === "--include-dependents") {
       result.includeDependents = true;
     } else if (arg === "--cross-root") {
@@ -521,6 +530,11 @@ export function parseArgs(args: string[]): ParsedArgs {
       result.wave = wave;
     } else if (arg === "--decide") {
       result.decide = true;
+    } else if (arg === "--finish") {
+      result.finish = true;
+    } else if (arg === "--promotion") {
+      result.promotion = args[++i];
+      if (!result.promotion || result.promotion.startsWith("-")) throw new Error("--promotion needs the file a promote's --decide wrote: --promotion <file>");
     } else if (arg === "--policy-only") {
       // `chant run wave --policy-only` (#4926): plan the wave and run its policy hold, as a step of its own.
       result.policyOnly = true;
@@ -762,8 +776,19 @@ export function parseArgs(args: string[]): ParsedArgs {
       // `chant build --pr-loop --apply-on-merge` and `chant ci serve --apply-on-merge` (#4168): opt into applying on merge.
       result.applyOnMerge = true;
     } else if (arg === "--action-job") {
-      // `chant build --pr-loop --action-job` (#4654): the job that answers the action comment and the action dispatch.
+      // `chant build --pr-loop --action-job` (#4654): the job that answers the action comment and the action dispatch. `chant components pr-notes --action-job` (#5709): the pipeline has it.
       result.actionJob = true;
+    } else if (arg === "--agent-job") {
+      // `chant components pr-notes --forge gitlab --agent-job`: the pipeline has the agent's jobs, which an agent note starts.
+      result.agentJob = true;
+    } else if (arg === "--commit-job") {
+      // `chant components pr-notes --forge gitlab --commit-job <word>[=<pattern>]`, repeatable: the pipeline has the commit job that answers `/<product> <word>`.
+      const value = args[++i];
+      if (value === undefined || !/^[a-z][a-z0-9-]*(?:=.+)?$/.test(value)) throw new Error("--commit-job needs the word of a commit job, and the pattern of its argument when it takes one: --commit-job fmt, --commit-job generate=^[a-z]+$");
+      (result.commitJobs ??= []).push(value);
+    } else if (arg === "--requester") {
+      // `chant components pr-notes --requester` (#5709): print who asked for the action.
+      result.requester = true;
     } else if (arg === "--preview-comment") {
       // `chant build --pr-loop --preview-comment` (#4620): the job that answers `/<product> <plan word>` with a preview.
       result.previewComment = true;
@@ -1084,6 +1109,9 @@ export function parseArgs(args: string[]): ParsedArgs {
       // `chant build --pr-loop --evidence-identity oidc --evidence-audience <aud>` (#4935, #4869).
       result.evidenceAudience = args[++i];
       if (!result.evidenceAudience || result.evidenceAudience.startsWith("-")) throw new Error("--evidence-audience needs the OIDC token's audience: --evidence-audience <aud>");
+    } else if (arg === "--unit-statuses") {
+      // `chant components pr-post --unit-statuses` (#5709): a status per member of the report beside the plan's one.
+      result.unitStatuses = true;
     } else if (arg === "--record-run") {
       // `chant components pr-post --record-run <plan job>` (#4899): keep the product plan job's run record on chant/lifecycle.
       result.recordRun = args[++i];
@@ -1118,6 +1146,9 @@ export function parseArgs(args: string[]): ParsedArgs {
     } else if (arg === "--stale") {
       // `chant components pr-post --stale` (#4628).
       result.stale = true;
+    } else if (arg === "--refused") {
+      // `chant components pr-post --refused`: the refused wave's note, with the summary the model's job wrote.
+      result.refused = true;
     } else if (arg === "--tip") {
       // `chant components pr-post --tip <sha>` (#4628).
       const raw = args[++i];
@@ -1430,6 +1461,17 @@ export function parseArgs(args: string[]): ParsedArgs {
       // #4030 — `chant components promote` skips a step of the member's
       // declared promotion order only when asked to.
       result.allowSkip = true;
+    } else if (arg === "--checkout-release") {
+      // `chant components promote --release|--pending --checkout-release`: run the stage's waves on the release's commit.
+      result.checkoutRelease = true;
+    } else if (arg === "--after-checkout") {
+      // `chant components promote --checkout-release --after-checkout "<command>"`: run a shell line on the release's commit before the waves.
+      result.afterCheckout = args[++i];
+      if (!result.afterCheckout?.trim() || result.afterCheckout.startsWith("-")) throw new Error('--after-checkout needs a command: --after-checkout "npx cdktf synth"');
+    } else if (arg === "--after-checkout-shell") {
+      const shell = args[++i];
+      if (shell !== "sh" && shell !== "bash") throw new Error(`--after-checkout-shell is sh or bash${shell ? `, not ${shell}` : ""}`);
+      result.afterCheckoutShell = shell;
     } else if (arg === "--pending") {
       // #5326 — `chant components promote --to <stage> --pending` runs again the promotion a soak holds.
       result.pendingPromotion = true;

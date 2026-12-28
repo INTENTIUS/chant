@@ -43,7 +43,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { isUtf8 } from "node:buffer";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { loadChantConfig, resolveSourceDir, type ChantConfig } from "../config";
 import { resolveFlaggedBuildParams } from "../flag-params";
 import { discoverComponents } from "./discover";
@@ -606,12 +606,43 @@ export interface ReleaseChildCommand {
  * a cut run as `yodel chant release cut` compiles as `yodel chant release
  * compile`; else `own`, this chant as it was started. Under a `release.bin`,
  * `own` is the fallback for a cut run where the product's bin is not on the
- * PATH. A pipeline that does not fold names no bin.
+ * PATH, or, for a `npx --no-install <bin>`, neither there nor in
+ * `node_modules/.bin`. A pipeline that does not fold names no bin.
  */
 export function releaseChildCommand(projectDir: string, own: readonly string[] = ownChantCommand()): ReleaseChildCommand {
   const read = readMemberPipeline(projectDir);
   const bin = read.status === "folded" ? read.spec.release?.bin : undefined;
   return bin && bin.length > 0 ? { command: bin, fallback: own } : { command: own };
+}
+
+/** The words between npx and the bin it runs that keep it from installing one. */
+const NPX_NO_INSTALL = ["--no-install", "--no", "--"];
+
+/**
+ * The bin a `npx --no-install <bin>` or `npm exec --no -- <bin>` command
+ * runs. Undefined for any other command, and for one that may install or
+ * takes another flag, which is left to npx.
+ */
+function npxBin(command: readonly string[]): string | undefined {
+  const words = command[0] === "npx" ? command.slice(1) : command[0] === "npm" && command[1] === "exec" ? command.slice(2) : [];
+  const at = words.findIndex((w) => !NPX_NO_INSTALL.includes(w));
+  const bin = words[at];
+  return at > 0 && words.slice(0, at).some((w) => w !== "--") && bin && /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(bin) ? bin : undefined;
+}
+
+/**
+ * Whether `bin` is installed where npx looks before it asks the registry:
+ * `node_modules/.bin` in `cwd` or a directory above it, or the PATH, which
+ * holds a global install.
+ */
+function binInstalled(bin: string, cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const names = process.platform === "win32" ? [bin, `${bin}.cmd`, `${bin}.exe`] : [bin];
+  const dirs = (env.PATH ?? "").split(delimiter).filter(Boolean);
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    dirs.push(join(dir, "node_modules", ".bin"));
+    if (dirname(dir) === dir) break;
+  }
+  return dirs.some((dir) => names.some((name) => existsSync(join(dir, name))));
 }
 
 const isNotFound = (err: unknown): boolean => (err as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
@@ -661,6 +692,12 @@ export function spawnTargetCompiler(inputs: CompileInputs, command: readonly str
   const { command: first, fallback } = Array.isArray(command) ? { command: command as readonly string[], fallback: undefined } : (command as ReleaseChildCommand);
   // #5474: a product's bin that is not on the PATH runs this chant instead, once, and says so.
   let using = first;
+  // npx itself is found when the bin it names is not, and it would ask the registry for that name, so the bin is looked up here.
+  const viaNpx = fallback ? npxBin(first) : undefined;
+  if (fallback && viaNpx !== undefined && !binInstalled(viaNpx, inputs.projectDir)) {
+    process.stderr.write(`release.bin ${first.join(" ")} is not installed; compiling with ${fallback.join(" ")}\n`);
+    using = fallback;
+  }
   const spawnChild = async (args: string[], env: string, resultFile: string) => {
     const once = () => runChild(using, args, inputs.projectDir, env, inputs.releaseLabel, inputs.releaseDigests, resultFile);
     try {

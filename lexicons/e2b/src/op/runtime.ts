@@ -39,7 +39,7 @@
  */
 
 import { loadChantConfig, type ChantConfig } from "@intentius/chant/config";
-import type { OpConfig, OpRunHandle, OpRunRecord, OpRunStartOptions, OpRunStatus, OpRuntimeProvider } from "@intentius/chant/op";
+import type { OpConfig, OpRunHandle, OpRunRecord, OpRunStartOptions, OpRunStatus, OpRuntimeProfileOptions, OpRuntimeProvider } from "@intentius/chant/op";
 import {
   finishScript as hostFinishScript,
   httpsRemote,
@@ -344,7 +344,8 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
       return { op: op.name, runId, result: () => result };
     },
 
-    async status(op: string): Promise<OpRunStatus | undefined> {
+    async status(op: string, statusOpts?: OpRuntimeProfileOptions): Promise<OpRunStatus | undefined> {
+      selectProfile(statusOpts?.profile);
       const r = await resolve();
       const sb = await reach(r, READ_AWAKE_MS, false);
       if (!sb) return undefined;
@@ -357,7 +358,8 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
       return latest ? statusFromRecord(latest) : undefined;
     },
 
-    async log(op: string, logOpts?: { limit?: number }): Promise<OpRunRecord[]> {
+    async log(op: string, logOpts?: { limit?: number } & OpRuntimeProfileOptions): Promise<OpRunRecord[]> {
+      selectProfile(logOpts?.profile);
       const r = await resolve();
       const sb = await reach(r, READ_AWAKE_MS, false);
       if (!sb) return [];
@@ -365,7 +367,8 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
       return logOpts?.limit !== undefined ? records.slice(0, logOpts.limit) : records;
     },
 
-    async list(ops: OpConfig[]): Promise<Map<string, OpRunStatus | undefined>> {
+    async list(ops: OpConfig[], listOpts?: OpRuntimeProfileOptions): Promise<Map<string, OpRunStatus | undefined>> {
+      selectProfile(listOpts?.profile);
       const states = new Map<string, OpRunStatus | undefined>(ops.map((o) => [o.name, undefined]));
       if (ops.length === 0) return states;
       const r = await resolve();
@@ -383,7 +386,8 @@ export function createE2bOpRuntime(opts: E2bOpRuntimeOptions = {}): OpRuntimePro
       return states;
     },
 
-    async cancel(op: string): Promise<void> {
+    async cancel(op: string, cancelOpts: { force: boolean } & OpRuntimeProfileOptions): Promise<void> {
+      selectProfile(cancelOpts.profile);
       const r = await resolve();
       const sb = await reach(r, READ_AWAKE_MS, false);
       const live = sb ? await liveRun(sb) : undefined;

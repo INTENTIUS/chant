@@ -137,6 +137,16 @@ describe("the audit line", () => {
     expect(by("approval-requested")!.product_kind).toBeUndefined();
   });
 
+  test("a plywood line holds the same fields under plywood's schema id", () => {
+    const raw = jsonl(TG_AUDIT).map((r) => ({ ...r, schema: "plywood.audit/v1" }));
+    for (const r of raw) {
+      const line = readAuditLine(r)!;
+      expect(line.product).toBe("plywood");
+      expect(valid("audit", line)).toEqual([]);
+      expect(toProductAuditLine(line, "plywood")).toEqual(r);
+    }
+  });
+
   test("every sql-yodeler line maps onto it and back with nothing lost", () => {
     const raw = jsonl(YODEL_AUDIT);
     expect(new Set(raw.map((r) => r.kind))).toEqual(new Set(["approval-requested", "approved", "override", "silenced", "applied", "refused", "failed", "spent", "repaired", "wave-run"]));

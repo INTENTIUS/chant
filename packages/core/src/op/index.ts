@@ -227,7 +227,7 @@ export type { GatePointAsker, GatePointQuestion, GatePointRequest, PointGateChec
 export { createLocalOpRuntime } from "./runtimes/local";
 export { runStateOf, MACHINE_LOST } from "./runtime";
 export type {
-  OpRuntimeProvider, OpRunHandle, OpRunStartOptions, OpGateResolveOptions, OpRunState, OpRunStatus,
+  OpRuntimeProvider, OpRunHandle, OpRunStartOptions, OpGateResolveOptions, OpRuntimeProfileOptions,OpRunState, OpRunStatus,
   OpRunRecord, OpRunRecordInput, OpRunPhaseRecord, OpRunStepRecord, OpRunFailureReason,
 } from "./runtime";
 export { buildOpIR, serializeOpIR, opConfigFromIR, OP_IR_FORMAT_VERSION } from "./op-ir";

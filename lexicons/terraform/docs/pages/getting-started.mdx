@@ -266,6 +266,23 @@ behold reads lists the same way in a chant workspace. See
 [Workspace Kinds](/chant/reference/workspace-kinds/#terraform-and-choudoufu) for the
 format.
 
+`chant ci check` runs two steps for each `terraform` and `choudoufu` member after
+the `ci.hooks.check` hooks: `init -backend=false -input=false` and
+`validate -json`, with the root's own binary. They read no state and need no cloud
+credential. A module source that needs a token fails at init.
+
+The pull request note gets a tips section for a member whose plan shows one of
+these patterns:
+
+| Tip | Found when |
+|---|---|
+| `rename-without-moved` | the plan deletes a resource and creates one of the same type with the same name in another module, or with a part added to the name (`assets` and `assets_v2`) |
+| `replace-on-name` | a change to a name argument forces a replace |
+
+`chant workspace graph` draws an edge between two members when one reads the
+other's state with `terraform_remote_state`, or its estate outputs with
+`terraform_estate_outputs`.
+
 ## Next
 
 The worked example lives in `examples/getting-started/`: a config, a

@@ -27,6 +27,8 @@ describe("the pr-env-run bundle", () => {
     const inputs = Object.keys(result.metafile.inputs).map((i) => i.replace(/^.*?packages\//, "packages/")).sort();
     expect(inputs).toEqual([
       "packages/core/src/ci-handover.ts",
+      // The OIDC request variables' names, which ./ci-handover drops (#5715): node built-ins alone.
+      "packages/core/src/ci-identity.ts",
       "packages/core/src/ci-jobs.ts",
       "packages/core/src/components/pr-env-run.ts",
       "packages/core/src/components/pr-environment.ts",
@@ -42,6 +44,6 @@ describe("the pr-env-run bundle", () => {
       "packages/core/src/op/emulator-lifecycle.ts",
     ]);
     expect(inputs.some((i) => /node_modules\/(ajv|js-yaml)\//.test(i) || i.endsWith("/op/gate.ts") || i.endsWith("/src/config.ts") || i.endsWith("/ts-loader.ts"))).toBe(false);
-    expect(result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0)).toBeLessThan(40 * 1024);
+    expect(result.outputFiles.reduce((n, f) => n + f.contents.byteLength, 0)).toBeLessThan(48 * 1024);
   });
 });

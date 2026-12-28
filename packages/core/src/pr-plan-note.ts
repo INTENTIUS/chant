@@ -77,6 +77,22 @@ export interface PrPlanNoteHandoff {
    * changed when its id differs, and keeps this one in the new note.
    */
   subject?: PrPlanSubject;
+  /** How each unit's plan went (#5709), for a pipeline that posts a status per unit (`pr-post --unit-statuses`). A unit's name is letters, digits and `_./@+=-`. */
+  unitStates?: PrPlanUnitState[];
+  /**
+   * The plan's trace: 32 lowercase hex characters. `pr-post` links it in the
+   * note with the note job's own trace URL template, so the plan job, which
+   * runs the change's code, names a trace and never an address.
+   */
+  trace?: string;
+}
+
+/** One unit's plan (#5709), as a plan verb hands it to the note job for a status of its own. */
+export interface PrPlanUnitState {
+  /** The unit: a root, a stack. */
+  unit: string;
+  state: "success" | "failure" | "pending";
+  description: string;
 }
 
 /**
@@ -147,8 +163,8 @@ export interface PrPlanBodyHandoff extends Omit<PrPlanNoteHandoff, "note"> {
 export const PLAN_BODY_LIMIT = 1_000_000;
 
 /** The hand-off for a product's own note text (#4963), as a plan verb writes it to {@link PR_PLAN_NOTE_FILE}. */
-export function planBodyHandoff(body: string, at: { pr: number; head: string; env: string; member?: string; state: PrPlanNoteHandoff["state"]; description: string; marker?: string; subject?: PrPlanSubject }): PrPlanBodyHandoff {
-  return { kind: "plan-note-handoff", contract: PR_PLAN_NOTE_CONTRACT, pr: at.pr, head: at.head, env: at.env, ...(at.member !== undefined ? { member: at.member } : {}), state: at.state, description: at.description, body, ...(at.marker !== undefined ? { marker: at.marker } : {}), ...(at.subject !== undefined ? { subject: at.subject } : {}) };
+export function planBodyHandoff(body: string, at: { pr: number; head: string; env: string; member?: string; state: PrPlanNoteHandoff["state"]; description: string; marker?: string; subject?: PrPlanSubject; trace?: string }): PrPlanBodyHandoff {
+  return { kind: "plan-note-handoff", contract: PR_PLAN_NOTE_CONTRACT, pr: at.pr, head: at.head, env: at.env, ...(at.member !== undefined ? { member: at.member } : {}), state: at.state, description: at.description, body, ...(at.marker !== undefined ? { marker: at.marker } : {}), ...(at.subject !== undefined ? { subject: at.subject } : {}), ...(at.trace !== undefined ? { trace: at.trace } : {}) };
 }
 
 /** The most characters a hand-off's {@link PrPlanNoteHandoff.marker} holds (#4931). */
@@ -166,8 +182,8 @@ export function productMarkerLine(name: string, body: string): string {
 }
 
 /** The hand-off for `note` (#4799), as a product's plan verb writes it to {@link PR_PLAN_NOTE_FILE}. */
-export function planNoteHandoff(note: PrPlanNote, at: { pr: number; env: string; member?: string; state: PrPlanNoteHandoff["state"]; description: string; marker?: string; subject?: PrPlanSubject }): PrPlanNoteHandoff {
-  return { kind: "plan-note-handoff", contract: PR_PLAN_NOTE_CONTRACT, pr: at.pr, head: note.head, env: at.env, ...(at.member !== undefined ? { member: at.member } : {}), state: at.state, description: at.description, note, ...(at.marker !== undefined ? { marker: at.marker } : {}), ...(at.subject !== undefined ? { subject: at.subject } : {}) };
+export function planNoteHandoff(note: PrPlanNote, at: { pr: number; env: string; member?: string; state: PrPlanNoteHandoff["state"]; description: string; marker?: string; subject?: PrPlanSubject; unitStates?: PrPlanUnitState[]; trace?: string }): PrPlanNoteHandoff {
+  return { kind: "plan-note-handoff", contract: PR_PLAN_NOTE_CONTRACT, pr: at.pr, head: note.head, env: at.env, ...(at.member !== undefined ? { member: at.member } : {}), state: at.state, description: at.description, note, ...(at.marker !== undefined ? { marker: at.marker } : {}), ...(at.subject !== undefined ? { subject: at.subject } : {}), ...(at.unitStates !== undefined ? { unitStates: at.unitStates } : {}), ...(at.trace !== undefined ? { trace: at.trace } : {}) };
 }
 
 /** One change line of a group, as chant's plan summary groups them. */
@@ -313,9 +329,10 @@ export interface PrPlanNote {
   /**
    * Where the report is: `report`, report.html or the run's page when
    * `artifacts`; `run`, the run's page when the run keeps no report;
-   * `expires`, when presigned links stop working.
+   * `expires`, when presigned links stop working; `trace`, where the plan
+   * run's trace is read (`traceLink` in ./otlp.ts).
    */
-  links?: { report?: string; artifacts?: boolean; run?: string; expires?: string };
+  links?: { report?: string; artifacts?: boolean; run?: string; expires?: string; trace?: string };
   /** A waiting wave's approve line and an override line ask for a signature. */
   sealed?: boolean;
 }
@@ -532,6 +549,8 @@ export function renderPlanNote(report: PrPlanNote, options: PlanNoteOptions = {}
   const full = url === undefined
     ? w.noReport.replace("{run}", links.run ?? "")
     : artifacts ? `The full report is \`${w.page}\` in the \`${w.artifact}\` artifact of [this run](${url}).` : `[Full report](${url})${until}`;
+  // A viewer's address may hold parentheses, which would end the markdown link.
+  const trace = links.trace ? ` [Trace](${links.trace.replaceAll("(", "%28").replaceAll(")", "%29")})` : "";
   const fullReport = url === undefined ? "The full report" : artifacts ? `The full report, in the artifacts of [this run](${url}),` : `[The full report](${url})`;
   const limit = options.limit ?? GITHUB_COMMENT_LIMIT;
   const unitWord = report.unit === "instance" ? "instance" : one;
@@ -541,7 +560,7 @@ export function renderPlanNote(report: PrPlanNote, options: PlanNoteOptions = {}
   const head: string[] = [`### ${words.product} ${report.stage}${report.wave !== undefined ? `, wave ${report.wave}` : ""}: ${code(report.head.slice(0, 12))}`, ""];
   const parts = [plural(report.groups.length, "group"), plural(destroys, "destroy or replacement", "destroys or replacements")];
   if (refused > 0) parts.push(`${refused} refused`);
-  head.push(`${plural(report.units, unitWord, unitWords)}: ${parts.join(", ")}. ${full}`, "");
+  head.push(`${plural(report.units, unitWord, unitWords)}: ${parts.join(", ")}. ${full}${trace}`, "");
   const t0 = report.totals;
   if (t0 && t0.members > 0) {
     const counts = [`${t0.add} to add`, `${t0.change} to change`, `${t0.destroy} to destroy`];

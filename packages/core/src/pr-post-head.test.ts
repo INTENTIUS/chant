@@ -87,6 +87,24 @@ describe("pr-post for the head takes the merge preview's report as the head's (#
     expect(statuses).toEqual([HEAD]);
   });
 
+  test("a report that names its trace gets the link from CHANT_TRACE_URL", async () => {
+    const bodies: string[] = [];
+    const base = fakeForge().forge;
+    const forge = { ...base, upsertNote: async (_pr: number, _marker: string, body: string) => (bodies.push(body), "1") } as unknown as PrForge;
+    const trace = "0af7651916cd43dd8448eb211c80319c";
+    const dir = tmp();
+    writeFileSync(join(dir, "pr-plan.json"), JSON.stringify({ ...REPORT, head: HEAD, trace }));
+    process.env.CHANT_TRACE_URL = "https://tempo.example/{trace_id}";
+    try {
+      await postPlanReport({ forge, dir, ...at, result: "success" });
+    } finally {
+      delete process.env.CHANT_TRACE_URL;
+    }
+    await postPlanReport({ forge, dir, ...at, result: "success" });
+    expect(bodies[0]).toContain(`\n[Trace](https://tempo.example/${trace})\n`);
+    expect(bodies[1]).toBe(bodies[0]!.replace(`\n[Trace](https://tempo.example/${trace})\n`, ""));
+  });
+
   test("a report for another commit is refused, and so is the merge preview's when nothing says the plan job checked it out", async () => {
     const other = await postPlanReport({ forge: fakeForge().forge, dir: reportDir(OTHER), ...at });
     expect(other.refused).toMatch(/the report is for head/);

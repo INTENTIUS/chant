@@ -228,7 +228,7 @@ describe("detecting the project (#5160)", () => {
       { type: "pypi", files: ["artifact:python"], auth: "trusted-publishing" },
       { type: "cargo" },
     ]);
-    expect((plan.release.workflow as { env: Record<string, string> }).env).toEqual({ VSCE_PAT: "${{ secrets.VSCE_PAT }}" });
+    expect((plan.release.workflow as { publishEnv: Record<string, string> }).publishEnv).toEqual({ VSCE_PAT: "${{ secrets.VSCE_PAT }}" });
     expect(plan.registry.join("\n")).toContain("open-vsx.org/user-settings/trusted-publishers");
   });
 
@@ -246,7 +246,9 @@ describe("detecting the project (#5160)", () => {
     expect(gl.registry.join("\n")).toContain(".gitlab-ci.yml");
     const fj = planRelease(detectProject(repo({ "pyproject.toml": '[project]\nname = "acme-py"\n', ".forgejo/workflows/ci.yml": "on: push\n" })), PLAN);
     expect(fj.release.publish).toEqual([{ type: "pypi", files: ["artifact:python"], auth: "token" }]);
-    expect((fj.release.workflow as { env: Record<string, string> }).env).toEqual({ PYPI_TOKEN: "${{ secrets.PYPI_TOKEN }}" });
+    // The token is the publish's alone: the cut runs the build.
+    expect(fj.release.workflow).toMatchObject({ publishEnv: { PYPI_TOKEN: "${{ secrets.PYPI_TOKEN }}" } });
+    expect(fj.release.workflow).not.toHaveProperty("env");
     // A dynamic version is left to the build, and a pyproject with no project name is not published.
     expect(gl.release.version).toBeUndefined();
     expect(gl.notes.join("\n")).toContain("no static version");
@@ -286,7 +288,7 @@ describe("detecting the project (#5160)", () => {
     expect(artifacts.map((a) => a.name)).toEqual(["maven", "nuget", "gem"]);
     expect(artifacts[1]!.build).toBe('dotnet pack Kit.csproj -c Release -o dist/nuget -p:Version="$CHANT_RELEASE_LABEL"');
     expect(artifacts[2]!.outputs).toEqual(["dist/gem/*.gem"]);
-    expect((gh.release.workflow as { env: Record<string, string> }).env).toEqual({ MAVEN_CENTRAL_USERNAME: "${{ secrets.MAVEN_CENTRAL_USERNAME }}", MAVEN_CENTRAL_PASSWORD: "${{ secrets.MAVEN_CENTRAL_PASSWORD }}", NUGET_USER: "${{ secrets.NUGET_USER }}" });
+    expect((gh.release.workflow as { publishEnv: Record<string, string> }).publishEnv).toEqual({ MAVEN_CENTRAL_USERNAME: "${{ secrets.MAVEN_CENTRAL_USERNAME }}", MAVEN_CENTRAL_PASSWORD: "${{ secrets.MAVEN_CENTRAL_PASSWORD }}", NUGET_USER: "${{ secrets.NUGET_USER }}" });
     const steps = gh.registry.join("\n");
     expect(steps).toContain("Maven Central dev.parent:kit: verify the namespace dev.parent");
     expect(steps).toContain("nuget.org Acme.Kit: add a trusted publishing policy");
@@ -296,7 +298,10 @@ describe("detecting the project (#5160)", () => {
       { type: "nuget", packages: ["artifact:nuget"], auth: "token" },
       { type: "rubygems", gems: ["artifact:gem"], auth: "token" },
     ]);
-    expect((fj.release.workflow as { env: Record<string, string> }).env).toEqual({ NUGET_API_KEY: "${{ secrets.NUGET_API_KEY }}", GEM_HOST_API_KEY: "${{ secrets.GEM_HOST_API_KEY }}" });
+    expect((fj.release.workflow as { publishEnv: Record<string, string> }).publishEnv).toEqual({ NUGET_API_KEY: "${{ secrets.NUGET_API_KEY }}", GEM_HOST_API_KEY: "${{ secrets.GEM_HOST_API_KEY }}" });
+    // GitLab names the CI/CD variables, so the jobs that are not the publish unset them.
+    const gl = planRelease(detectProject(repo({ "pom.xml": "<project><groupId>dev.acme</groupId><artifactId>kit</artifactId></project>", ".gitlab-ci.yml": "x: 1\n" })), PLAN);
+    expect(gl.release.workflow).toMatchObject({ publishEnv: { MAVEN_CENTRAL_USERNAME: "$MAVEN_CENTRAL_USERNAME", MAVEN_CENTRAL_PASSWORD: "$MAVEN_CENTRAL_PASSWORD" } });
   });
 
   test("a package.json and a pyproject.toml share release.version (#5202)", () => {
@@ -520,7 +525,7 @@ describe("a train with images, charts, extensions, Python and Rust (#5271)", () 
         { type: "marketplace", marketplace: "openvsx", vsix: "dist/acme-vscode.vsix", auth: "trusted-publishing" },
       ],
     });
-    expect(plan.release.workflow).toEqual({ trigger: "dispatch", chant: "npx --yes @intentius/chant@0.124.101", env: { VSCE_PAT: "${{ secrets.VSCE_PAT }}" } });
+    expect(plan.release.workflow).toEqual({ trigger: "dispatch", chant: "npx --yes @intentius/chant@0.124.101", publishEnv: { VSCE_PAT: "${{ secrets.VSCE_PAT }}" } });
     expect(plan.registry.filter((r) => r.startsWith("npm "))).toHaveLength(2);
     expect(plan.registry.join("\n")).toContain("VS Code Marketplace acme.acme-vscode");
     expect(plan.registry.join("\n")).toContain("Open VSX acme.acme-vscode");

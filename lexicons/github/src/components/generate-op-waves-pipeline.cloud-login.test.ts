@@ -56,10 +56,10 @@ describe("generateGithubOpWavesPipeline: chant's cloud login (#4788)", () => {
     const files = render(login);
     const wave = jobsOf(files[0]!.yaml)["wave-1-dev"]!;
     const plans = jobsOf(files.find((f) => f.name === "migrations-plans.yml")!.yaml)["record-plans"]!;
-    for (const [job, next] of [[wave, "chant run wave --spec waves.json --wave 1"], [plans, "chant run wave --spec waves.json --record-plans"]] as const) {
+    for (const [job, next] of [[wave, "chant run wave --spec waves.json --wave 1"], [plans, "chant run wave --spec waves.json --record-plans --output .chant/op-waves/migrations/head-plans"]] as const) {
       const at = job.steps.findIndex((s) => s.name === login.steps[0]!.name);
       expect(at).toBeGreaterThan(0);
-      expect(job.steps[at + 1]!.run).toBe(next);
+      expect(job.steps[at + 1]!.run!.split("\n").at(-1)).toBe(next);
       expect(job.permissions?.["id-token"]).toBe("write");
     }
     // The prod wave logs in to nothing.

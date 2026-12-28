@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { cleanScratch, declaration, git, repoFixture, scratchDir, writeFiles } from "./__fixtures__/contract-repo";
 import { checkRunEventLines } from "./__fixtures__/run-event-check";
-import { chantNodeModules, ciJobCommand, ciJobEnv, ciJobFailure, ciJobOp, ciLoopOptions, ciRun, CiRunError, ciStatusContext, ciStatusFromEnv, ciStatusUrl, formatCiRun } from "./ci-run";
+import { chantNodeModules, CI_JOB_NAMES, ciJobCommand, ciJobEnv, ciJobFailure, ciJobOp, ciLoopOptions, ciRun, CiRunError, ciStatusContext, ciStatusFromEnv, ciStatusUrl, formatCiRun } from "./ci-run";
 import type { CommitStatus, ForgeStatus, PrForge } from "../pr-forge";
 import { FORGE_TOKEN_VARS } from "../ci-handover";
 import { ciList, ciTick, evaluateCommit, readOpRunSource, revokedAnnotation } from "./ci-green";
@@ -810,7 +810,27 @@ describe("a generated forge job runs ci run --in-place (#4156)", () => {
     expect(parseArgs(["ci", "run", "plan", "--no-push"]).noPush).toBe(true);
     // ci run rebuilds pr-apply from those options: the very command the job ran before #4156.
     expect(prLoopJobs("forgejo", "prod", ciLoopOptions(args))[1]!.command).toBe(apply!.command);
-    expect(apply!.run.env.CHANT_RUNNER_KEY).toBe("${{ secrets.CHANT_RUNNER_KEY }}");
+    expect(apply!.run.env.CHANT_RUNNER_KEY).toBeUndefined();
+    expect(prLoopJobs("forgejo", "prod", { evidence: { runnerKeySecret: "RUNNER_PEM" } }).map((j) => j.run.env.CHANT_RUNNER_KEY)).toEqual([undefined, "${{ secrets.RUNNER_PEM }}", "${{ secrets.RUNNER_PEM }}"]);
+  });
+
+  test("the record job of an apply before merge runs at the target branch's commit and signs a run of the pull request's head", async () => {
+    const { app, base, sha } = workspace();
+    const chant = fakeChant();
+    git(app, "checkout", "-q", "--detach", base);
+    const loop = { applyBeforeMerge: true };
+    const at = { cwd: app, job: "apply" as const, env: "prod", forge: "github" as const, base, chant, hostEnv: { ...HOST, ...FORGE }, loop, pr: 7, runnerKey: BOT.pem, runnerKeyFromEnv: true, inPlace: true, push: false };
+    const r = await ciRun({ ...at, phase: "record", head: sha, runId: "forge-record-1" });
+    expect(r.status).toBe("ok");
+    expect(r.record).toMatchObject({ op: "pr-apply", gitSha: sha, id: "forge-record-1" });
+    expect(git(app, "rev-parse", "HEAD")).toBe(base);
+    const argv = readFileSync(join(app, ".chant/pr/pr-apply.args"), "utf-8").trimEnd().split("\n");
+    expect(argv.slice(argv.indexOf("--phase"), argv.indexOf("--phase") + 2)).toEqual(["--phase", "record"]);
+    expect(envFile(join(app, ".chant/pr"), "pr-apply")).not.toHaveProperty("CHANT_RUNNER_KEY");
+    // It is the record job alone, and it is told the head.
+    await expect(ciRun({ ...at, phase: "record" })).rejects.toThrow(/--phase record is the record job/);
+    await expect(ciRun({ ...at, phase: "apply", head: sha })).rejects.toThrow(/--phase record is the record job/);
+    await expect(ciRun({ ...at, phase: "record", head: sha, loop: {} })).rejects.toThrow(/--phase record is the record job/);
   });
 
   test("in the job's own checkout, with its environment less the key, a signed record names the forge's run and verifies, and ci list sees it", async () => {
@@ -1223,6 +1243,19 @@ describe("a pull request environment's jobs (#4330)", () => {
     expect(local.post).toBeUndefined();
   });
 
+  test("env-plan runs with no forge token and names the commit an approval binds, and env-check is the pipeline's alone", async () => {
+    const { app, base, sha } = workspace();
+    const out = join(scratchDir("chant-ci-run-env-out-"), "pr-env");
+    const r = await ciRun({ image: JOB_IMAGE, cwd: app, job: "env-plan", env: "pr-7", forge: "github", base, pr: 7, chant: fakeEnvChant(), hostEnv: HOST, output: out, push: false });
+    expect(r.op).toBe("pr-env-plan");
+    expect(r.post).toBeUndefined();
+    const env = envFile(out, "up");
+    for (const name of FORGE_TOKEN_VARS) expect(env[name]).toBeUndefined();
+    expect(env.HEAD_SHA).toBe(sha);
+    expect(readFileSync(join(out, "up.args"), "utf-8")).toContain("--plan-only");
+    expect(CI_JOB_NAMES).not.toContain("env-check");
+  });
+
   test("env-post reads the head and the up job's result from flags", () => {
     expect(() => ciRunEnvJobEnv({})).toThrow(/pass --head <sha>/);
     expect(ciRunEnvJobEnv({ head: "h".repeat(40), upResult: "failure" })).toMatchObject({ HEAD_SHA: "h".repeat(40), UP_RESULT: "failure", PR_NUMBER: "7" });
@@ -1231,5 +1264,5 @@ describe("a pull request environment's jobs (#4330)", () => {
 
 function ciRunEnvJobEnv(values: { head?: string; upResult?: string }): Record<string, string> {
   const post = prEnvJobs("github", {}, "app").find((j) => j.jobName === "env-post")!;
-  return ciJobEnv(post, { forge: "github", env: "pr-7", values: { pr: 7, base: "b".repeat(40), commit: "b".repeat(40), ...values }, hostEnv: HOST });
+  return ciJobEnv({ ...post, jobName: "env-post" }, { forge: "github", env: "pr-7", values: { pr: 7, base: "b".repeat(40), commit: "b".repeat(40), ...values }, hostEnv: HOST });
 }

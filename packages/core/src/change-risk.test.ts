@@ -159,6 +159,8 @@ describe("questions (#5325)", () => {
 
   test("an answer to a question nobody asked counts for nothing", () => {
     const risk = scoreChangeRisk({ changeSet: quiet, review: { risk: "low", answers: { invented: 0 } } }, { questions: [questions[1]!] });
+    expect(risk.unanswered).toEqual(["network"]);
+    expect("unanswered" in scoreChangeRisk({ changeSet: quiet, review: { risk: "low", answers: { network: 0 } } }, { questions: [questions[1]!] })).toBe(false);
     expect(risk.reasons.map((r) => r.id)).not.toContain("question.invented");
     expect(risk.reasons.find((r) => r.id === "question.network")).toMatchObject({ answer: "unknown" });
   });

@@ -17,18 +17,27 @@ export function parallelismProblem(field: string, value: unknown): string | unde
  * an item starts, so an item that awaits an earlier one's promise never
  * waits on one that has not started. No limit, or one at least the number
  * of items: all at once.
+ *
+ * A throw starts no more items, waits for the running ones, and is then
+ * rethrown (#5710), so nothing is left running when the caller cleans up.
+ * Of several throws, the first in time is the one rethrown.
  */
 export async function mapLimited<T, R>(items: readonly T[], limit: number | undefined, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
-  if (limit === undefined || limit >= items.length) return Promise.all(items.map((item, i) => fn(item, i)));
   const out: R[] = new Array(items.length);
   let next = 0;
+  let failure: { error: unknown } | undefined;
   const worker = async (): Promise<void> => {
-    while (next < items.length) {
+    while (!failure && next < items.length) {
       const i = next++;
-      out[i] = await fn(items[i]!, i);
+      try {
+        out[i] = await fn(items[i]!, i);
+      } catch (error) {
+        failure ??= { error };
+      }
     }
   };
-  await Promise.all(Array.from({ length: Math.max(1, limit) }, worker));
+  await Promise.all(Array.from({ length: Math.min(items.length, Math.max(1, limit ?? items.length)) }, worker));
+  if (failure) throw failure.error;
   return out;
 }
 

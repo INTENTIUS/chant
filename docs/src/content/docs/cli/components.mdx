@@ -30,7 +30,7 @@ chant components pr-post --pr <n> --head <sha> --env <env> --forge github|gitlab
 chant components pr-post --open --env <env> --forge gitlab [--branch <branch>]
                                 [--member <name>] [--output <dir>] [--context <context>]
                                 [--plan-job <name>]
-chant components pr-apply (--base <ref> [--pr <n>] | --green [--base <ref>] | --before-merge --base <ref> --pr <n>) [--env <env>] [--gate <name>]
+chant components pr-apply (--base <ref> [--pr <n>] | --green [--base <ref>] | --before-merge --base <ref> --pr <n> [--phase <phase>] [--on <lexicon>] [--profile <name>]) [--env <env>] [--gate <name>]
                                 [--forge github|gitlab|forgejo] [--require-review]
                                 [--member <name>] [--resume <file>] [--output <dir>] [--json]
                                 [--events-json] [--report-url <url>]
@@ -38,7 +38,9 @@ chant components pr-apply (--base <ref> [--pr <n>] | --green [--base <ref>] | --
 chant components plan-wave|apply-wave --runs <file> --plans <file> --base <ref> --env <env>
                                 [--head <ref>] [--member <name>] [--gate <name>] [--wave-outputs <file>]
 chant components pr-env up --base <ref> --pr <n> [--forge github|gitlab|forgejo]
+                                [--approve-head <sha>] [--plan-only]
                                 [--member <name>] [--output <dir>] [--no-push] [--json]
+chant components pr-env check --pr <n> --head <sha> [--member <name>] [--output <dir>]
 chant components pr-env post --pr <n> --head <sha> [--result <result>] [--forge <kind>]
                                 [--member <name>] [--output <dir>]
 chant components pr-env down --pr <n> [--reason closed|expired] [--forge <kind>]
@@ -498,6 +500,8 @@ The [generated pull-request pipeline](/chant/guide/apply-on-merge/#finish-an-app
 | `--base <ref>` | The commit the change is measured from. On a pull request, the target branch's commit. After a merge, the commit the push replaced. Required, except with `--green`, where it is the fallback for the first apply to an environment. |
 | `--green` | `pr-apply` only. Apply the green commit at `HEAD`, measured from the green commit last applied to `--env` (`_green-applies/<env>.json` on `chant/lifecycle`), under the approved plans of the merges between when they cover the plan, else at the gate under op `green-<sha>`. Takes no `--pr`. A `HEAD` with no counting `ci/green` tag is refused, and the commit last applied exits 0. See [which commit applies](/chant/guide/apply-on-merge/#which-commit-applies-and-under-whose-approval). |
 | `--before-merge` | `pr-apply` only, chant 0.124.42 and newer ([#4301](https://github.com/INTENTIUS/chant/issues/4301)). Apply open pull request `--pr` at `HEAD`, its head, before it merges. Needs `--forge`. It refuses with `before-merge-off` (exit 1) unless the declaration at base sets `ci.workflow` to `apply-before-merge`, and with `requires-unmet` (exit 3) unless the forge says the pull request is approved, mergeable, undiverged and green. When the trust policy at base has a ref gate rule for the target branch (`--branch`, else the pull request's target or the branch the job runs on), green includes the gate's status ([#4966](https://github.com/INTENTIUS/chant/issues/4966)); a policy at base that can't be read stops the apply (exit 1). Both run before any of the head's code loads. Then the pull request's gate decides as on merge, and under `ci.locks` it takes `apply` locks. Takes no `--green` or `--wave-gate`. See [apply a pull request before it merges](/chant/guide/apply-before-merge/). |
+| `--phase <phase>` | `pr-apply --before-merge` only. Run one job of the generated pipeline: `check`, `plan`, `gate`, `apply` or `record` ([the five jobs](/chant/guide/apply-before-merge/#the-five-jobs)). The jobs hand their results on in `.chant/pr-apply/<phase>/`. `check`, `gate` and `record` run at the target branch's commit with `--head <sha>` and `--forge`. |
+| `--on <lexicon>`, `--profile <name>` | `pr-apply --before-merge --phase apply` only. Apply on an op runtime (`fly`, `k8s`, `aws`) with the identity of its profile. The project sits at the root of its repository. |
 | `--pr <n>` | The pull or merge request. Required for `pr-plan`. |
 | `--target <address>` | `pr-plan` only ([#4620](https://github.com/INTENTIUS/chant/issues/4620)). Narrow the plan to this address, passed to each planned member's capability: `-target` for a Terraform root, `--target` for a Pulumi stack. A bare address narrows every member the pull request plans. `--target <component>:<address>` narrows that component alone. A value is read as a component's when the text before its first `:` is a component's name, so a Pulumi URN stays a bare address. Repeatable. The targets join each member's digest, so an approval of the narrowed plan covers no other. A member whose capability cannot narrow, such as `sql-migrate` or `cfn-deploy`, is refused by name before anything plans (exit 1). `pr-apply` and `pr-record` take no `--target`. |
 | `--refresh` | `pr-plan` only ([#4627](https://github.com/INTENTIUS/chant/issues/4627)). Refresh each member's state before it plans: `--refresh` on a Pulumi stack's preview (and on stock `pulumi up`), and what a Terraform root's `plan` does already. The flag joins each member's digest. A member whose capability cannot refresh is refused by name before anything plans (exit 1). The pull request loop's `refresh` option, and `--refresh` in the preview comment, run the plan with it. |
@@ -522,7 +526,11 @@ An environment per open pull request, `pr-<n>`, derived from `ci.prEnvironment.t
 
 `pr-env up` measures the change as `pr-plan` does and plans it into `pr-<n>`, with the build parameter `ownership.env` reads set to `pr-<n>`. An empty plan applies at once. Any other applies once an approval of its digest stands under gate `pr-env` on op `pr-<n>`, and until then the command exits 3. A project whose ownership marker could not name `pr-<n>` is refused, as is a config that does not declare the template or cover `pr-<n>`. Each apply appends an `up` record to `_pr-envs/records.jsonl` on `chant/lifecycle`, which names the marker and the expiry. With `--no-push` the record goes to `pr-env-record.json` under `--output` instead. The `ci.hooks` at base run around the plan and the apply. The note shows each component's site in `pr-<n>`, carried over from the template's ([#4330](https://github.com/INTENTIUS/chant/issues/4330)).
 
-`pr-env post` is the generated pipeline's second half ([#4295](https://github.com/INTENTIUS/chant/issues/4295)). It runs at the target branch's commit, takes the report and the record `up --no-push` left under `--output`, and checks them as data. A kept record gets the post job's own commit, actor and expiry, and is appended to `chant/lifecycle`. Then the note and the status are posted.
+With `--approve-head <sha>` an approval names that commit together with the plan, so a push needs a new one. `--plan-only` plans, writes `pr-env-plan.json` and exits 0; nothing applies.
+
+`pr-env check` reads `pr-env-plan.json` and answers whether an approval names `--head` and that plan. It writes `CHANT_PR_ENV_APPROVED=true` or `=false` to `.chant/pr-env-approved.env`, and exits 3 while no approval stands. An empty plan, or a change that reaches nothing deployed, exits 0 with `false`. The generated pipeline runs it at the target branch's commit, between the plan and the apply.
+
+`pr-env post` is the generated pipeline's last step ([#4295](https://github.com/INTENTIUS/chant/issues/4295)). It runs at the target branch's commit, takes the report and the record `up --no-push` left under `--output`, or the plan's report when no apply ran, and checks them as data. A kept record gets the post job's own commit, actor and expiry, and is appended to `chant/lifecycle`. Then the note and the status are posted.
 
 `pr-env down` tears down what carries the marker `{ stack, env: "pr-<n>" }` that the environment's record names, after checking the record is this pull request's. It drops any candidate with another marker before anything is deleted, and appends a `down` record. The lexicons tear down what they own, and the command `ci.prEnvironment.teardown` names tears down the rest, such as a Terraform root's copy ([#4330](https://github.com/INTENTIUS/chant/issues/4330)). An environment whose teardown left something stays live. With no live record it exits 0.
 
@@ -539,7 +547,9 @@ The report goes to `pr-env-<stage>.json` under `--output`, beside `pr-env-note.m
 | `--member <name>` | A workspace member's environment, run in the member's directory. The op is `pr-<n>-<member>`. |
 | `--output <dir>` | Where the report and the note go. Defaults to `.chant/pr-env`. |
 | `--no-push` | `up` only. Write the record to `pr-env-record.json` under `--output`, for `pr-env post`, and touch no `chant/lifecycle`. |
-| `--head <sha>` | `post` only. The commit `up` applied from, which the record and the status name. Required. |
+| `--approve-head <sha>` | `up` only. The pull request's head as a full commit sha, which an approval then names with the plan. |
+| `--plan-only` | `up` only. Plan, write the report and stop. |
+| `--head <sha>` | `check` and `post`. The pull request's head: the commit an approval names, and the one the record and the status name. Required. |
 | `--result <result>` | `post` only. The `up` job's result, said in the note when it handed on no report. |
 | `--json` | Print the report on stdout. |
 
@@ -683,6 +693,11 @@ When a promote fails partway, the component's in-run unwind undoes the steps it 
 | `--to <env>` | Required. The environment to deploy them to. Must differ from `--from`. |
 | `--allow-skip` | Promote past a step of the promotion order, for example dev straight to prod. |
 | `--release <label\|digest>` | Deploy under this release: the templates come from its target for `--to`, checked against their digests, and each record names the release in `releaseDigest`. See [Promoting a release](#promoting-a-release). |
+| `--checkout-release` | For a stage that applies through its [op waves](/chant/reference/pipeline/#promote): run the waves on the commit the release was cut from, then put the checkout back. |
+| `--after-checkout <command>` | With `--checkout-release`: run a shell line on the release's commit before the waves, such as `npm ci && npx cdktf synth` in a project whose roots are synthesised. A line that fails applies nothing. |
+| `--after-checkout-shell <sh\|bash>` | The shell that line runs in. `sh` runs it with `-e` and is the default. `bash` runs it with `-eo pipefail`. |
+| `--decide` | For a stage whose waves apply [on an op runtime](/chant/guide/op-waves/#a-promoted-stage): pass the stage's holds and gate, write the promotion file its wave jobs run under, and apply nothing. |
+| `--finish` | After those jobs: write the stage log, publish the stage's artifacts and exit with the promotion's result. |
 | `--component <name>` | Promote only this component. |
 | `--digest <sha256:...>` | With `--component`, promote this recorded digest rather than the latest one. |
 | `--digest <component>=<sha256:...>` | Without `--component`, promote only the named components, each at this recorded digest. Repeatable. [`chant run --components --digest-file`](/chant/cli/run/#the-recorded-digest---digest-file) writes the value. |

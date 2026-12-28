@@ -142,15 +142,18 @@ import type {
 } from "@intentius/chant/lexicon";
 
 import { emitGitlabFile } from "./ci-jobs";
-import { assertReviewSplit, GITLAB_REVIEW_NOTES_VAR, gitlabReviewJobs, REVIEW_DIR, reviewNoteJobName } from "./review-jobs";
-import { AGENT_ALERT_SCHEDULE, AGENT_DIR, isFactTrigger, resolveAgentSpec } from "@intentius/chant/ci-agent";
+import { reviewModelSettings } from "@intentius/chant/op/activities/review-agent";
+import { assertReviewSplit, GITLAB_REVIEW_NOTES_VAR, gitlabReviewJobs, REVIEW_DIR, reviewModelJobName, reviewNoteJobName } from "./review-jobs";
+import { AGENT_ALERT_SCHEDULE, AGENT_DIR, AGENT_KEY_ENV, isFactTrigger, resolveAgentSpec } from "@intentius/chant/ci-agent";
+import { gitlabDropModelKeys, modelKeyNames } from "@intentius/chant/ci-model-keys";
 import { activeProductWords } from "@intentius/chant/ci-product-words";
 import { TRIGGER_GUARD_RULE, triggerPipelineWarnings } from "./trigger-pipeline-jobs";
 import { gitlabAgentHeader, gitlabAgentJobs, gitlabAgentPushJobName, gitlabAlertAgentRules, gitlabFactAgentRules,gitlabDriftArtifacts, gitlabDriftRunLines } from "./agent-jobs";
 import { gitlabCommitHeader, gitlabCommitJobs, gitlabCommitPushJobName, gitlabFindingArtifacts, gitlabFindingRunLines } from "./commit-jobs";
 import { COMMIT_DIR, resolveCommitSpec } from "@intentius/chant/ci-commit";
-import { assertScheduledOpCloud, scheduledOpUpdateJobName } from "@intentius/chant/scheduled-op-cloud";
+import { assertScheduledOpCloud, driftIsReported, scheduledOpUpdateJobName } from "@intentius/chant/scheduled-op-cloud";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV } from "@intentius/chant/ci-identity";
+import { CHANT_EXIT } from "@intentius/chant/exit-codes";
 
 export type { GenerateGitlabOpOptions, GenerateGitlabOpResult };
 
@@ -313,12 +316,15 @@ export function generateGitlabOpPipeline(
   // The note job of each split review (#4544), emitted after the Op jobs.
   const noteJobs: string[] = [];
   const words = activeProductWords();
+  // GitLab hands a project's variables to every job, so each job that runs a merge request's code drops the model keys
+  // the caller names and the ones this file's reviews and agents read.
+  const modelKeys = modelKeyNames(options.modelKeys, ...ops.map((s) => [...(typeof s.reviewAgent === "object" ? [s.reviewAgent.keyEnv] : []), ...(s.agent ? [s.agent.keyEnv ?? AGENT_KEY_ENV] : [])]));
 
   for (const spec of ops) {
     const subject = `Scheduled Op "${spec.name}"`;
     // #4622: what the Op's job keeps after its run. A split review and a comment agent have no single job to keep it from.
     const artifacts = scheduledOpArtifacts(spec);
-    if (artifacts.length > 0 && (spec.reviewAgent === true || spec.agent?.on === "comment")) {
+    if (artifacts.length > 0 && (spec.reviewAgent || spec.agent?.on === "comment")) {
       throw new Error(`${subject} sets artifacts, which a reviewAgent split or a comment agent does not keep; put them on a cron, push or pull_request Op.`);
     }
     // #4631: the job's cloud identities and the update on drift, checked before anything renders.
@@ -345,6 +351,7 @@ export function generateGitlabOpPipeline(
         settings,
         ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
         script: [...setupScript, ...beforeScript],
+        modelKeys,
         ...(spec.commit.tokenEnv ? { tokenEnv: spec.commit.tokenEnv } : {}),
         ...(words.bin ? { bin: words.bin } : {}),
       });
@@ -373,6 +380,7 @@ export function generateGitlabOpPipeline(
         settings,
         ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
         script: [...setupScript, ...beforeScript],
+        modelKeys,
         ...(spec.agent.tokenEnv ? { tokenEnv: spec.agent.tokenEnv } : {}),
         ...(words.bin ? { bin: words.bin } : {}),
         alertRules: spec.agent.on === "alert" ? gitlabAlertAgentRules(spec.name, SELECTOR_VAR) : gitlabFactAgentRules(spec.name, SELECTOR_VAR),
@@ -396,6 +404,7 @@ export function generateGitlabOpPipeline(
         settings,
         ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
         script: [...setupScript, ...beforeScript],
+        modelKeys,
         ...(spec.agent.tokenEnv ? { tokenEnv: spec.agent.tokenEnv } : {}),
         ...(words.bin ? { bin: words.bin } : {}),
       });
@@ -420,8 +429,13 @@ export function generateGitlabOpPipeline(
     const trigger = resolveOpTrigger(spec);
     assertTriggerSupportsMode(spec.name, findingMode, trigger);
     // A split review (#4544): the merge request pipeline runs the model with no forge token, and a pipeline of the default branch posts.
-    const split = spec.reviewAgent === true;
+    const split = Boolean(spec.reviewAgent);
+    const reviewModel = reviewModelSettings(spec.name, spec.reviewAgent);
     if (split) assertReviewSplit(spec.name, trigger, findingMode, spec.permissions);
+    // #5715: the review job declares no id_tokens; a token the spec names itself is refused rather than left out unsaid.
+    if (split && ownIdTokens && Object.keys(ownIdTokens).length > 0) {
+      throw new Error(`${subject} sets reviewAgent and gitlab.idTokens (${Object.keys(ownIdTokens).join(", ")}). The review job runs the change's code, so it holds no OIDC token.`);
+    }
     if (trigger.kind === "cron") anyCron = true;
     const driftAgent = spec.agent?.on === "drift" ? resolveAgentSpec(spec.name, spec.agent, words.product) : undefined;
     if (driftAgent && (split || trigger.kind === "push")) {
@@ -443,7 +457,9 @@ export function generateGitlabOpPipeline(
     if (split) {
       anyReview = true;
       opLines.push(
-        `#     reviewAgent: the review job holds no forge token and keeps its review as an artifact; ${reviewNoteJobName(jobName)} posts it` +
+        (reviewModel
+          ? `#     reviewAgent: the review job holds no forge token and no ${reviewModel.keyEnv}; ${reviewModelJobName(jobName)} runs the model with it and keeps the review; ${reviewNoteJobName(jobName)} posts it`
+          : `#     reviewAgent: the review job holds no forge token and keeps its review as an artifact; ${reviewNoteJobName(jobName)} posts it`) +
           ` from a pipeline of the default branch started with ${GITLAB_REVIEW_NOTES_VAR}="1"`,
       );
     }
@@ -476,7 +492,9 @@ export function generateGitlabOpPipeline(
 
     const rulesFor = changes && trigger.kind !== "cron" ? rules.map((r) => ({ ...r, changes })) : rules;
     if (split) {
-      const { review, note } = gitlabReviewJobs({
+      const { review, model, note } = gitlabReviewJobs({
+        ...(reviewModel ? { model: reviewModel } : {}),
+        modelKeys,
         name: spec.name,
         jobName,
         stage,
@@ -484,11 +502,15 @@ export function generateGitlabOpPipeline(
         rules: rulesFor,
         script: [...cdLine, ...setupScript, ...beforeScript, invocation.join(" "), ...extraScript],
         ...(spec.variables ? { variables: spec.variables } : {}),
-        ...(idTokens ? { idTokens } : {}),
         artifactDir: member ? memberRepoPath(member, REVIEW_DIR) : REVIEW_DIR,
         ...(trigger.kind === "pull_request" && trigger.branches?.length ? { branches: trigger.branches } : {}),
       });
       doc[jobName] = { ...review, ...(tags ? { tags } : {}), ...(spec.environment ? { environment: environmentDoc(spec.environment) } : {}) };
+      if (model) {
+        const modelName = reviewModelJobName(jobName);
+        doc[modelName] = { ...model, ...(tags ? { tags } : {}), ...(spec.environment ? { environment: environmentDoc(spec.environment) } : {}) };
+        noteJobs.push(modelName);
+      }
       const noteName = reviewNoteJobName(jobName);
       doc[noteName] = { ...note, ...(tags ? { tags } : {}) };
       noteJobs.push(noteName);
@@ -510,9 +532,11 @@ export function generateGitlabOpPipeline(
       ...(spec.environment ? { environment: environmentDoc(spec.environment) } : {}),
       ...nonEmpty("variables", jobVariables),
       ...(spec.gitlab?.cache !== undefined ? { cache: spec.gitlab.cache } : {}),
+      // Drift that is reported shows as a warning on the job, and the pipeline passes (`ScheduledOpSpec.driftExit`).
+      ...(driftIsReported(spec, words.product) ? { allow_failure: { exit_codes: [CHANT_EXIT.drift] } } : {}),
       rules: rulesFor,
       // #4631: the trade first, before any line of the checkout's code runs, and the token variables unset by it.
-      script: [...(spec.cloud ? gitlabTradeLines() : []), ...cdLine, ...setupScript, ...beforeScript, ...runLines, ...extraScript],
+      script: [...(spec.cloud ? gitlabTradeLines() : []), ...(trigger.kind === "pull_request" ? gitlabDropModelKeys(modelKeys) : []), ...cdLine, ...setupScript, ...beforeScript, ...runLines, ...extraScript],
       // `when: always` because the run this publishes for is the green one: a
       // gated apply succeeds, and the block is the only thing that says a
       // human still has to act. A run that walked through its gate writes no
@@ -539,6 +563,7 @@ export function generateGitlabOpPipeline(
         settings: checkCommit,
         ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
         script: [...setupScript, ...beforeScript],
+        modelKeys,
         ...(spec.commit?.tokenEnv ? { tokenEnv: spec.commit.tokenEnv } : {}),
         ...(words.bin ? { bin: words.bin } : {}),
         after: { job: jobName, rules: rulesFor },
@@ -563,6 +588,7 @@ export function generateGitlabOpPipeline(
         script: [
           `if [ "\${CHANT_AGENT_DRIFT:-0}" != "1" ]; then echo "no drift, so the update does not run"; exit 0; fi`,
           ...(update.cloud ? gitlabTradeLines() : []),
+          ...(trigger.kind === "pull_request" ? gitlabDropModelKeys(modelKeys) : []),
           ...cdLine,
           ...setupScript,
           ...beforeScript,
@@ -581,6 +607,7 @@ export function generateGitlabOpPipeline(
         settings: driftAgent,
         ...(spec.runner !== undefined ? { runner: spec.runner } : {}),
         script: [...setupScript, ...beforeScript],
+        modelKeys,
         ...(spec.agent?.tokenEnv ? { tokenEnv: spec.agent.tokenEnv } : {}),
         ...(words.bin ? { bin: words.bin } : {}),
         after: { job: jobName, rules: rulesFor },

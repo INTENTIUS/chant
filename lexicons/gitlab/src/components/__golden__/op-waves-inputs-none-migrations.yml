@@ -21,8 +21,29 @@ migrations-record-plans:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   script:
+    - unset CHANT_FORGE_TOKEN CHANT_GITHUB_TOKEN CHANT_FORGEJO_TOKEN CHANT_GITLAB_TOKEN CHANT_CHECKOUT_TOKEN GITHUB_TOKEN GH_TOKEN FORGEJO_TOKEN GITEA_TOKEN GITLAB_TOKEN CI_JOB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL CHANT_ID_TOKEN_AWS CHANT_ID_TOKEN_GCP CHANT_ID_TOKEN_AZURE CHANT_ID_TOKEN_PULUMI CHANT_CLOUD_TRADE
     - npm ci
-    - chant run wave --spec waves.json --record-plans
+    - chant run wave --spec waves.json --record-plans --output .chant/op-waves/migrations/head-plans
+  artifacts:
+    when: on_success
+    paths:
+      - .chant/op-waves/migrations/head-plans/
+    expire_in: '1 week'
+
+migrations-record-plans-write:
+  stage: plans
+  image: node:22
+  needs:
+    - migrations-record-plans
+  variables:
+    GIT_DEPTH: '0'
+    BASE_SHA: '$CI_MERGE_REQUEST_DIFF_BASE_SHA'
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - git checkout --quiet --detach "$BASE_SHA"
+    - npm ci
+    - chant run wave --op migrations --record-plans --from .chant/op-waves/migrations/head-plans
 
 migrations-approval-status:
   stage: plans
@@ -138,7 +159,7 @@ migrations-resume:
   stage: resume
   image: node:22
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1" && $CHANT_PLAN_NOTES != "1" && $CHANT_APPROVAL_STATUS != "1" && $CHANT_REVIEW_NOTES != "1" && $CHANT_SCHEDULED_OP == null'
   script:
     - npm ci
     - chant run resume --op migrations

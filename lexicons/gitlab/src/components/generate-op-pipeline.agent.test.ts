@@ -26,13 +26,12 @@ describe("the comment agent on GitLab", () => {
     expect(agent.rules?.[0]?.if).toContain("$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH");
     expect(agent.tags).toEqual(["agents"]);
     expect(agent.timeout).toBe("45 minutes");
+    expect(yaml).toContain("CHANT_AGENT_PR=<iid> and CHANT_AGENT_ASK=<ask>, with CHANT_AGENT_NOTE=<note id> when a note asked");
   });
 
-  test("the agent job drops every forge token before the decision and the model", () => {
-    const unset = agent.script.findIndex((l) => l.startsWith("unset "));
-    const prepare = agent.script.findIndex((l) => l.includes("chant agent prepare"));
-    expect(unset).toBeGreaterThan(-1);
-    expect(unset).toBeLessThan(prepare);
+  test("the agent job reads the note's author in its decision, then drops every forge token before the model", () => {
+    expect(agent.script.at(-3)).toContain("chant agent prepare --forge gitlab");
+    expect(agent.script.at(-2)).toMatch(/^unset .*\bCHANT_GITLAB_TOKEN\b.*\bGITLAB_TOKEN\b.*\bCI_JOB_TOKEN\b/);
     expect(agent.script.at(-1)).toContain("chant agent run --forge gitlab");
     expect(agent.artifacts?.paths).toEqual([".chant/agent"]);
   });

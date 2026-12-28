@@ -26,6 +26,7 @@
 
 import { createHash } from "node:crypto";
 import { CHANT_EXIT } from "../exit-codes";
+import { PR_MERGE_METHODS, type PrMergeMethod } from "../pr-merge";
 
 /** The variable a before-merge run carries the pull request in. */
 export const BEFORE_MERGE_PR_ENV = "CHANT_BEFORE_MERGE_PR";
@@ -145,6 +146,12 @@ export function beforeMergeRunFromEnv(env: Record<string, string | undefined> = 
   return { ...(pr ? { pr } : {}), ...(head ? { head } : {}), ...(digest ? { digest } : {}) };
 }
 
+/** The ref the job's forge keeps pull request `pr`'s head at. A number that is not one gives none. */
+export function beforeMergeHeadRef(pr: string | undefined, env: Record<string, string | undefined> = process.env): string | undefined {
+  if (pr === undefined || !PR.test(pr)) return undefined;
+  return env.GITLAB_CI ? `refs/merge-requests/${pr}/head` : `refs/pull/${pr}/head`;
+}
+
 /** Whether a run names a decision at all: any of the three variables set. */
 export function isBeforeMergeRun(run: BeforeMergeRun): boolean {
   return run.pr !== undefined || run.head !== undefined || run.digest !== undefined;
@@ -193,6 +200,8 @@ export interface OpWavesBeforeMerge {
    * own token, and GitLab's job token cannot merge, so both need it.
    */
   mergeTokenSecret?: string;
+  /** How `merge: "auto"` merges: `merge`, `squash` or `rebase`. Default the forge's own (`mergeAfterApply`, ../pr-merge.ts). */
+  mergeMethod?: PrMergeMethod;
   /** The lock file the change's locks are in, `_locks/<gate>.json`, which `merge: "auto"` releases. Default the pull request loop's. */
   gate?: string;
   /**
@@ -215,6 +224,10 @@ export const BEFORE_MERGE_TOKEN_ENV = "CHANT_MERGE_TOKEN";
 export function assertOpWavesBeforeMerge(forge: "github" | "forgejo" | "gitlab", bm: OpWavesBeforeMerge): void {
   if (bm.merge !== undefined && bm.merge !== "auto" && bm.merge !== "manual") throw new Error(`beforeMerge.merge is auto or manual, not ${JSON.stringify(bm.merge)}`);
   if (bm.mergeTokenSecret !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(bm.mergeTokenSecret)) throw new Error(`beforeMerge.mergeTokenSecret ${JSON.stringify(bm.mergeTokenSecret)} is not a variable name`);
+  if (bm.mergeMethod !== undefined) {
+    if (!PR_MERGE_METHODS.includes(bm.mergeMethod)) throw new Error(`beforeMerge.mergeMethod is ${PR_MERGE_METHODS.join(", ")}, not ${JSON.stringify(bm.mergeMethod)}`);
+    if (bm.merge !== "auto") throw new Error('beforeMerge.mergeMethod says how merge: "auto" merges; with merge manual a person merges, so leave it out');
+  }
   if (bm.gate !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(bm.gate)) throw new Error(`beforeMerge.gate ${JSON.stringify(bm.gate)} is not a lock file name`);
   if (bm.environment !== undefined) {
     if (forge === "forgejo") throw new Error("beforeMerge.environment names a forge environment, and Forgejo Actions has none; scope the merge token another way, or leave it out");
@@ -240,6 +253,7 @@ export function beforeMergeDoneCommand(spec: { name: string; waves: readonly unk
     "--forge", forge,
     ...(bm.gate ? ["--gate", bm.gate] : []),
     ...(bm.merge === "auto" && bm.mergeTokenSecret ? ["--merge-token-env", BEFORE_MERGE_TOKEN_ENV] : []),
+    ...(bm.merge === "auto" && bm.mergeMethod ? ["--merge-method", bm.mergeMethod] : []),
   ].join(" ");
 }
 

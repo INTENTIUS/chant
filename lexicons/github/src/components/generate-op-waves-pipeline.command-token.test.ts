@@ -17,7 +17,7 @@ const spec = {
   planWave: ["terragucci", "plan-wave", "{runs}", "{plans}"],
   apply: ["terragucci", "apply", "{target}", "--plan", "{plan}"],
   waves: [
-    { name: "canary", runs: [], discover: true, cloud: { aws: { role: "arn:aws:iam::1:role/apply", region: "us-east-1", audience: "sts.amazonaws.com" } } },
+    { name: "canary", runs: [], discover: true, cloud: { aws: { role: "arn:aws:iam::1:role/apply", region: "us-east-1", audience: "sts.amazonaws.com" } }, planCloud: { aws: { role: "arn:aws:iam::1:role/plan", region: "us-east-1", audience: "sts.amazonaws.com" } } },
     { name: "wide", runs: [], discover: true, shares: 2 },
   ],
 } as unknown as OpWavesSpec;

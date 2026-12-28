@@ -430,9 +430,14 @@
         "over": { "type": "boolean", "description": "With approveAbove: the change is over it, or a member has no estimate." }
       }
     },
+    "trace": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "Added within contract version 1. Plan stage: the id of the plan run's OpenTelemetry trace, when the job sends traces and the collector took it. pr-post links it from the note with the URL template of its own job. Absent otherwise."
+    },
     "risk": {
       "type": "object",
-      "description": "Added within contract version 1 by #5325, written by the chant that carries CHANGE_RISK_FLOOR. The change risk under ci.risk at base: the score from 0 to 1, its level, each reason with its weight, value and contribution, and whether a threshold is crossed. The policy reads the same record as input.risk, and the stored change set keeps it. Absent when the base sets no ci.risk, or the stage reached no plan to score.",
+      "description": "Added within contract version 1 by #5325,written by the chant that carries CHANGE_RISK_FLOOR. The change risk under ci.risk at base: the score from 0 to 1, its level, each reason with its weight, value and contribution, and whether a threshold is crossed. The policy reads the same record as input.risk, and the stored change set keeps it. Absent when the base sets no ci.risk, or the stage reached no plan to score.",
       "required": ["version", "score", "level", "reasons", "approveAbove", "over", "overBy"],
       "additionalProperties": false,
       "properties": {
@@ -459,7 +464,8 @@
         },
         "approveAbove": { "type": ["number", "null"] },
         "over": { "type": "boolean" },
-        "overBy": { "type": "array", "items": { "type": "string" } }
+        "overBy": { "type": "array", "items": { "type": "string" } },
+        "unanswered": { "type": "array", "items": { "type": "string" }, "description": "The ids of the questions with no answer, each counted as 1 in the score. Absent when every question has one." }
       }
     },
     "policy": {

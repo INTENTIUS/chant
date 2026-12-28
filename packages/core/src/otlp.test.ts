@@ -17,6 +17,7 @@ import {
   resetOtlp,
   RunEventTrace,
   activeOtlp,
+  traceLink,
 } from "./otlp";
 import { setActiveProductWords } from "./ci-product-words";
 import type { RunEventRun } from "./run-event";
@@ -111,6 +112,14 @@ describe("the exporter's settings (#4555)", () => {
     expect(activeOtlp()?.config.prefix).toBe("terragucci");
     expect(configureOtlp({ env: {} })).toBeUndefined();
     expect(activeOtlp()).toBeUndefined();
+  });
+
+  test("traceLink fills in the trace's id, and gives no link for a template it cannot fill", () => {
+    expect(traceLink("https://tempo.example/{trace_id}?again={trace_id}", "abc")).toBe("https://tempo.example/abc?again=abc");
+    expect(traceLink("https://tempo.example/", "abc")).toBeUndefined();
+    expect(traceLink("javascript:alert({trace_id})", "abc")).toBeUndefined();
+    expect(traceLink("https://tempo.example/{trace_id}", undefined)).toBeUndefined();
+    expect(traceLink(undefined, "abc")).toBeUndefined();
   });
 
   test("prefixes chant's keys and leaves semantic conventions as they are", () => {

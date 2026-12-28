@@ -53,6 +53,11 @@ export function detectRegistryProjects(root: string): RegistryProjectFacts {
   };
 }
 
+/** How the release workflow reads the secret `name`: a CI/CD variable of the same name on GitLab, a repository secret on GitHub and Forgejo. */
+export function publishSecret(forge: "github" | "gitlab" | "forgejo", name: string): string {
+  return forge === "gitlab" ? `$${name}` : `\${{ secrets.${name} }}`;
+}
+
 /** What the plan adds for these projects. */
 export interface RegistryPlan {
   artifacts: Json[];
@@ -60,7 +65,7 @@ export interface RegistryPlan {
   reasons: string[];
   notes: string[];
   registry: string[];
-  /** Variables for `release.workflow.env`, on GitHub and Forgejo. */
+  /** Variables for `release.workflow.publishEnv`. */
   env: Record<string, string>;
 }
 
@@ -68,7 +73,7 @@ export interface RegistryPlan {
 export function planRegistryTargets(facts: RegistryProjectFacts, o: { forge: "github" | "gitlab" | "forgejo"; repo: string; workflowName: string }): RegistryPlan {
   const plan: RegistryPlan = { artifacts: [], publish: [], reasons: [], notes: [], registry: [], env: {} };
   const secret = (name: string) => {
-    if (o.forge !== "gitlab") plan.env[name] = `\${{ secrets.${name} }}`;
+    plan.env[name] = publishSecret(o.forge, name);
   };
   const store = o.forge === "gitlab" ? "masked CI/CD variable" : "secret";
   const trusted = o.forge === "gitlab" ? `GitLab CI/CD naming ${o.repo} and the top-level pipeline file .gitlab-ci.yml` : `GitHub Actions naming ${o.repo} and the workflow file ${o.workflowName}`;

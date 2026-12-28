@@ -15,6 +15,7 @@ import type { OpWavesSpec } from "./op/op-waves";
 import type { RunOpWaveResult } from "./op/op-waves-run";
 import type { OpWaveOutcome } from "./op/op-waves-notify";
 import { renderRefusedSummary, summarizeRefusedWave, type WaveSummaryDeps } from "./ci-respond-summary";
+import { REFUSED_WAVE_DIR_ENV } from "./ci-respond-summary-env";
 import {
   changeSetDiff,
   checkDescription,
@@ -65,6 +66,17 @@ export async function refusedNote(refused: RefusedDiff, mode: CiResponses["wave-
   if (mode !== "summary") return diff;
   // Held and declined waves carry no diff: the note is the diff's text alone.
   if (refused.reason !== "moved" || refused.members.length === 0) return diff;
+  // In a job that runs the change's code the summary is the next jobs' to write: this one hands them the refusal and posts the diff.
+  const handTo = (summary?.env ?? process.env)[REFUSED_WAVE_DIR_ENV];
+  if (handTo) {
+    try {
+      const { writeRefusedWave } = await import("./ci-respond-handed");
+      writeRefusedWave(handTo, refused);
+    } catch (err) {
+      log(`${words.product}: the refusal was not handed to the summary's job: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return diff;
+  }
   try {
     const outcome = await summarizeRefusedWave(refused, words, summary);
     if (outcome.status === "skipped") log(`${words.product}: the refused wave's summary was skipped: ${outcome.reason}`);

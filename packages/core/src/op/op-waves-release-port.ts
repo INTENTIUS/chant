@@ -15,8 +15,10 @@ import { opWaveRiskLines, releaseOfCommit, type OpWaveReleaseOutcome, type OpWav
  * the wave-job runtime bundle stays without them until a step applied.
  *
  * With `release` (#5427), the waves a promote runs for a release: every
- * record names that release, with the step's plan digest, so the stages
- * after it find the release applied here whichever commit the job ran at.
+ * record names that release, so the stages after it find the release
+ * applied here whichever commit the job ran at. It carries the digest of the
+ * component's templates when the release records them for the environment
+ * (#5677), else the step's plan digest.
  */
 export function gitOpWaveReleasePort(opts: { cwd?: string; actor?: string; release?: { releaseDigest: string } } = {}): OpWaveReleasePort {
   return {
@@ -46,10 +48,16 @@ export function gitOpWaveReleasePort(opts: { cwd?: string; actor?: string; relea
         const target = release.targets.find((t) => t.env === env);
         return target ? releaseTemplatesDigest(target, component) : null;
       };
+      // #5677: a component the release records templates for is recorded as promote records it, so a rollback runs under the release.
+      const underRelease = (releaseDigest: string, env: string, component: string): { releaseDigest: string; templatesDigest?: string } => {
+        const release = releases.find((r) => r.releaseDigest === releaseDigest);
+        const digest = release ? templates(release, env, component) : null;
+        return { releaseDigest, ...(digest ? { templatesDigest: digest } : {}) };
+      };
       const { runId, runOrigin } = resolveRunId();
       const out: OpWaveReleaseOutcome[] = [];
       for (const req of requests) {
-        const joined: { releaseDigest: string; templatesDigest?: string } | null = opts.release ? { releaseDigest: opts.release.releaseDigest } : req.gitSha ? releaseOfCommit(releases, cuts, { commit: req.gitSha, env: req.env, component: req.component }, templates) : null;
+        const joined: { releaseDigest: string; templatesDigest?: string } | null = opts.release ? underRelease(opts.release.releaseDigest, req.env, req.component) : req.gitSha ? releaseOfCommit(releases, cuts, { commit: req.gitSha, env: req.env, component: req.component }, templates) : null;
         const got = await maybeRecordAutoRelease(
           {
             component: req.component,

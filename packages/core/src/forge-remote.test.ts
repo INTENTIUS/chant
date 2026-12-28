@@ -25,6 +25,21 @@ describe("forgeOfRemote (#4920)", () => {
     expect(forgeKindOfHost("GitHub.example.com")).toBe("github");
   });
 
+  test("a product's own reading of hosts, and the ssh shorthand's other forms (#5710)", () => {
+    const kindOf = (h: string) => (h.includes("forgejo") ? ("forgejo" as const) : undefined);
+    expect(forgeOfRemote("https://myforgejo.lan/acme/infra")).toBeUndefined();
+    expect(forgeOfRemote("https://myforgejo.lan/acme/infra", { kindOf })).toMatchObject({ kind: "forgejo", repo: "acme/infra" });
+    expect(forgeOfRemote("https://github.com/acme/infra", { kindOf })).toBeUndefined();
+    expect(forgeOfRemote("https://github.com/acme/infra", { kindOf, kind: "github" })?.kind).toBe("github");
+
+    for (const url of ["github.com:acme/infra.git", "git@github.com:/acme/infra.git", "git@github.com:acme/infra.git", "https://github.com/acme/infra.git", "ssh://git@github.com:22/acme/infra"]) {
+      expect(forgeOfRemote(url, { anyScp: true }), url).toEqual({ kind: "github", host: "github.com", url: "https://github.com", repo: "acme/infra" });
+    }
+    expect(forgeOfRemote("github.com:acme/infra.git")).toBeUndefined();
+    expect(forgeOfRemote("C:/work/infra", { anyScp: true, kind: "github" })).toBeUndefined();
+    expect(forgeOfCheckout("/x", { anyScp: true, remoteUrl: () => "gitlab.com:g/s/p" })?.repo).toBe("g/s/p");
+  });
+
   test("a checkout's origin, read with git", () => {
     // A temporary checkout, left for the OS to clear.
     const dir = mkdtempSync(join(tmpdir(), "chant-forge-remote-"));

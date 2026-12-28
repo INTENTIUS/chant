@@ -495,6 +495,10 @@ describe("the gate stops when the green commit's workflow files differ from the 
   });
 });
 
+/** The env: of the step that runs the publish. */
+const pushEnvOf = (doc: GhDoc): Record<string, string> | undefined =>
+  (doc.jobs.publish!.steps as Array<{ run?: string; env?: Record<string, string> }>).find((s) => /(release|train) publish /.test(s.run ?? ""))!.env;
+
 describe("GHCR credentials and npm trusted publishing from the targets (#4786)", () => {
   const ghcr: ReleaseWorkflowTarget = { type: "oci", repository: "ghcr.io/acme/app" };
   const npm: ReleaseWorkflowTarget = { type: "npm" };
@@ -502,13 +506,47 @@ describe("GHCR credentials and npm trusted publishing from the targets (#4786)",
   const render = (publish: ReleaseWorkflowTarget[], pipeline: ReleaseWorkflowInput["pipeline"] = {}, forge: (typeof FORGES)[number] = "github") =>
     renderReleaseWorkflow({ forge, groups: new Set(), images: true, imageArchives: ["dist/app.tar"], publish, pipeline: { trigger: "dispatch", ...pipeline } });
 
-  test("an oci target on ghcr.io with no credentials named: packages: write, and the job token as OCI_USERNAME and OCI_PASSWORD in the cut and the publish", () => {
+  test("an oci target on ghcr.io with no credentials named: packages: write, and the job token as OCI_USERNAME and OCI_PASSWORD in the publish step alone", () => {
     const doc = parseYAML(render([ghcr])) as GhDoc;
     expect(doc.jobs.publish!.permissions).toEqual({ contents: "write", "id-token": "write", packages: "write" });
-    for (const job of ["cut", "publish"]) {
-      expect(doc.jobs[job]!.env, job).toMatchObject({ OCI_USERNAME: "${{ github.actor }}", OCI_PASSWORD: "${{ github.token }}" });
-    }
+    expect(pushEnvOf(doc)).toEqual({ OCI_USERNAME: "${{ github.actor }}", OCI_PASSWORD: "${{ github.token }}" });
+    expect(doc.jobs.publish!.env).not.toHaveProperty("OCI_PASSWORD");
     expect(runs(doc.jobs.publish!)).not.toContain(NPM_TRUSTED_PUBLISHING_SETUP);
+  });
+
+  test("the cut job, which runs the project's build, holds no registry credential and no OIDC token on any forge, in one release and in a train", () => {
+    const targets: ReleaseWorkflowTarget[] = [ghcr, npm, { type: "forge", forge: "github" }];
+    for (const forge of FORGES) {
+      for (const train of [undefined, { env: "npm", images: true }]) {
+        const text = renderReleaseWorkflow({
+          forge,
+          groups: new Set<SecurityGroup>(["supply-chain"]),
+          publish: targets,
+          signing: true,
+          keyless: forge === "forgejo" ? "private" : "public",
+          pipeline: { trigger: "dispatch" },
+          ...(train ? { train } : { images: true, imageArchives: ["dist/app.tar"] }),
+        });
+        const at = `${forge}${train ? " train" : ""}`;
+        const doc = parseYAML(text) as Record<string, unknown> & GhDoc;
+        const cut = (forge === "gitlab" ? doc["chant-release-cut"] : doc.jobs.cut) as Record<string, unknown>;
+        const publish = (forge === "gitlab" ? doc["chant-release-publish"] : doc.jobs.publish) as Record<string, unknown>;
+        const held = JSON.stringify(cut);
+        expect(held, at).not.toMatch(/"OCI_PASSWORD":|id-token|enable-openid-connect|SIGSTORE_ID_TOKEN|id_tokens/);
+        expect(JSON.stringify(publish), at).toMatch(/id-token|SIGSTORE_ID_TOKEN/);
+        if (forge !== "gitlab") expect(cut.permissions, at).toEqual({ contents: "write" });
+        if (forge === "github") expect((cut.env as Record<string, string>).CHANT_RELEASE_PUBLISH_ENV, at).toBe("OCI_USERNAME,OCI_PASSWORD");
+        if (forge === "github") expect(pushEnvOf(doc), at).toMatchObject({ OCI_PASSWORD: "${{ github.token }}" });
+      }
+    }
+  });
+
+  test("a registry the cut pulls its bases from keeps its login there, also when it is named OCI_PASSWORD", () => {
+    const doc = parseYAML(
+      renderReleaseWorkflow({ forge: "github", groups: new Set(), images: true, publish: [ghcr], pullRegistries: [{ registry: "cgr.dev", usernameEnv: "OCI_USERNAME", passwordEnv: "OCI_PASSWORD" }], pipeline: { trigger: "dispatch" } }),
+    ) as GhDoc;
+    for (const job of ["cut", "publish"]) expect(doc.jobs[job]!.env, job).toMatchObject({ OCI_USERNAME: "${{ secrets.OCI_USERNAME }}", OCI_PASSWORD: "${{ secrets.OCI_PASSWORD }}" });
+    expect(pushEnvOf(doc)).toBeUndefined();
   });
 
   test("an npm target on npmjs: the cut and the publish upgrade npm after the install when the runner's is older than trusted publishing needs", () => {
@@ -525,7 +563,7 @@ describe("GHCR credentials and npm trusted publishing from the targets (#4786)",
   test("a config that wired them by hand renders the same file once it drops them", () => {
     const byHand = render([ghcr, npm], {
       permissions: { packages: "write" },
-      env: { OCI_USERNAME: "${{ github.actor }}", OCI_PASSWORD: "${{ github.token }}" },
+      publishEnv: { OCI_USERNAME: "${{ github.actor }}", OCI_PASSWORD: "${{ github.token }}" },
       setup: [qemu, { run: NPM_TRUSTED_PUBLISHING_SETUP }],
     });
     expect(render([ghcr, npm], { setup: [qemu] })).toBe(byHand);
@@ -538,7 +576,8 @@ describe("GHCR credentials and npm trusted publishing from the targets (#4786)",
     expect(render([{ type: "npm", registry: "https://npm.pkg.github.com" }])).toBe(plain);
     for (const forge of ["forgejo", "gitlab"] as const) expect(render([ghcr, npm], {}, forge), forge).toBe(render([], {}, forge));
     const own = parseYAML(render([ghcr], { env: { OCI_PASSWORD: "${{ secrets.GHCR }}" } })) as GhDoc;
-    expect(own.jobs.publish!.env).toMatchObject({ OCI_USERNAME: "${{ github.actor }}", OCI_PASSWORD: "${{ secrets.GHCR }}" });
+    expect(own.jobs.publish!.env).toMatchObject({ OCI_PASSWORD: "${{ secrets.GHCR }}" });
+    expect(pushEnvOf(own)).toEqual({ OCI_USERNAME: "${{ github.actor }}" });
     // A tag-triggered workflow reads the targets the same way.
     const tagged = parseYAML(renderReleaseWorkflow({ forge: "github", groups: new Set(), publish: [ghcr, npm] })) as GhDoc;
     expect(tagged.jobs.publish!.permissions?.packages).toBe("write");
@@ -1095,7 +1134,7 @@ describe("the cut hands the files release.artifacts built to the publish job (#5
   test("a helm target on ghcr.io that names no credentials pushes with the job's token (#5233)", () => {
     const doc = parseYAML(renderReleaseWorkflow({ forge: "github", groups: new Set(), pipeline: { trigger: "dispatch" }, publish: [{ type: "helm", oci: { repository: "ghcr.io/acme/charts" } }] })) as GhDoc;
     expect(doc.jobs.publish!.permissions).toMatchObject({ packages: "write" });
-    expect(doc.jobs.publish!.env).toMatchObject({ OCI_USERNAME: "${{ github.actor }}", OCI_PASSWORD: "${{ github.token }}" });
+    expect(pushEnvOf(doc)).toEqual({ OCI_USERNAME: "${{ github.actor }}", OCI_PASSWORD: "${{ github.token }}" });
   });
 
   test("without release.artifacts the files render as before", () => {
@@ -1184,28 +1223,29 @@ describe("a dispatched train workflow (#5154)", () => {
     expect(JSON.stringify(train())).not.toContain("train verify");
   });
 
-  test("a cut that runs the doctor for a train that signs gets the OIDC token the doctor checks, on every forge, as one release's cut does", () => {
+  test("a cut that runs the doctor for a train that signs holds no OIDC token, on every forge, as one release's cut does", () => {
     const ghTrain = (forge: "github" | "forgejo", over: Partial<ReleaseWorkflowInput> = {}) =>
       parseYAML(renderReleaseWorkflow({ forge, groups: new Set<SecurityGroup>(["supply-chain"]), pipeline: { trigger: "dispatch" }, train: { env: "npm", images: true }, signing: true, ...(forge === "forgejo" ? { keyless: "private" as const } : { keyless: "public" as const }), ...over })) as GhDoc & { jobs: Record<string, GhJob & { "enable-openid-connect"?: boolean }> };
     for (const forge of ["github", "forgejo"] as const) {
       const doc = ghTrain(forge);
       expect(doc.jobs.cut!.steps.find((s) => s.id === "cut")!.run, forge).toContain("--doctor");
-      expect(doc.jobs.cut!.permissions, forge).toEqual({ contents: "write", "id-token": "write" });
+      expect(doc.jobs.cut!.permissions, forge).toEqual({ contents: "write" });
       expect(doc.jobs.publish!.permissions, forge).toMatchObject({ contents: "write", "id-token": "write" });
       // The same config released as one member: the cut job has the same scopes.
       const single = parseYAML(renderReleaseWorkflow({ forge, groups: new Set<SecurityGroup>(["supply-chain"]), pipeline: { trigger: "dispatch" }, signing: true, ...(forge === "forgejo" ? { keyless: "private" as const } : { keyless: "public" as const }) })) as GhDoc;
       expect(doc.jobs.cut!.permissions, forge).toEqual(single.jobs.cut!.permissions);
-      // No doctor, or nothing signs: the cut job has no OIDC token.
+      // No doctor, or nothing signs: the same.
       expect(ghTrain(forge, { pipeline: { trigger: "dispatch", doctor: false } }).jobs.cut!.permissions, forge).toEqual({ contents: "write" });
       expect(ghTrain(forge, { signing: false }).jobs.cut!.permissions, forge).toEqual({ contents: "write" });
     }
     // Forgejo hands the token only to a job that asks for it.
-    expect(ghTrain("forgejo").jobs.cut!["enable-openid-connect"]).toBe(true);
+    expect(ghTrain("forgejo").jobs.publish!["enable-openid-connect"]).toBe(true);
+    expect(ghTrain("forgejo").jobs.cut!["enable-openid-connect"]).toBeUndefined();
     expect(ghTrain("forgejo", { pipeline: { trigger: "dispatch", doctor: false } }).jobs.cut!["enable-openid-connect"]).toBeUndefined();
-    // GitLab: SIGSTORE_ID_TOKEN in the cut job that runs the doctor.
+    // GitLab: SIGSTORE_ID_TOKEN is the publish job's.
     const gl = (over: Partial<ReleaseWorkflowInput> = {}) =>
       (parseYAML(renderReleaseWorkflow({ forge: "gitlab", groups: new Set<SecurityGroup>(["supply-chain"]), pipeline: { trigger: "dispatch" }, train: { env: "npm", images: true }, signing: true, keyless: "public", ...over })) as Record<string, { id_tokens?: Record<string, { aud: string }> }>)["chant-release-cut"]!;
-    expect(gl().id_tokens).toEqual({ SIGSTORE_ID_TOKEN: { aud: "sigstore" } });
+    expect(gl().id_tokens).toBeUndefined();
     expect(gl({ pipeline: { trigger: "dispatch", doctor: false } }).id_tokens).toBeUndefined();
   });
 
@@ -1213,7 +1253,7 @@ describe("a dispatched train workflow (#5154)", () => {
     for (const forge of ["github", "forgejo"] as const) {
       for (const scope of ["id-token", "contents"]) {
         expect(() => renderReleaseWorkflow({ forge, groups: new Set(), pipeline: { trigger: "dispatch", permissions: { [scope]: "write" } }, train: { env: "npm" } }), `${forge} ${scope}`).toThrow(
-          `release.workflow.permissions: ${scope} is already granted to the jobs that need it: the publish job has contents: write and id-token: write, and the cut job contents: write, plus id-token: write when it runs the doctor for a release that signs`,
+          `release.workflow.permissions: ${scope} is already granted to the jobs that need it: the publish job has contents: write and id-token: write, and the cut job contents: write`,
         );
       }
     }
@@ -1428,6 +1468,69 @@ describe("the pull login for release.images (#5457)", () => {
     expect(text).toContain('CGR_PASSWORD: "${{ secrets.CHAINGUARD_TOKEN }}"');
     expect(text).not.toContain(`CGR_PASSWORD: ${secretRef("CGR_PASSWORD")}`);
     expect(text).toContain(`CGR_USERNAME: ${secretRef("CGR_USERNAME")}`);
+  });
+});
+
+describe("release.workflow.publishEnv: the registry token is the publish's alone", () => {
+  type Job = { env?: Record<string, string>; steps: Array<{ run?: string; env?: Record<string, string> }> };
+  type GlJob = { variables?: Record<string, string>; script: string[] };
+  const builds = [{ name: "arm", runner: "arm", build: "make", outputs: ["dist/arm"] }];
+  const TRAIN = { env: "npm" };
+
+  for (const forge of ["github", "forgejo"] as const) {
+    for (const train of [undefined, TRAIN]) {
+      test(`${forge}${train ? ", a train" : ""}: one step of the publish job holds it, and the cut names it for the doctor`, () => {
+        const text = renderReleaseWorkflow({ forge, groups: new Set(), pipeline: { trigger: "dispatch", after: ["echo done"], env: { KEEP: "1" }, publishEnv: { NPM_TOKEN: "${{ secrets.NPM_TOKEN }}" } }, ...(train ? { train } : {}) });
+        const jobs = (parseYAML(text) as { jobs: Record<string, Job> }).jobs;
+        const holding = Object.entries(jobs).flatMap(([name, j]) => [...(j.env?.NPM_TOKEN ? [`${name} job`] : []), ...j.steps.filter((s) => s.env?.NPM_TOKEN).map((s) => `${name}: ${s.run}`)]);
+        expect(holding).toEqual([expect.stringMatching(train ? /^publish: .*workspace train publish npm/ : /^publish: .*release publish "\$CHANT_RELEASE_LABEL"/)]);
+        expect(text.match(/secrets\.NPM_TOKEN/g)).toHaveLength(1);
+        expect(jobs.cut!.env).toMatchObject({ KEEP: "1", CHANT_RELEASE_PUBLISH_ENV: "NPM_TOKEN" });
+        expect(jobs.publish!.env).toMatchObject({ KEEP: "1" });
+      });
+    }
+
+    test(`${forge}: on a release tag the build of the one job runs without it`, () => {
+      const text = renderReleaseWorkflow({ forge, groups: new Set(), pipeline: { publishEnv: { NPM_TOKEN: "${{ secrets.NPM_TOKEN }}" } } });
+      const publish = (parseYAML(text) as { jobs: Record<string, Job> }).jobs.publish!;
+      expect(publish.env?.NPM_TOKEN).toBeUndefined();
+      expect(publish.steps.filter((s) => s.env?.NPM_TOKEN).map((s) => s.run)).toEqual([expect.stringContaining("release publish")]);
+    });
+  }
+
+  for (const train of [undefined, TRAIN]) {
+    test(`gitlab${train ? ", a train" : ""}: the publish job has the variable, and every other job unsets it and what it reads before any command`, () => {
+      const text = renderReleaseWorkflow({ forge: "gitlab", groups: new Set(), pipeline: { trigger: "dispatch", after: ["echo done"], ...(train ? {} : { builds }), publishEnv: { NPM_TOKEN: "$ACME_NPM_TOKEN", PYPI_TOKEN: "$PYPI_TOKEN", JOB: "$CI_JOB_TOKEN" } }, ...(train ? { train } : {}) });
+      const doc = parseYAML(text) as Record<string, GlJob>;
+      const publish = doc["chant-release-publish"]!;
+      expect(publish.variables).toMatchObject({ NPM_TOKEN: "$ACME_NPM_TOKEN", JOB: "$CI_JOB_TOKEN" });
+      // GitLab gives the job the project's variable of that name as it is.
+      expect(publish.variables).not.toHaveProperty("PYPI_TOKEN");
+      expect(publish.script.join("\n")).not.toContain("unset NPM_TOKEN");
+      const others = Object.entries(doc).filter(([name]) => name !== "chant-release-publish");
+      expect(others.map(([name]) => name)).toEqual(["chant-release-gate", ...(train ? [] : ["chant-release-build-arm"]), "chant-release-cut", "chant-release-after"]);
+      for (const [name, j] of others) {
+        expect(j.variables ?? {}, name).not.toHaveProperty("NPM_TOKEN");
+        const at = j.script.indexOf("unset NPM_TOKEN ACME_NPM_TOKEN PYPI_TOKEN JOB");
+        expect(at, name).toBeGreaterThanOrEqual(0);
+        expect(j.script.slice(0, at).every((l) => l.startsWith("export CHANT_RELEASE_LABEL=")), name).toBe(true);
+      }
+      expect(doc["chant-release-cut"]!.variables).toMatchObject({ CHANT_RELEASE_PUBLISH_ENV: "NPM_TOKEN,PYPI_TOKEN,JOB" });
+    });
+  }
+
+  test("a name in env as well, a bad name and an image pull's login are refused", () => {
+    const render = (pipeline: ReleasePipelineConfig, over: Partial<ReleaseWorkflowInput> = {}) => () => renderReleaseWorkflow({ forge: "github", groups: new Set(), ...over, pipeline });
+    expect(render({ env: { T: "1" }, publishEnv: { T: "2" } })).toThrow("release.workflow.publishEnv: T is in release.workflow.env as well");
+    expect(render({ publishEnv: { "a-b": "2" } })).toThrow('publishEnv: "a-b" is not a variable name');
+    expect(render({ publishEnv: { P: "2" } }, { images: true, pullRegistries: [{ registry: "cgr.dev", usernameEnv: "U", passwordEnv: "P" }] })).toThrow("publishEnv: P logs the cut job in");
+  });
+
+  test("a ghcr.io target's credentials named there are not also the jobs'", () => {
+    const text = renderReleaseWorkflow({ forge: "github", groups: new Set(), publish: [{ type: "oci", repository: "ghcr.io/acme/app" }], pipeline: { trigger: "dispatch", publishEnv: { OCI_USERNAME: "bot", OCI_PASSWORD: "${{ secrets.GHCR }}" } } });
+    const jobs = (parseYAML(text) as { jobs: Record<string, Job> }).jobs;
+    expect(jobs.cut!.env).not.toHaveProperty("OCI_PASSWORD");
+    expect(jobs.publish!.env).not.toHaveProperty("OCI_PASSWORD");
   });
 });
 

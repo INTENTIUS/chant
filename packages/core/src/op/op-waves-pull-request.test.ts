@@ -110,6 +110,103 @@ describe("the pull request's approval as an op-waves approval source (#4550)", (
   });
 });
 
+describe("who counts in the pull request's approval", () => {
+  const approved = doc(digest("a"));
+  const by = (who: string, at = "2026-10-27T01:00:00Z"): GateResolutionRecord => ({ ...approval(approved), resolvedBy: who, timestamp: at }) as GateResolutionRecord;
+  const reviews = { mergedReview: async () => ({ pr: 7, head: "c".repeat(40), author: "github:alice", approvers: [], refused: [] }) };
+  const runWith = async (approvals: Record<string, unknown>, resolutions: GateResolutionRecord[], commits: { sha: string; message: string }[] = []) => {
+    const h = harness(approved);
+    const ruled = { ...spec, approvals: { ...spec.approvals, ...approvals } } as OpWavesSpec;
+    const lines: string[] = [];
+    try {
+      const result = await runOpWave({
+        spec: ruled,
+        specFile: ".chant/op-waves/pulumi-up.spec.json",
+        wave: 1,
+        cwd: h.cwd,
+        exec: h.exec,
+        show: () => ({ sha: "b".repeat(40), text: JSON.stringify(ruled) }),
+        gates: memoryGateLedgerPort({ resolutions }),
+        now: "2026-10-27T02:00:00Z",
+        changeSets: async (d) => (d === approved.digest ? approved : undefined),
+        head: "d".repeat(40),
+        reviews: reviews as never,
+        trust: () => ({ signers: [], roles: {} }) as never,
+        commits: () => commits,
+        log: (l) => void lines.push(l),
+      });
+      return { result, log: lines.join("\n") };
+    } finally {
+      h.done();
+    }
+  };
+
+  test("an approval by the change's author, by someone who asked for a commit or by the agent does not count with involved.exclude", async () => {
+    const involved = { involved: { agents: ["tg-bot"], exclude: true } };
+    const own = await runWith(involved, [by("github:alice")]);
+    expect(own.result.exitCode).toBe(3);
+    expect(own.result.decision).toMatchObject({ status: "waiting", gate: "wave-1" });
+    expect(own.log).toMatch(/github:alice wrote the change, so github:alice's approval does not count/);
+    const asked = await runWith(involved, [by("github:carol")], [{ sha: "e".repeat(40), message: "fix\n\nRequested-by: carol\n" }]);
+    expect(asked.result.exitCode).toBe(3);
+    const other = await runWith(involved, [by("github:bob"), by("github:alice", "2026-10-27T01:30:00Z")]);
+    expect(other.result.exitCode).toBe(0);
+    expect(other.result.decision).toMatchObject({ status: "approved", via: "pull-request", approvedBy: "github:bob", coveredBy: { digest: approved.digest } });
+  });
+
+  test("a rule of two approvers takes two people's approvals of the pull request's plans", async () => {
+    const quorum = { quorum: [{ targets: ["shop-*"], count: 2 }] };
+    const one = await runWith(quorum, [by("github:bob"), by("github:bob", "2026-10-27T01:10:00Z")]);
+    expect(one.result.exitCode).toBe(3);
+    expect(one.result.decision?.coveredBy?.reason).toMatch(/approval rules/);
+    const two = await runWith(quorum, [by("github:bob"), by("github:carol", "2026-10-27T01:10:00Z")]);
+    expect(two.result.exitCode).toBe(0);
+    expect(two.result.decision).toMatchObject({ via: "pull-request", approvedBy: "github:bob, github:carol" });
+  });
+
+  test("with involved.exclude and an author the forge does not name, the pull request's approval does not count", async () => {
+    const read = reviews.mergedReview;
+    reviews.mergedReview = async () => { throw new Error("403"); };
+    try {
+      const r = await runWith({ involved: { exclude: true } }, [by("github:bob")]);
+      expect(r.result.exitCode).toBe(3);
+      expect(r.result.decision?.coveredBy?.reason).toMatch(/the change's author is not known/);
+    } finally {
+      reviews.mergedReview = read;
+    }
+  });
+
+  test("a role nobody proved keeps the wave waiting", async () => {
+    const role = await runWith({ quorum: [{ targets: ["*"], count: 1, roles: ["platform"] }] }, [by("github:bob")]);
+    expect(role.result.exitCode).toBe(3);
+  });
+
+  test("the approval status before the merge counts the same people", async () => {
+    const statusOf = (approvals: Record<string, unknown>, resolutions: GateResolutionRecord[]) => {
+      const ruled = { ...spec, approvals: { ...spec.approvals, ...approvals } } as OpWavesSpec;
+      return approvalStatusOf({
+        spec: ruled,
+        specFile: ".chant/op-waves/pulumi-up.spec.json",
+        forge: { kind: "github", prApproved: async () => { throw new Error("unused"); }, authors: async () => ["alice"] } as never,
+        pr: 7,
+        head: "c".repeat(40),
+        base: "b".repeat(40),
+        show: () => ({ sha: "b".repeat(40), text: JSON.stringify(ruled) }),
+        readPlans: async () => ({ version: 1, name: "pulumi-up", head: "c".repeat(40), recordedAt: "t", waves: [{ wave: 1, name: "dev", digest: "x", changes: true, changeSet: approved.digest }] }) as unknown as HeadPlans,
+        readResolutions: async (op) => (op === "pr-7" ? resolutions : []),
+        changeSets: async (d) => (d === approved.digest ? approved : undefined),
+        trust: () => ({ signers: [], roles: {} }) as never,
+        commits: () => [],
+        principal: (login) => (login.includes(":") ? login : `github:${login}`),
+      });
+    };
+    const involved = { involved: { exclude: true } };
+    expect(await statusOf(involved, [by("github:alice")])).toMatchObject({ state: "pending" });
+    expect(await statusOf(involved, [by("github:bob")])).toMatchObject({ state: "success", approvers: ["github:bob"] });
+    expect(await statusOf({ quorum: [{ targets: ["*"], count: 2 }] }, [by("github:bob")])).toMatchObject({ state: "pending", description: expect.stringMatching(/1 of 2/) });
+  });
+});
+
 describe("planWave and applyWave run by the caller (#4588)", () => {
   test("waveExec runs both steps in process, and exec runs neither", async () => {
     const approved = doc(digest("a"));

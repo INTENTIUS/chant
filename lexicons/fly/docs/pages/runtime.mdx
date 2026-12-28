@@ -61,7 +61,7 @@ export default {
 | `env` | none | More environment for the run. |
 | `identity` | none | The cloud roles the run takes. See [Cloud roles](#cloud-roles). |
 
-`--profile <name>` picks another profile for one run.
+`--profile <name>` picks another profile for one run. Pass it to `chant run status`, `list` and `cancel` as well, to look in that profile's app.
 
 The project must depend on `@intentius/chant`, because the machine runs the chant the project installs. Push the commit you want run first. The machine fetches it from the repository, and uncommitted changes stay behind.
 

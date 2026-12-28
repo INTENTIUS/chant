@@ -83,8 +83,13 @@ describe("generateForgejoOpWavesPipeline: a product's inputs (#4791)", () => {
     const plans = generateForgejoOpWavesPipeline(spec, inputs).files.find((f) => f.name === "migrations-plans.yml")!;
     const job = jobsOf(plans.yaml)["record-plans"]!;
     const at = named(job).indexOf("This job cannot write");
-    expect(job.steps[at]!.run).toBe("yodel config check dev prod --write-probe");
-    expect(job.steps[at + 1]!.run).toBe("npx --no-install yodel chant run wave --spec waves.json --record-plans");
+    // Each starts without a forge token; the login's step keeps the variables its OIDC token is requested with.
+    expect(job.steps[at]!.run!.split("\n").slice(1)).toEqual(["yodel config check dev prod --write-probe"]);
+    expect(job.steps[at + 1]!.run!.split("\n").slice(1)).toEqual(["npx --no-install yodel chant run wave --spec waves.json --record-plans --output .chant/op-waves/migrations/head-plans"]);
+    for (const step of [job.steps[at]!, job.steps[at + 1]!]) {
+      expect(step.run).toMatch(/unset .*\bGITHUB_TOKEN\b/);
+      expect(step.run).not.toContain("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
+    }
     expect(job.env).toEqual({ YODEL_WAVE_RECORD_PLANS: "1", AWS_ID_TOKEN_AUDIENCE: "sts.amazonaws.com" });
     expect(job["enable-openid-connect"]).toBe(true);
   });

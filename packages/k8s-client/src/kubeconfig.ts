@@ -38,6 +38,9 @@ import type * as k8s from "@kubernetes/client-node";
 
 type ClientNode = typeof import("@kubernetes/client-node");
 
+/** The context client-node's `loadFromCluster` makes. Its cluster is the one named `inCluster`. */
+const IN_CLUSTER_CONTEXT = "inClusterContext";
+
 /** Where the loaded kubeconfig came from, for {@link ClientProvenance}. */
 export type KubeconfigSource = "explicit-string" | "explicit-path" | "default" | "in-cluster";
 
@@ -132,5 +135,5 @@ export function loadKubeConfig(
   // `~/.kube/config` paths: it tells client-node to keep the starting config's
   // context rather than letting a later merge overwrite it.
   kc.loadFromDefault(undefined, true);
-  return { kc, source: kc.getCurrentContext() === "inCluster" ? "in-cluster" : "default" };
+  return { kc, source: kc.getCurrentContext() === IN_CLUSTER_CONTEXT ? "in-cluster" : "default" };
 }

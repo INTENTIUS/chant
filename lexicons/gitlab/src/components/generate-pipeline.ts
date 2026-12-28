@@ -47,14 +47,9 @@ import { resolveComponentGraph, type DriverComponent } from "@intentius/chant/co
 import { hasPublishStep, promoteArchivePaths } from "@intentius/chant/components/promote";
 import { GATED_WAVE_RECORD, gatedWaveJobs } from "@intentius/chant/components/gated-wave-pipeline";
 import {
-  PR_APPLY_RECORD,
   PR_LOOP_REPORT_DIR,
-  prApplyGroup,
-  prRecordGroup,
-  prApplyRecordKey,
   prApplyWaveJobName,
   prLoopJobs,
-  GITLAB_APPLY_PR_VAR,
   GITLAB_PLAN_NOTES_VAR,
   gitlabPlanJobName,
   prLoopPostJob,
@@ -62,12 +57,9 @@ import {
   PR_PLAN_NOTE_JOB,
   prLoopWaveJobs,
   prLoopWithWaves,
-  prEnvJobs,
   prCommentLockJobs,
   prCommentPreviewJob,
   prActionJob,
-  PR_ENV_REPORT_DIR,
-  PR_ENV_POST_JOB,
   PR_STALE_JOB,
   prStaleJob,
   prNoteCommandsJob,
@@ -75,15 +67,16 @@ import {
   PR_NOTE_COMMANDS_JOB,
   prLoopJobStage,
   prLoopRunner,
+  prApplyPhaseTitle,
 } from "@intentius/chant/components/pr-pipeline";
-import { REPO_APPLY_GROUP } from "@intentius/chant/components/repo-lock";
 import { checkJobOptions } from "@intentius/chant/components/pr-pipeline";
 import { planEvidenceOf } from "@intentius/chant/components/product-plan";
 import { PR_CHECK_REPORT_DIR, prCheckJob, prRefGateJob } from "@intentius/chant/components/pr-checks";
 import { resolveProductWords as resolveLoopWords } from "@intentius/chant/ci-product-words";
 import { gitlabCheckJobs, gitlabOpenEvidenceJob, withCheckStages } from "./pr-check-jobs";
 import { memberGitlabChanges, memberRepoPath, memberShellDir } from "@intentius/chant/lexicon";
-import { FORGE_TOKEN_VARS, GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
+import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
 import { CONTROL_TOKEN_VARS, controlDispatchJob, controlNoteCheckout } from "@intentius/chant/control/dispatch";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import type {
@@ -94,6 +87,9 @@ import type {
 } from "@intentius/chant/lexicon";
 
 import { emitGitlabFile } from "./ci-jobs";
+import { REFUSED_MODEL_JOB } from "@intentius/chant/components/refused-wave-jobs";
+import { refusedWaveGitlabJobs } from "./refused-wave-jobs";
+import { beforeMergeGitlabJobs, GITLAB_SCHEDULE_RULE, GITLAB_SCRUB_ORIGIN, gitlabActionJob, gitlabActionRule, gitlabApplyJob, gitlabApplyPrRule, PR_ENV_POST_STAGE, PR_ENV_STAGE, prEnvGitlabJobs, WAVE_GREEN_DOTENV } from "./pr-side-jobs";
 
 export type { GeneratedJob, GenerateGitlabOptions, GenerateGitlabResult };
 
@@ -352,21 +348,6 @@ function gatedWaveGitlabPipeline(
  * plan job trades before any of the merge request's code runs, then unsets
  * the token variables with the forge tokens and sources the credentials.
  */
-/** The dotenv report a gated apply wave hands the green commit it applies through (#4221). */
-const WAVE_GREEN_DOTENV = "chant-green.env";
-
-/**
- * The rule of the apply before merge (#4301, ws-106): a pipeline of `branch`
- * that a person started from the UI, the API or a trigger with
- * `CHANT_APPLY_PR` set to the merge request's iid. GitLab builds a merge
- * request's own pipeline from its own files, so the apply runs in one of the
- * target branch's. The variable only names the merge request; `pr-apply
- * --before-merge` reads the rest from GitLab.
- */
-function gitlabApplyPrRule(branch: string): string {
-  return `$CI_PIPELINE_SOURCE =~ /^(web|api|trigger)$/ && $${GITLAB_APPLY_PR_VAR} =~ /^[0-9]+$/ && $CI_COMMIT_BRANCH == ${branch}`;
-}
-
 /**
  * The rule of the plan-note job (#4328): a pipeline of `branch` that a
  * pipeline schedule, a person or a trigger started with `CHANT_PLAN_NOTES`
@@ -376,9 +357,6 @@ function gitlabApplyPrRule(branch: string): string {
 function gitlabPlanNotesRule(branch: string): string {
   return `$CI_PIPELINE_SOURCE =~ /^(schedule|web|api|trigger)$/ && $${GITLAB_PLAN_NOTES_VAR} == "1" && $CI_COMMIT_BRANCH == ${branch}`;
 }
-
-/** Drops the credentials GitLab's runner writes into origin's URL (#4620), before a merge request's code runs in a pipeline of the target branch. */
-const GITLAB_SCRUB_ORIGIN = `git remote set-url origin "$(git remote get-url origin | sed -E 's#//[^@/]*@#//#')"`;
 
 /** The rule of a pipeline for a pushed `ci/green/` tag (#4168 step 9), which runs the apply under apply on merge. */
 const GITLAB_GREEN_TAG_RULE = '$CI_COMMIT_TAG =~ /^ci\\/green\\//';
@@ -403,7 +381,7 @@ function prLoopGitlabPipeline(
   // #4168 step 9: a push to the branch records, and under apply on merge a ci/green/ tag pipeline applies.
   const greens = loop.waveGate
     ? waveJobs.map((job) => ({ job, name: named(prApplyWaveJobName(job.wave!)), stage: prApplyWaveJobName(job.wave!) }))
-    : loop.applyOnMerge || loop.applyBeforeMerge
+    : loop.applyOnMerge
       ? [{ job: apply, name: named("apply"), stage: "apply" }]
       : [];
   const applies = [{ job: record, name: named("record"), stage: "record" }, ...greens];
@@ -416,6 +394,9 @@ function prLoopGitlabPipeline(
   const onGreen = loop.applyBeforeMerge ? gitlabApplyPrRule(loop.branch ? JSON.stringify(loop.branch) : "$CI_DEFAULT_BRANCH") : GITLAB_GREEN_TAG_RULE;
   // A member's jobs start in its directory, after the image's install lines.
   const enter = rooted ? [] : [`cd ${memberShellDir(member!)}`];
+  const earlyJobs = loop.applyBeforeMerge ? beforeMergeGitlabJobs(apply.phases ?? [], { env, stage: "apply", image, rule: onGreen, loop, ...(member ? { member } : {}), named, enter, beforeScript, extraScript }) : [];
+  // An apply before merge holds no model key: a refused plan's summary is these two jobs' work.
+  const refusedJobs = refusedWaveGitlabJobs({ env, image, stage: "apply", rule: onGreen, loop, ...(member ? { member } : {}), named, enter, beforeScript });
   // The command runs through chant ci run (#4156), which writes the job's run record, signed when the CHANT_RUNNER_KEY variable is set.
   // #4221: a wave job hands the commit it applies to the next wave as GREEN_SHA, through a dotenv report.
   const handOff = (job: typeof plan): string[] => (job.wave ? [`echo "GREEN_SHA=$GREEN_SHA" > "$CI_PROJECT_DIR/${WAVE_GREEN_DOTENV}"`] : []);
@@ -425,7 +406,6 @@ function prLoopGitlabPipeline(
   const trading = (spec: CloudTradeSpec | undefined): Record<string, unknown> =>
     spec ? { id_tokens: gitlabTradeIdTokens(spec) } : {};
   const tradeVars = (spec: CloudTradeSpec | undefined): Record<string, string> => (spec ? { [TRADE_SPEC_ENV]: JSON.stringify(spec) } : {});
-  const applySpec = (job: typeof plan): CloudTradeSpec | undefined => (identity ? (job.jobName === "record" ? identity.plan : identity.apply) : undefined);
   // #4298: a pull request environment's jobs, in a stage of their own after the plan.
   const prEnv = loop.prEnvironment ? prEnvGitlabJobs(image, beforeScript, extraScript, enter, loop, member, named, onMergeRequest) : undefined;
   // #4568: once the last apply on merge succeeded, one job tells the control repo this member applied.
@@ -443,6 +423,9 @@ function prLoopGitlabPipeline(
   const dropControl = loop.control
     ? [`unset ${[...new Set([...CONTROL_TOKEN_VARS, loop.control.target.tokenSecret, loop.control.target.readTokenSecret])].join(" ")}`]
     : [];
+  // The model keys reach every job the same way, so each job that runs the merge request's code drops them.
+  const modelKeys = pipelineModelKeys(loop);
+  const dropModelKeys = gitlabDropModelKeys(modelKeys);
   // #4588: `/<product> lock` and `/<product> unlock`: GitLab starts no pipeline on a note, so each runs in a
   // pipeline of the target branch started with CHANT_LOCK_PR or CHANT_UNLOCK_PR set, as the apply before merge does.
   const targetBranch = loop.branch ? JSON.stringify(loop.branch) : "$CI_DEFAULT_BRANCH";
@@ -451,8 +434,10 @@ function prLoopGitlabPipeline(
     name: named(job.jobName),
     rule: `$CI_PIPELINE_SOURCE =~ /^(web|api|trigger)$/ && $${job.gitlabVar} =~ /^[0-9]+$/ && $CI_COMMIT_BRANCH == ${targetBranch}`,
   }));
-  // #4654: the action job is GitHub's and Forgejo's; asked for here, it is refused by name.
-  prActionJob("gitlab", loop);
+  // #4654, #5709: the action job, in a pipeline of the target branch the note poll or a person starts with a member and an action.
+  const action = prActionJob("gitlab", loop);
+  if (action && !rooted) throw new Error(`--action-job writes one job for the project, which the note poll starts; give it on the root pipeline, not member ${member!.name}'s`);
+  const actionRule = action ? gitlabActionRule(targetBranch) : undefined;
   // #4620: `/<product> <plan word>`: a pipeline of the target branch started with CHANT_PREVIEW_PR set previews the merge request's head again.
   const preview = prCommentPreviewJob("gitlab", env, loop, member?.name);
   const previewRule = preview ? `$CI_PIPELINE_SOURCE =~ /^(web|api|trigger)$/ && $${preview.gitlabVar} =~ /^[0-9]+$/ && $CI_COMMIT_BRANCH == ${targetBranch}` : undefined;
@@ -479,7 +464,7 @@ function prLoopGitlabPipeline(
     beforeScript,
     onMergeRequest,
     onPlanNotes,
-    ...(loop.evidence?.runnerKeySecret ? { unset: [loop.evidence.runnerKeySecret] } : {}),
+    unset: [...(loop.evidence?.runnerKeySecret ? [loop.evidence.runnerKeySecret] : []), ...modelKeys],
     ...(checkOptions
       ? {
           check: prCheckJob("gitlab", {
@@ -498,7 +483,7 @@ function prLoopGitlabPipeline(
     ...(planEvidence ? [gitlabOpenEvidenceJob(planEvidence, { image, beforeScript: [...enter, ...beforeScript], onPlanNotes, ...memberChecks })] : []),
     ...checkEntries,
   ];
-  const stagesBefore = ["plan", ...(planEvidence ? ["evidence"] : []), PR_PLAN_NOTE_JOB, ...(stale ? [PR_STALE_JOB] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.job.jobName), ...(preview ? [preview.jobName, preview.noteJobName] : []), ...applies.map((a) => a.stage), ...(control ? [control.name] : []), ...(prEnv ? [PR_ENV_STAGE, PR_ENV_POST_STAGE] : [])];
+  const stagesBefore = ["plan", ...(planEvidence ? ["evidence"] : []), PR_PLAN_NOTE_JOB, ...(stale ? [PR_STALE_JOB] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.job.jobName), ...(preview ? [preview.jobName, preview.noteJobName] : []), ...applies.map((a) => a.stage), ...(earlyJobs.length > 0 ? ["apply"] : []), ...(control ? [control.name] : []), ...(action ? [action.jobName] : []), ...(prEnv ? [PR_ENV_STAGE, PR_ENV_POST_STAGE] : [])];
   const stages = withCheckStages(stagesBefore, evidenceEntries, PR_PLAN_NOTE_JOB);
   const noteJob = named(PR_PLAN_NOTE_JOB);
   const post = prLoopPostJob("gitlab", env, member?.name, loop.words ? { ...(loop.words.bin ? { bin: loop.words.bin } : {}) } : undefined, { ...(loop.staleNotes ? { staleNotes: true } : {}), ...(loop.respond ? { respond: loop.respond } : {}), ...(loop.decide ? { decide: loop.decide } : {}) });
@@ -507,7 +492,7 @@ function prLoopGitlabPipeline(
   const doc: Record<string, unknown> = {
     // Included files merge their top-level keys, so a member's file carries
     // the rules every member shares and no name: two names would collide.
-    workflow: { ...(member ? {} : { name: `chant-pr-${env}` }), rules: [{ if: onMergeRequest }, { if: onMerge }, { if: onPlanNotes }, ...(greens.length > 0 ? [{ if: onGreen }] : []), ...commentLocks.map((c) => ({ if: c.rule })), ...(previewRule ? [{ if: previewRule }] : []), ...(notesRule ? [{ if: notesRule }] : []), ...(prEnv ? [{ if: GITLAB_SCHEDULE_RULE }] : [])] },
+    workflow: { ...(member ? {} : { name: `chant-pr-${env}` }), rules: [{ if: onMergeRequest }, { if: onMerge }, { if: onPlanNotes }, ...(greens.length > 0 || earlyJobs.length > 0 ? [{ if: onGreen }] : []), ...commentLocks.map((c) => ({ if: c.rule })), ...(previewRule ? [{ if: previewRule }] : []), ...(notesRule ? [{ if: notesRule }] : []), ...(actionRule ? [{ if: actionRule }] : []), ...(prEnv ? [{ if: GITLAB_SCHEDULE_RULE }] : [])] },
     stages,
     variables: { ...options.variables, CHANT_ENV: env, ...GITLAB_FULL_HISTORY },
     [planJob]: {
@@ -518,7 +503,7 @@ function prLoopGitlabPipeline(
       variables: { ...plan.run.env, ...tradeVars(identity?.plan) },
       // #4295: the merge request's code runs in this job, so the job's shell drops the forge tokens first.
       // #4296: with identity, the trade runs before that, and the same unset drops the token variables too.
-      script: [...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_FORGE_TOKENS]), ...dropControl, ...script(plan)],
+      script: [...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]), ...dropModelKeys, ...dropControl, ...script(plan)],
       artifacts: { when: "always", paths: [reportPath] },
     },
     // #4295, #4328: a job of the target branch's pipeline posts each open merge request's note and status from its plan job's report.
@@ -562,7 +547,8 @@ function prLoopGitlabPipeline(
             variables: { ...preview.plan.run.env, ...tradeVars(identity?.plan) },
             // A pipeline of the target branch holds the protected tokens, so the job drops them before it checks out the merge request's head.
             script: [
-              ...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_FORGE_TOKENS]),
+              ...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_JOB_TOKENS]),
+              ...dropModelKeys,
               ...dropControl,
               "unset CHANT_RUNNER_KEY",
               ...("line" in preview.head ? [preview.head.line] : []),
@@ -595,33 +581,19 @@ function prLoopGitlabPipeline(
     ...Object.fromEntries(
       applies.map(({ job, name, stage }, i) => [
         name,
-        {
+        gitlabApplyJob(job, {
+          env,
           stage,
           image,
           ...(i > 1 ? { needs: [applies[i - 1]!.name] } : {}),
-          // #4552: on the repo grain every apply of the repository shares one resource group.
-          resource_group: job.jobName === "record" ? prRecordGroup(env, member?.name) : loop.lockGrain === "repo" ? REPO_APPLY_GROUP : prApplyGroup(env, member?.name),
-          // #4291: a wave after the first runs after one that failed, and blocks only what depends on the failure.
           rules: [{ if: job.jobName === "record" ? onMerge : onGreen, ...(job.wave && i > 1 ? { when: "always" } : {}) }],
-          ...trading(applySpec(job)),
-          variables: { ...job.run.env, ...tradeVars(applySpec(job)) },
-          script: [...(applySpec(job) ? gitlabTradeLines() : []), ...script(job)],
-          // The attempt record (#3543), kept under the pushed commit even when
-          // the job fails, so a retry finishes the apply under the same approval.
-          // The record job (#4168) applies nothing and keeps none.
-          ...(job.jobName === "record"
-            ? {}
-            : {
-                cache: {
-                  key: prApplyRecordKey(env, "$CI_COMMIT_SHA", member?.name),
-                  paths: [member ? memberRepoPath(member, PR_APPLY_RECORD) : PR_APPLY_RECORD],
-                  when: "always",
-                },
-              }),
-          artifacts: { when: "always", paths: [reportPath], ...(job.wave ? { reports: { dotenv: WAVE_GREEN_DOTENV } } : {}) },
-        },
+          loop,
+          ...(member ? { member } : {}),
+          script: script(job),
+        }),
       ]),
     ),
+    ...Object.fromEntries([...earlyJobs, ...refusedJobs].map(({ name, job }) => [name, job])),
     ...(control && controlJob
       ? {
           [controlJob]: {
@@ -637,6 +609,7 @@ function prLoopGitlabPipeline(
           },
         }
       : {}),
+    ...(action && actionRule ? { [action.jobName]: gitlabActionJob(action, { env, image, beforeScript, loop, ...(member ? { member } : {}), rule: actionRule }) } : {}),
   ...(prEnv ? prEnv.jobs : {}),
   };
   const jobs: GeneratedJob[] = [
@@ -653,11 +626,14 @@ function prLoopGitlabPipeline(
       : []),
     ...applies.map(({ job, name, stage }, i) => ({
       jobName: name,
-      component: job.wave ? `green apply, wave ${job.wave}` : job.jobName === "record" ? "merge record" : loop.applyBeforeMerge ? "apply before merge" : "green apply",
+      component: job.wave ? `green apply, wave ${job.wave}` : job.jobName === "record" ? "merge record" : "green apply",
       stage,
       needs: i > 1 ? [applies[i - 1]!.name] : [],
     })),
+    ...earlyJobs.map(({ name, bare, needs }) => ({ jobName: name, component: prApplyPhaseTitle(bare), stage: "apply", needs })),
+    ...refusedJobs.map(({ name, bare, needs }) => ({ jobName: name, component: bare === REFUSED_MODEL_JOB ? "refused plan summary" : "refused plan note", stage: "apply", needs })),
     ...(controlJob ? [{ jobName: controlJob, component: "control repo dispatch", stage: control!.name, needs: [lastGreen!] }] : []),
+    ...(action ? [{ jobName: action.jobName, component: "merge request action", stage: action.jobName, needs: [] }] : []),
     ...(prEnv ? prEnv.listed : []),
   ];
   // #4625: each job on its stage's runner tags, the plan side's, the apply side's, or the default.
@@ -669,107 +645,9 @@ function prLoopGitlabPipeline(
       if (tags && entry) doc[job.jobName] = { ...entry, tags };
     }
   }
-  const yaml = emitGitlabFile(["workflow", "stages", "variables", planJob, noteJob, ...evidenceEntries.map(([name]) => name), ...(staleName ? [staleName] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.name), ...(previewName && previewNoteName ? [previewName, previewNoteName] : []), ...applies.map((a) => a.name), ...(controlJob ? [controlJob] : []), ...Object.keys(prEnv?.jobs ?? {})].map((key) => [key, doc[key]] as const));
+  const yaml = emitGitlabFile(["workflow", "stages", "variables", planJob, noteJob, ...evidenceEntries.map(([name]) => name), ...(staleName ? [staleName] : []), ...(notes ? [PR_NOTE_COMMANDS_JOB] : []), ...commentLocks.map((c) => c.name), ...(previewName && previewNoteName ? [previewName, previewNoteName] : []), ...applies.map((a) => a.name), ...earlyJobs.map((j) => j.name), ...refusedJobs.map((j) => j.name), ...(controlJob ? [controlJob] : []), ...(action ? [action.jobName] : []), ...Object.keys(prEnv?.jobs ?? {})].map((key) => [key, doc[key]] as const));
   return { yaml, stages, jobs, env };
 }
-
-/** The stage a pull request environment's jobs run in (#4298). */
-const PR_ENV_STAGE = "env";
-
-/** The rule of a scheduled pipeline, which runs `env-sweep` (#4298). */
-const GITLAB_SCHEDULE_RULE = '$CI_PIPELINE_SOURCE == "schedule"';
-
-/**
- * A pull request environment's jobs on GitLab (#4298). `env-up` runs in the
- * merge request pipeline and runs the change's code, so its script drops the
- * forge tokens first, as the plan job's does (#4295), and it keeps its report
- * and record as the artifact. `env-post`, at the target branch's commit,
- * keeps the record on chant/lifecycle and posts the note. `env-up` starts a
- * GitLab environment `pr-<iid>` whose stop job is `env-down`, so the
- * environment's Stop button tears it down. GitLab starts no pipeline when a
- * merge request closes, so `env-sweep`, from a pipeline schedule, is what
- * tears down a closed merge request's environment unattended, as it does one
- * whose TTL passed.
- */
-function prEnvGitlabJobs(
-  image: string,
-  beforeScript: string[],
-  extraScript: string[],
-  enter: string[],
-  loop: NonNullable<GenerateGitlabOptions["prLoop"]>,
-  member: GenerateGitlabOptions["member"],
-  named: (job: string) => string,
-  onMergeRequest: string,
-): { jobs: Record<string, unknown>; listed: GeneratedJob[] } {
-  const [up, post, down, sweep] = prEnvJobs("gitlab", loop, member?.name);
-  const reportPath = member ? memberRepoPath(member, PR_ENV_REPORT_DIR) : PR_ENV_REPORT_DIR;
-  const environment = "pr-$CI_MERGE_REQUEST_IID";
-  const group = `chant-pr-env-${member ? `${member.name}-` : ""}$CI_MERGE_REQUEST_IID`;
-  const script = (j: typeof up): string[] => [...prLoopSetup(image, loop.engineSetup), ...enter, ...beforeScript, ...(j.build ?? []), j.command, ...extraScript];
-  const artifacts = { when: "always", paths: [reportPath] };
-  // #4330: env-up, env-down and env-sweep trade the job's OIDC token for the pull request environments' identity first.
-  const identity = loop.prEnvIdentity;
-  const trading = identity ? { id_tokens: gitlabTradeIdTokens(identity) } : {};
-  const tradeVars: Record<string, string> = identity ? { [TRADE_SPEC_ENV]: JSON.stringify(identity) } : {};
-  return {
-    jobs: {
-      [named("env-up")]: {
-        stage: PR_ENV_STAGE,
-        image,
-        rules: [{ if: onMergeRequest }],
-        resource_group: group,
-        environment: { name: environment, on_stop: named("env-down") },
-        ...trading,
-        variables: { ...up.env, ...tradeVars },
-        // #4295: the merge request's code runs in this job, so the job's shell drops the forge tokens first.
-        // #4330: with an identity, the trade runs before that, and the same unset drops the token variables too.
-        script: [...(identity ? gitlabTradeLines(FORGE_TOKEN_VARS) : [GITLAB_DROP_FORGE_TOKENS]), ...script(up)],
-        artifacts,
-      },
-      [named(PR_ENV_POST_JOB)]: {
-        stage: PR_ENV_POST_STAGE,
-        image,
-        needs: [named("env-up")],
-        rules: [{ if: onMergeRequest, when: "always" }],
-        variables: post.env,
-        script: ['git checkout --quiet --detach "$BASE_SHA"', ...enter, ...beforeScript, post.command],
-        artifacts,
-      },
-      [named("env-down")]: {
-        stage: PR_ENV_STAGE,
-        image,
-        rules: [{ if: onMergeRequest, when: "manual" }],
-        allow_failure: true,
-        resource_group: group,
-        environment: { name: environment, action: "stop" },
-        ...trading,
-        variables: { ...down.env, ...tradeVars },
-        script: [...(identity ? gitlabTradeLines() : []), ...script(down)],
-        artifacts,
-      },
-      [named("env-sweep")]: {
-        stage: PR_ENV_STAGE,
-        image,
-        // #4328: not in the plan notes' schedule, which runs far more often than a sweep needs.
-        rules: [{ if: `${GITLAB_SCHEDULE_RULE} && $${GITLAB_PLAN_NOTES_VAR} != "1"` }],
-        resource_group: `chant-pr-env-sweep${member ? `-${member.name}` : ""}`,
-        ...trading,
-        variables: { ...sweep.env, ...tradeVars },
-        script: [...(identity ? gitlabTradeLines() : []), ...script(sweep)],
-        artifacts,
-      },
-    },
-    listed: [
-      { jobName: named("env-up"), component: "merge request environment", stage: PR_ENV_STAGE, needs: [] },
-      { jobName: named(PR_ENV_POST_JOB), component: "merge request environment note", stage: PR_ENV_POST_STAGE, needs: [named("env-up")] },
-      { jobName: named("env-down"), component: "merge request environment teardown", stage: PR_ENV_STAGE, needs: [] },
-      { jobName: named("env-sweep"), component: "merge request environment sweep", stage: PR_ENV_STAGE, needs: [] },
-    ],
-  };
-}
-
-/** The stage the post job runs in, after `env-up` (#4295). */
-const PR_ENV_POST_STAGE = "env-post";
 
 /**
  * Scope a pipeline to one workspace member (#2542, #2524 D19), in place on

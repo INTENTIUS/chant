@@ -183,8 +183,9 @@ describe("chant workspace graph", () => {
   });
 
   test("starts one process per toolchain identity, and one per member only for a chant without member-run", () => {
-    expect(lines(services)).toEqual(["workspace member-run"]);
-    expect(lines(legacyLog)).toEqual(["workspace member-run", "graph . --format ir"]);
+    // The graph reads the members twice: once for the document, and once at --detail 3 for the reference catalogs (#5097).
+    expect(lines(services)).toEqual(["workspace member-run", "workspace member-run"]);
+    expect(lines(legacyLog)).toEqual(["workspace member-run", "graph . --format ir", "workspace member-run", "graph . --format ir --detail 3"]);
   });
 
   test("--at reads each member's source at the revision, under the toolchains installed now (#2536)", () => {

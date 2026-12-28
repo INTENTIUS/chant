@@ -155,7 +155,7 @@ describe("one apply job per identity (#4332)", () => {
   test("an Op wave's deciding job trades every plan identity and each group's job its apply identities alone", () => {
     const wave = cloudIdentityWave(DECL, "prod", "infra", ROOTS);
     expect(wave.cloud).toEqual(resolveCloudIdentity(DECL, "prod", "infra")!.plan);
-    expect(wave.jobs!.map((j) => [j.name, j.runs, tradeIdentities(j.cloud!)])).toEqual([
+    expect(wave.jobs!.map((j) => [j.name, j.runs, j.cloud === "none" ? j.cloud : tradeIdentities(j.cloud)])).toEqual([
       ["envs-prod", ["envs/prod/net", "envs/prod/app"], [role("prod-apply"), "prod-apply@p.iam.gserviceaccount.com"]],
       ["staging", ["envs/staging/net"], [role("staging-apply")]],
       ["default", ["shared/dns"], [role("own-apply")]],
@@ -165,7 +165,8 @@ describe("one apply job per identity (#4332)", () => {
   });
 
   test("with one group the wave's one job trades its apply identities and has no jobs", () => {
-    expect(cloudIdentityWave(DECL, "prod", "infra", ["envs/prod/net"])).toEqual({ cloud: resolveTargetCloudIdentity(DECL, "prod", "infra", "envs/prod/net")!.apply });
+    const own = resolveTargetCloudIdentity(DECL, "prod", "infra", "envs/prod/net")!;
+    expect(cloudIdentityWave(DECL, "prod", "infra", ["envs/prod/net"])).toEqual({ cloud: own.apply, planCloud: own.plan });
     expect(cloudIdentityWave(undefined, "prod", "infra", ["x"])).toEqual({});
   });
 

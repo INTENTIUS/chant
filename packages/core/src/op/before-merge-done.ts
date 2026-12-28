@@ -22,7 +22,7 @@ import { CHANT_EXIT } from "../exit-codes";
 import type { CiProductWords } from "../ci-product-words";
 import type { ApplyOutcomeSummary } from "../control/applied";
 import type { PrForge } from "../pr-forge";
-import { mergeAfterApply } from "../pr-merge";
+import { mergeAfterApply, type PrMergeMethod } from "../pr-merge";
 import { beforeMergeProblems, type BeforeMergeRecord, type BeforeMergeRun } from "./before-merge";
 
 /** What {@link beforeMergeDone} takes. */
@@ -37,6 +37,8 @@ export interface BeforeMergeDoneInput {
   /** The rest wave of this run started a follow-on run for wave `next` (#4992): that run merges, so this one does nothing more. */
   followOn?: { wave: number; next: number; found: number };
   merge: "auto" | "manual";
+  /** How `auto` merges; default the forge's own. */
+  method?: PrMergeMethod;
   /** The job's client: it replies and reads the approval. */
   forge: Pick<PrForge, "kind" | "addComment"> & Partial<Pick<PrForge, "prApproved">>;
   /** The client holding the merge token (`auto`); default `forge`. */
@@ -85,7 +87,7 @@ export async function beforeMergeDone(i: BeforeMergeDoneInput): Promise<BeforeMe
     if (!approval.passed) return say(`every wave of ${i.op} ${verb[1]} ${at}'s head ${short(r.head)}, and it was not merged: it is not approved at that head (${approval.reason}). Merge it by hand once it is`, CHANT_EXIT.waiting, false);
   }
   const merger = i.merger ?? (i.forge as unknown as NonNullable<BeforeMergeDoneInput["merger"]>);
-  const merged = await mergeAfterApply({ forge: merger, pr: r.pr, head: r.head, recorded: { pushed: true }, words: i.words });
+  const merged = await mergeAfterApply({ forge: merger, pr: r.pr, head: r.head, ...(i.method ? { method: i.method } : {}), recorded: { pushed: true }, words: i.words });
   if (!merged.merged) return { code: CHANT_EXIT.waiting, text: `${at} was not merged: ${merged.reason ?? "the forge refused"}${merged.posted ? "; the reason is posted on it" : ""}`, merged: false };
   let released: string[] = [];
   let kept = "";

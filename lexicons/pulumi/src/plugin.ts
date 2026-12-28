@@ -41,11 +41,17 @@
  *   environment's `pr-<n>` stacks (`./review-stack.ts`);
  * - `classifyDisruption` from a preview's steps (`./disruption.ts`) and
  *   `healthTargets`, health through the provider lexicons with ids from the
- *   stack's export (`./health-targets.ts`), #5338.
+ *   stack's export (`./health-targets.ts`), #5338;
+ * - `behaviourKinds` and `predictBehaviour` (`./behaviour-kinds.ts`) and a
+ *   `capabilityPack` (`./capabilities/`) over the AWS provider's resources;
+ * - `productHooks` (`./product-hooks.ts`), which says for each hook a CI
+ *   product relies on that it is here, or the Pulumi concept that rules it
+ *   out (#5712).
  */
 import { pulumiCheckSteps } from "./check-step";
 import { pulumiCiSetup } from "./ci-setup";
-import { basename, isAbsolute, resolve } from "node:path";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import type { InitTemplateSet, LexiconPlugin } from "@intentius/chant/lexicon";
 import type { CompletionContext, HoverContext } from "@intentius/chant/lsp/types";
 import { createSkillsLoader } from "@intentius/chant/lexicon-plugin-helpers";
@@ -54,13 +60,17 @@ import { pulumiSerializer } from "./serializer";
 import { lastMemberReport, setLastMemberRead, setLastMemberReport } from "./member-report";
 import { rules } from "./lint/rules";
 import { postSynthChecks } from "./lint/post-synth";
+import { auditPulumiEntities } from "./lint/audit-member";
+import { looksLikePulumi, pulumiLintPresets } from "./lint/lexicon-checks";
 import { pulumiAuditCatalog } from "./lint/audit-catalog";
 import { completions } from "./lsp/completions";
 import { hover } from "./lsp/hover";
-import { PULUMI_RUNTIME_NAMES } from "./lsp/keys";
 import { pulumiInitTemplates } from "./init-templates";
 import { pulumiTemplateStack, reviewStackTeardown } from "./review-stack";
 import { PULUMI_REFERENCE_CATALOG } from "./reference-catalog";
+import { pulumiBehaviourKinds } from "./behaviour-kinds";
+import { pulumiCapabilityPack } from "./capabilities/pack";
+import { pulumiProductHooks } from "./product-hooks";
 
 const loadSkills = createSkillsLoader(import.meta.url, [
   {
@@ -87,6 +97,10 @@ export const pulumiPlugin: LexiconPlugin = {
   name: "pulumi",
   // How a stack's resources name each other, for chant's catalog pass over a declared graph (#5330); see its module doc.
   referenceCatalog: PULUMI_REFERENCE_CATALOG,
+  // The AWS provider's resources for a behaviour engine and for capability rules (#5712).
+  behaviourKinds: pulumiBehaviourKinds,
+  capabilityPack: pulumiCapabilityPack,
+  productHooks: pulumiProductHooks,
   serializer: pulumiSerializer,
   configSchema: pulumiConfigSchema,
 
@@ -134,17 +148,18 @@ export const pulumiPlugin: LexiconPlugin = {
     const configured = (ctx.config as { pulumi?: PulumiConfig }).pulumi?.member;
     if (!configured) return { entities: new Map() };
     const member =
-      ctx.projectRoot && !isAbsolute(configured.dir) ? { ...configured, dir: resolve(ctx.projectRoot, configured.dir) } : configured;
+      ctx.projectRoot && !path.isAbsolute(configured.dir) ? { ...configured, dir: path.resolve(ctx.projectRoot, configured.dir) } : configured;
     // The export the last apply through chant wrote to the index store
     // (#4546), else the checked-in stack-export.json.
     const { readStoredPulumiExport } = await import("./stack-export-snapshot");
     const fromStore = await readStoredPulumiExport({ dir: member.dir, ...(member.stack ? { stack: member.stack } : {}) });
-    const { readPulumiMember } = await import("./workspace-member");
+    const [{ readPulumiMember }, { pulumiMemberFacts }] = await Promise.all([import("./workspace-member"), import("./member-read")]);
     const read = readPulumiMember({ member, ...(fromStore ? { stored: { doc: fromStore.doc, where: fromStore.where, key: fromStore.key } } : {}) });
     setLastMemberReport(read.report);
     setLastMemberRead({
       dir: member.dir,
-      label: member.label ?? basename(member.dir),
+      label: member.label ?? path.basename(member.dir),
+      ...pulumiMemberFacts({ fs, path }, member, process.env),
       ...(member.engine ? { engine: member.engine } : {}),
       ...(member.stack ? { stack: member.stack } : {}),
       ...(read.doc !== undefined ? { doc: read.doc } : {}),
@@ -182,11 +197,6 @@ export const pulumiPlugin: LexiconPlugin = {
   },
 
   /**
-   * The member's drift, as drift-record stream lines (#4455): `pulumi
-   * refresh --preview-only --target` per resource, or `plunge drift
-   * --resource --stream` for a member on plunge. See `./drift-read.ts`.
-   */
-  /**
    * What applying a planned update costs, from a preview's steps (#5338). A
    * query carries the steps as `previewSteps` or a preview node's `planActions`; `pulumiDisruptionQueries`
    * builds them from `pulumi preview --json`. See `./disruption.ts`.
@@ -206,6 +216,17 @@ export const pulumiPlugin: LexiconPlugin = {
     return pulumiHealthTargets(options);
   },
 
+  /** A prediction over the stack export's resources, through core's engine client and this lexicon's rows (#5712). */
+  async predictBehaviour(options) {
+    const { createBehaviourPredict } = await import("@intentius/chant/behaviour-predict");
+    return createBehaviourPredict({ kinds: [pulumiBehaviourKinds] })(options);
+  },
+
+  /**
+   * The member's drift, as drift-record stream lines (#4455): `pulumi
+   * refresh --preview-only --target` per resource, or `plunge drift
+   * --resource --stream` for a member on plunge. See `./drift-read.ts`.
+   */
   async readDrift(options) {
     const { readPulumiDrift } = await import("./drift-read");
     return readPulumiDrift(options);
@@ -223,6 +244,12 @@ export const pulumiPlugin: LexiconPlugin = {
     return pulumiAuditCatalog;
   },
 
+  // `lint: { presets: { pulumi: "recommended" } }` runs the merge-worthy checks and not the report-only ones; "all" is every check (#5712).
+  lintPresets: pulumiLintPresets,
+
+  // A Pulumi.yaml and the stack-export.json beside it, read as a build reads a member, for `chant audit` (#5712).
+  auditEntities: auditPulumiEntities,
+
   /**
    * No `mcpTools()` and no `mcpResources()`, deliberately, as in the
    * terraform lexicon (#2220, #4494). The two shapes other lexicons serve
@@ -235,32 +262,8 @@ export const pulumiPlugin: LexiconPlugin = {
    */
   skills: loadSkills,
 
-  /**
-   * A `pulumi stack export` document or a parsed `Pulumi.yaml`, recognised by
-   * content (#4510), so `chant import` names this lexicon for either and then
-   * says it has no template import, rather than finding no lexicon at all.
-   *
-   * A stack export is `{ version: <number>, deployment: { ... } }` with the
-   * deployment holding a `manifest` or a `resources` list. A `Pulumi.yaml` has
-   * a string `name` and a `runtime` that is one of Pulumi's runtime names,
-   * as a string or as `{ name }`. Nothing else Pulumi writes carries either
-   * shape, and neither matches a CloudFormation template, a Kubernetes
-   * manifest or a Compose file. Anything else, a raw string included, is
-   * false: neither file is read from text here.
-   */
-  detectTemplate(data: unknown) {
-    if (typeof data !== "object" || data === null || Array.isArray(data)) return false;
-    const doc = data as Record<string, unknown>;
-    const deployment = doc.deployment as Record<string, unknown> | undefined;
-    if (typeof doc.version === "number" && typeof deployment === "object" && deployment !== null && !Array.isArray(deployment)) {
-      return typeof deployment.manifest === "object" || Array.isArray(deployment.resources);
-    }
-    if (typeof doc.name !== "string" || doc.name.length === 0) return false;
-    const runtime = doc.runtime as unknown;
-    const runtimeName =
-      typeof runtime === "string" ? runtime : typeof runtime === "object" && runtime !== null ? (runtime as { name?: unknown }).name : undefined;
-    return typeof runtimeName === "string" && PULUMI_RUNTIME_NAMES.includes(runtimeName);
-  },
+  // A `pulumi stack export` or a `Pulumi.yaml`, by content (#4510); see ./lint/lexicon-checks.ts.
+  detectTemplate: looksLikePulumi,
 
   /**
    * `chant init --lexicon pulumi [--template <name>]` (#4510): a project that

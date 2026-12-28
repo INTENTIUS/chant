@@ -160,14 +160,14 @@ export interface NotifySoak {
 
 /**
  * The rollback's part of a `rollback-requested` event (#5328): the stage,
- * whether its verify or a soak check failed, the release that failed and the
+ * whether its verify, a soak check or a wave's apply failed, the release that failed and the
  * one the stage goes back to, the gate the rollback waits at, and each
  * member's state with whether the rollback restores it (`requested`) or why
  * not.
  */
 export interface NotifyRollback {
   stage: string;
-  failure: "verify" | "soak";
+  failure: "verify" | "soak" | "apply";
   failed: { digest: string; label: string | null };
   to: { digest: string; label: string | null };
   gate: string;

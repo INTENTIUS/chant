@@ -31,6 +31,8 @@ git checkout "$(git rev-list -n 1 release/v1.4.0)"
 chant run --components all --env dev --release v1.4.0
 ```
 
+A pipeline with [`promote.first`](/chant/guide/pipeline/#apply-every-stage-from-a-release) promotes into its first stage straight from the cut, so the deploy above is a promote as well.
+
 From there, promote. Look at the plan first: the dry run prints each component, the digest it will deploy and the steps that will not run.
 
 ```bash
@@ -51,6 +53,16 @@ chant components promote --to prod --release v1.4.0
 ```
 
 An approval counts only for the release, environment and change set it names. An approval for staging does not pass prod, and one for this release does not pass the next. An environment whose change set is empty passes without an approval, and the promote records the pass. Once the last environment in the order is through, `chant release list` lists each one under the release.
+
+## Approve again when a plan moved
+
+A pipeline whose `promote` key names an [`approval`](/chant/guide/pipeline/#approvals-and-moved-plans) holds each promotion to the plans approved for it. The promote plans the environment again. If the environment changed since the approval, the promote exits 4 and prints both digests with the line that approves the new plan:
+
+```bash
+chant components promote --to prod --release v1.4.0
+chant approve shop prod --env prod --plan <digest>
+chant components promote --to prod --release v1.4.0
+```
 
 ## Pass a later round
 

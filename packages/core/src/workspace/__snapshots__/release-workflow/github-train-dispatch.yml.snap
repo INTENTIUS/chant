@@ -491,7 +491,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
     outputs:
       train: ${{ steps.cut.outputs.train }}
     env:
@@ -604,7 +603,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
     outputs:
       train: ${{ steps.cut.outputs.train }}
     env:
@@ -720,7 +718,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
     outputs:
       train: ${{ steps.cut.outputs.train }}
     env:
@@ -833,7 +830,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
     outputs:
       train: ${{ steps.cut.outputs.train }}
     env:

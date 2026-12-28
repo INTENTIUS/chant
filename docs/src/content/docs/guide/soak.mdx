@@ -78,7 +78,7 @@ hint: Run it again once the soak is up, or end the soak early with: chant approv
 
 The pending fact of gate `<stage>-soak` under the pipeline's name carries the soak: `clockStart`, `due`, `leftMs`, one line per hold, and the checks that failed. A later run reads that back, which is how a `restart` check that passes again starts the clock over.
 
-With `recheck.schedule`, `chant pipeline generate` renders a `recheck-<stage>` job per later stage. On GitHub and Forgejo the promote workflow runs on that schedule; on GitLab the jobs run on a scheduled pipeline, which the project's pipeline schedule sets to the same cron line. Each job runs `chant components promote --to <stage> --pending`, which promotes the release named by the newest standing soak fact for that stage, soak and gates included, and exits 0 when nothing is pending.
+With `recheck.schedule`, `chant pipeline generate` renders a `recheck-<stage>` job per later stage. On GitHub and Forgejo the promote workflow runs on that schedule; on GitLab the jobs run on a scheduled pipeline, which the project's pipeline schedule sets to the same cron line. Each job runs `chant components promote --to <stage> --pending --checkout-release`, which promotes the release named by the newest standing soak fact for that stage, soak and gates included, and exits 0 when nothing is pending.
 
 ## End a soak early
 

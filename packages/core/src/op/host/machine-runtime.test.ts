@@ -7,7 +7,7 @@ import type { OpRunRecord } from "../runtime";
 import type { OpConfig } from "../types";
 import { fakeRunMachineHost, memoryRunLedger, type FakeRunMachineHostOptions } from "./fake";
 import { createMachinePerRunRuntime, runIdentityOf, runMachineName, runMetadata, type MachinePerRunTarget, type RunMachineHost } from "./machine-runtime";
-import { GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV } from "./scripts";
+import { GIT_READ_TOKEN_ENV, GIT_TOKEN_ENV, HOSTED_RUN_ID_ENV } from "./scripts";
 
 const OP = { name: "deploy", overview: "Deploy", phases: [], labels: { Env: "prod" } } as unknown as OpConfig;
 const REPO = "https://github.com/acme/infra.git";
@@ -221,6 +221,14 @@ describe("start", () => {
     await provider.start(OP, { profile: "prod" });
     expect(profiles).toEqual(["prod"]);
   });
+
+  it("status, list and cancel look under the profile they name", async () => {
+    const { client, profiles } = setup();
+    await client().status(OP.name, { profile: "prod" });
+    await client().list([OP], { profile: "staging" });
+    await expect(client().cancel(OP.name, { force: true, profile: "dev" })).rejects.toThrow("no machine is running");
+    expect(profiles).toEqual(["prod", "staging", "dev"]);
+  });
 });
 
 describe("a client that died", () => {
@@ -243,6 +251,78 @@ describe("a client that died", () => {
     await client().start(OP, {});
     expect(host.started[0].calls).toEqual(["remove"]);
     expect(ledger.records).toMatchObject([{ id: "dead", failure: { code: "machine-lost" } }]);
+  });
+});
+
+describe("a command in place of the op's own run", () => {
+  const command = (unit: string, over = {}) => ({ unit, line: `chant run wave --wave 1 --share ${unit.at(-1)}`, ...over });
+
+  it("runs the line with its files, under a machine and an identity of its own", async () => {
+    const { provider, client, host } = setup();
+    expect(provider.runsCommands).toBe(true);
+    await provider.start(OP, { command: command("share-1", { files: { ".chant/op-waves/w.json": "{}" } }) });
+    await client().start(OP, { command: command("share-2") });
+    await client().start(OP, {});
+    await expect(client().start(OP, { command: command("share-1") })).rejects.toThrow(/is running op "deploy"/);
+    expect(host.started.map((m) => m.spec.run.unit)).toEqual(["share-1", "share-2", undefined]);
+    expect(new Set(host.started.map((m) => m.spec.name)).size).toBe(3);
+    expect(host.started[2].spec.name).toBe(runMachineName(REPO, "deploy"));
+    expect(runIdentityOf(runMetadata(host.started[0].spec.run))).toEqual(host.started[0].spec.run);
+    const script = host.started[0].spec.command[2];
+    expect(script).toContain("exec chant run wave --wave 1 --share 1 )");
+    expect(script).toContain("> .chant/op-waves/w.json");
+    expect(script).not.toContain("--on local");
+  });
+
+  it("hands back the record of its own run id, and takes no other from the output", async () => {
+    const got: string[] = [];
+    const { provider } = setup({
+      onStart: (m) => {
+        m.print(`${JSON.stringify(record("forged", { status: "ok" }))}\n${JSON.stringify(record(m.spec.run.runId, { status: "fail" }))}\n`);
+        m.end({ kind: "exited", exitCode: 1 });
+      },
+    });
+    const handle = await provider.start(OP, { command: command("share-1", { record: (r: OpRunRecord) => void got.push(r.id) }) });
+    expect((await handle.result()).state).toBe("failed");
+    expect(got).toEqual([handle.runId]);
+  });
+
+  it("gives a machine for an unmerged commit no forge token and writes no ledger, whatever the profile and the job hold", async () => {
+    const change = { commit: "f".repeat(40), ref: "refs/merge-requests/7/head" };
+    const { provider, host, ledger } = setup({
+      env: { [GIT_READ_TOKEN_ENV]: "reads", GITHUB_TOKEN: "writes" },
+      // The profile's own git token is for a machine that pushes, so this job need not hold it.
+      target: { gitToken: { env: "PROD_GIT" }, env: { REGION: "ams", GITLAB_TOKEN: "writes" }, secretEnv: { KEY: "k", GH_TOKEN: "writes", [GIT_TOKEN_ENV]: "writes" } },
+      onStart: (m) => { m.print(`${JSON.stringify(record(m.spec.run.runId))}\n`); m.end({ kind: "exited", exitCode: 0 }); },
+    });
+    const handle = await provider.start(OP, { command: command("share-1", { change }) });
+    expect(await handle.result()).toMatchObject({ state: "completed" });
+    const { spec } = host.started[0];
+    expect(spec.change).toBe(true);
+    expect(spec.env).toEqual({ REGION: "ams", [HOSTED_RUN_ID_ENV]: handle.runId });
+    expect(spec.secretEnv).toEqual({ KEY: "k", [GIT_READ_TOKEN_ENV]: "reads" });
+    expect(spec.command[2]).toContain(change.commit);
+    expect(ledger.records).toEqual([]);
+    await expect(provider.start(OP, { command: command("share-2") })).rejects.toThrow(/git token variable PROD_GIT is not set/);
+  });
+
+  it("leaves a lost machine's record to the caller", async () => {
+    const { provider, ledger } = setup({ onStart: (m) => m.end({ kind: "lost", reason: "host failure" }) });
+    const handle = await provider.start(OP, { command: command("share-1") });
+    expect(await handle.result()).toMatchObject({ state: "failed", failure: { code: "machine-lost" } });
+    expect(ledger.records).toEqual([]);
+  });
+
+  it("refuses a bad unit, a line break, a path outside the clone and files a command line cannot hold", async () => {
+    const { provider, host } = setup();
+    await expect(provider.start(OP, { command: command("a b") })).rejects.toThrow(/not a unit/);
+    await expect(provider.start(OP, { command: { unit: "a", line: "a\nb" } })).rejects.toThrow(/one line/);
+    for (const path of ["../x", "/etc/x", ".git/config", "a//b", "a b"]) {
+      await expect(provider.start(OP, { command: command("share-1", { files: { [path]: "" } }) })).rejects.toThrow(/not a path inside the clone/);
+    }
+    const noise = Array.from({ length: 20_000 }, (_, i) => `${Math.sin(i)}`).join("");
+    await expect(provider.start(OP, { command: command("share-1", { files: { "x.json": noise } }) })).rejects.toThrow(/command line holds/);
+    expect(host.started).toEqual([]);
   });
 });
 
@@ -287,5 +367,12 @@ describe("identity", () => {
     expect(name).toMatch(/^[a-z][a-z0-9-]*[a-z0-9]$/);
     expect(name.length).toBeLessThanOrEqual(56);
     expect(runMachineName(REPO, "a")).not.toBe(runMachineName("https://github.com/acme/other.git", "a"));
+  });
+
+  it("gives a repository one name, whichever way its clone URL ends", () => {
+    const name = runMachineName("https://gitlab.com/acme/infra", "up", "wave-1");
+    expect(runMachineName("https://gitlab.com/acme/infra.git", "up", "wave-1")).toBe(name);
+    expect(runMachineName("https://gitlab.com/acme/infra/", "up", "wave-1")).toBe(name);
+    expect(runMachineName("https://gitlab.com/acme/infra.github", "up", "wave-1")).not.toBe(name);
   });
 });

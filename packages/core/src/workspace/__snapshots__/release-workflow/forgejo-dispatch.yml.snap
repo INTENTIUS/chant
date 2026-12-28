@@ -1222,7 +1222,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
     env:
       CHANT_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}
       CHANT_RELEASE_LABEL: ${{ needs.gate.outputs.label }}
@@ -1414,7 +1413,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
     env:
       CHANT_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}
       CHANT_RELEASE_LABEL: ${{ needs.gate.outputs.label }}
@@ -1514,8 +1512,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
-    enable-openid-connect: true
     env:
       CHANT_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}
       CHANT_RELEASE_LABEL: ${{ needs.gate.outputs.label }}
@@ -2965,7 +2961,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
     defaults:
       run:
         working-directory: packages/app

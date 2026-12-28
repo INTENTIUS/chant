@@ -112,6 +112,7 @@ const NAT_GATEWAY = EC2("NatGateway");
 const EIP = EC2("Eip");
 const INSTANCE = EC2("Instance");
 const NETWORK_INTERFACE = EC2("NetworkInterface");
+const LAUNCH_TEMPLATE = EC2("LaunchTemplate");
 const LB = "aws:lb/loadBalancer:LoadBalancer";
 const TARGET_GROUP = "aws:lb/targetGroup:TargetGroup";
 const ECS_CLUSTER = "aws:ecs/cluster:Cluster";
@@ -157,6 +158,14 @@ const awsRules: RefRule[] = [
   ...rule("aws:ecs/service:Service", "networkConfiguration.securityGroups[]", SECURITY_GROUP, "sg"),
   ...rule("aws:ec2/securityGroupRule:SecurityGroupRule", "securityGroupId", SECURITY_GROUP, "rule on", "reference", "securityGroupId"),
   ...rule("aws:ec2/securityGroupRule:SecurityGroupRule", "sourceSecurityGroupId", SECURITY_GROUP, "allows"),
+  ...rule("aws:vpc/securityGroupIngressRule:SecurityGroupIngressRule", "securityGroupId", SECURITY_GROUP, "rule on"),
+  ...rule("aws:vpc/securityGroupIngressRule:SecurityGroupIngressRule", "referencedSecurityGroupId", SECURITY_GROUP, "allows"),
+  ...rule(INSTANCE, "launchTemplate.id", LAUNCH_TEMPLATE, "from template"),
+  ...rule(LAUNCH_TEMPLATE, "vpcSecurityGroupIds[]", SECURITY_GROUP, "sg"),
+  ...rule(LAUNCH_TEMPLATE, "networkInterfaces[].securityGroups[]", SECURITY_GROUP, "sg"),
+  ...rule(LAUNCH_TEMPLATE, "iamInstanceProfile.arn", INSTANCE_PROFILE, "as"),
+  ...rule(LAUNCH_TEMPLATE, "iamInstanceProfile.name", INSTANCE_PROFILE, "as"),
+  ...rule("aws:lambda/functionUrl:FunctionUrl", "functionName", LAMBDA, "url of"),
   ...rule("aws:lb/listener:Listener", "loadBalancerArn", LB, "on"),
   ...rule("aws:lb/listener:Listener", "defaultActions[].targetGroupArn", TARGET_GROUP, "forwards to"),
   ...rule("aws:lb/targetGroupAttachment:TargetGroupAttachment", "targetGroupArn", TARGET_GROUP, "in group"),
@@ -385,7 +394,7 @@ const EXTRA_IDS: Readonly<Record<string, readonly string[]>> = {
 };
 
 const AWS_NAMED = [
-  VPC, SUBNET, SECURITY_GROUP, ROUTE_TABLE, INTERNET_GATEWAY, NAT_GATEWAY, EIP, INSTANCE, NETWORK_INTERFACE, LB, TARGET_GROUP, ECS_CLUSTER, ECS_TASK,
+  VPC, SUBNET, SECURITY_GROUP, ROUTE_TABLE, INTERNET_GATEWAY, NAT_GATEWAY, EIP, INSTANCE, NETWORK_INTERFACE, LAUNCH_TEMPLATE, LB, TARGET_GROUP, ECS_CLUSTER, ECS_TASK,
   IAM_ROLE, IAM_POLICY, INSTANCE_PROFILE, LAMBDA, S3_BUCKET, S3_BUCKET_V2, ROUTE53_ZONE, EKS_CLUSTER, RDS_SUBNET_GROUP, RDS_CLUSTER, SQS_QUEUE, SNS_TOPIC, KMS_KEY, LOG_GROUP,
   "aws:secretsmanager/secret:Secret", "aws:elasticache/subnetGroup:SubnetGroup", "aws:rds/instance:Instance",
 ];

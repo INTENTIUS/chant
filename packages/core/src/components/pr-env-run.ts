@@ -24,6 +24,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,6 +36,7 @@ import {
   PR_ENV_EXIT,
   PR_ENV_GATE,
   expired,
+  handedPrEnvReport,
   livePrEnvironments,
   prEnvironmentName,
   renderPrEnvNote,
@@ -155,6 +157,64 @@ export function prEnvOp(pr: number, member?: string): string {
   return member ? `pr-${pr}-${member}` : `pr-${pr}`;
 }
 
+/**
+ * The digest an approval binds when it names the head commit as well as the
+ * plan ({@link PrEnvUpInput.approval} `"head"`): `chant approve pr-<n>
+ * pr-env --plan <this>`. The ledger and a seal carry it as any plan digest.
+ * A push makes another one, so an approval stands for the code that was
+ * approved and not only for what that code planned.
+ */
+export function prEnvHeadApprovalDigest(head: string, planDigest: string): string {
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) throw new Error(`an approval names the pull request's head as a full commit sha, not ${JSON.stringify(head)}`);
+  if (planDigest === "" || /\s/.test(planDigest)) throw new Error(`an approval names a plan digest, not ${JSON.stringify(planDigest)}`);
+  return `sha256:${createHash("sha256").update(`chant pr-env approval\nhead ${head}\nplan ${planDigest}`).digest("hex")}`;
+}
+
+/**
+ * Where the approval of `head` and `planDigest` stands, for a job that holds
+ * an apply identity and runs the change's code: ask before the checkout and
+ * the trade, and run nothing of the change unless the answer is `approved`.
+ * `head` comes from the forge's event. `planDigest` may come from a job that
+ * ran the change's code, since a digest nobody approved with this head
+ * answers `pending`. An empty plan is never approved, so it answers
+ * `pending` too.
+ */
+export async function prEnvHeadApproval(input: { pr: number; head: string; planDigest: string; member?: string; ports: Pick<PrEnvPorts, "decideGate"> }): Promise<PrEnvApproval> {
+  const digest = prEnvHeadApprovalDigest(input.head, input.planDigest);
+  return input.ports.decideGate({ op: prEnvOp(input.pr, input.member), gate: PR_ENV_GATE, digest, description: `${prEnvironmentName(input.pr)} at ${input.head.slice(0, 12)}` });
+}
+
+/** What {@link prEnvCheck} answered. */
+export interface PrEnvChecked {
+  /** Whether the apply job may take the apply identity and run. */
+  approved: boolean;
+  /** 0 when the apply job runs or has nothing to do, 3 while an approval is awaited, 1 when the plan job handed on nothing usable. */
+  exit: number;
+  /** One line for the job's log. */
+  message: string;
+}
+
+/**
+ * The step between a pull request environment's plan job and its apply job.
+ * It runs none of the change's code and holds no cloud identity: it reads
+ * the plan job's report as data, takes the head from the forge's event, and
+ * answers whether a person approved that head with that plan
+ * ({@link prEnvHeadApproval}). An empty plan starts no apply, since the
+ * claim that it is empty comes from a job that ran the change's code.
+ */
+export async function prEnvCheck(input: { pr: number; head: string; member?: string; report: unknown; ports: Pick<PrEnvPorts, "decideGate"> }): Promise<PrEnvChecked> {
+  const env = prEnvironmentName(input.pr);
+  const handed = handedPrEnvReport(input.report, input);
+  if ("refusal" in handed) return { approved: false, exit: PR_ENV_EXIT.failed, message: handed.refusal };
+  const { report } = handed;
+  if (report.status === "nothing") return { approved: false, exit: PR_ENV_EXIT.done, message: `the change reaches nothing deployed, so ${env} has nothing to apply` };
+  if (!["ready", "waiting", "changed"].includes(report.status) || report.digest === "") return { approved: false, exit: PR_ENV_EXIT.failed, message: `the plan of ${env} is ${report.status}, so there is nothing to approve` };
+  const approval = await prEnvHeadApproval({ pr: input.pr, head: input.head, planDigest: report.digest, ...(input.member ? { member: input.member } : {}), ports: input.ports });
+  if (approval.status === "approved") return { approved: true, exit: PR_ENV_EXIT.done, message: `${env}'s plan is approved at ${input.head.slice(0, 12)}${approval.approvedBy?.length ? ` by ${approval.approvedBy.join(", ")}` : ""}` };
+  if (report.status === "ready" && !report.approvedBy) return { approved: false, exit: PR_ENV_EXIT.done, message: `the plan of ${env} changes nothing, so there is nothing to apply` };
+  return { approved: false, exit: PR_ENV_EXIT.waiting, message: `${env} waits for an approval of ${prEnvHeadApprovalDigest(input.head, report.digest)}; run this job again once it stands` };
+}
+
 /** The approve command an adapter's caller prints, the same the note shows. */
 export { prEnvApproveCommand } from "./pr-environment";
 
@@ -174,6 +234,21 @@ export interface PrEnvUpInput {
   endpoint?: string;
   adapter: PrEnvAdapter;
   ports: PrEnvPorts;
+  /**
+   * What an approval of gate `pr-env` names. `"plan"` (the default): the
+   * plan's digest. `"head"`: the head commit with it
+   * ({@link prEnvHeadApprovalDigest}), which the report carries as
+   * `approvalDigest`, so a job can check the approval before it runs the
+   * change's code ({@link prEnvHeadApproval}).
+   */
+  approval?: "plan" | "head";
+  /**
+   * Plan, read the gate and stop, for a job that plans while another
+   * applies. A plan that is approved, or empty, ends as `ready`, and one
+   * still to approve as `waiting`. Both exit 0, since the job made its plan
+   * and {@link prEnvCheck} is what waits. Nothing applies or is recorded.
+   */
+  planOnly?: boolean;
   /** Who the record names. Default `chant`. */
   actor?: string;
   runUrl?: string;
@@ -231,6 +306,9 @@ export async function prEnvUp(input: PrEnvUpInput): Promise<PrEnvRunResult> {
     return settle({ ...base, ...(planned.message ? { message: planned.message } : {}) }, PR_ENV_EXIT.done);
   }
   const digest = planned.digest;
+  // The digest the gate is asked for: the plan's, or with `approval: "head"` one that names the head too.
+  const named = input.approval === "head" && !planned.failed ? prEnvHeadApprovalDigest(input.head, digest) : digest;
+  if (named !== digest) base.approvalDigest = named;
   if (planned.failed) {
     return settle({ ...base, digest, status: "plan-failed", ...(planned.message ? { message: planned.message } : {}), components: planned.rows }, PR_ENV_EXIT.failed);
   }
@@ -240,16 +318,17 @@ export async function prEnvUp(input: PrEnvUpInput): Promise<PrEnvRunResult> {
   if (!planned.empty) {
     let approval: PrEnvApproval;
     try {
-      approval = await ports.decideGate({ op: target.op, gate: PR_ENV_GATE, digest, description: `${env}: ${planned.rows.map((r) => r.component).join(", ")}` });
+      approval = await ports.decideGate({ op: target.op, gate: PR_ENV_GATE, digest: named, description: `${env}: ${planned.rows.map((r) => r.component).join(", ")}` });
     } catch (err) {
       return settle({ ...base, digest, status: "failed", message: `could not read the gate ledger, so ${env} does not apply: ${messageOf(err)}`, components: planned.rows }, PR_ENV_EXIT.failed);
     }
     if (approval.status !== "approved") {
-      ports.log?.(`pr-env up: ${env} waits for an approval of ${digest}`);
-      return settle({ ...base, digest, status: approval.status === "changed" ? "changed" : "waiting", components: planned.rows }, PR_ENV_EXIT.waiting);
+      ports.log?.(`pr-env up: ${env} waits for an approval of ${named}`);
+      return settle({ ...base, digest, status: approval.status === "changed" ? "changed" : "waiting", components: planned.rows }, input.planOnly ? PR_ENV_EXIT.done : PR_ENV_EXIT.waiting);
     }
     approvedBy = approval.approvedBy ?? [];
   }
+  if (input.planOnly) return settle({ ...base, digest, status: "ready", components: planned.rows, ...(approvedBy ? { approvedBy } : {}) }, PR_ENV_EXIT.done);
 
   let applied: PrEnvApplied;
   try {

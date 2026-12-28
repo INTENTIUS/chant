@@ -94,7 +94,8 @@ import { computePlanDigest, samePlanDigest } from "../../lifecycle/plan-digest";
 import type { GateResolutionRecord } from "../../lifecycle/gate-ledger";
 import { evaluateGate, gateIsSealed, gitGateLedgerPort, type GateCheck, type GateLedgerPort } from "../../op/gate";
 import type { OtherGateHold } from "../../op/stage-hooks";
-import { emitGateStep, gateEventsOf, GATE_PHASE, type RunEventSink, type RunEventStream } from "../../run-event-stream";
+import { emitGateStep, gateEventsOf, GATE_PHASE, joinRunEventSinks, resolveRunEventRun, type RunEventSink, type RunEventStream } from "../../run-event-stream";
+import { activeOtlp, RunEventTrace } from "../../otlp";
 import type { RunEventBody, RunEventComponentSettle, RunEventSettleStatus } from "../../run-event";
 import { openCliRunEvents, refusesEventsWithJson } from "../run-events";
 import { openPrReportUpload, parseReportUrl, reportKey, type PrReportUpload, type ReportTarget } from "../../pr-report-url";
@@ -136,7 +137,7 @@ import type { CommandContext } from "../registry";
 import { parseArgs } from "../parse-args";
 import { withComponentEndpoint } from "../component-endpoint";
 import type { ComponentChangeSignal, FanOutPlan } from "../../components/fan-out";
-import { assertPlanFlagsAccepted, assertTargetsAccepted, failedRunExitCode, type DriverComponent } from "../../components/driver";
+import { assertPlanFlagsAccepted, assertTargetsAccepted, failedRunExitCode, type DriverComponent, type DriverComponentResult } from "../../components/driver";
 import { PLAN_FLAG_ARGS, PlanFlagRefusedError, TargetsRefusedError, type CapabilityRegistry } from "../../components/capability";
 import { prPlanTargets } from "../../components/pr-targets";
 import { PREVIEW_COMMENT_ENV } from "../../components/pr-pipeline";
@@ -217,9 +218,13 @@ export interface Prepared {
   graphArgs: string[];
   /** `pr-apply --before-merge` (#4301): the requires checks, for the report's `beforeMerge`. */
   beforeMerge?: PrBeforeMerge;
+  /** The job writes no ledger: a split apply's plan and apply jobs, which run the change's code (./pr-apply-phases.ts). */
+  readOnly?: boolean;
+  /** The checkout is not the head's: a split apply's gate job, at the target branch's commit. The commit its graph is read at, and the estimate the plan job made. */
+  atBase?: { commit: string; costEstimate?: CostEstimate };
 }
 
-const fail = (message: string, hint?: string): number => {
+export const fail = (message: string, hint?: string): number => {
   console.error(formatError({ message, ...(hint ? { hint } : {}) }));
   return 1;
 };
@@ -316,6 +321,49 @@ export async function prepare(ctx: CommandContext, stage: "plan" | "apply" | "re
     }
   }
 
+  const settings = stageSettingsAt(projectPath, base);
+  if (typeof settings === "number") return settings;
+
+  const env = args.env ?? "local";
+  const routedAway = member ? await routing(ctx, stage, projectPath, member, base, forge) : undefined;
+  if (routedAway) console.error(formatInfo(routedAway));
+  // ws-107: the groups a capability plans and applies as one, placed in the waves every stage and wave job reads.
+  let plan = derived.plan;
+  if (!routedAway && plan.order.length > 0) {
+    try {
+      plan = groupFanOut(plan, derived.components, await findComponentGroups({ components: derived.components, plan, registry, env }));
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : String(err));
+    }
+  }
+  return {
+    config,
+    env,
+    ...(member ? { member } : {}),
+    base,
+    head,
+    gate: args.gate ?? PR_APPLY_GATE,
+    ...(forge ? { forge } : {}),
+    components: derived.components,
+    plan: routedAway ? { ...derived.plan, order: [], waves: [], seeds: [], indeterminate: [] } : plan,
+    signal: derived.signal,
+    ...(derived.sites ? { sites: derived.sites } : {}),
+    registry,
+    seededOutputs,
+    hookOutcomes: [],
+    ...(routedAway ? { routedAway } : {}),
+    ...settings,
+    graphArgs: graphArgsOf(args),
+  };
+}
+
+/** The `chant graph` flags a stage's `--param` and `--params-file` give its graph reads. */
+export function graphArgsOf(args: CommandContext["args"]): string[] {
+  return [...(args.param ?? []).flatMap((kv) => ["--param", kv]), ...(args.paramsFile ? ["--params-file", args.paramsFile] : [])];
+}
+
+/** What a stage reads from the declaration at `base`, so a change cannot edit what judges it: the hooks, the policy, the cost and the risk. The exit code when one cannot be read. */
+export function stageSettingsAt(projectPath: string, base: string): Pick<Prepared, "hooks" | "policy" | "cost" | "risk"> | number {
   // #4288: the stage hooks, read from the declaration at base so the change cannot edit what its own jobs run.
   let hooks: PrLoopHooks;
   try {
@@ -348,41 +396,7 @@ export async function prepare(ctx: CommandContext, stage: "plan" | "apply" | "re
     return fail(err instanceof Error ? err.message : String(err));
   }
   if (risk.note) console.error(formatInfo(risk.note));
-
-  const env = args.env ?? "local";
-  const routedAway = member ? await routing(ctx, stage, projectPath, member, base, forge) : undefined;
-  if (routedAway) console.error(formatInfo(routedAway));
-  // ws-107: the groups a capability plans and applies as one, placed in the waves every stage and wave job reads.
-  let plan = derived.plan;
-  if (!routedAway && plan.order.length > 0) {
-    try {
-      plan = groupFanOut(plan, derived.components, await findComponentGroups({ components: derived.components, plan, registry, env }));
-    } catch (err) {
-      return fail(err instanceof Error ? err.message : String(err));
-    }
-  }
-  return {
-    config,
-    env,
-    ...(member ? { member } : {}),
-    base,
-    head,
-    gate: args.gate ?? PR_APPLY_GATE,
-    ...(forge ? { forge } : {}),
-    components: derived.components,
-    plan: routedAway ? { ...derived.plan, order: [], waves: [], seeds: [], indeterminate: [] } : plan,
-    signal: derived.signal,
-    ...(derived.sites ? { sites: derived.sites } : {}),
-    registry,
-    seededOutputs,
-    hooks,
-    hookOutcomes: [],
-    ...(routedAway ? { routedAway } : {}),
-    policy,
-    cost,
-    risk,
-    graphArgs: [...(args.param ?? []).flatMap((kv) => ["--param", kv]), ...(args.paramsFile ? ["--params-file", args.paramsFile] : [])],
-  };
+  return { hooks, policy, cost, risk };
 }
 
 /** Set where `p`'s hooks run, once the stage knows its op (#4288). */
@@ -424,7 +438,7 @@ export async function runStageHook(
  */
 async function settleHeldGate(p: Prepared, hold: OtherGateHold): Promise<PrHoldSettled> {
   const real = gitGateLedgerPort();
-  const ledger = p.hookPlace?.stage === "plan" ? readOnlyLedger(real) : real;
+  const ledger = p.hookPlace?.stage === "plan" || p.readOnly ? readOnlyLedger(real) : real;
   const port: GateLedgerPort = ledger.approvalRule ? { ...ledger, approvalRule: (g: string) => ledger.approvalRule!(g, { base: p.base }) } : ledger;
   const op = hold.request.op ?? p.hookPlace?.op ?? "";
   const check = await evaluateGate(port, {
@@ -512,7 +526,7 @@ async function routing(ctx: CommandContext, stage: "plan" | "apply" | "record", 
  * `projectPath`: a pipeline copied into another member would otherwise
  * record its gate under the wrong name.
  */
-async function checkMember(projectPath: string, names: string[]): Promise<string | { error: string; hint?: string }> {
+export async function checkMember(projectPath: string, names: string[]): Promise<string | { error: string; hint?: string }> {
   if (names.length !== 1) return { error: `pr-plan and pr-apply take one --member, not ${names.join(", ")}` };
   const name = names[0];
   const found = findWorkspaceRoot(projectPath);
@@ -644,23 +658,31 @@ async function declaredLockGrainOf(p: Pick<Prepared, "base" | "member">): Promis
  * of once the apply ends (one that holds nothing when no member is on the
  * resource grain).
  */
-async function leaseSetRows(p: Prepared, set: Pick<PrPlanSet, "locks">): Promise<{ release(): Promise<boolean> } | { held: string } | number> {
-  const leased = await leaseRowsOf(p, set);
+async function leaseSetRows(p: Prepared, set: Pick<PrPlanSet, "locks">, opts: { noBeat?: boolean } = {}): Promise<RowsLease | { held: string } | number> {
+  const leased = await leaseRowsOf(p, set, "this apply", opts);
   return "failed" in leased ? fail(leased.failed) : leased;
+}
+
+/** The rows a set leased: their keys, and how to let go of them. */
+export interface RowsLease {
+  keys: string[];
+  release(): Promise<boolean>;
 }
 
 /**
  * {@link leaseSetRows} without printing a failure (#4594), for a later round
  * of `applyPrSet` (`leaseRound`), which records it on the round, and for a
- * pull request environment's apply, which reports it.
+ * pull request environment's apply, which reports it. With `noBeat` the
+ * lease outlives this process: a split apply's gate job takes it and its
+ * record job lets go of it.
  */
-export async function leaseRowsOf(p: Pick<Prepared, "gate">, set: Pick<PrPlanSet, "locks">, label = "this apply"): Promise<{ release(): Promise<boolean> } | { held: string } | { failed: string }> {
+export async function leaseRowsOf(p: Pick<Prepared, "gate">, set: Pick<PrPlanSet, "locks">, label = "this apply", opts: { noBeat?: boolean } = {}): Promise<RowsLease | { held: string } | { failed: string }> {
   const rows = leaseRowsOfLocks(set.locks);
   // The ruling for ci-products (2026-10-28): the target and repo grains wait for their rows first, oldest commit first.
   const queue = queueRowsOfLocks(set.locks);
-  if (rows.length === 0 && queue.length === 0) return { release: () => Promise.resolve(true) };
+  if (rows.length === 0 && queue.length === 0) return { keys: [], release: () => Promise.resolve(true) };
   const { commitTimeOf, leaseLockRows, lockPollMs, lockWaitSeconds } = await import("../../lifecycle/resource-lock");
-  const held: Array<{ release(): Promise<boolean> }> = [];
+  const held: Array<{ keys: string[]; release(): Promise<boolean> }> = [];
   const releaseAll = async () => {
     let ok = true;
     for (const l of held.reverse()) ok = (await l.release()) && ok;
@@ -674,9 +696,10 @@ export async function leaseRowsOf(p: Pick<Prepared, "gate">, set: Pick<PrPlanSet
       leased = await leaseLockRows(
         p.gate,
         wanted,
-        wait
-          ? { wait: { deadline: Date.now() + lockWaitSeconds(process.env) * 1000, pollMs: lockPollMs(process.env), log: (line) => console.error(formatInfo(`${label} ${line}`)), ...(commitAt ? { commitAt } : {}) } }
-          : {},
+        {
+          ...(wait ? { wait: { deadline: Date.now() + lockWaitSeconds(process.env) * 1000, pollMs: lockPollMs(process.env), log: (line) => console.error(formatInfo(`${label} ${line}`)), ...(commitAt ? { commitAt } : {}) } } : {}),
+          ...(opts.noBeat ? { beat: () => () => {} } : {}),
+        },
       );
     } catch (err) {
       await releaseAll();
@@ -691,7 +714,7 @@ export async function leaseRowsOf(p: Pick<Prepared, "gate">, set: Pick<PrPlanSet
     console.error(formatInfo(`${label} holds ${leased.lease.keys.length} row${leased.lease.keys.length === 1 ? "" : "s"} of ${p.gate}${leased.waited ? ` after waiting ${leased.waitedSeconds ?? 0}s` : ""} while it applies`));
     held.push(leased.lease);
   }
-  return { release: releaseAll };
+  return { keys: held.flatMap((l) => l.keys), release: releaseAll };
 }
 
 /** `applyPrSet`'s `leaseRound` (#4594): a round after the first leases the rows its own plan locks. */
@@ -703,7 +726,7 @@ export function leaseRoundRows(p: Pick<Prepared, "gate">): NonNullable<Parameter
  * How a stage's report settles its run's events (#4041): a refusal waits on
  * a person, as a gate does, and exits the same way.
  */
-function settleOf(status: PrReport["status"]): RunEventSettleStatus {
+export function settleOf(status: PrReport["status"]): RunEventSettleStatus {
   switch (status) {
     case "nothing":
     case "planned":
@@ -799,7 +822,7 @@ async function finish(ctx: CommandContext, p: Prepared, report: PrReport, upload
  * A stage's stream and its `--report-url` upload, held so that a stage that
  * returns or throws before it settles still ends the stream and uploads.
  */
-interface StageEvents {
+export interface StageEvents {
   stream?: RunEventStream;
   /** Where `--report-url` points, read before the stage starts. */
   target?: ReportTarget;
@@ -832,7 +855,7 @@ async function withStageEvents(stage: string, ctx: CommandContext, run: (events:
  * Open the stage's `--report-url` upload under its pull request and commit,
  * when the flag was given. Its events are the lines `openCliRunEvents` writes.
  */
-function openUpload(events: StageEvents, stage: "plan" | "apply" | "record", pr: number | null, p: Prepared): PrReportUpload | undefined {
+export function openUpload(events: StageEvents, stage: "plan" | "apply" | "record", pr: number | null, p: Prepared): PrReportUpload | undefined {
   if (!events.target) return undefined;
   events.upload = openPrReportUpload({
     target: events.target,
@@ -899,7 +922,7 @@ async function riskOfSet(p: Prepared, doc: PrPlanSet["doc"], pr: number | null):
 
 /** Price the planned set under `ci.cost` at base (#5334), keeping the estimate on `p`. The hold's reason when the plan is over `approveAbove`. */
 function priceSet(p: Prepared, set: PrPlanSet): string | undefined {
-  const estimate = estimatePrSet(p.cost, set, resolve("."));
+  const estimate = p.atBase ? (p.cost.settings ? p.atBase.costEstimate : undefined) : estimatePrSet(p.cost, set, resolve("."));
   if (!estimate) return undefined;
   p.costEstimate = estimate;
   const unpriced = estimate.unestimated.length > 0 ? `; not estimated: ${estimate.unestimated.join(", ")}` : "";
@@ -989,6 +1012,32 @@ export function runComponentsPrPlan(ctx: CommandContext): Promise<number> {
   return withStageEvents("pr-plan", ctx, (events) => withComponentEndpoint(ctx, () => prPlan(ctx, events)));
 }
 
+/** The plan run's trace, when the job sends traces. An exporter that cannot be read is a warning: the plan goes on without a trace. */
+async function openPlanTrace(op: string): Promise<RunEventTrace | undefined> {
+  try {
+    const exporter = activeOtlp();
+    if (!exporter?.config.traces) return undefined;
+    return new RunEventTrace(await resolveRunEventRun({ kind: "component", name: `pr-plan ${op}`, cwd: resolve(".") }), { exporter });
+  } catch (err) {
+    console.error(formatWarning({ message: `no trace is sent: ${err instanceof Error ? err.message : String(err)}` }));
+    return undefined;
+  }
+}
+
+/** Close the plan run's trace and send it. Its id, or undefined when there is no trace or the collector did not take it. */
+async function sendPlanTrace(trace: RunEventTrace | undefined, status: RunEventSettleStatus, error?: string): Promise<string | undefined> {
+  if (!trace) return undefined;
+  trace.sink({ type: "run-settle", status, durationMs: null, ...(error ? { error } : {}) });
+  const problem = await trace.flush();
+  if (problem) {
+    console.error(formatWarning({ message: `the trace was not sent: ${problem}` }));
+    return undefined;
+  }
+  const link = trace.link();
+  if (link) console.error(formatInfo(`trace   : ${link}`));
+  return trace.trace.traceId;
+}
+
 async function prPlan(ctx: CommandContext, stage: StageEvents): Promise<number> {
   if (ctx.args.pr === undefined) {
     return fail("pr-plan needs the pull or merge request: --pr <n>", "Its approval is recorded under op pr-<n>, so one pull request's approval never answers another's.");
@@ -1009,15 +1058,17 @@ async function prPlan(ctx: CommandContext, stage: StageEvents): Promise<number> 
   // `--events-json` (#4041): planning, then where the approval stands.
   const events = await openCliRunEvents(ctx.args, { kind: "component", name: `pr-plan ${op}`, cwd: resolve(".") }, upload?.line);
   stage.stream = events;
-  events?.emit({ type: "run-start", waves: p.plan.waves });
-  const set = await planAll(p, events?.emit);
+  const trace = await openPlanTrace(op);
+  const emit = joinRunEventSinks(events?.emit, trace?.sink);
+  emit?.({ type: "run-start", waves: p.plan.waves });
+  const set = await planAll(p, emit);
   // #4294: the policy at base over the planned change set.
   const judged = p.plan.order.length > 0 && !set.failed ? await judgePolicy(p, { stage: "plan", op, pr: ctx.args.pr, set }) : { held: false };
 
   let approval: PrApproval = { status: "pending" };
   if (p.plan.order.length > 0) {
     try {
-      const check = await emitGateStep(events?.emit, { op, gate: p.gate }, () =>
+      const check = await emitGateStep(emit,{ op, gate: p.gate }, () =>
         decidePrGate(readOnlyLedger(gitGateLedgerPort()), { op, gate: p.gate, digest: set.doc.digest }),
       );
       approval = approvalOf(check);
@@ -1045,10 +1096,12 @@ async function prPlan(ctx: CommandContext, stage: StageEvents): Promise<number> 
     status,
     ...(ctx.args.waveGate ? { waveGate: ctx.args.waveGate } : {}),
   });
-  const report: PrReport = overdue.length > 0 ? { ...planned, overdue } : planned;
-  await finish(ctx, p, report, upload);
   // The plan stage settles on its planning: an approval still to come is what it reports, not a stop.
-  events?.settle(settleOf(status), status === "plan-failed" ? "a member failed to plan" : undefined);
+  const settled = [settleOf(status), status === "plan-failed" ? "a member failed to plan" : undefined] as const;
+  const traceId = await sendPlanTrace(trace, ...settled);
+  const report: PrReport = { ...planned, ...(overdue.length > 0 ? { overdue } : {}), ...(traceId ? { trace: traceId } : {}) };
+  await finish(ctx, p, report, upload);
+  events?.settle(...settled);
 
   console.error(formatInfo(`pr-plan: ${report.members.length} member(s), ${status}`));
   printMembers(report);
@@ -1140,7 +1193,7 @@ async function overdueOps(forge: PrForge | undefined, member: string | undefined
   return overdueOpsAt({ forge, cwd: resolve("."), ...(member ? { member } : {}), ...(watches.length > 0 ? { watches } : {}), log });
 }
 
-/** chant components pr-apply --base <ref> [--pr <n>] [--env <env>] [--gate <name>] [--forge <kind>] [--require-review] [--before-merge [--requires <list>]] [--output <dir>] [--json] [--events-json] [--report-url <url>] */
+/** chant components pr-apply --base <ref> [--pr <n>] [--env <env>] [--gate <name>] [--forge <kind>] [--require-review] [--before-merge [--requires <list>] [--phase check|plan|gate|apply|record [--on <lexicon>] [--profile <name>]]] [--output <dir>] [--json] [--events-json] [--report-url <url>] */
 export function runComponentsPrApply(ctx: CommandContext): Promise<number> {
   if (refusesEventsWithJson(ctx.args, "the stage's report")) return Promise.resolve(1);
   return withStageEvents("pr-apply", ctx, async (events) => {
@@ -1150,6 +1203,12 @@ export function runComponentsPrApply(ctx: CommandContext): Promise<number> {
     // #4636: the merge after the update, checked before anything applies.
     const mergeProblem = await mergeArgsProblem(ctx.args);
     if (mergeProblem) return fail(mergeProblem);
+    if (ctx.args.phase !== undefined) {
+      if (!ctx.args.beforeMerge) return fail("--phase runs one job of a split apply before merge, so it needs --before-merge --pr <n>");
+      const { runPrApplyPhase } = await import("./pr-apply-phases");
+      return runPrApplyPhase(ctx, events);
+    }
+    if (ctx.args.on !== undefined) return fail("--on starts the apply job of a split apply before merge on a runtime, so it needs --before-merge --phase apply");
     if (ctx.args.beforeMerge) {
       const checked = await beforeMergeChecks(ctx);
       if (typeof checked === "number") return checked;
@@ -1159,7 +1218,8 @@ export function runComponentsPrApply(ctx: CommandContext): Promise<number> {
   });
 }
 
-async function prApply(ctx: CommandContext, stage: StageEvents, beforeMerge?: PrBeforeMerge): Promise<number> {
+/** An apply's rules at base: the context with `--require-review` as the review-rules group sets it, and whether `ci.locks` is on. The exit code when they cannot hold. */
+export async function applyRulesAt(ctx: CommandContext): Promise<{ ctx: CommandContext; locks: boolean } | number> {
   // #4168: the review-rules security group turns --require-review on, read from the declaration at base.
   const { securityGroupsAt } = await import("../../workspace/security");
   const reviewRules = !ctx.args.requireReview && securityGroupsAt(process.cwd(), ctx.args.base).has("review-rules");
@@ -1167,9 +1227,17 @@ async function prApply(ctx: CommandContext, stage: StageEvents, beforeMerge?: Pr
   if (reviewRules) ctx = { ...ctx, args: { ...ctx.args, requireReview: true } };
   // #4293: ci.locks, read at base like the security groups, so the change cannot turn its own locks off.
   const { ciLocksAt } = await import("../../workspace/ci-locks");
-  const locks = ciLocksAt(process.cwd(), ctx.args.base);
+  const locks = Boolean(ciLocksAt(process.cwd(), ctx.args.base));
+  if (ctx.args.requireReview && !ctx.args.forge) return fail("--require-review reads the pull request's reviews, so it needs --forge <kind>");
+  return { ctx, locks };
+}
+
+async function prApply(given: CommandContext, stage: StageEvents, beforeMerge?: PrBeforeMerge): Promise<number> {
+  const rules = await applyRulesAt(given);
+  if (typeof rules === "number") return rules;
+  let { ctx } = rules;
+  const { locks } = rules;
   const { args } = ctx;
-  if (args.requireReview && !args.forge) return fail("--require-review reads the pull request's reviews, so it needs --forge <kind>");
   if (args.wave !== undefined && !args.waveGate) return fail("--wave runs one wave of a --wave-gate apply, so it needs --wave-gate <name>");
   if (args.wave !== undefined && args.wave < 1) return fail(`--wave counts from 1, not ${args.wave}`);
   // #4168 step 9: apply on merge applies a green commit, measured from the one applied before it.
@@ -1276,6 +1344,64 @@ async function prApply(ctx: CommandContext, stage: StageEvents, beforeMerge?: Pr
     );
   }
 
+  const at: ApplyAt = { ctx, p, pr, op, locks: Boolean(locks), set, base, events, stop, ...(green ? { green } : {}), ...(beforeMerge ? { beforeMerge } : {}), ...(resumed ? { resumed } : {}) };
+  const decided = await decideApply(at);
+  if (typeof decided === "number") return decided;
+  // #3999: a round planned after an upstream applied waits on a gate of its
+  // own, under the same identity.gates rule and the same review checks.
+  const out = await applyDecided(at, decided.approval, {
+    log,
+    inputsNow,
+    ...(resumePath ? { resumePath } : {}),
+    decideRound: roundDecider(at),
+    // #4594: a later round's plan may change rows the first did not, so it leases its own.
+    leaseRound: leaseRoundRows(p),
+    release: () => decided.lease.release(),
+  });
+  return recordApplied(at, decided, out, { release, applied: prAppliedDigests(p, out.members ?? []) });
+}
+
+/** One apply past its planning: what {@link decideApply}, {@link applyDecided} and {@link recordApplied} share. A split apply before merge runs each in a job of its own (./pr-apply-phases.ts). */
+export interface ApplyAt {
+  ctx: CommandContext;
+  p: Prepared;
+  pr: number | null;
+  op: string;
+  green?: GreenTarget;
+  beforeMerge?: PrBeforeMerge;
+  /** `ci.locks` at base. */
+  locks: boolean;
+  set: PrPlanSet;
+  resumed?: Pick<Resumed, "plan" | "approval" | "completed" | "outputs">;
+  /** What every report of the stage starts from. */
+  base: Omit<Parameters<typeof prReport>[0], "approval" | "status">;
+  events?: RunEventStream;
+  stop: ReturnType<typeof stopper>;
+}
+
+/** An apply the gate, the policy, the reviews and the locks let through, with the rows it holds. */
+export interface ApplyDecided {
+  approval: PrApproval;
+  via: "merges" | "gate";
+  lease: RowsLease;
+}
+
+/** How an apply ended, as data: what its report, its exit code and its records are made from. */
+export interface ApplyEnd {
+  status: "applied" | "failed" | "waiting";
+  exit: number;
+  message?: string;
+  members?: PrMember[];
+  rounds?: PrRound[];
+  /** The run stopped at a component's own gate. */
+  gated?: true;
+  results: DriverComponentResult[];
+}
+
+/** Everything between the plan and the apply: the locks, the policy, the gate, the reviews and the rows. The exit code when one stops it, its report written. */
+export async function decideApply(at: ApplyAt, opts: { noBeat?: boolean; leaseLocks?: PrPlanSet["locks"] } = {}): Promise<ApplyDecided | number> {
+  const { ctx, p, pr, op, green, beforeMerge, locks, set, resumed, base, events, stop } = at;
+  const { args } = ctx;
   // #4552, ruling D: on the resource grain a pull request's locks name row keys, which only the plan knows.
   const lockTargets = lockTargetsOf(p.plan.order, set.locks);
   if (locks && anyResourceGrain(set.locks)) {
@@ -1323,9 +1449,64 @@ async function prApply(ctx: CommandContext, stage: StageEvents, beforeMerge?: Pr
     if (taken) return stop(prReport({ ...base, approval, status: "refused", refusal: "locked", message: taken }), CHANT_EXIT.held);
   }
   // #4552: on the resource grain the apply leases the rows it changes, whatever ci.locks says, and lets go when it ends.
-  const lease = await leaseSetRows(p, set);
+  const lease = await leaseSetRows(p, opts.leaseLocks ? { locks: opts.leaseLocks } : set, opts);
   if (typeof lease === "number") return lease;
   if ("held" in lease) return stop(prReport({ ...base, approval, status: "refused", refusal: "locked", message: lease.held }), CHANT_EXIT.held);
+  return { approval, via, lease };
+}
+
+/** The gate of a later round, decided and recorded in the ledger as the first is. */
+function roundDecider(at: ApplyAt): NonNullable<Parameters<typeof applyPrSet>[0]["decideRound"]> {
+  const { ctx, p, pr, op, green, events } = at;
+  const reviewOf = reviewFor(ctx.args, p, pr, green);
+  return async ({ round, gate, set: planned }) => {
+    console.error(formatInfo(`round ${round}: ${planned.members.map((m) => m.component).filter((c, i, all) => all.indexOf(c) === i).join(", ")} planned again after an upstream applied, ${planned.doc.digest}`));
+    await storeChangeSetForGate(ctx, p, planned.doc);
+    const check = await emitGateStep(events?.emit, { op, gate }, () =>
+      decidePrGate(roundLedger(p, gate), { op, gate, digest: planned.doc.digest, description: roundDescription(pr, green, round) }),
+    );
+    const roundApproval = approvalOf(check);
+    if (!check.satisfied) return { satisfied: false, approval: roundApproval };
+    const refused = await reviewOf(roundApproval.approvedBy ?? [], `Round ${round}'s plan`);
+    if (refused) {
+      const message = "error" in refused ? refused.error : refused.message;
+      emitReviewStop(events, message);
+      return { satisfied: false, approval: roundApproval, message };
+    }
+    return { satisfied: true, approval: roundApproval };
+  };
+}
+
+/** The gate ledger a round's gate is decided on: the pull request's own gate gives its approval rule. */
+export function roundLedger(p: Pick<Prepared, "gate">, gate: string): GateLedgerPort {
+  const ledger = gitGateLedgerPort();
+  return { ...ledger, ...(ledger.approvalRule ? { approvalRule: (g: string, at?: { base?: string }) => ledger.approvalRule!(g === gate ? p.gate : g, at) } : {}) };
+}
+
+export function roundDescription(pr: number | null, green: GreenTarget | undefined, round: number): string {
+  return `${changeLabel(pr, green)}, round ${round}: planned again after an upstream applied`;
+}
+
+/**
+ * Apply a decided set and say how it ended: the before-apply hooks, every
+ * round, the after-apply hooks, and with `resumePath` the attempt record. It
+ * writes nothing to the ledger itself.
+ */
+export async function applyDecided(
+  at: Pick<ApplyAt, "p" | "op" | "set" | "resumed" | "events">,
+  approval: PrApproval,
+  how: {
+    log: (body: RunEventBody) => void;
+    inputsNow: Record<string, string>;
+    resumePath?: string;
+    decideRound: NonNullable<Parameters<typeof applyPrSet>[0]["decideRound"]>;
+    leaseRound: NonNullable<Parameters<typeof applyPrSet>[0]["leaseRound"]>;
+    /** Let go of the rows once nothing applies any more. */
+    release?: () => Promise<unknown>;
+  },
+): Promise<ApplyEnd> {
+  const { p, op, set, resumed, events } = at;
+  const { log, inputsNow, resumePath, decideRound, leaseRound } = how;
 
   // The record is written before the first component runs and again as each
   // one settles, so a run killed partway still knows what applied.
@@ -1363,33 +1544,9 @@ async function prApply(ctx: CommandContext, stage: StageEvents, beforeMerge?: Pr
   const toApply = (resumed?.plan ?? p.plan).order.filter((name) => !completedSoFar.has(name));
   const beforeFailed = await runStageHook(p, "before-apply", toApply);
   if (beforeFailed) {
-    await lease.release();
-    return stop(prReport({ ...base, approval, status: "failed", message: beforeFailed }), 1);
+    await how.release?.();
+    return { status: "failed", exit: CHANT_EXIT.failed, message: beforeFailed, results: [] };
   }
-
-  // #3999: a round planned after an upstream applied waits on a gate of its
-  // own, under the same identity.gates rule and the same review checks.
-  const roundLedger = gitGateLedgerPort();
-  const decideRound = async ({ round, gate, set: planned }: { round: number; gate: string; set: PrPlanSet }) => {
-    console.error(formatInfo(`round ${round}: ${planned.members.map((m) => m.component).filter((c, i, all) => all.indexOf(c) === i).join(", ")} planned again after an upstream applied, ${planned.doc.digest}`));
-    await storeChangeSetForGate(ctx, p, planned.doc);
-    const port = {
-      ...roundLedger,
-      ...(roundLedger.approvalRule ? { approvalRule: (g: string, at?: { base?: string }) => roundLedger.approvalRule!(g === gate ? p.gate : g, at) } : {}),
-    };
-    const check = await emitGateStep(events?.emit, { op, gate }, () =>
-      decidePrGate(port, { op, gate, digest: planned.doc.digest, description: `${changeLabel(pr, green)}, round ${round}: planned again after an upstream applied` }),
-    );
-    const roundApproval = approvalOf(check);
-    if (!check.satisfied) return { satisfied: false, approval: roundApproval };
-    const refused = await reviewOf(roundApproval.approvedBy ?? [], `Round ${round}'s plan`);
-    if (refused) {
-      const message = "error" in refused ? refused.error : refused.message;
-      emitReviewStop(events, message);
-      return { satisfied: false, approval: roundApproval, message };
-    }
-    return { satisfied: true, approval: roundApproval };
-  };
 
   const lockGrain = await declaredLockGrainOf(p);
   let applied: Awaited<ReturnType<typeof applyPrSet>>;
@@ -1405,8 +1562,7 @@ async function prApply(ctx: CommandContext, stage: StageEvents, beforeMerge?: Pr
       gate: p.gate,
       approval,
       decideRound,
-      // #4594: a later round's plan may change rows the first did not, so it leases its own.
-      leaseRound: leaseRoundRows(p),
+      leaseRound,
       ...(resumed ? { resumed: prior } : {}),
       // The apply is this run's waves, so the fan-out's own run framing is
       // dropped. The log's lines go to stderr with or without --events-json.
@@ -1430,21 +1586,12 @@ async function prApply(ctx: CommandContext, stage: StageEvents, beforeMerge?: Pr
         : {}),
     });
   } finally {
-    await lease.release();
+    await how.release?.();
   }
   recordAttempt();
   // #4288: the after-apply hooks, for the components that applied.
   const afterFailed = await runStageHook(p, "after-apply", toApply.filter((name) => applied.run.completed.includes(name)), undefined, "the apply counts as failed though its components applied");
-  await recordAutoReleasesForRun(applied.run.results, p.env, release.runId, resolveAutoReleaseDisabled(p.config, args.noReleaseRecord), release.runOrigin, undefined, undefined, prAppliedDigests(p, applied.members));
-  const report = prReport({
-    ...base,
-    approval,
-    status: afterFailed ? "failed" : applied.status,
-    members: applied.members,
-    ...(resumed ? { resumed: resumed.completed } : {}),
-    ...(applied.rounds ? { rounds: applied.rounds } : {}),
-    ...(applied.held ? { message: applied.held } : applied.leaseFailed ? { message: applied.leaseFailed } : applied.status === "waiting" ? { message: waitingMessage(op, p.env, applied.rounds) } : {}),
-  });
+  const message = applied.held ?? applied.leaseFailed ?? (applied.status === "waiting" ? waitingMessage(op, p.env, applied.rounds) : undefined);
   // A component that stopped at a gate of its own leaves the apply waiting on
   // a person. A step that refused its plan because the target moved since
   // the approval exits 4 (moved), as a moved digest does before anything applies (#3997, #4553).
@@ -1460,11 +1607,42 @@ async function prApply(ctx: CommandContext, stage: StageEvents, beforeMerge?: Pr
           : applied.leaseFailed
             ? 1
             : failedRunExitCode(applied.run.results);
-  const lost = green && applied.status === "applied" ? await recordGreenApplied(p, green, set.doc.digest, approval, via) : false;
-  const code = await stop(report, lost && exit === 0 ? 1 : exit, applied.run.status === "gated" ? "gated" : undefined);
-  if (applied.status === "applied" && !afterFailed) console.error(formatSuccess(`applied the plan ${report.digest} approved by ${(approval.approvedBy ?? []).join(", ")}`));
+  return {
+    status: afterFailed ? "failed" : applied.status,
+    exit,
+    ...(message !== undefined ? { message } : {}),
+    members: applied.members,
+    ...(applied.rounds ? { rounds: applied.rounds } : {}),
+    ...(applied.run.status === "gated" ? { gated: true as const } : {}),
+    results: applied.run.results,
+  };
+}
+
+/** Record how a decided apply ended: its releases, its report with the note and the status, and with `--merge auto` the merge. The stage's exit code. */
+export async function recordApplied(
+  at: ApplyAt,
+  decided: Pick<ApplyDecided, "approval" | "via">,
+  out: ApplyEnd,
+  how: { release: ReturnType<typeof autoReleaseRun>; applied: ReturnType<typeof prAppliedDigests>; gitSha?: string },
+): Promise<number> {
+  const { ctx, p, pr, green, beforeMerge, set, resumed, base, stop } = at;
+  const { args } = ctx;
+  const { approval, via } = decided;
+  await recordAutoReleasesForRun(out.results, p.env, how.release.runId, resolveAutoReleaseDisabled(p.config, args.noReleaseRecord), how.release.runOrigin, undefined, undefined, how.applied, how.gitSha);
+  const report = prReport({
+    ...base,
+    approval,
+    status: out.status,
+    ...(out.members ? { members: out.members } : {}),
+    ...(resumed && out.members ? { resumed: resumed.completed } : {}),
+    ...(out.rounds ? { rounds: out.rounds } : {}),
+    ...(out.message !== undefined ? { message: out.message } : {}),
+  });
+  const lost = green && out.status === "applied" ? await recordGreenApplied(p, green, set.doc.digest, approval, via) : false;
+  const code = await stop(report, lost && out.exit === 0 ? 1 : out.exit, out.gated ? "gated" : undefined);
+  if (out.status === "applied") console.error(formatSuccess(`applied the plan ${report.digest} approved by ${(approval.approvedBy ?? []).join(", ")}`));
   // #4636: an update before merge that applied every member merges the pull request, never the other way round.
-  if (code === 0 && beforeMerge && pr !== null && args.merge === "auto" && applied.status === "applied" && !afterFailed) return mergeAfterUpdate(ctx, p, pr);
+  if (code === 0 && beforeMerge && pr !== null && args.merge === "auto" && out.status === "applied") return mergeAfterUpdate(ctx, p, pr);
   return code;
 }
 
@@ -1540,7 +1718,7 @@ async function mergeAfterUpdate(ctx: CommandContext, p: Prepared, pr: number): P
  * `--forge` every lock counts. A lock file that cannot be read stops the
  * apply, since nothing then says the targets are free.
  */
-async function heldLocksOf(p: Prepared, pr: number | null, targets: readonly string[] = p.plan.order): Promise<string | null | number> {
+export async function heldLocksOf(p: Prepared, pr: number | null, targets: readonly string[] = p.plan.order): Promise<string | null | number> {
   const { heldTargetLocks, describeHeldTargetLocks } = await import("../../lifecycle/target-lock");
   const isOpen = p.forge?.pullRequestOpen?.bind(p.forge);
   let held;
@@ -1562,7 +1740,7 @@ async function heldLocksOf(p: Prepared, pr: number | null, targets: readonly str
  * mergeable, undiverged and green at the commit checked out. Returns the
  * checks for the report, or the exit code once it wrote a refusal.
  */
-async function beforeMergeChecks(ctx: CommandContext): Promise<PrBeforeMerge | number> {
+export async function beforeMergeChecks(ctx: CommandContext): Promise<PrBeforeMerge | number> {
   const { args } = ctx;
   if (args.green) return fail("--before-merge applies an open pull request's head and --green a green commit; pass one of them");
   if (args.waveGate) return fail("--before-merge applies the pull request's plan in one run, so it takes no --wave-gate");
@@ -1687,7 +1865,7 @@ async function takeApplyLocks(p: Prepared, pr: number, targets: readonly string[
 }
 
 /** #4274: a component that published nothing is recorded by the plan digest its approval bound. */
-function prAppliedDigests(p: Prepared, members: PrMember[]) {
+export function prAppliedDigests(p: Prepared, members: PrMember[]) {
   return appliedDigestOf({ components: p.components, env: p.env, projectRoot: resolve("."), members });
 }
 
@@ -1906,7 +2084,7 @@ async function decideApplyGate(
  * pull request merged since the last applied green commit for authorship
  * only: whoever wrote one of them never counts.
  */
-function reviewFor(args: CommandContext["args"], p: Prepared, pr: number | null, green: GreenTarget | undefined): (approvedBy: readonly string[], what: string) => Promise<ReviewStop> {
+export function reviewFor(args: CommandContext["args"], p: Prepared, pr: number | null, green: GreenTarget | undefined): (approvedBy: readonly string[], what: string) => Promise<ReviewStop> {
   if (!green) return reviewCheck(args, p, pr!);
   const checks = green.prs.map((n) => reviewCheck(args, p, n, true));
   return async (approvedBy, what) => {
@@ -1953,7 +2131,7 @@ async function recordGreenApplied(p: Prepared, green: GreenTarget, digest: strin
 }
 
 /** How a stage stops: settle its events, write and publish the report, say how it ended, and return `code`. */
-function stopper(ctx: CommandContext, p: Prepared, events: RunEventStream | undefined, upload: PrReportUpload | undefined) {
+export function stopper(ctx: CommandContext, p: Prepared, events: RunEventStream | undefined, upload: PrReportUpload | undefined) {
   return async (report: PrReport, code: number, settle?: RunEventSettleStatus): Promise<number> => {
     events?.settle(settle ?? settleOf(report.status), report.status === "plan-failed" || report.status === "failed" ? report.message ?? `pr-${report.stage} ${report.status}` : undefined);
     await finish(ctx, p, report, upload);
@@ -2085,7 +2263,7 @@ function inWave(body: RunEventBody, wave: number): RunEventBody {
   return "wave" in body && typeof (body as { wave?: unknown }).wave === "number" ? ({ ...body, wave } as RunEventBody) : body;
 }
 
-function applyLog(): (body: RunEventBody) => void {
+export function applyLog(): (body: RunEventBody) => void {
   let waves = 0;
   return (body) => {
     if (body.type === "run-start") waves = body.waves?.length ?? 0;
@@ -2120,7 +2298,7 @@ function emitReviewStop(events: RunEventStream | undefined, message: string): vo
  * way. A change set that never reaches the remote throws
  * `LifecyclePushLostError`, which stops the stage.
  */
-async function storeChangeSetForGate(ctx: CommandContext, p: Prepared, planned: PrPlanSet["doc"], pr?: number | null): Promise<void> {
+export async function storeChangeSetForGate(ctx: CommandContext, p: Prepared, planned: PrPlanSet["doc"], pr?: number | null): Promise<void> {
   // #5325: with ci.risk at base, the change set is stored with its risk record (not part of its digest).
   const risk = pr !== undefined ? await riskOfSet(p, planned, pr) : undefined;
   const doc = risk ? { ...planned, risk } : planned;
@@ -2131,7 +2309,7 @@ async function storeChangeSetForGate(ctx: CommandContext, p: Prepared, planned: 
     ...(ctx.args.paramsFile ? ["--params-file", ctx.args.paramsFile] : []),
   ];
   try {
-    const stored = await storeGateChangeSet({ doc, cwd: resolve("."), at: p.head, readGraph: gateGraphReader(graphArgs) });
+    const stored = await storeGateChangeSet({ doc, cwd: resolve("."), at: p.atBase?.commit ?? p.head, readGraph: gateGraphReader(graphArgs) });
     if (stored.warning) console.error(formatWarning({ message: stored.warning }));
     // The push's own outcome is said by the gate's pending fact, or by the
     // release records the apply writes, which push the same branch.
@@ -2142,9 +2320,11 @@ async function storeChangeSetForGate(ctx: CommandContext, p: Prepared, planned: 
   }
 }
 
-interface Resumed {
+export interface Resumed {
   plan: FanOutPlan;
   set: PrPlanSet;
+  /** What the members left planned to. */
+  fresh: PrPlanSet;
   /** The gate's decision against the approved digest. */
   check: GateCheck;
   approval: PrApproval;
@@ -2164,7 +2344,15 @@ interface Resumed {
  * runs again, under the same approval when the approved set covers its new
  * plan. A record without input digests carries nothing.
  */
-async function tryResume(p: Prepared, attempt: FanOutAttempt, file: string, op: string, inputsNow: Record<string, string>): Promise<Resumed | undefined> {
+export async function tryResume(
+  p: Prepared,
+  attempt: FanOutAttempt,
+  file: string,
+  op: string,
+  inputsNow: Record<string, string>,
+  /** The gate's answer for a digest. A split apply's apply job has the gate job's. */
+  decide: (digest: string) => Promise<GateCheck> = (digest) => decidePrGate(readOnlyLedger(gitGateLedgerPort()), { op, gate: p.gate, digest }),
+): Promise<Resumed | undefined> {
   const skip = (why: string): undefined => {
     console.error(formatWarning({ message: `--resume: "${file}" does not carry: ${why}`, hint: "Every member is planned again, and the plan needs an approval of its own." }));
     return undefined;
@@ -2183,7 +2371,7 @@ async function tryResume(p: Prepared, attempt: FanOutAttempt, file: string, op: 
 
   let check;
   try {
-    check = await decidePrGate(readOnlyLedger(gitGateLedgerPort()), { op, gate: p.gate, digest: record.digest });
+    check = await decide(record.digest);
   } catch (err) {
     return skip(`could not read the gate ledger: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -2203,7 +2391,7 @@ async function tryResume(p: Prepared, attempt: FanOutAttempt, file: string, op: 
   });
   if (!resumed.ok) return skip(`what is left is not what was approved. ${resumed.reasons.join("; ")}`);
   console.error(formatInfo(`resume  : ${completed.join(", ")} applied in an earlier attempt; applying ${resumed.plan.order.join(", ") || "nothing more"} under the approval of ${record.digest}`));
-  return { plan: resumed.plan, set: resumed.set, check, approval: approvalOf(check), completed, outputs };
+  return { plan: resumed.plan, set: resumed.set, fresh: resumed.fresh, check, approval: approvalOf(check), completed, outputs };
 }
 
 // ── A gate per wave on merge (#4003) ─────────────────────────────────────────
@@ -2924,6 +3112,35 @@ function writeWaveChangeSet(ctx: CommandContext, wave: number, doc: PrPlanSet["d
 }
 
 /**
+ * `pr-post --refused --pr <n> --env <env> --forge <kind> [--member <name>]`:
+ * the note of an apply before merge that was refused, with the summary the
+ * model's job wrote above the diff, and that run's record on
+ * chant/lifecycle. The refusal and the summary are read as data from
+ * `.chant/refused-wave` and `.chant/refused-wave-summary`
+ * (`postHandedSummary`, ../../ci-respond-handed.ts). It exits 0 whatever the
+ * model's job came to, and 1 when the note could not be posted.
+ */
+async function runComponentsPrPostRefused(ctx: CommandContext): Promise<number> {
+  const { args } = ctx;
+  if (args.pr === undefined) return fail("pr-post --refused needs the pull or merge request: --pr <n>");
+  if (!args.env) return fail("pr-post --refused needs the environment the apply was for: --env <env>");
+  if (!args.forge || !(FORGE_KINDS as readonly string[]).includes(args.forge)) return fail(`pr-post posts to a forge: --forge ${FORGE_KINDS.join("|")}`);
+  if (args.members && args.members.length > 1) return fail(`pr-post takes one --member, not ${args.members.join(", ")}`);
+  let forge: PrForge;
+  try {
+    forge = forgeFromJobEnv(args.forge as ForgeKind);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+  const { postHandedSummary } = await import("../../ci-respond-handed");
+  const member = args.members?.[0];
+  const done = await postHandedSummary(forge, { pr: args.pr, env: args.env, ...(member ? { member } : {}) });
+  if (done.warning) console.error(formatWarning({ message: done.warning }));
+  console.error(formatInfo(`pr-post --refused: ${done.posted ? "note posted" : "no note posted"}: ${done.reason}${done.recorded ? "; run recorded" : ""}`));
+  return !done.posted && done.warning ? 1 : 0;
+}
+
+/**
  * chant components pr-post --pr <n> --head <sha> --env <env> --forge <kind> [--member <name>] [--output <dir>] [--result <result>] [--not-affected <argument>] [--context <context>] (#4295, #4963, #5003)
  * chant components pr-post --open --env <env> --forge gitlab [--branch <branch>] [--member <name>] [--output <dir>] [--context <context>] [--plan-job <name>] (#4328, #5003)
  *
@@ -2938,6 +3155,7 @@ export async function runComponentsPrPost(ctx: CommandContext): Promise<number> 
   const { args } = ctx;
   if (args.stale) return runComponentsPrPostStale(ctx);
   if (args.open) return runComponentsPrPostOpen(ctx);
+  if (args.refused) return runComponentsPrPostRefused(ctx);
   if (args.pr === undefined) return fail("pr-post needs the pull or merge request: --pr <n>");
   if (!args.head || !/^[0-9a-f]{40}$/.test(args.head)) return fail("pr-post needs the full commit the plan job checked out: --head <sha>");
   if (!args.env) return fail("pr-post needs the environment the plan was for: --env <env>");
@@ -2979,6 +3197,8 @@ export async function runComponentsPrPost(ctx: CommandContext): Promise<number> 
     ...(args.recordRun ? { recordRun: await planRunRecorder(args.forge as ForgeKind, args.recordRun) } : {}),
     // #4963: a re-plan narrowed to an argument the change does not reach gets a reply in place of the note.
     ...(args.notAffected ? { notAffected: args.notAffected } : {}),
+    // #5709: a status per member beside the plan's one.
+    ...(args.unitStatuses ? { unitStatuses: true } : {}),
   });
   for (const message of posted.warnings) console.error(formatWarning({ message }));
   if (posted.refused) console.error(formatWarning({ message: `the plan report was not used: ${posted.refused}` }));
@@ -3146,6 +3366,7 @@ async function runComponentsPrPostOpen(ctx: CommandContext): Promise<number> {
       ...(args.recordRun ? { recordRun: { ...(process.env.CI_PROJECT_PATH ? { repo: process.env.CI_PROJECT_PATH } : {}), keep: keepPlanRunRecord } } : {}),
       // #4914: each merge request's evidence.json from this pipeline's signing job, for the note's checks line.
       ...(args.evidenceDir ? { evidenceDir: resolve(args.evidenceDir) } : {}),
+      ...(args.unitStatuses ? { unitStatuses: true } : {}),
     });
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));

@@ -124,7 +124,7 @@ export interface ChangeRiskSettings {
    * `approval.risk`. Absent: an over change waits for one approval of its own.
    */
   quorum?: GateQuorumRule[];
-  /** Questions the review agent answers on the pull request. Read from `ci.risk` only. */
+  /** Questions the review agent answers on the pull request. Read from `ci.risk`; a product passes its own to a wave as `RunOpWaveOptions.riskQuestions`. */
   questions?: ChangeRiskQuestion[];
 }
 
@@ -184,6 +184,13 @@ export interface ChangeRisk {
   over: boolean;
   /** Each threshold crossed, one line each. Empty when not over. */
   overBy: string[];
+  /**
+   * The ids of the questions with no answer, each counted as 1 in `score`.
+   * Absent when every question has one. A wave's `--policy-only` step and a
+   * split wave's plan job score before the review's answers are read, so a
+   * rule that denies on the score tests this first.
+   */
+  unanswered?: string[];
 }
 
 const round = (n: number): number => Math.round(n * 10_000) / 10_000;
@@ -303,7 +310,8 @@ export function scoreChangeRisk(facts: ChangeRiskFacts, settings: ChangeRiskSett
   const score = round(1 - reasons.reduce((p, r) => p * (1 - Math.min(1, Math.max(0, r.contribution))), 1));
   const approveAbove = settings.approveAbove ?? null;
   if (approveAbove !== null && score > approveAbove) overBy.unshift(`the score ${score} is above ${approveAbove}`);
-  return { version: CHANGE_RISK_VERSION, score, level: changeRiskLevel(score), reasons, approveAbove, over: overBy.length > 0, overBy };
+  const unanswered = reasons.filter((r) => r.answer === "unknown").map((r) => r.id.slice("question.".length));
+  return { version: CHANGE_RISK_VERSION, score, level: changeRiskLevel(score), reasons, approveAbove, over: overBy.length > 0, overBy, ...(unanswered.length > 0 ? { unanswered } : {}) };
 }
 
 /** The approval rules an over change adds to its gate: the settings' `quorum`, or none. */
@@ -389,6 +397,25 @@ function questionProblems(where: string, value: unknown): string[] {
     }
   });
   return problems;
+}
+
+/**
+ * The questions a wave asks: the workspace's own at base (`ci.risk.questions`)
+ * and then a product's, from its config at the same base. Throws when a
+ * product's question is malformed or takes an id the workspace has, so no
+ * question is dropped or weakened in silence.
+ */
+export function joinRiskQuestions(own: readonly ChangeRiskQuestion[], product: readonly ChangeRiskQuestion[]): ChangeRiskQuestion[] {
+  const problems = questionProblems("riskQuestions", product);
+  const ids = new Set(own.map((q) => q.id));
+  for (const q of problems.length > 0 ? [] : product) if (ids.has(q.id)) problems.push(`\`riskQuestions\` names "${q.id}", which \`ci.risk.questions\` asks already`);
+  if (problems.length > 0) throw new Error(problems.join("; "));
+  return [...own, ...product];
+}
+
+/** The answer to each question a risk record asked, by the question's id. Empty when it asked none. */
+export function changeRiskAnswers(risk: Pick<ChangeRisk, "reasons">): Record<string, number | "unknown"> {
+  return Object.fromEntries(risk.reasons.filter((r) => r.id.startsWith("question.")).map((r) => [r.id.slice("question.".length), r.answer ?? "unknown"]));
 }
 
 /** One line of plain text, so nothing in a record breaks the note's layout. */

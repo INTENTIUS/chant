@@ -23,6 +23,8 @@ jobs:
         with:
           fetch-depth: 0
       - name: Plan, gate and apply wave 1 (dev)
+        env:
+          GITHUB_TOKEN: '${{ github.token }}'
         run: npx --no-install plywood run wave --spec .chant/op-waves/shop-dev.spec.json --wave 1 --render-spec
       - name: Keep the job's outcome
         if: always()

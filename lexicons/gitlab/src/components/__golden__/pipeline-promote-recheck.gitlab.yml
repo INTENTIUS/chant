@@ -13,7 +13,7 @@ promote-staging:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $CHANT_PROMOTE_STAGE == "staging"'
   script:
-    - npx --no-install plywood components promote --to staging --release "$CHANT_PROMOTE_RELEASE"
+    - npx --no-install plywood components promote --to staging --release "$CHANT_PROMOTE_RELEASE" --checkout-release
 
 recheck-staging:
   image: node:22
@@ -24,9 +24,9 @@ recheck-staging:
   variables:
     GIT_DEPTH: '0'
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1" && $CHANT_PLAN_NOTES != "1" && $CHANT_APPROVAL_STATUS != "1" && $CHANT_REVIEW_NOTES != "1" && $CHANT_SCHEDULED_OP == null'
   script:
-    - npx --no-install plywood components promote --to staging --pending
+    - npx --no-install plywood components promote --to staging --pending --checkout-release
 
 promote-prod:
   image: node:22
@@ -40,7 +40,7 @@ promote-prod:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $CHANT_PROMOTE_STAGE == "prod"'
   script:
-    - npx --no-install plywood components promote --to prod --release "$CHANT_PROMOTE_RELEASE"
+    - npx --no-install plywood components promote --to prod --release "$CHANT_PROMOTE_RELEASE" --checkout-release
 
 recheck-prod:
   image: node:22
@@ -52,6 +52,6 @@ recheck-prod:
   variables:
     GIT_DEPTH: '0'
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1" && $CHANT_PLAN_NOTES != "1" && $CHANT_APPROVAL_STATUS != "1" && $CHANT_REVIEW_NOTES != "1" && $CHANT_SCHEDULED_OP == null'
   script:
-    - npx --no-install plywood components promote --to prod --pending
+    - npx --no-install plywood components promote --to prod --pending --checkout-release

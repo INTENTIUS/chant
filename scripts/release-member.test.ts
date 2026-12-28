@@ -102,7 +102,9 @@ describe("release/chant.config.ts's release train (#5154)", () => {
 
   it("writes publish.yml, the file the npm trusted-publisher records name, dispatched by hand", () => {
     expect(config.release.workflow).toMatchObject({ trigger: "dispatch", file: ".github/workflows/publish.yml" });
-    expect(config.release.workflow?.env).toEqual({ CHANT_RELEASE_GATE: "1", NPM_TOKEN: "${{ secrets.NPM_TOKEN }}" });
+    expect(config.release.workflow?.env).toEqual({ CHANT_RELEASE_GATE: "1" });
+    // The registry token reaches the publish alone (release.workflow.publishEnv).
+    expect(config.release.workflow?.publishEnv).toEqual({ NPM_TOKEN: "${{ secrets.NPM_TOKEN }}" });
   });
 });
 

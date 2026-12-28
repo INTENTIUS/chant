@@ -354,6 +354,7 @@ export default defineConfig({
 						{ label: 'Release Catalog', slug: 'reference/release-catalog' },
 						{ label: 'Security Features', slug: 'reference/security-features' },
 						{ label: 'Security Profiles', slug: 'reference/security-profiles' },
+						{ label: 'Cloud Credentials in Each CI Job', slug: 'reference/security-cloud-credentials' },
 						{ label: 'Signatures and Crypto Modules', slug: 'reference/crypto-modules' },
 						{ label: 'CI Workflows', slug: 'reference/ci-workflows' },
 						{ label: 'CI Product Config Keys', slug: 'reference/ci-product-config' },

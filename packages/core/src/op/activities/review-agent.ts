@@ -36,6 +36,7 @@ import { promisify } from "node:util";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { ChangeSetDocument, ChangeSetEntry } from "../../change-set";
+import { FORGE_TOKEN_VARS } from "../../forge-token-vars";
 import type { PrForge } from "../../pr-forge";
 import { baseRefFrom } from "./pr-refs";
 import { markerSlug, reconcilePr, suppliedMarker } from "./reconcile";
@@ -88,6 +89,17 @@ export const REVIEW_DIR_ENV = "CHANT_REVIEW_DIR";
 
 /** The file a `handoff` review is written to, inside that directory. */
 export const REVIEW_RECORD = "review.json";
+
+/**
+ * Set to `1` in a review job whose model runs in the job after it
+ * (`ScheduledOpSpec.reviewAgent.keyEnv`): the `handoff` step writes the
+ * prompt to {@link REVIEW_PROMPT_RECORD} and runs no command, so the job that
+ * runs the change's code needs no model key.
+ */
+export const REVIEW_PROMPT_ONLY_ENV = "CHANT_REVIEW_PROMPT_ONLY";
+
+/** The file a review's prompt is written to for the model's job, inside {@link REVIEW_DIR_ENV}. */
+export const REVIEW_PROMPT_RECORD = "prompt.json";
 
 /**
  * How the review leaves the run. `comment` posts the note from this process.
@@ -153,6 +165,24 @@ export function reviewMarker(op: string): string {
 
 const RESULT_PREFIX = "<!-- chant-review-result ";
 const SHA = /^[0-9a-f]{40,64}$/;
+
+/** The model's settings of a split review whose key is in a job of its own (`ScheduledOpSpec.reviewAgent`), checked. */
+export interface ReviewModelSettings {
+  keyEnv: string;
+  command: string;
+  timeout: number;
+}
+
+/** The settings a spec's `reviewAgent` names, or undefined for `true`: a review whose command runs in the review job. Refuses a key that is no variable or is a forge token. */
+export function reviewModelSettings(name: string, spec: boolean | { keyEnv: string; command?: string; timeout?: number } | undefined): ReviewModelSettings | undefined {
+  if (typeof spec !== "object" || spec === null) return undefined;
+  const { keyEnv, command = REVIEW_COMMAND, timeout = 10 } = spec;
+  if (typeof keyEnv !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyEnv)) throw new Error(`Scheduled Op "${name}": reviewAgent.keyEnv ${JSON.stringify(keyEnv)} is not a variable name`);
+  if ((FORGE_TOKEN_VARS as readonly string[]).includes(keyEnv)) throw new Error(`Scheduled Op "${name}": reviewAgent.keyEnv ${keyEnv} is a forge token, which the review command never gets`);
+  if (typeof command !== "string" || command.trim() === "" || command.includes("${{")) throw new Error(`Scheduled Op "${name}": reviewAgent.command is a shell line with no \${{ }} expression`);
+  if (!Number.isInteger(timeout) || timeout < 1) throw new Error(`Scheduled Op "${name}": reviewAgent.timeout is a whole number of minutes, 1 or more`);
+  return { keyEnv, command, timeout };
+}
 
 /**
  * The note's machine-readable line (#4326): the pull request head the review
@@ -559,6 +589,19 @@ export function createReviewAgent(deps: ReviewAgentDeps = {}): (args: ReviewAgen
       instructionsPath: path,
       base,
     });
+    if (mode === "handoff" && env[REVIEW_PROMPT_ONLY_ENV] === "1") {
+      const dir = args.dir ?? env[REVIEW_DIR_ENV];
+      if (!dir) throw new Error(`reviewAgent in handoff mode writes the prompt for another job to run, and needs \`dir\` or the ${REVIEW_DIR_ENV} variable to say where.`);
+      const recordFile = resolve(dir, REVIEW_PROMPT_RECORD);
+      const record: ReviewPromptRecord = {
+        prompt,
+        digest: doc.digest ?? "",
+        instructions: instructions !== undefined ? "base" : "none",
+        ...(questions.length > 0 ? { questions: questions.map((q) => q.id), tooLarge: changeSetTooLarge(doc) } : {}),
+      };
+      await write(recordFile, `${JSON.stringify(record)}\n`);
+      return { mode, risk: "unknown", exitCode: null, summary: "The prompt is written. The next job runs the model on it.\n", recordFile };
+    }
     const outcome = await run(args.command ?? REVIEW_COMMAND, prompt, reviewCommandEnv(env, args.keyEnv ?? REVIEW_KEY_ENV), (args.timeout ?? 10) * 60_000, signal);
     // #5325: a plan the prompt cut answers every question unknown.
     const answers = questions.length > 0 ? answersOf(outcome.exitCode === 0 ? outcome.stdout : "", questions, changeSetTooLarge(doc)) : undefined;
@@ -642,6 +685,88 @@ export function readReviewRecord(text: string): ReviewRecord | undefined {
     ...(readReviewAnswers(r.answers) ? { answers: readReviewAnswers(r.answers)! } : {}),
   };
 }
+
+/** What a `handoff` step writes to {@link REVIEW_PROMPT_RECORD} for the model's job. Made by a job that ran the change's code, so it is data. */
+export interface ReviewPromptRecord {
+  prompt: string;
+  digest: string;
+  instructions: "base" | "none";
+  /** The ids of the questions the prompt asks, and whether the change set was cut. */
+  questions?: string[];
+  tooLarge?: boolean;
+}
+
+/** A prompt record read back as untrusted data, each field checked. */
+export function readReviewPromptRecord(text: string): ReviewPromptRecord | undefined {
+  if (Buffer.byteLength(text) > MAX_RECORD_BYTES) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof v !== "object" || v === null) return undefined;
+  const r = v as Record<string, unknown>;
+  if (typeof r.prompt !== "string" || r.prompt.trim() === "") return undefined;
+  const ids = Array.isArray(r.questions) ? r.questions.filter((q): q is string => typeof q === "string" && ANSWER_ID.test(q)) : [];
+  return {
+    prompt: r.prompt,
+    digest: typeof r.digest === "string" ? r.digest : "",
+    instructions: r.instructions === "base" ? "base" : "none",
+    ...(ids.length > 0 ? { questions: ids, tooLarge: r.tooLarge === true } : {}),
+  };
+}
+
+export interface RunHandedReviewArgs {
+  /** The directory holding {@link REVIEW_PROMPT_RECORD}. {@link REVIEW_RECORD} is written beside it. */
+  dir: string;
+  /** The model command, from the generated file. Default: {@link REVIEW_COMMAND}. */
+  command?: string;
+  /** The variable that holds the model's key. Default: {@link REVIEW_KEY_ENV}. */
+  keyEnv?: string;
+  /** Minutes the command may run. Default: 10. */
+  timeout?: number;
+}
+
+/**
+ * The model's job of a review whose key is in a job of its own: run the
+ * command on the prompt the review job wrote, and write the review for
+ * {@link postReviewNote}. The job checks nothing out and runs none of the
+ * change's code. A missing prompt is an error; a failed command is a review
+ * that says so.
+ */
+export function createRunHandedReview(deps: Pick<ReviewAgentDeps, "run" | "write" | "env" | "readFile"> = {}): (args: RunHandedReviewArgs, signal?: AbortSignal) => Promise<{ exitCode: number | null; recordFile: string }> {
+  const run = deps.run ?? runReviewCommand;
+  const env = deps.env ?? process.env;
+  const read = deps.readFile ?? ((p: string) => readFile(p, "utf8"));
+  const write = deps.write ?? ((path: string, text: string) => writeFile(path, text));
+  return async function runHandedReview(args, signal) {
+    const promptFile = resolve(args.dir, REVIEW_PROMPT_RECORD);
+    let text: string;
+    try {
+      text = await read(promptFile);
+    } catch {
+      throw new Error(`no review prompt at ${promptFile}: the review job handed on none. Its Op needs a reviewAgent step in handoff mode.`);
+    }
+    const p = readReviewPromptRecord(text);
+    if (!p) throw new Error(`${promptFile} does not read as a review prompt`);
+    const outcome = await run(args.command ?? REVIEW_COMMAND, p.prompt, reviewCommandEnv(env, args.keyEnv ?? REVIEW_KEY_ENV), (args.timeout ?? 10) * 60_000, signal);
+    const answers = p.questions ? answersOf(outcome.exitCode === 0 ? outcome.stdout : "", p.questions.map((id) => ({ id, text: "" })), p.tooLarge === true) : undefined;
+    const record: ReviewRecord = {
+      review: cut(outcome.stdout, MAX_REVIEW, "review"),
+      exitCode: outcome.exitCode,
+      digest: p.digest,
+      instructions: p.instructions,
+      ...(answers ? { answers } : {}),
+    };
+    const recordFile = resolve(args.dir, REVIEW_RECORD);
+    await write(recordFile, `${JSON.stringify(record)}\n`);
+    return { exitCode: outcome.exitCode, recordFile };
+  };
+}
+
+/** {@link createRunHandedReview} with the real command. */
+export const runHandedReview = createRunHandedReview();
 
 export interface PostReviewNoteArgs {
   /** The Op that ran the review. It comes from the workflow that generated the job, never from the record: the record was written by a job that ran the change's code. */

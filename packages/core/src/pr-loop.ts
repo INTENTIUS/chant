@@ -647,6 +647,13 @@ export interface PrReport {
    */
   risk?: ChangeRisk;
   /**
+   * The id of the plan run's trace, 32 lowercase hex characters, when the
+   * job sends traces (`OTEL_EXPORTER_OTLP_ENDPOINT` or `configureOtlp`) and
+   * the collector took it. `pr-post` links it from the note with its own
+   * job's URL template. Absent otherwise.
+   */
+  trace?: string;
+  /**
    * `pr-apply --before-merge` (#4301): the requires checks. Absent on every
    * other stage. Added within contract 1 by chant
    * {@link PR_REPORT_BEFORE_MERGE_FLOOR}.

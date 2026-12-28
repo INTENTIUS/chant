@@ -118,7 +118,11 @@ describe("the responses and the decide service in the pull request jobs", () => 
     const args = (...a: string[]) => parseArgs(["build", "--pr-loop", "--apply-before-merge", ...a]);
     const summary = ["--respond", "wave-refused=summary", "--wave-summary", "keyEnv=MODEL_KEY", "--wave-summary", "maxRuns=5"];
     for (const forge of ["github", "gitlab", "forgejo"] as const) {
-      const [, apply] = prLoopJobs(forge, "prod", prLoopOption(args(...summary), undefined));
+      // An apply before merge runs the change's code: it hands the refusal on and holds no key.
+      const [, early] = prLoopJobs(forge, "prod", prLoopOption(args(...summary), undefined));
+      expect(early!.run.env.CHANT_REFUSED_WAVE_DIR).toBe(".chant/refused-wave");
+      expect(JSON.stringify(early)).not.toContain("MODEL_KEY");
+      const [, apply] = prLoopJobs(forge, "prod", prLoopOption(parseArgs(["build", "--pr-loop", "--apply-on-merge", ...summary]), undefined));
       expect(apply!.env.CHANT_WAVE_SUMMARY_KEY_ENV).toBe("MODEL_KEY");
       expect(apply!.env.CHANT_WAVE_SUMMARY_MAX_RUNS).toBe("5");
       expect(apply!.run.env.CHANT_WAVE_SUMMARY_KEY_ENV).toBe("MODEL_KEY");

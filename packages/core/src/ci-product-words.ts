@@ -48,6 +48,8 @@ export const CI_PRODUCT_COMMANDS: readonly CiProductCommand[] = ["plan", "apply"
  * describe. Both live in chant; a product's preset picks one.
  */
 export type CiProductApproval = "per-wave" | "pull-request";
+/** What one approval of a merged pull request covers in a product that names no `approval`: the contract's `stage.merge approval coverage`. */
+export const PRODUCT_APPROVAL_DEFAULT: CiProductApproval = "per-wave";
 
 /**
  * When a product's plan applies (#4601), which the note's merge sentence
@@ -275,7 +277,8 @@ export function resolveProductWords(input: CiProductWordsInput | CiProductWords 
     ...(input.op !== undefined ? { op: input.op } : {}),
     gateName: input.gateName ?? CHANT_WORDS.gateName,
     prGate: input.prGate ?? CHANT_WORDS.prGate,
-    approval: input.approval ?? CHANT_WORDS.approval,
+    // A product's approval covers one wave unless its config takes the pull request's; chant's own covers the pull request.
+    approval: input.approval ?? (own ? PRODUCT_APPROVAL_DEFAULT : CHANT_WORDS.approval),
     applyMode: input.applyMode ?? (own && (input.op !== undefined || input.approval === "per-wave") ? "on-merge" : CHANT_WORDS.applyMode),
     ...(input.bin !== undefined ? { bin: input.bin } : {}),
     adoptMarkers: input.adoptMarkers ?? [],
@@ -845,13 +848,14 @@ export type ProductConfigSection =
   | "secrets"
   | "notify"
   | "agents"
-  | "jobs";
+  | "jobs"
+  | "delivery";
 
 /**
  * The shape an alias's value has when it reads as the vocabulary key. A key
  * that one product uses with another meaning is an alias only in that shape.
  */
-export type ProductConfigAliasShape = "string" | "map" | "list-or-map" | "storage-url" | "forge-environments";
+export type ProductConfigAliasShape = "string" | "boolean" | "map" | "list-or-map" | "storage-url" | "forge-environments";
 
 /** A spelling one product accepts in place of the vocabulary's. */
 export interface ProductConfigAlias {
@@ -881,7 +885,12 @@ export interface ProductConfigWord {
   chant: string;
   /** Other places the same word is set, such as a per-environment copy. */
   also?: readonly string[];
-  /** The products that set the key with this spelling today. */
+  /**
+   * The products whose config takes the key in this spelling. A product that
+   * is not listed does not support the key: {@link productConfigProblems}
+   * reports it there, and the conformance suite (`./product/conformance`) asks
+   * for a reason or an issue.
+   */
   products: readonly string[];
   aliases?: readonly ProductConfigAlias[];
 }
@@ -889,6 +898,9 @@ export interface ProductConfigWord {
 const SECRET_NAME = "^[A-Za-z_][A-Za-z0-9_]*$";
 const DURATION = "^\\d+[mhd]$";
 const STORAGE_URL = "^(s3|gs|az|file)://\\S+$";
+
+/** `telemetry.trace_url`: an http(s) URL holding `{trace_id}`, which `traceLink` in ./otlp.ts fills in. */
+export const TRACE_URL_PATTERN = "^https?://\\S*\\{trace_id\\}\\S*$";
 const CRON = "^\\S+(\\s+\\S+){4}$";
 
 /** The CI products this vocabulary was settled across. */
@@ -903,7 +915,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "environments",
     value: "a map per environment",
     chant: "the names in `environments` of the member's `chant.config.ts`",
-    products: ["terragucci", "sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "forge_environments.<glob>",
@@ -912,7 +924,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a name, or `{ name, url }`",
     chant: "a wave's `environment` in the op-waves spec",
     also: ["environments.<name>.forge_environment"],
-    products: [],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "environments", shape: "forge-environments" }],
   },
   {
@@ -932,7 +944,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a list of environment names",
     chant: "`environments` in the member's `chant.config.ts`, in order, which `promotionOrder` reads and `chant components promote` follows; with a pipeline, the order of its stages",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   // #5324: the pipeline's stage keys, written into `.chant/pipeline.ts` by `pipelineFromConfig`.
   {
@@ -941,7 +953,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "`true`, or a map with `reason` and `until`, an ISO 8601 time",
     chant: "a stage's `hold` in `.chant/pipeline.ts`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.freeze",
@@ -949,7 +961,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a list of maps with `from`, `until` (ISO 8601 times) and `reason`",
     chant: "a stage's `freeze` in `.chant/pipeline.ts`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   // #5355: a stage's urgent rule and its pause after a rollback.
   {
@@ -958,7 +970,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a role name from `.chant/trust.json`",
     chant: "a stage gate's `urgent.role` in `.chant/pipeline.ts`, which `chant components promote --urgent` passes",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.pause_after_rollback",
@@ -966,7 +978,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "true or false",
     chant: "a stage's `pauseAfterRollback` in `.chant/pipeline.ts`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   // #5421: the commands a stage runs around its waves.
   {
@@ -975,7 +987,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a list of hooks, each a map with `command` (a list of arguments), `name`, `on_failure` (`fail` or `approve`), `per_run` and `targets`; `<when>` is `before-observe`, `before-plan`, `after-plan`, `after-gate`, `before-apply` or `after-apply`",
     chant: "a stage's `hooks` in `.chant/pipeline.ts`: `before.observe`, `before.plan`, `after.plan`, `after.gate`, `before.apply` and `after.apply`, run after the pipeline's own hooks",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   // #5328: what a stage does when its verify or soak fails.
   {
@@ -984,7 +996,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     values: ["hold", "rollback"],
     chant: "a stage's `onVerifyFail` in `.chant/pipeline.ts`; `hold` when unset",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.failure_tolerance",
@@ -993,7 +1005,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: "^(100|[1-9]?[0-9])%$",
     value: "a whole number of runs, or a share of the wave's runs such as `10%`",
     chant: "a stage's `failureTolerance` in `.chant/pipeline.ts`, a wave's `failureTolerance`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   // #5353: stages that follow several stages, and stages that take one release at a time.
   {
@@ -1002,7 +1014,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a list of environment names; the stage before it in `promotion` when unset",
     chant: "a stage's `after` in `.chant/pipeline.ts`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.queue",
@@ -1010,7 +1022,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     values: ["replace"],
     chant: "a stage's `queue` in `.chant/pipeline.ts`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.approval_rules",
@@ -1018,7 +1030,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "the rules `approval_rules` takes",
     chant: "a stage gate's `quorum` in `.chant/pipeline.ts`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "release.cut",
@@ -1026,7 +1038,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "`true` or `false`; `true` when the product writes a pipeline",
     chant: "`release.cut` in `.chant/pipeline.ts`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "release.label",
@@ -1034,7 +1046,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a label, or `auto` for the next version",
     chant: "`release.label` in `.chant/pipeline.ts`, `chant release cut <label>`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "release.first",
@@ -1042,7 +1054,16 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a version such as `0.1.0`; `0.1.0` when unset",
     chant: "`release.first` in `.chant/pipeline.ts`, `chant release cut auto --first <version>`",
-    products: [],
+    products: ["terragucci", "plywood"],
+  },
+  // #5677: the approval of a promotion that runs the stage's waves. Default per-wave.
+  {
+    key: "promote.approval",
+    concept: "the plans one approval of a promotion covers: each wave's, the merged pull request's, or every wave's at once",
+    section: "stage",
+    values: ["per-wave", "pull-request", "promotion"],
+    chant: "`promote.approval` in `.chant/pipeline.ts`",
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.targets.<member>",
@@ -1050,7 +1071,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a target name or path, or a map of the step's inputs",
     chant: "the member's step's `environments.<name>` entry, which core merges over the step's input for the run's environment",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.config.<variable>",
@@ -1059,7 +1080,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a string",
     chant: "`EnvironmentSets.environments.<name>.config`, which `resolveEnvironmentSet` resolves for the stage's environment",
     also: ["config_sets.<set>.config.<variable>"],
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.secrets.<variable>",
@@ -1069,7 +1090,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a forge secret's name, or a map with one of `forge_secret`, `aws_secrets_manager`, `gcp_secret_manager`, `azure_key_vault`",
     chant: "`EnvironmentSets.environments.<name>.secrets`",
     also: ["config_sets.<set>.secrets.<variable>"],
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.secrets.<variable>.forge_secret",
@@ -1078,7 +1099,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: SECRET_NAME,
     chant: "`forgeSecret` of an `EnvironmentSecretRef`",
     also: ["config_sets.<set>.secrets.<variable>.forge_secret"],
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.imports",
@@ -1087,7 +1108,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a list of `config_sets` names",
     chant: "`EnvironmentSet.imports`",
     also: ["config_sets.<set>.imports"],
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "config_sets.<set>",
@@ -1095,7 +1116,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a map of `config`, `secrets` and `imports`",
     chant: "`EnvironmentSets.configSets`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   // #5345: plan a member's dependents again when an output they read changes after its apply.
   {
@@ -1105,7 +1126,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a list of member names or globs",
     chant: "`replanDependents` in `.chant/pipeline.ts` (a stage's, else `defaults`), which `chant components replan` reads",
     also: ["environments.<name>.replan_dependents"],
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   // #5356: release artifacts, values a stage publishes for the release it applied, read by later stages and other repos.
   {
@@ -1114,7 +1135,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a map with `member` and `output` (a member's output), or with `secret` (where a secret is kept, as `environments.<name>.secrets.<variable>` takes it)",
     chant: "a stage's `publish` in `.chant/pipeline.ts`, recorded on `<stage>/artifacts.jsonl`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.publish.<artifact>.secret.forge_secret",
@@ -1122,7 +1143,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     pattern: SECRET_NAME,
     chant: "`forgeSecret` of the `EnvironmentSecretRef` in a stage's `publish`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.reads.<variable>",
@@ -1130,7 +1151,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a map with `stage` (an earlier stage) and `artifact` (a name that stage publishes)",
     chant: "a stage's `reads` in `.chant/pipeline.ts`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.agent_steps.<step>",
@@ -1138,7 +1159,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a map with `prompt`, `schema` and `reads`",
     chant: "a stage's `agentSteps` in `.chant/pipeline.ts` (#5358)",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.agent_steps.<step>.prompt",
@@ -1146,7 +1167,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "text, at most 4000 characters",
     chant: "`prompt` of a stage's agent step",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.agent_steps.<step>.reads.<input>",
@@ -1154,7 +1175,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a map with `stage` and `artifact`, or with `step`",
     chant: "`reads` of a stage's agent step",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.agent_steps.<step>.schema",
@@ -1162,7 +1183,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a JSON Schema (2020-12) object",
     chant: "`schema` of a stage's agent step",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.agent_steps.<step>.command",
@@ -1170,7 +1191,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a command line",
     chant: "`command` of a stage's agent step",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.agent_steps.<step>.key_secret",
@@ -1178,7 +1199,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     pattern: SECRET_NAME,
     chant: "`keyEnv` of a stage's agent step",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.agent_steps.<step>.timeout",
@@ -1186,7 +1207,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a whole number from 1 to 360",
     chant: "`timeout` of a stage's agent step",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.agent_steps.<step>.max_runs",
@@ -1194,7 +1215,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a whole number",
     chant: "`maxRuns` of a stage's agent step",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "environments.<name>.agent_steps.<step>.max_cost_usd",
@@ -1202,7 +1223,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a number above 0",
     chant: "`maxCostUsd` of a stage's agent step",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "control.release",
@@ -1210,7 +1231,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "`true` or `false`",
     chant: "`release` of `ControlSettingsInput`, sent as `CHANT_CONTROL_RELEASE`",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   // #5334: the cost estimate, in the plan note, as the policy's input.cost, and as a hold.
   {
@@ -1219,7 +1240,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a command naming `{planJson}`, as argv or a command line",
     chant: "`ci.cost.command` and `holds.cost.command`; the presets are `terraformCostHold` and `pulumiCostHold`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "cost.format",
@@ -1227,7 +1248,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     values: ["infracost", "chant"],
     chant: "`ci.cost.format` and `holds.cost.format`",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "cost.currency",
@@ -1236,7 +1257,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: "^[A-Z]{3}$",
     value: "a three-letter currency code such as `USD`",
     chant: "`ci.cost.currency` and `holds.cost.currency`",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "cost.approve_above",
@@ -1244,7 +1265,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a monthly amount of 0 or more",
     chant: "`ci.cost.approveAbove` and `holds.cost.approveAbove`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.wave-refused.command",
@@ -1252,7 +1273,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a command line",
     chant: "`WaveSummarySpec.command` (`CHANT_WAVE_SUMMARY_COMMAND`)",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.wave-refused.key_secret",
@@ -1260,7 +1281,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     pattern: SECRET_NAME,
     chant: "`WaveSummarySpec.keyEnv` (`CHANT_WAVE_SUMMARY_KEY_ENV`)",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.wave-refused.timeout",
@@ -1268,7 +1289,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a whole number",
     chant: "`WaveSummarySpec.timeout` (`CHANT_WAVE_SUMMARY_TIMEOUT`)",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.wave-refused.max_runs",
@@ -1276,7 +1297,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a whole number",
     chant: "`WaveSummarySpec.maxRuns` (`CHANT_WAVE_SUMMARY_MAX_RUNS`)",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.wave-refused.max_cost_usd",
@@ -1284,7 +1305,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a number above 0",
     chant: "`WaveSummarySpec.maxCostUsd` (`CHANT_WAVE_SUMMARY_MAX_COST_USD`)",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "approval_rules.<rule>.proven",
@@ -1293,7 +1314,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "true or false",
     chant: "`proven` of a quorum rule (`GateQuorumRule`, #5349)",
     also: ["approval_rules[].proven"],
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   // #5325: the scored change risk, in the plan note, as the policy's input.risk, and as a hold.
   {
@@ -1303,7 +1324,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a score from 0 to 1",
     chant: "`ci.risk.approveAbove` and `holds.risk.approveAbove`",
     also: ["environments.<name>.risk.approve_above"],
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "risk.questions",
@@ -1311,7 +1332,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a list of maps with `id`, `text`, `weight` (0 to 1) and `approve_above` (0 to 1)",
     chant: "`ci.risk.questions`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.risk.approval_rules",
@@ -1319,7 +1340,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "the rules `approval_rules` takes",
     chant: "a stage gate's `holds.risk.quorum` in `.chant/pipeline.ts`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "approval_rules.<rule>.name",
@@ -1329,7 +1350,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "lowercase letters, digits, `-` and `_`",
     chant: "`name` of a quorum rule or group (`GateQuorumNode`, #5354)",
     also: ["approval_rules[].name"],
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "approval_rules.<rule>.all",
@@ -1338,7 +1359,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a list or a map of rules and groups",
     chant: "`{ all: [...] }` in a quorum (`GateQuorumAll`, #5354)",
     also: ["approval_rules[].all"],
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "approval_rules.<rule>.any",
@@ -1347,7 +1368,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a list or a map of rules and groups",
     chant: "`{ any: [...] }` in a quorum (`GateQuorumAny`, #5354)",
     also: ["approval_rules[].any"],
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.hold.description",
@@ -1355,7 +1376,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "one line of text",
     chant: "`description` of a stage's `hold` (#5354)",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   // #5327: the canary stage, written into `.chant/pipeline.ts` by `pipelineFromConfig`.
   {
@@ -1364,7 +1385,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "`true` or `false`",
     chant: "a stage's `canary` in `.chant/pipeline.ts`, which takes a `soak` with at least one check",
-    products: [],
+    products: ["terragucci", "sql-yodeler"],
   },
   // #5326: soak checks that hold the next stage, written into `.chant/pipeline.ts` by `pipelineFromConfig`.
   {
@@ -1374,7 +1395,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: "^(0|\\d+[mhd])$",
     value: "a duration, or `0` to wait for the checks alone",
     chant: "a stage's `soak.duration` in `.chant/pipeline.ts`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.soak.checks[].kind",
@@ -1382,7 +1403,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     values: ["http", "prometheus", "cloudwatch-alarm", "command", "health", "drift", "apply", "policy"],
     chant: "a soak check's `kind` (`SoakCheck`), with that kind's settings beside it",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.soak.checks[].on_fail",
@@ -1390,7 +1411,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     values: ["restart", "hold"],
     chant: "a soak check's `onFail`; `restart` when unset",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "environments.<name>.soak.overrides[].members",
@@ -1398,7 +1419,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "stage",
     value: "a list of member names or globs",
     chant: "a soak override's `members` (`SoakOverride`), with its `duration` and `checks`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "recheck.schedule",
@@ -1407,15 +1428,24 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: CRON,
     value: "a five-field cron line",
     chant: "`recheck.schedule` in `.chant/pipeline.ts`, which renders a `recheck-<stage>` job per stage running `components promote --pending`",
-    products: [],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   // Apply
   {
     key: "apply.when",
     concept: "when a change applies",
     section: "apply",
-    values: ["merge", "pull-request"],
-    chant: "`ci.workflow`",
+    values: ["merge", "pull-request", "release"],
+    chant: "`ci.workflow`; `release` is `promote.first` in `.chant/pipeline.ts` as well",
+    products: ["terragucci", "plywood"],
+  },
+  // Default: the contract's `stage.merge approval coverage`, per-wave.
+  {
+    key: "apply.approval",
+    concept: "the waves one approval of a merged pull request covers: each wave's own, or every wave whose plan the pull request's approval covers",
+    section: "apply",
+    values: ["per-wave", "pull-request"],
+    chant: "the words' `approval` (`CiProductApproval`)",
     products: ["terragucci", "plywood"],
   },
   {
@@ -1440,7 +1470,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "apply",
     values: ["merge", "squash", "rebase"],
     chant: "`--merge-method`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "apply.requires",
@@ -1451,12 +1481,63 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     products: ["terragucci", "plywood"],
   },
   {
+    key: "apply.runtime",
+    concept: "the machine an approved plan applies on, before a merge, after it or in a promotion, in place of the forge's runner",
+    section: "apply",
+    value: "a map",
+    chant: "`waves[].runtime` in the op-waves spec, and the pull request loop's `applyRuntime`",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "apply.runtime.on",
+    concept: "the runtime an approved plan applies on, by its lexicon's name, as `--on` names it",
+    section: "apply",
+    values: ["fly", "k8s", "aws"],
+    chant: "`waves[].runtime.name`",
+    products: ["terragucci", "plywood"],
+    aliases: [{ product: "terragucci", key: "apply.runtime.name" }],
+  },
+  {
+    key: "apply.runtime.profile",
+    concept: "the runtime's profile, which holds the machine's identity, image and region",
+    section: "apply",
+    pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+    value: "a profile's name in `chant.config.ts`",
+    chant: "`waves[].runtime.profile`",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "apply.runtime.secrets",
+    concept: "the secrets the applying jobs alone are given to start the machine",
+    section: "apply",
+    value: "a list of secret or variable names",
+    chant: "`waves[].runtime.variables`",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "apply.runtime.issuer",
+    concept: "the issuer of the machine's token, where the profile does not name it",
+    section: "apply",
+    pattern: "^https://\\S+$",
+    value: "an https URL",
+    chant: "the issuer a product's `config identities` and `forge check` read for the machine",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "apply.runtime.role",
+    concept: "the cloud identity the applying jobs take to start the machine, which may start a run and nothing else",
+    section: "apply",
+    value: "a role",
+    chant: "`waves[].runtime.cloud`",
+    products: ["terragucci", "plywood"],
+  },
+  {
     key: "branches.<branch>",
     concept: "the members a branch applies, by glob",
     section: "apply",
     value: "a list of globs",
     chant: "`ci.branches`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "terragucci", key: "apply.branches" }],
   },
   {
@@ -1465,7 +1546,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "apply",
     value: "a list of globs",
     chant: "`ci.labels`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "locks.when",
@@ -1473,7 +1554,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "apply",
     values: ["plan", "apply", "preview", "up"],
     chant: "`ci.locks`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "terragucci", key: "locks", shape: "string" }],
   },
   {
@@ -1526,7 +1607,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a whole number, at least 1",
     chant: "`count` of a quorum rule (`GateQuorumRule`)",
     also: ["approval_rules[].count"],
-    products: ["terragucci"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [{ product: "plywood", key: "approval_rules.<name>.quorum" }],
   },
   {
@@ -1536,7 +1617,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a list of role names",
     chant: "`roles` of a quorum rule",
     also: ["approval_rules[].roles"],
-    products: ["terragucci", "plywood"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [{ product: "plywood", key: "approval_rules.<name>.role", shape: "string" }],
   },
   {
@@ -1546,7 +1627,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "true or false",
     chant: "`notAuthor` of a quorum rule",
     also: ["approval_rules[].not_author"],
-    products: ["terragucci"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
   },
   {
     key: "policy.engine",
@@ -1562,7 +1643,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "approval",
     value: "a path relative to the repository root",
     chant: "`ci.policy.path`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "policy.rego" }],
   },
   {
@@ -1604,7 +1685,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "respond",
     values: ["diff", "summary", "off"],
     chant: "`CiResponses[\"wave-refused\"]`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "respond.wave_refused" }],
   },
   {
@@ -1613,7 +1694,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "respond",
     values: ["triage", "off"],
     chant: "`CiResponses[\"apply-failed\"]`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "respond.apply_failed" }],
   },
   {
@@ -1634,14 +1715,40 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     aliases: [{ product: "plywood", value: ["none", "off"] }],
   },
   {
+    key: "respond.commit",
+    concept: "the comments that run a command on the pull request's head and commit its result, such as `/<product> fmt`",
+    section: "respond",
+    value: "`true` or `false`",
+    chant: "`respond.commit` of the product pipeline, which writes the `commits` jobs",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "comment_allow.commit",
+    concept: "who may ask for a commit by comment, beyond write access",
+    section: "respond",
+    value: "a list of logins and `team:<org>/<team>` entries",
+    chant: "`commentAllow.allow.commit`",
+    products: ["terragucci", "plywood"],
+  },
+  {
     key: "drift.schedule",
     concept: "when the scheduled drift check runs",
     section: "respond",
     pattern: CRON,
     value: "a five-field cron line",
     chant: "the scheduled drift Op's cron",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "terragucci", key: "drift", shape: "string" }],
+  },
+  {
+    key: "drift.audit_log",
+    concept: "the cloud audit log the drift check reads to name who changed each attribute",
+    section: "respond",
+    value: "a cloud, or a cloud and a region such as `aws:eu-west-1`, or a map from member globs to one",
+    chant: "the drift attribution's audit-log read",
+    products: ["terragucci", "plywood"],
+    // terragucci's `audit_region: eu-west-1` is `aws:eu-west-1`.
+    aliases: [{ product: "terragucci", key: "audit_region", shape: "string" }],
   },
   {
     key: "decide.backend",
@@ -1659,7 +1766,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: STORAGE_URL,
     value: "an `s3://`, `gs://`, `az://` or `file://` URL",
     chant: "`ci.reportUrl`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "reports.url", shape: "storage-url" }],
   },
   {
@@ -1669,7 +1776,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: "^https?://\\S+$",
     value: "an `https://` URL",
     chant: "the report links in the plan note",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "telemetry.endpoint",
@@ -1677,7 +1784,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "reports",
     value: "a URL",
     chant: "`OTEL_EXPORTER_OTLP_ENDPOINT`",
-    products: ["plywood"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "telemetry.headers_secret",
@@ -1685,16 +1792,17 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "reports",
     pattern: SECRET_NAME,
     chant: "`OTEL_EXPORTER_OTLP_HEADERS`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "telemetry.headers_env" }],
   },
   {
     key: "telemetry.trace_url",
     concept: "a link to one trace, with `{trace_id}`",
     section: "reports",
+    pattern: TRACE_URL_PATTERN,
     value: "a URL holding `{trace_id}`",
-    chant: "the trace link in the plan note",
-    products: ["terragucci"],
+    chant: "the trace link in the plan note and in each wave job's log",
+    products: ["terragucci", "plywood"],
   },
   // Identity
   {
@@ -1703,7 +1811,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "identity",
     value: "a map per cloud, with a role per stage word and per environment",
     chant: "`ci.identity` and the `ci-login` trade",
-    products: ["plywood"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [
       { product: "terragucci", key: "oidc" },
       { product: "sql-yodeler", key: "ci.login" },
@@ -1715,8 +1823,16 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "identity",
     value: "a map",
     chant: "`ci.prEnvironment`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "review_stacks" }],
+  },
+  {
+    key: "ephemeral.identity",
+    concept: "when the jobs of a pull request's copy take the apply identity",
+    section: "identity",
+    values: ["plan-then-apply", "apply"],
+    chant: "`ci.prEnvironment.identity`",
+    products: ["terragucci", "plywood"],
   },
   {
     key: "ephemeral.ttl",
@@ -1725,7 +1841,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: DURATION,
     value: "a duration such as `48h`",
     chant: "`ci.prEnvironment.ttl`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "review_stacks.ttl" }],
   },
   {
@@ -1734,7 +1850,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "identity",
     values: ["github", "gitlab", "forgejo"],
     chant: "`ci.forge`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "forge.kind" }],
   },
   {
@@ -1743,7 +1859,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "identity",
     value: "a URL",
     chant: "the forge client's base URL",
-    products: [],
+    products: ["terragucci", "plywood"],
     aliases: [
       { product: "terragucci", key: "url" },
       { product: "plywood", key: "forge.url" },
@@ -1773,7 +1889,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "secrets",
     value: "a list of secret names",
     chant: "the jobs' `env`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "pass", shape: "list-or-map" }],
   },
   {
@@ -1782,7 +1898,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "secrets",
     value: "a list of variable names",
     chant: "the jobs' `env`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "env.<name>",
@@ -1799,7 +1915,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "notify",
     pattern: SECRET_NAME,
     chant: "`NotifyConfig.slack`",
-    products: ["terragucci", "sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [{ product: "plywood", key: "notify.slack.webhook" }],
   },
   {
@@ -1808,7 +1924,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "notify",
     pattern: SECRET_NAME,
     chant: "`NotifyConfig.teams`",
-    products: ["terragucci", "sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [{ product: "plywood", key: "notify.teams.webhook" }],
   },
   {
@@ -1817,7 +1933,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "notify",
     pattern: SECRET_NAME,
     chant: "`NotifyConfig.webhook`",
-    products: ["terragucci", "sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [{ product: "plywood", key: "notify.webhook.url" }],
   },
   {
@@ -1826,7 +1942,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "notify",
     pattern: SECRET_NAME,
     chant: "`NotifyConfig.key`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [
       { product: "plywood", key: "notify.webhook.key" },
       { product: "sql-yodeler", key: "notify.key" },
@@ -1838,7 +1954,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "notify",
     values: ["waiting", "refused", "failed", "drift"],
     chant: "`NotifyConfig.events`",
-    products: ["sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [{ product: "plywood", key: "notify.on" }],
   },
   {
@@ -1847,7 +1963,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "notify",
     pattern: SECRET_NAME,
     chant: "`NotifyConfig.relay`",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [
       { product: "plywood", key: "notify.relay" },
       { product: "sql-yodeler", key: "notify.relay" },
@@ -1859,17 +1975,26 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "notify",
     value: "a name",
     chant: "`NotifyConfig.relayName`",
-    products: ["sql-yodeler"],
+    products: ["terragucci", "plywood", "sql-yodeler"],
     aliases: [{ product: "terragucci", key: "notify.relay" }],
   },
   // Agents
+  {
+    key: "review.agent",
+    concept: "a model reviews each pull request and posts a note",
+    section: "agents",
+    value: "`true` or `false`",
+    chant: "the review agent's jobs",
+    products: ["terragucci", "plywood"],
+    aliases: [{ product: "plywood", key: "review", shape: "boolean" }],
+  },
   {
     key: "review.key_secret",
     concept: "the secret holding the reviewing model's key",
     section: "agents",
     pattern: SECRET_NAME,
     chant: "the review agent step's key variable",
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "review.key_env" }],
   },
   {
@@ -1895,7 +2020,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: SECRET_NAME,
     chant: "the agent job's key variable",
     also: ["agent.comment.key_secret", "agent.drift.key_secret", "agent.alert.key_secret", "agent.apply-failed.key_secret", "agent.schedule.key_secret", "agent.verify-failed.key_secret"],
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "agent.key_env" }],
   },
   {
@@ -1920,7 +2045,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "agents",
     value: "true, or a map",
     chant: "`productAlertAgent`, the alert agent's workflow",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.apply-failed",
@@ -1928,7 +2053,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "agents",
     value: "true, or a map",
     chant: "`productApplyFailedAgent`, the failed-apply agent's workflow, and `CHANT_AGENT_FACTS=apply-failed` on the apply jobs",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.verify-failed",
@@ -1936,7 +2061,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "agents",
     value: "true, or a map",
     chant: "`productVerifyFailedAgent`, the failed-verify agent's workflow, and `agentFacts` with `verify-failed` among its triggers on the pipeline's jobs",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.schedule",
@@ -1944,7 +2069,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "agents",
     value: "a map with `cron` and `task`",
     chant: "`productScheduleAgent`, the scheduled agent's workflow",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.schedule.cron",
@@ -1952,7 +2077,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "agents",
     value: "a five-field cron",
     chant: "the scheduled agent's `schedule`",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.schedule.task",
@@ -1960,7 +2085,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     section: "agents",
     value: "text, at most 4000 characters",
     chant: "the scheduled agent's `task`",
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.alert.window",
@@ -1969,7 +2094,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "a whole number from 1 to 1440, 15 by default",
     chant: "the agent's `window`",
     also: ["agent.apply-failed.window", "agent.schedule.window", "agent.verify-failed.window"],
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "agent.alert.relay_key_secret",
@@ -1978,7 +2103,7 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     pattern: SECRET_NAME,
     chant: "the agent's `relayKeyEnv`, and the pipeline jobs' `agentFacts.relayKeyEnv`",
     also: ["agent.apply-failed.relay_key_secret", "agent.verify-failed.relay_key_secret"],
-    products: [],
+    products: ["terragucci", "plywood"],
   },
   {
     key: "control.repo",
@@ -1989,13 +2114,31 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     products: ["terragucci", "plywood"],
   },
   {
+    key: "control.token_env",
+    concept: "the secret holding the token that reaches the control repository",
+    section: "agents",
+    pattern: SECRET_NAME,
+    chant: "`tokenSecret` of `ControlSettingsInput`",
+    products: ["terragucci", "plywood"],
+    aliases: [{ product: "plywood", key: "control.token_secret" }],
+  },
+  {
+    key: "control.read_token_env",
+    concept: "the secret holding the token the plan jobs read the control repository with",
+    section: "agents",
+    pattern: SECRET_NAME,
+    chant: "`readTokenSecret` of `ControlSettingsInput`",
+    products: ["terragucci", "plywood"],
+    aliases: [{ product: "plywood", key: "control.read_token_secret" }],
+  },
+  {
     key: "runner",
     concept: "the runner every job runs on, or one per stage word",
     section: "jobs",
     value: "a label, a list of labels, a runner group, or a map of `default` and the stage words",
     chant: "a wave's `runner`",
     also: ["environments.<name>.runner"],
-    products: ["terragucci"],
+    products: ["terragucci", "plywood"],
     aliases: [{ product: "plywood", key: "runners" }],
   },
   {
@@ -2005,6 +2148,96 @@ export const PRODUCT_CONFIG_WORDS: readonly ProductConfigWord[] = /* @__PURE__ *
     value: "an image reference, or a map with `name`",
     chant: "the jobs' container",
     products: ["terragucci", "plywood", "sql-yodeler"],
+  },
+  {
+    key: "image.base",
+    concept: "the family of the product's own CI images",
+    section: "jobs",
+    values: ["debian", "chainguard"],
+    chant: "the jobs' container",
+    products: ["terragucci", "plywood"],
+    aliases: [{ product: "plywood", key: "image_base" }],
+  },
+  {
+    key: "templates.registry",
+    concept: "the registry whose release catalog lists the templates",
+    section: "delivery",
+    value: "a URL",
+    chant: "`readReleaseCatalog`'s registry",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "templates.apps",
+    concept: "where a requested app's root goes",
+    section: "delivery",
+    value: "a path with `{name}` in it, `apps/{name}` by default",
+    chant: "`requestFromTemplate`'s `apps`",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "templates.require",
+    concept: "the least attestation a template's version needs before a request or an upgrade names it",
+    section: "delivery",
+    values: ["signed", "any"],
+    chant: "`requestFromTemplate`'s `require`",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "templates.token_env",
+    concept: "the variable holding the forge token a request's pull request is opened with",
+    section: "delivery",
+    pattern: SECRET_NAME,
+    chant: "`templateRequestJob`'s token",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "rollouts.schedule",
+    concept: "when a job continues each rollout in flight and starts the watched ones",
+    section: "delivery",
+    pattern: CRON,
+    value: "a five-field cron",
+    chant: "`continueRollouts`, on the job's schedule",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "rollouts.watch",
+    concept: "the packages a newer release of which starts a rollout, with the bumps to follow and the least age",
+    section: "delivery",
+    value: "a list of rules",
+    chant: "`watchReleases`' subjects",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "rollouts.soak",
+    concept: "how long a rollout's wave stays applied before the next one opens, and the checks that hold it",
+    section: "delivery",
+    value: "a duration, or a map with `duration`, `checks` and `overrides`",
+    chant: "`runRollout`'s `soak`",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "rollouts.repositories",
+    concept: "the other repositories a rollout moves a package's version in",
+    section: "delivery",
+    value: "a list of repository paths on the forge",
+    chant: "the consumers a rollout's waves are planned over",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "rollouts.canary",
+    concept: "the listed repositories whose roots move in the first wave",
+    section: "delivery",
+    value: "a list of repository paths, each one in `rollouts.repositories`",
+    chant: "the rollout's first wave",
+    products: ["terragucci", "plywood"],
+  },
+  {
+    key: "rollouts.token_env",
+    concept: "the variable holding the forge token a rollout's pull requests are opened with",
+    section: "delivery",
+    pattern: SECRET_NAME,
+    chant: "the rollout job's token",
+    products: ["terragucci", "plywood"],
   },
 ] satisfies ProductConfigWord[]);
 
@@ -2134,6 +2367,8 @@ function hasShape(value: unknown, shape: ProductConfigAliasShape | undefined): b
       return value !== undefined;
     case "string":
       return typeof value === "string";
+    case "boolean":
+      return typeof value === "boolean";
     case "map":
       return isMap(value);
     case "list-or-map":
@@ -2155,6 +2390,8 @@ function spelled(key: string, kase: ProductConfigCase): string {
  * Checks a product's config against the vocabulary: each alias the product
  * accepts is a warning naming the vocabulary key, an alias set beside its key
  * is an error, and a value outside a key's words or pattern is an error.
+ * A key the product does not support ({@link ProductConfigWord.products}) is
+ * a warning.
  * Keys the vocabulary does not hold are the product's own and are not read.
  * `promotion` is checked as a list of distinct environment names, each one a
  * key of `environments` when the config has that map.
@@ -2218,9 +2455,20 @@ export function productConfigProblems(config: unknown, options: ProductConfigOpt
         }
       }
     }
+    out.push(...unsupportedKeys(doc, options.product, kase, aliased).map((p) => ({ ...p, path: at(p.path) })));
     out.push(...promotionProblems(doc, prefix));
   }
   return out;
+}
+
+/** The vocabulary's keys `doc` sets that `product` does not support, the outermost of each path. */
+function unsupportedKeys(doc: unknown, product: string, kase: ProductConfigCase, aliased: ReadonlySet<string>): ProductConfigProblem[] {
+  if (!CI_PRODUCTS.includes(product)) return [];
+  const found = PRODUCT_CONFIG_WORDS.filter((w) => !w.products.includes(product)).flatMap((w) =>
+    [w.key, ...(w.also ?? [])].flatMap((key) => resolve(doc, segments(key, kase)).map((hit): ProductConfigProblem => ({ level: "warning", path: hit.path, key: w.key, message: `is not supported by ${product}` }))),
+  );
+  const inside = (path: string, outer: string): boolean => path.startsWith(`${outer}.`) || path.startsWith(`${outer}[`);
+  return found.filter((p, i) => !aliased.has(p.path) && !found.some((q, j) => inside(p.path, q.path) || (q.path === p.path && j < i)));
 }
 
 function promotionProblems(doc: unknown, prefix: string): ProductConfigProblem[] {

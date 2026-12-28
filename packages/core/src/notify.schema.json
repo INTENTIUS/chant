@@ -118,11 +118,11 @@
     },
     "rollback": {
       "type": "object",
-      "description": "On rollback-requested (#5328): the stage, whether its verify or a soak check failed, the release that failed and the release the stage goes back to, the gate the rollback waits at, and each member's state with whether the rollback restores it (requested) or why not.",
+      "description": "On rollback-requested (#5328): the stage, whether its verify, a soak check or a wave's apply on a runtime failed, the release that failed and the release the stage goes back to, the gate the rollback waits at, and each member's state with whether the rollback restores it (requested) or why not.",
       "required": ["stage", "failure", "failed", "to", "gate", "members"],
       "properties": {
         "stage": { "type": "string" },
-        "failure": { "enum": ["verify", "soak"] },
+        "failure": { "enum": ["verify", "soak", "apply"] },
         "failed": { "$ref": "#/$defs/stageRelease" },
         "to": { "$ref": "#/$defs/stageRelease" },
         "gate": { "type": "string" },

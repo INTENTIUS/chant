@@ -39,10 +39,16 @@ describe("the refused wave's summary on GitLab (#5335)", () => {
     expect(waves({ ...spec, waveSummary: SUMMARY })).toBe(waves(spec));
   });
 
-  test("the pull request loop's apply job carries them with summary, and nothing else changes with diff or off", () => {
-    const yaml = loop({ respond: { "wave-refused": "summary" }, waveSummary: SUMMARY });
-    expect(parsed(yaml)).toContain(entry("CHANT_RESPOND", "wave-refused=summary"));
-    expect(parsed(yaml)).toContain(entry("CHANT_WAVE_SUMMARY_KEY_ENV", "MODEL_KEY"));
+  test("an apply on merge carries them, an apply before merge hands the refusal on without the key, and nothing changes with diff or off", () => {
+    const summary = { respond: { "wave-refused": "summary" }, waveSummary: SUMMARY };
+    const apply = (prLoop: Record<string, unknown>) => (parseYAML(loop(prLoop)) as { apply: { variables: Record<string, string>; script: string[] } }).apply;
+    expect(apply({ applyBeforeMerge: false, applyOnMerge: true, ...summary }).variables.CHANT_WAVE_SUMMARY_KEY_ENV).toBe("MODEL_KEY");
+    const jobs = parseYAML(loop(summary)) as unknown as Record<string, { variables: Record<string, string>; script: string[] }>;
+    for (const name of ["apply-gate", "apply-record"]) expect(jobs[name]!.variables, name).toMatchObject({ CHANT_RESPOND: "wave-refused=summary", CHANT_REFUSED_WAVE_DIR: ".chant/refused-wave" });
+    for (const name of ["apply-check", "apply-plan", "apply-gate", "apply", "apply-record"]) {
+      expect(jobs[name]!.variables.CHANT_WAVE_SUMMARY_KEY_ENV, name).toBeUndefined();
+      expect(jobs[name]!.script, name).toContain("unset MODEL_KEY");
+    }
     for (const mode of ["diff", "off"] as const) expect(loop({ respond: { "wave-refused": mode }, waveSummary: SUMMARY })).toBe(loop({ respond: { "wave-refused": mode } }));
     expect(loop({ waveSummary: SUMMARY })).toBe(loop({}));
   });

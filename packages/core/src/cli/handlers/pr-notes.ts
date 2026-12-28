@@ -8,6 +8,10 @@
  * pipeline has, as `chant build --pr-loop --note-commands` wrote them. Each
  * answered note is recorded on `chant/lifecycle`.
  *
+ * `--requester` (#5709) is the action job's first line: it prints the login
+ * of whoever asked for the action, the note's author as GitLab gives it, and
+ * exits 1 when GitLab does not say.
+ *
  * `--forge azure-devops` (#5350): Azure Pipelines starts no run on a
  * comment either, so a scheduled run of the target branch reads the pull
  * requests' threads the same way, answers a command from an identity with
@@ -17,11 +21,12 @@
 
 import { resolve } from "node:path";
 import { activeProductWords } from "../../ci-product-words";
-import { AZURE_DEVOPS_ROLES, azureDevOpsPipelines, azureNoteRuns, chantNoteRuns, gitlabPipelines, ledgerNoteLog, pollNoteCommands } from "../../ci-note-commands";
+import { AZURE_DEVOPS_ROLES, azureDevOpsPipelines, actionRequester, azureNoteRuns, chantNoteRuns, gitlabPipelines, ledgerNoteLog, pollNoteCommands, type ChantNoteJobs } from "../../ci-note-commands";
+import { COMMENT_ALLOW_ENV, COMMENT_ALLOW_TOKEN_ENV, commentAllowFromEnv, type CommentAllow } from "../../ci-comment-allow";
 import { COMMENT_JOBS_ENV, type CommentJobs } from "../../ci-comment-commands";
 import { beforeMergeDeps, commentJobsFromEnv } from "./pr-comment";
 import { forgeFromEnv, forgeTargetFromEnv, type PrForge } from "../../pr-forge";
-import { forgeReadsFor } from "../../pr-forge-reads";
+import { forgeReadsFor, gitlabNoteReads } from "../../pr-forge-reads";
 import { azureForgeClient, azureForgeTarget } from "../../pr-forge-azure-devops";
 import { formatError, formatInfo, formatWarning } from "../format";
 import type { CommandContext } from "../registry";
@@ -31,11 +36,38 @@ const fail = (message: string): number => {
   return 1;
 };
 
+/** The jobs a note may start, as the generated command's flags and `CHANT_COMMENT_JOBS` name them. */
+export function noteJobsOf(args: Pick<CommandContext["args"], "previewComment" | "applyBeforeMerge" | "applyOnMerge" | "locks" | "actionJob" | "agentJob" | "commitJobs">, more: CommentJobs = {}): ChantNoteJobs {
+  return {
+    ...(args.previewComment ? { preview: true } : {}),
+    ...(args.applyBeforeMerge ? { applyBeforeMerge: true } : {}),
+    ...(args.applyOnMerge ? { applyOnMerge: true } : {}),
+    ...(args.locks ? { locks: true } : {}),
+    ...(args.actionJob ? { actions: true } : {}),
+    ...(args.agentJob ? { agent: true } : {}),
+    ...(args.commitJobs?.length ? { commits: args.commitJobs.map((c) => c.split("=", 1)[0]!) } : {}),
+    ...(more.waves ? { waves: more.waves } : {}),
+    ...(more.wavesBeforeMerge ? { wavesBeforeMerge: more.wavesBeforeMerge } : {}),
+  };
+}
+
+/** The pattern of each `--commit-job` word that takes an argument. Throws on one that is no regular expression. */
+export function noteCommitArgsOf(args: Pick<CommandContext["args"], "commitJobs">): Record<string, RegExp> {
+  return Object.fromEntries((args.commitJobs ?? []).filter((c) => c.includes("=")).map((c) => [c.slice(0, c.indexOf("=")), new RegExp(c.slice(c.indexOf("=") + 1))]));
+}
+
 export async function runComponentsPrNotes(ctx: CommandContext): Promise<number> {
   const { args } = ctx;
+  if (args.requester && args.forge !== "gitlab") return fail("pr-notes --requester names who asked for a GitLab action job's action: --forge gitlab");
   if (args.forge === "azure-devops") return runAzurePrNotes(ctx);
   if (args.forge !== "gitlab") return fail("pr-notes polls GitLab's merge request notes and Azure DevOps's pull request threads: --forge gitlab or --forge azure-devops (GitHub and Forgejo start a workflow on a comment)");
   const env = process.env;
+  if (args.requester) {
+    const who = await actionRequester({ words: activeProductWords(), env, reads: gitlabNoteReads(env) });
+    if ("refused" in who) return fail(`nobody is named as the requester, so the action does not run: ${who.refused}`);
+    process.stdout.write(`${who.login}\n`);
+    return 0;
+  }
   const base = args.branch ?? env.CI_DEFAULT_BRANCH;
   if (!base) return fail("pr-notes needs the target branch: --branch <name>, or CI_DEFAULT_BRANCH in the environment");
   let forge: PrForge;
@@ -52,9 +84,15 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
   await fetchLifecycle({ cwd });
   const words = activeProductWords();
   // #4984: the waves' op and count, and the waves before merge, as the pipeline wrote them in CHANT_COMMENT_JOBS.
+  // The comment limits (`commentAllow`), which the pipeline writes on the command line; a team is read with the token it names.
   let more: CommentJobs;
+  let allow: CommentAllow | undefined;
+  let commitArgs: Record<string, RegExp>;
+  const teamToken = env[COMMENT_ALLOW_TOKEN_ENV];
   try {
+    allow = commentAllowFromEnv(env[COMMENT_ALLOW_ENV]);
     more = commentJobsFromEnv(env[COMMENT_JOBS_ENV]);
+    commitArgs = noteCommitArgsOf(args);
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));
   }
@@ -64,19 +102,14 @@ export async function runComponentsPrNotes(ctx: CommandContext): Promise<number>
   const reject = await commentRejectFromEnv(words, env, cwd);
   const polled = await pollNoteCommands({
     reads: forgeReadsFor(target),
+    ...(allow ? { allow, ...(teamToken ? { teams: forgeReadsFor({ ...target, token: teamToken, tokenHeader: undefined }) } : {}) } : {}),
     forge,
     pipelines: gitlabPipelines({ apiBase: target.apiBase, project: target.repo, token: target.token, host: target.host, ...(target.tokenHeader ? { tokenHeader: target.tokenHeader } : {}) }),
     words,
+    commitArgs,
     base,
     runs: chantNoteRuns(
-      {
-        ...(args.previewComment ? { preview: true } : {}),
-        ...(args.applyBeforeMerge ? { applyBeforeMerge: true } : {}),
-        ...(args.applyOnMerge ? { applyOnMerge: true } : {}),
-        ...(args.locks ? { locks: true } : {}),
-        ...(more.waves ? { waves: more.waves } : {}),
-        ...(more.wavesBeforeMerge ? { wavesBeforeMerge: more.wavesBeforeMerge } : {}),
-      },
+      noteJobsOf(args, more),
       { ...(beforeMerge ? { beforeMerge } : {}), ...(reject ? { reject } : {}) },
     ),
     log: ledgerNoteLog({ cwd }),
@@ -112,7 +145,7 @@ function report(polled: Awaited<ReturnType<typeof pollNoteCommands>>, at: (mr: n
 /** `--forge azure-devops` (#5350): the pull requests' threads, read on a schedule. */
 async function runAzurePrNotes(ctx: CommandContext): Promise<number> {
   const { args } = ctx;
-  if (args.previewComment || args.applyBeforeMerge || args.applyOnMerge || args.locks) return fail("pr-notes --forge azure-devops answers the plan and reject comments of a loop that records on merge; it takes no --preview-comment, --apply-before-merge, --apply-on-merge or --locks");
+  if (args.previewComment || args.applyBeforeMerge || args.applyOnMerge || args.locks || args.actionJob || args.agentJob || args.commitJobs) return fail("pr-notes --forge azure-devops answers the plan and reject comments of a loop that records on merge; it takes no --preview-comment, --apply-before-merge, --apply-on-merge, --locks, --action-job, --agent-job or --commit-job");
   const env = process.env;
   let forge: PrForge;
   let target: ReturnType<typeof forgeTargetFromEnv>;

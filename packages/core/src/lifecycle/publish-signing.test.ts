@@ -532,7 +532,7 @@ describe("the release workflow", () => {
     expect(renderReleaseWorkflow({ forge: "github", groups: new Set() })).not.toContain("cosign");
   });
 
-  test("a dispatched release installs cosign in the cut and publish jobs, never in a per-platform build job, and GitLab's cut gets the signing token for the doctor", () => {
+  test("a dispatched release installs cosign in the cut and publish jobs, never in a per-platform build job, and GitLab's signing token is the publish job's", () => {
     const pipeline = { trigger: "dispatch" as const, builds: [{ name: "arm", runner: "ubuntu-24.04-arm", build: "make", outputs: ["dist/arm"] }] };
     const github = renderReleaseWorkflow({ forge: "github", groups: new Set(), signing: true, pipeline, publish: [{ type: "forge", forge: "github" }] });
     const job = (text: string, name: string) => text.split(/\n(?=  [a-z][\w-]*:\n)/).find((j) => j.startsWith(`  ${name}:`)) ?? "";
@@ -546,7 +546,7 @@ describe("the release workflow", () => {
     const gjob = (name: string) => gitlab.split(/\n\n/).find((j) => j.startsWith(`${name}:`)) ?? "";
     expect(gjob("chant-release-build-arm")).not.toContain("cosign");
     expect(gjob("chant-release-cut")).toContain("CHANT_COSIGN=/tmp/cosign");
-    expect(gjob("chant-release-cut")).toContain("SIGSTORE_ID_TOKEN");
+    expect(gjob("chant-release-cut")).not.toContain("SIGSTORE_ID_TOKEN");
     expect(gjob("chant-release-publish")).toContain("SIGSTORE_ID_TOKEN");
     const unsigned = renderReleaseWorkflow({ forge: "gitlab", groups: new Set(), pipeline: { ...pipeline, builds: [] } });
     expect(unsigned.split(/\n\n/).find((j) => j.startsWith("chant-release-cut:"))).not.toContain("SIGSTORE_ID_TOKEN");

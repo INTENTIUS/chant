@@ -370,6 +370,10 @@
               "pattern": "^[1-9][0-9]*(m|h|d)$",
               "description": "How long a pull request's environment lives after its last apply, such as 72h, 90m or 7d. chant components pr-env sweep tears down one whose TTL passed. 72h when absent."
             },
+            "identity": {
+              "enum": ["plan-then-apply", "apply"],
+              "description": "When the environment's jobs take the apply identity. plan-then-apply, the default: env-plan runs the pull request's code with the plan identity, a person approves that head commit with that plan, and env-up takes the apply identity only then. apply: env-up alone takes the apply identity, runs the pull request's code and applies once its plan is approved."
+            },
             "teardown": {
               "type": "object",
               "description": "A command that tears down what no lexicon does, such as a Terraform root's copy of the environment (#4330). pr-env down and pr-env sweep run it after the ownership check, twice: CHANT_PR_ENV_STAGE=owned writes the candidates with their read-back markers to CHANT_PR_ENV_RESULT, and CHANT_PR_ENV_STAGE=teardown deletes the candidates in CHANT_PR_ENV_CANDIDATES and writes their outcomes. It runs without the forge token variables. Added in schema 1 by chant 0.124.45, so a declaration that uses it sets minReader to 0.124.45 or newer.",

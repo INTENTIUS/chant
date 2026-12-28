@@ -36,6 +36,16 @@ describe("github pipeline promote", () => {
     expect(yaml({ ...input, runner: "big-box" })).toContain("big-box");
   });
 
+  test("a stage's own runner, for its promote and its recheck", () => {
+    const doc = parseYAML(yaml({ ...input, runner: "shared", recheck: { schedule: "0 * * * *" }, stages: [input.stages[0]!, { ...input.stages[1]!, runner: ["self-hosted", "prod"] }] })) as { jobs: Record<string, { "runs-on": unknown }> };
+    expect(Object.fromEntries(Object.entries(doc.jobs).map(([name, j]) => [name, j["runs-on"]]))).toEqual({
+      "promote-staging": "shared",
+      "recheck-staging": "shared",
+      "promote-prod": ["self-hosted", "prod"],
+      "recheck-prod": ["self-hosted", "prod"],
+    });
+  });
+
   test("environment", () => {
     const out = yaml(input);
     expect(out).toContain("environment:");
@@ -52,9 +62,19 @@ describe("github pipeline promote", () => {
     await expect(out).toMatchFileSnapshot("./__golden__/pipeline-promote-recheck.github.yml");
     expect(out).toContain("cron: '0 * * * *'");
     expect(out).toContain("recheck-staging:");
-    expect(out).toContain("npx --no-install plywood components promote --to prod --pending");
+    expect(out).toContain("npx --no-install plywood components promote --to prod --pending --checkout-release");
     expect(yaml(input)).not.toContain("schedule");
     expect(yaml(input)).not.toContain("recheck-");
+  });
+
+  test("afterCheckout: each promote and recheck job runs the line on the release's commit; without it the file is as before", () => {
+    const recheck = { schedule: "0 * * * *" };
+    const out = yaml({ ...input, recheck, afterCheckout: "npx cdktf synth" });
+    expect(out.split("--checkout-release --after-checkout 'npx cdktf synth'").length - 1).toBe(input.stages.length * 2);
+    expect(out.replaceAll(" --after-checkout 'npx cdktf synth'", "")).toBe(yaml({ ...input, recheck }));
+    const bash = yaml({ ...input, recheck, afterCheckout: "npx cdktf synth", afterCheckoutShell: "bash" });
+    expect(bash.replaceAll(" --after-checkout-shell bash", "")).toBe(out);
+    expect(bash.split("--after-checkout-shell bash").length - 1).toBe(input.stages.length * 2);
   });
 
   test("the plugin exposes it", () => {

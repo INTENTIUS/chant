@@ -54,6 +54,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { join } from "node:path";
 import { CHANT_EXIT } from "./exit-codes";
 import { COMMENT_ALLOW_ENV, commentAllowFromEnv, commentAllowProblems, decideCommentAllow, type CommentAllow, type CommentAllowReads } from "./ci-comment-allow";
+import { commentRequester, type NoteReads } from "./ci-note-requester";
 import { parseProductComment, type CiProductWords } from "./ci-product-words";
 import { quoted } from "./op/activities/review-agent";
 import { AGENT_JOIN_WINDOW_MINUTES, pendingAgentFacts, verifyAgentFact, type AgentFact } from "./agent-facts";
@@ -248,6 +249,8 @@ export const AGENT_ENV = {
 /** GitLab starts no pipeline on a note: a pipeline of the target branch started with these runs the comment agent. */
 export const GITLAB_AGENT_PR_VAR = "CHANT_AGENT_PR";
 export const GITLAB_AGENT_ASK_VAR = "CHANT_AGENT_ASK";
+/** The note that asked, which the note poll sends: its author is who asked. */
+export const GITLAB_AGENT_NOTE_VAR = "CHANT_AGENT_NOTE";
 
 /** Where the agent job keeps the decision, the prompt, the model's output and the patch, from the job's directory. */
 export const AGENT_DIR = ".chant/agent";
@@ -772,7 +775,7 @@ export function agentCommandEnv(env: Record<string, string | undefined>, s: Pick
   return out;
 }
 
-/** Who asked, from the run's event: the commenter on GitHub and Forgejo, the person who started the pipeline on GitLab. */
+/** Who asked: the commenter from the run's event on GitHub and Forgejo; on GitLab the note's author, or the person who started the pipeline from the form. */
 export interface AgentAsk {
   pr: number;
   user: string;
@@ -782,17 +785,31 @@ export interface AgentAsk {
 /**
  * The ask from the run, read against the product's grammar. On GitHub and
  * Forgejo the event file's comment; on GitLab, which starts no pipeline on
- * a note, the pipeline's {@link GITLAB_AGENT_PR_VAR} and
- * {@link GITLAB_AGENT_ASK_VAR}, and the user who started it.
+ * a note, the merge request in {@link GITLAB_AGENT_PR_VAR}, with the note
+ * {@link GITLAB_AGENT_NOTE_VAR} names: GitLab gives its author and its text,
+ * and both are read from there. A person who starts the pipeline from the
+ * form names no note, and gives the ask in {@link GITLAB_AGENT_ASK_VAR}.
  */
-export function askFromRun(words: CiProductWords, settings: Pick<AgentSettings, "comment">, env: Record<string, string | undefined>, event: unknown): AgentAsk | { refused: string } {
+async function askFromRun(words: CiProductWords, settings: Pick<AgentSettings, "comment">, env: Record<string, string | undefined>, event: unknown, notes: NoteReads | undefined, now: Date): Promise<AgentAsk | { refused: string }> {
   let body: unknown;
   let pr: unknown;
   let user: unknown;
   if (env.GITLAB_CI === "true") {
     pr = Number(env[GITLAB_AGENT_PR_VAR]);
     body = `${settings.comment ?? `/${words.product} agent`} ${env[GITLAB_AGENT_ASK_VAR] ?? ""}`;
-    user = env.GITLAB_USER_LOGIN;
+    const who = await commentRequester({
+      env,
+      vars: { pr: GITLAB_AGENT_PR_VAR, note: GITLAB_AGENT_NOTE_VAR },
+      ...(notes ? { reads: notes } : {}),
+      asks: (text) => {
+        body = text;
+        return parseProductComment(words, text, env)?.kind === "agent";
+      },
+      what: "the agent run",
+      now,
+    });
+    if ("refused" in who) return who;
+    user = who.login;
   } else {
     const e = event as { comment?: { body?: unknown; user?: { login?: unknown } }; issue?: { number?: unknown } } | undefined;
     body = e?.comment?.body;
@@ -828,6 +845,8 @@ export interface PrepareInput {
   event?: unknown;
   /** A read client: who may write, and the pull request's head. */
   forge?: Pick<PrForge, "pullRequestHead" | "userCanWrite">;
+  /** On GitLab: the reads that name who asked, the author of the note the poll sent. Absent: a run started for a note is refused. */
+  notes?: NoteReads;
   /** With `settings.commentAllow` (INTENTIUS/terragucci#1461): the reads of a token that can read teams. Absent: a list that names a team fails closed. */
   teams?: CommentAllowReads;
   /** The agent's earlier run records on the ledger. */
@@ -882,7 +901,7 @@ export async function prepareAgentRun(i: PrepareInput): Promise<AgentDecision> {
 
   let ask: AgentAsk | undefined;
   if (i.settings.on === "comment") {
-    const got = askFromRun(i.words, i.settings, i.env, i.event);
+    const got = await askFromRun(i.words, i.settings, i.env, i.event, i.notes, i.now);
     if ("refused" in got) return no(got.refused);
     ask = got;
     // GitHub's job condition already asks for a writer; Forgejo's runner has no author association, so the forge is asked.
@@ -1063,6 +1082,8 @@ export interface LandInput {
   event?: unknown;
   /** A write client. */
   forge: Pick<PrForge, "pullRequestHead" | "addComment" | "addIssueComment" | "findPullRequest" | "openPullRequest" | "editPullRequest">;
+  /** As {@link PrepareInput.notes}: this job reads the note again and takes nothing from the agent job. */
+  notes?: NoteReads;
   git: AgentGit;
   /** Push `HEAD` of `cwd` to `ref`, with `lease` (`<ref>:<sha>`, or `<ref>:` for a new branch) when given. */
   push: (o: { cwd: string; ref: string; lease?: string }) => void;
@@ -1219,7 +1240,7 @@ export async function landAgentChange(i: LandInput): Promise<LandOutcome> {
 
   // Who asked and what: from the event, never from the agent job's files.
   if (s.on === "comment") {
-    const got = askFromRun(i.words, s, i.env, i.event);
+    const got = await askFromRun(i.words, s, i.env, i.event, i.notes, i.now());
     if ("refused" in got) return finish({ result: "refused", reason: got.refused });
     ({ pr, user, ask } = got);
   }

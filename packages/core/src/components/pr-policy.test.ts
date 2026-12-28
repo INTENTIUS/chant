@@ -174,6 +174,15 @@ describe("input.review: a policy reads the review's risk (#4326)", () => {
     expect(REVIEW_NOTE_AUTHORS).not.toContain("mallory");
   });
 
+  test("on GitLab the note counts when the user the token acts as wrote it, or the author a reading token was told", async () => {
+    const notes = [{ body: noteBody("low"), author: "mallory" }, { body: noteBody("high"), author: "project_7_bot" }];
+    const gitlab = (user: string | undefined) => ({ ...forgeWith(notes), kind: "gitlab", tokenUser: async () => user }) as unknown as PrForge;
+    expect(await policyReviewOf(gitlab("project_7_bot"), 7)).toEqual({ found: true, risk: "high", head: HEAD });
+    expect(await policyReviewOf(gitlab("reader_bot"), 7)).toMatchObject({ found: false });
+    expect(await policyReviewOf(gitlab("reader_bot"), 7, { author: "project_7_bot" })).toEqual({ found: true, risk: "high", head: HEAD });
+    expect(await policyReviewOf(gitlab(undefined), 7)).toMatchObject({ found: false, reason: expect.stringContaining("which user the job's token acts as") });
+  });
+
   test("no pull request, no forge and a forge that fails all read as no review, with the reason", async () => {
     expect(await policyReviewOf(forgeWith([]), 7)).toMatchObject({ found: false, reason: expect.stringContaining("no review note") });
     expect(await policyReviewOf(undefined, 7)).toMatchObject({ found: false });

@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { parseYAML } from "@intentius/chant/yaml";
 import type { DriverComponent } from "@intentius/chant/components/driver";
-import { dropForgeTokens, FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
+import { dropJobTokens, FORGE_TOKEN_VARS } from "@intentius/chant/ci-handover";
 import { PR_ENV_SWEEP_CRON } from "@intentius/chant/components/pr-pipeline";
 import { generateGithubPipeline } from "./generate-pipeline";
 
@@ -79,11 +79,13 @@ describe("the GitHub pull-request workflow with a pull request environment", () 
   test("env-up plans pr-<n> with no forge and no push; env-down tears it down from the base branch", () => {
     const up = doc.jobs["env-up"]!;
     const down = doc.jobs["env-down"]!;
-    expect(up.if).toBe("github.event_name == 'pull_request' && github.event.action != 'closed'");
+    expect(up.if).toBe("github.event_name == 'pull_request' && github.event.action != 'closed' && needs.env-check.outputs.CHANT_PR_ENV_APPROVED == 'true'");
+    expect(up.needs).toEqual(["env-check"]);
     expect(down.if).toBe("github.event_name == 'pull_request' && github.event.action == 'closed'");
     const last = up.steps.at(-1)!;
     expect(last.run).toMatch(UP_LINE);
-    expect(last.run!.match(UP_LINE)![0]).toBe('chant components pr-env up --base "$BASE_SHA" --pr "$PR_NUMBER" --output .chant/pr-env --no-push');
+    expect(last.run!.match(UP_LINE)![0]).toBe('chant components pr-env up --base "$BASE_SHA" --pr "$PR_NUMBER" --approve-head "$HEAD_SHA" --output .chant/pr-env --no-push');
+    expect(last.env?.HEAD_SHA).toBe("${{ github.event.pull_request.head.sha }}");
     expect(last.env?.CHANT_ENV).toBe("pr-${{ github.event.pull_request.number }}");
     const downRun = down.steps.find((s) => s.run?.startsWith("chant components pr-env"))!;
     expect(downRun.run).toBe('chant components pr-env down --pr "$PR_NUMBER" --reason closed --forge github --output .chant/pr-env');
@@ -127,7 +129,7 @@ describe("env-up holds no forge token while the pull request's code runs (#4295)
   test("every step after the checkout starts by dropping the token variables, and none is an action", () => {
     for (const step of up.steps.slice(1)) {
       expect(step.uses).toBeUndefined();
-      expect(step.run!.split("\n")[0]).toBe(dropForgeTokens("sh"));
+      expect(step.run!.split("\n")[0]).toBe(dropJobTokens("sh"));
     }
   });
 
@@ -139,8 +141,11 @@ describe("env-up holds no forge token while the pull request's code runs (#4295)
   });
 
   test("env-post checks out the target branch's commit, and only it can write the record, the note and the status", () => {
-    expect(post.needs).toEqual(["env-up"]);
-    expect(post.if).toContain("needs.env-up.result == 'failure'");
+    // It runs when the check still waits too, so the note says what to approve.
+    expect(post.needs).toEqual(["env-plan", "env-check", "env-up"]);
+    expect(post.if).toContain("always() && ");
+    expect(post.if).toContain("needs.env-plan.result == 'failure'");
+    expect(post.steps.find((s) => s.name?.endsWith("env-up job"))!.if).toBe("needs.env-up.result != 'skipped'");
     expect(post.steps[0]).toMatchObject({ uses: expect.stringMatching(/^actions\/checkout@/), with: { ref: "${{ github.event.pull_request.base.sha }}" } });
     expect(post.permissions).toEqual({ contents: "write", "pull-requests": "write", statuses: "write" });
     const last = post.steps.at(-1)!;
@@ -225,6 +230,40 @@ describe("the environment's cloud identity (#4330)", () => {
     }
     expect(jobs["env-post"]!.permissions["id-token"]).toBeUndefined();
     expect(JSON.stringify(jobs["env-post"]!.steps)).not.toContain("CHANT_CLOUD_TRADE");
+  });
+
+  test("env-plan runs the change's code with the plan identity, and env-check, which decides, holds none and runs none of it", () => {
+    const prEnvPlanIdentity = { aws: { ...prEnvIdentity.aws, role: "arn:aws:iam::000000000000:role/pr-env-plan" } };
+    const split = (parseYAML(generateGithubPipeline(ESTATE, { env: "staging", beforeScript: ["npm ci"], extraScript: ["echo after"], prLoop: { prEnvironment: true, build: true, prEnvIdentity, prEnvPlanIdentity } }).yaml) as { jobs: Record<string, Job> }).jobs;
+    const plan = split["env-plan"]!;
+    const check = split["env-check"]!;
+    expect(plan.permissions).toEqual({ contents: "read", "id-token": "write" });
+    expect(JSON.parse(plan.steps[0]!.env!.CHANT_CLOUD_TRADE!)).toEqual(prEnvPlanIdentity);
+    expect(JSON.stringify(plan)).not.toContain("role/pr-env-apply");
+    for (const step of plan.steps.slice(2)) expect(step.run!.split("\n")[0]).toBe(dropJobTokens("sh"));
+    expect(plan.steps.at(-1)!.run).toMatch(/pr-env up .*--approve-head "\$HEAD_SHA" --plan-only .*--no-push$/);
+
+    expect(check.needs).toEqual(["env-plan"]);
+    expect(check.permissions).toEqual({ contents: "read" });
+    expect(check.steps[0]!.with?.ref).toBe("${{ github.event.pull_request.base.sha }}");
+    expect(JSON.stringify(check)).not.toMatch(/CHANT_CLOUD_TRADE|chant (build|lint)|pr-env up|github\.token/);
+    expect(check.steps.at(-1)!.run).toBe('chant components pr-env check --pr "$PR_NUMBER" --head "$HEAD_SHA" --output .chant/pr-env\ncat .chant/pr-env-approved.env >> "$GITHUB_OUTPUT"');
+    expect(check.steps.at(-1)!.env).toEqual({ PR_NUMBER: "${{ github.event.pull_request.number }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}" });
+    expect(check.outputs).toEqual({ CHANT_PR_ENV_APPROVED: "${{ steps.env-check.outputs.CHANT_PR_ENV_APPROVED }}" });
+    // The apply identity is in the job that waits on the check, and in the teardowns.
+    expect(Object.keys(split).filter((name) => JSON.stringify(split[name]).includes("role/pr-env-apply"))).toEqual(["env-up", "env-down", "env-sweep"]);
+  });
+
+  test("with prEnvironmentIdentity: apply, env-up alone plans and applies with the apply identity, and an approval names the plan", () => {
+    const direct = (parseYAML(generateGithubPipeline(ESTATE, { env: "staging", prLoop: { prEnvironment: true, prEnvironmentIdentity: "apply", prEnvIdentity } }).yaml) as { jobs: Record<string, Job> }).jobs;
+    expect(direct["env-plan"]).toBeUndefined();
+    expect(direct["env-check"]).toBeUndefined();
+    expect(direct["env-up"]!.needs).toBeUndefined();
+    expect(direct["env-up"]!.if).toBe("github.event_name == 'pull_request' && github.event.action != 'closed'");
+    expect(direct["env-up"]!.permissions["id-token"]).toBe("write");
+    expect(direct["env-up"]!.steps.at(-1)!.run).toMatch(/pr-env up --base "\$BASE_SHA" --pr "\$PR_NUMBER" --output \.chant\/pr-env --no-push$/);
+    expect(direct["env-post"]!.needs).toEqual(["env-up"]);
+    expect(() => generateGithubPipeline(ESTATE, { env: "staging", prLoop: { prEnvironment: true, prEnvironmentIdentity: "both" as never } })).toThrow("plan-then-apply or apply");
   });
 
   test("without one, no environment job asks for an OIDC token", () => {

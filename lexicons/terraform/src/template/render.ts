@@ -28,7 +28,15 @@
  * bytes.
  */
 
-import { appOutputRef, inputKindProblem, inputRequired, type TemplateInput, type TemplateRequest } from "@intentius/chant/template-request";
+import {
+  inputRequired,
+  templateArguments,
+  TemplateRenderError,
+  type RenderedFile,
+  type TemplateInput,
+  type TemplateOutput,
+  type TemplateRequest,
+} from "@intentius/chant/template-request";
 import { escapeHcl } from "../pin/scan";
 import { exactVersion } from "../pin/source";
 
@@ -44,42 +52,6 @@ export const APP_ROOT_FILE = "main.tf";
 /** The file in the app's root an add-on's module call is written to. */
 export function addonFile(name: string): string {
   return `addon-${name}.tf`;
-}
-
-/** Why a request cannot be rendered. */
-export type TemplateRenderErrorCode =
-  | "wrong-kind"
-  | "bad-name"
-  | "not-a-version"
-  | "unknown-input"
-  | "missing-input"
-  | "sensitive-input"
-  | "input-type"
-  | "unknown-output";
-
-/** Thrown when a request cannot become files. `subject` names the input, output or field at fault. */
-export class TemplateRenderError extends Error {
-  constructor(
-    public readonly code: TemplateRenderErrorCode,
-    public readonly subject: string,
-    message: string,
-  ) {
-    super(`${code}: ${message}`);
-    this.name = "TemplateRenderError";
-  }
-}
-
-/** One output of the template's module, as the catalog's `terraform.outputs` lists it. */
-export interface TemplateOutput {
-  name: string;
-  description?: string | null;
-  sensitive?: boolean;
-}
-
-/** One file to write, its path relative to the app's root directory. */
-export interface RenderedFile {
-  path: string;
-  text: string;
 }
 
 export interface RenderAppRootOptions {
@@ -247,21 +219,11 @@ function checkSource(source: string): void {
 
 /** The module arguments for each input the template lists, and a root variable for each sensitive one. */
 function renderInputs(request: TemplateRequest, inputs: readonly TemplateInput[], call: Call): Rendered {
-  const given = request.inputs ?? {};
-  const known = new Set(inputs.map((i) => i.name));
-  const extra = Object.keys(given)
-    .filter((k) => !known.has(k))
-    .sort(byCodeUnit);
-  if (extra.length > 0) {
-    throw new TemplateRenderError("unknown-input", extra[0]!, `the template has no input ${extra.map((e) => JSON.stringify(e)).join(", ")}`);
-  }
-
   const variables: string[] = [];
   const args: Argument[] = [];
-  for (const input of inputs) {
-    const has = Object.prototype.hasOwnProperty.call(given, input.name);
-    if (input.sensitive) {
-      if (has) throw new TemplateRenderError("sensitive-input", input.name, `${input.name} is sensitive, and a request never carries a secret`);
+  for (const arg of templateArguments(request, inputs, call.appOutputs)) {
+    const { input } = arg;
+    if ("secret" in arg) {
       const variable = `${call.varPrefix}${input.name}`;
       const fields: (readonly [string, unknown])[] = [
         ["type", expr(terraformInputType(input))],
@@ -271,24 +233,9 @@ function renderInputs(request: TemplateRequest, inputs: readonly TemplateInput[]
       if (!inputRequired(input)) fields.push(["default", "default" in input ? input.default : null]);
       variables.push(block(`variable "${variable}"`, [fields]));
       args.push({ name: input.name, value: expr(`var.${variable}`) });
-      continue;
+    } else {
+      args.push({ name: input.name, value: "output" in arg ? expr(`module.${APP_MODULE_NAME}.${arg.output}`) : arg.value });
     }
-    const value = has ? given[input.name] : input.default;
-    if (value === undefined) {
-      if (inputRequired(input)) throw new TemplateRenderError("missing-input", input.name, `the request gives no ${input.name}, and the input is required`);
-      continue;
-    }
-    const output = call.appOutputs ? appOutputRef(value) : undefined;
-    if (output !== undefined) {
-      if (!call.appOutputs!.has(output)) {
-        throw new TemplateRenderError("unknown-output", output, `${input.name} names app.${output}, and the app module has no output ${output}`);
-      }
-      args.push({ name: input.name, value: expr(`module.${APP_MODULE_NAME}.${output}`) });
-      continue;
-    }
-    const problem = inputKindProblem(input, value);
-    if (problem) throw new TemplateRenderError("input-type", input.name, `${input.name} ${problem}`);
-    args.push({ name: input.name, value });
   }
   return { variables, args };
 }

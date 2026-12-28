@@ -6,14 +6,18 @@
  * GitLab starts no pipeline on a note, and every job in a pipeline gets the
  * same protected variables. So:
  *
- * - a comment agent runs in a pipeline of the default branch that the API, a
- *   trigger or a person starts with `CHANT_AGENT_PR` (the merge request's
- *   iid) and `CHANT_AGENT_ASK` (the ask). Whoever starts that pipeline is
- *   who asked. A drift agent follows the drift Op's job in its scheduled
- *   pipeline and runs when that job's run exited with chant's `drift` code.
- * - the agent job unsets every forge token variable and drops the job token
- *   from the remote before the model runs, and keeps the agent directory as
- *   an artifact. It holds the model's key.
+ * - a comment agent runs in a pipeline of the default branch that the note
+ *   poll starts with `CHANT_AGENT_PR` (the merge request's iid),
+ *   `CHANT_AGENT_NOTE` (the note's id) and `CHANT_AGENT_ASK` (the ask), or a
+ *   person starts from the form without the note. Both jobs read the note
+ *   from GitLab, and its author is who asked. A drift agent follows the
+ *   drift Op's job in its scheduled pipeline and runs when that job's run
+ *   exited with chant's `drift` code.
+ * - the agent job drops the job token from the remote and unsets every forge
+ *   token variable before the model runs, and keeps the agent directory as
+ *   an artifact. It holds the model's key. A comment agent's decision reads
+ *   the note with the token the poll uses (`CHANT_GITLAB_TOKEN` or
+ *   `GITLAB_TOKEN`), and the unset follows it.
  * - the push job runs in the same pipeline under environment
  *   `<agent>-push`, takes the artifact, and pushes with `tokenEnv`
  *   (`CHANT_FORGE_TOKEN` by default). Scope that variable to the
@@ -42,7 +46,8 @@
  * the repository root and take `dir`, that path, as their agent directory.
  */
 
-import { GITLAB_DROP_FORGE_TOKENS } from "@intentius/chant/ci-handover";
+import { GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
+import { gitlabDropModelKeys, modelKeyNames } from "@intentius/chant/ci-model-keys";
 import { gitlabTags, type CiRunner } from "@intentius/chant/ci-jobs";
 import {
   AGENT_DECISION_FILE,
@@ -60,6 +65,7 @@ import {
   AGENT_SIGNED_TRIGGERS,
   isFactTrigger,
   GITLAB_AGENT_ASK_VAR,
+  GITLAB_AGENT_NOTE_VAR,
   GITLAB_AGENT_PR_VAR,
   type AgentSettings,
 } from "@intentius/chant/ci-agent";
@@ -150,6 +156,8 @@ export interface GitlabAgentJobsInput {
   alertRules?: unknown[];
   /** The agent directory from the repository root: where the drift Op's artifact put the drift. Default {@link AGENT_DIR}. */
   dir?: string;
+  /** The CI/CD variables that hold AI provider keys. The agent job drops each but its own `keyEnv` before the model runs. */
+  modelKeys?: readonly string[];
 }
 
 /** The agent job and the push job. */
@@ -186,10 +194,13 @@ export function gitlabAgentJobs(i: GitlabAgentJobsInput): { agent: Record<string
       BASE_FETCH,
       PLAIN_REMOTE,
       ...i.script,
-      // No forge token reaches the model: the decision needs none on GitLab, and the push job checks the merge request.
-      GITLAB_DROP_FORGE_TOKENS,
+      // No forge token reaches the model. A comment agent's decision reads who wrote the note first; any other needs none.
+      ...(comment ? [] : [GITLAB_DROP_JOB_TOKENS]),
       ...relayKey,
       lines.prepare,
+      ...(comment ? [GITLAB_DROP_JOB_TOKENS] : []),
+      // Nor the key of another model: this one's is the only one its job keeps.
+      ...gitlabDropModelKeys(modelKeyNames(i.modelKeys).filter((k) => k !== s.keyEnv)),
       // The model's step holds no relay key.
       ...(signed ? [["unset", AGENT_RELAY_KEY_ENV, ...(ownKeyVar ? [ownKeyVar] : [])].join(" ")] : []),
       lines.run,
@@ -228,7 +239,7 @@ export function gitlabAgentJobs(i: GitlabAgentJobsInput): { agent: Record<string
 export function gitlabAgentHeader(jobName: string, s: AgentSettings, tokenVar = AGENT_GITLAB_TOKEN_ENV): string[] {
   return [
     comment(s)
-      ? `#   ${jobName}: answers ${s.comment} from a pipeline of the default branch started with ${GITLAB_AGENT_PR_VAR}=<iid> and ${GITLAB_AGENT_ASK_VAR}=<ask>`
+      ? `#   ${jobName}: answers ${s.comment} from a pipeline of the default branch started with ${GITLAB_AGENT_PR_VAR}=<iid> and ${GITLAB_AGENT_ASK_VAR}=<ask>, with ${GITLAB_AGENT_NOTE_VAR}=<note id> when a note asked; the note's author is the requester, else whoever started the pipeline`
       : s.on === "alert"
         ? `#   ${jobName}: answers the alerts the relay recorded, in a pipeline its trigger token starts and in a schedule with CHANT_SCHEDULED_OP="${s.name}"; opens or updates a merge request from ${s.branch}[-<member>], with the relay key in ${s.relayKeyEnv ?? AGENT_RELAY_KEY_ENV}`
         : s.on === "apply-failed"

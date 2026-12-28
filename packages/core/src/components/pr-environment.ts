@@ -55,8 +55,12 @@ export const PR_ENV_GATE = "pr-env";
 export const PR_ENV_LEDGER_DIR = "_pr-envs";
 export const PR_ENV_LEDGER_FILE = "records.jsonl";
 
-/** Where `pr-env` writes its report and note unless `--output` says. */
-export { PR_ENV_REPORT_DIR } from "../ci-jobs";
+/**
+ * Where `pr-env` writes its report and note unless `--output` says, and what
+ * a product that writes these jobs itself reads: the file and the variable
+ * `pr-env check` answers with, and the identity modes.
+ */
+export { PR_ENV_APPROVED_FILE, PR_ENV_APPROVED_VAR, PR_ENV_IDENTITY_DEFAULT, PR_ENV_IDENTITY_MODES, PR_ENV_REPORT_DIR, type PrEnvIdentityMode } from "../ci-jobs";
 
 /** The file `pr-env up --no-push` writes its record to under `--output`, for `pr-env post` (#4295). */
 export const PR_ENV_RECORD_FILE = "pr-env-record.json";
@@ -581,7 +585,7 @@ export function handedPrEnvReport(raw: unknown, check: { pr: number; head: strin
   if (typeof raw !== "object" || raw === null) return { refusal: "The env-up job handed on no report." };
   const r = raw as Partial<PrEnvReport>;
   if (r.stage !== "up" || r.pr !== check.pr || r.env !== env) return { refusal: `The env-up job handed on a report that is not ${env}'s.` };
-  const statuses: PrEnvReport["status"][] = ["applied", "nothing", "waiting", "changed", "plan-failed", "failed", "refused"];
+  const statuses: PrEnvReport["status"][] = ["applied", "ready", "nothing", "waiting", "changed", "plan-failed", "failed", "refused"];
   if (!r.status || !statuses.includes(r.status)) return { refusal: "The env-up job handed on a report with no status it could have." };
   const str = (v: unknown): string => (typeof v === "string" ? v : "");
   const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -596,6 +600,7 @@ export function handedPrEnvReport(raw: unknown, check: { pr: number; head: strin
       op: check.member ? `pr-${check.pr}-${check.member}` : `pr-${check.pr}`,
       gate: PR_ENV_GATE,
       digest: str(r.digest),
+      ...(typeof r.approvalDigest === "string" ? { approvalDigest: r.approvalDigest } : {}),
       status: r.status,
       ...(typeof r.message === "string" ? { message: r.message } : {}),
       ...(typeof r.endpoint === "string" ? { endpoint: r.endpoint } : {}),
@@ -641,7 +646,10 @@ export interface PrEnvReport {
   op: string;
   gate: string;
   digest: string;
-  status: "applied" | "nothing" | "waiting" | "changed" | "plan-failed" | "failed" | "refused" | "destroyed" | "incomplete" | "absent";
+  /** The digest an approval binds when it names the head as well as the plan (`prEnvHeadApprovalDigest`). Absent: `digest`. */
+  approvalDigest?: string;
+  /** `ready`: planned, with nothing left to approve, by a run that leaves the apply to another job. */
+  status: "applied" | "ready" | "nothing" | "waiting" | "changed" | "plan-failed" | "failed" | "refused" | "destroyed" | "incomplete" | "absent";
   message?: string;
   endpoint?: string;
   components: PrEnvReportRow[];
@@ -660,13 +668,16 @@ export function renderPrEnvNote(r: PrEnvReport, approver = "<you>"): string {
     case "applied":
       out.push(`Applied ${r.components.length} component${r.components.length === 1 ? "" : "s"} at ${code(r.head.slice(0, 12))}, ${from}. It expires ${r.expiresAt ?? "?"}, and closing the pull request tears it down before then.`);
       break;
+    case "ready":
+      out.push(`Planned ${code(r.env)} at ${code(r.head.slice(0, 12))}, ${from}. ${r.approvedBy ? "Its plan is approved" : "Its plan changes nothing, so it needs no approval"}.`);
+      break;
     case "nothing":
       out.push(`Nothing this change touches is deployed by a component, so ${code(r.env)} gets nothing.`);
       break;
     case "waiting":
     case "changed":
       out.push(r.status === "changed" ? `An approval stands for another plan of ${code(r.env)}; the plan changed since, so nothing applied.` : `Planned ${code(r.env)}, ${from}. It waits for an approval of its plan; nothing applied.`);
-      out.push("", "A reviewer who read the plan approves it with:", "", "```", prEnvApproveCommand(r.op, r.digest, approver), "```", "", "Then run the job again, or push to the pull request.");
+      out.push("", "A reviewer who read the plan approves it with:", "", "```", prEnvApproveCommand(r.op, r.approvalDigest ?? r.digest, approver), "```", "", ...(r.approvalDigest ? [`The digest names the commit ${code(r.head.slice(0, 12))} and its plan, so a push needs a new approval.`, ""] : []), "Then run the job again, or push to the pull request.");
       break;
     case "destroyed":
       out.push(`Torn down: ${r.outcomes?.deleted ?? 0} resource${r.outcomes?.deleted === 1 ? "" : "s"} carrying the marker of ${code(r.env)} deleted.`);
@@ -694,7 +705,9 @@ export function renderPrEnvNote(r: PrEnvReport, approver = "<you>"): string {
 }
 
 /** The commit status a report sets: success, failure, or pending while it waits on an approval. */
-export function prEnvStatusState(r: Pick<PrEnvReport, "status">): "success" | "failure" | "pending" {
+export function prEnvStatusState(r: Pick<PrEnvReport, "status" | "approvedBy">): "success" | "failure" | "pending" {
+  // A ready plan that needed no approval changes nothing, so no apply follows it.
+  if (r.status === "ready") return r.approvedBy ? "pending" : "success";
   if (r.status === "waiting") return "pending";
   return r.status === "applied" || r.status === "nothing" || r.status === "destroyed" || r.status === "absent" ? "success" : "failure";
 }
@@ -703,6 +716,7 @@ export function prEnvStatusState(r: Pick<PrEnvReport, "status">): "success" | "f
 export function prEnvStatusDescription(r: PrEnvReport): string {
   const what: Record<PrEnvReport["status"], string> = {
     applied: `${r.env} applied, expires ${r.expiresAt ?? "?"}`,
+    ready: r.approvedBy ? `${r.env} planned and approved; its apply follows` : `${r.env}: the plan changes nothing`,
     nothing: `${r.env}: nothing to deploy`,
     waiting: `${r.env} waits for an approval of its plan`,
     changed: `${r.env}: the plan changed after its approval`,

@@ -67,6 +67,7 @@ describe("terragucci's plan note from chant (#4810)", () => {
   test("the report links three ways, and the run that keeps none", () => {
     expect(renderPlanNote({ ...input(), links: { report: "https://ci/run/9", artifacts: true } }, tg)).toContain("The full report is `report.html` in the `terragucci-report` artifact of [this run](https://ci/run/9).");
     expect(renderPlanNote({ ...input(), links: { report: "https://b/x/report.html?sig=1", expires: "2026-10-15T10:03:22.000Z" } }, tg)).toContain("[Full report](https://b/x/report.html?sig=1) The links to the bucket work until 2026-10-15 10:03 UTC.");
+    expect(renderPlanNote({ ...input(), links: { report: "https://b/x/report.html", trace: "https://tempo.example/(abc)" } }, tg)).toContain("[Full report](https://b/x/report.html) [Trace](https://tempo.example/%28abc%29)\n");
     const none = renderPlanNote({ ...input(), links: { run: "https://ci/run/9" } }, tg);
     expect(none).toContain("Planned in [this run](https://ci/run/9), which keeps no report artifact; with `reports` set, the note links the report in the bucket.");
     expect(none).toContain("- `app: aws_s3_bucket_acl.logs` (replace, forced by `acl`)");

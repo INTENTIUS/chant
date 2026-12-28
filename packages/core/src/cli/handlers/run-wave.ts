@@ -3,12 +3,14 @@
  * a generated Op waves pipeline runs. See `../../op/op-waves-run.ts`.
  */
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { notifyOpWave } from "../../op/op-waves-notify";
-import { gitShowAtBase, parseOpWavesSpec, recordOpWaveHeadPlans, runOpWave } from "../../op/op-waves-run";
-import { activeProductWaveHook } from "../../op/op-waves-after-plan";
+import { gitShowAtBase, keepOpWaveHeadPlans, parseOpWavesSpec, recordOpWaveHeadPlans, runOpWave, writeOpWaveHeadPlansFiles } from "../../op/op-waves-run";
+import { activeProductWaveHook, tellProductWaveEnd } from "../../op/op-waves-after-plan";
 import type { OpWavesSpec } from "../../op/op-waves";
+import type { OpWaveHost } from "../../op/op-waves-host";
 import type { OpWaveShowAtBase } from "../../op/op-waves-run";
 import { formatError, formatWarning } from "../format";
 import { ledgerRecordingOff, NO_RECORD_ENV, noRecordEndNote, noRecordStartNote, resetNoRecordLedger } from "../../lifecycle/no-record";
@@ -52,11 +54,14 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
   if (args.merge !== undefined) return runBeforeMergeDone(ctx);
   // #4987: the job after a wave posts its apply status, at the default branch's commit.
   if (args.applyStatus !== undefined) return runApplyStatus(ctx);
+  // A wave of a promoted stage, under the file the promote's deciding job wrote.
+  if (args.promotion !== undefined) return (await import("./promoted-wave")).runPromotedWave(ctx);
   const specFile = args.opsSpec;
+  if (args.recordPlans && args.migrateFrom !== undefined) return runKeepPlans(ctx, args.migrateFrom);
   if (specFile && args.recordPlans) {
     try {
       const spec = parseOpWavesSpec(readFileSync(resolve(specFile), "utf-8"), `--spec ${specFile}`);
-      const plans = await recordOpWaveHeadPlans({ spec });
+      const plans = args.output ? await writeOpWaveHeadPlansFiles({ spec }, resolve(args.output)) : await recordOpWaveHeadPlans({ spec });
       if (args.json) console.log(JSON.stringify(plans, null, 2));
       else for (const w of plans.waves) console.error(`wave ${w.wave} (${w.name}) at ${plans.head.slice(0, 12)}: ${w.digest}`);
       return 0;
@@ -116,10 +121,20 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
     console.error(formatError({ message: `--phase is one of ${OP_WAVE_PHASES.join(", ")}: a split wave's plan, gate, apply or record job`, hint: `got ${JSON.stringify(args.phase ?? "")}` }));
     return 1;
   }
-  // The gate and record jobs run at the default branch; a before-merge run's applied commit is its decided head.
-  const decidedHead = phase === "gate" || phase === "record" ? beforeMergeRunFromEnv().head : undefined;
+  // An applying job with --on starts its apply on that lexicon's op runtime and waits for it. `local` is this job's own process.
+  const on = args.on === "local" ? undefined : args.on;
+  if (on !== undefined && ((phase !== undefined && phase !== "apply") || (args.share === undefined && args.group === undefined))) {
+    console.error(formatError({ message: "--on runs an applying job's apply on a runtime: pass it with --share or --group", hint: "The deciding job (--decide) and the plan, gate and record phases of a wave before merge run where they are started." }));
+    return 1;
+  }
+  // The gate and record jobs run at the default branch, and so does an applying job that starts a machine; a before-merge
+  // run's applied commit is its decided head.
+  const atDefault = phase === "gate" || phase === "record" || (phase === "apply" && on !== undefined);
+  const decidedHead = atDefault ? beforeMergeRunFromEnv().head : undefined;
   let spec: OpWavesSpec | undefined;
   const job = { ...(args.share !== undefined ? { share: args.share } : {}), ...(args.group !== undefined ? { group: args.group } : {}) };
+  let ended = false;
+  const ending = (of: OpWavesSpec) => ({ spec: of, wave: args.wave!, job: args.decide || phase === "plan" || phase === "gate" ? ("decide" as const) : args.group !== undefined ? ("group" as const) : args.share !== undefined ? ("share" as const) : ("wave" as const), ...job });
   if (args.eventsJson && args.json) {
     console.error(formatError({ message: "--events-json and --json both print to stdout", hint: "Pass one. --events-json prints the job's run events; --json prints its result." }));
     return 1;
@@ -133,7 +148,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       const file = relative(process.cwd(), path);
       const command = at.opWavesSpecCommandFromEnv();
       // #5046: with CHANT_WAVES_SPEC_RUNS=head the runs come from the applied commit; the gate and record jobs take them from the saved plan.
-      const runsAtHead = at.opWavesSpecRunsAtHead() && phase !== "gate" && phase !== "record";
+      const runsAtHead = at.opWavesSpecRunsAtHead() && !atDefault;
       // #5324: every render is checked against the pipeline's schema, and a folded pipeline document becomes its stage's spec.
       const { checkedRender } = await import("../../pipeline/rendered");
       const rendered = at.renderOpWavesJobSpec({
@@ -171,7 +186,18 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       : undefined;
     // #4614: a product running chant in process hands its after-plan hooks and capabilities.
     const product = activeProductWaveHook();
+    // A forge that cancels the job stops the machine with it.
+    const stop = new AbortController();
+    const onStop = () => stop.abort();
+    let host: OpWaveHost | undefined;
+    if (on !== undefined) {
+      const { opWaveHostOn } = await import("./wave-host");
+      host = await opWaveHostOn({ on, ...(args.profile !== undefined ? { profile: args.profile } : {}), ...(args.renderSpec ? { renderSpec: true } : {}), plugins: ctx.plugins, signal: stop.signal });
+      process.on("SIGINT", onStop);
+      process.on("SIGTERM", onStop);
+    }
     const result = await runOpWave({
+      ...(host ? { host } : {}),
       ...(stream ? { events: stream.emit } : {}),
       ...(product?.afterPlan ? { afterPlan: product.afterPlan } : {}),
       ...(product?.capabilities ? { capabilities: product.capabilities } : {}),
@@ -179,6 +205,8 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       ...(product?.runHooks ? { runHooks: product.runHooks } : {}),
       // #4994: the spec's hooks the product serves in this process, in whichever job of a split wave runs them.
       ...(product?.hooks ? { inProcessHooks: product.hooks } : {}),
+      ...(product?.riskQuestions ? { riskQuestions: product.riskQuestions } : {}),
+      ...(product?.review ? { review: product.review } : {}),
       spec,
       specFile: relative(process.cwd(), path),
       wave: args.wave,
@@ -190,7 +218,12 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
       ...(show ? { show } : {}),
       ...(phase ? { phase } : {}),
       ...(decidedHead ? { head: decidedHead } : {}),
+    }).finally(() => {
+      process.off("SIGINT", onStop);
+      process.off("SIGTERM", onStop);
     });
+    ended = true;
+    await tellProductWaveEnd(product, { ...ending(spec), result });
     // #4992: the rest wave's record job starts the follow-on run for the next wave its plan found.
     if (phase === "record") result.exitCode = await (await import("../../op/op-waves-follow-on")).followOnAfterRecord({ spec, wave: args.wave, exitCode: result.exitCode });
     if (args.json) console.log(JSON.stringify(result, null, 2));
@@ -207,6 +240,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(formatError({ message }));
+    if (spec && !ended) await tellProductWaveEnd(activeProductWaveHook(), { ...ending(spec), error: message });
     if (spec && phase !== "plan" && phase !== "apply") {
       await notifyOpWave(spec, args.wave, { error: message }, job);
       await respondWave(spec, args.wave, { error: message });
@@ -217,7 +251,7 @@ async function runOpWaveJobCommand(ctx: CommandContext): Promise<number> {
 
 /**
  * `chant run wave --op <op> --wave <last> --merge auto|manual --forge <kind>
- * [--gate <name>] [--merge-token-env <VAR>]` (#4984): the job after a
+ * [--gate <name>] [--merge-token-env <VAR>] [--merge-method <m>]` (#4984): the job after a
  * before-merge run's last wave (`../../op/before-merge-done.ts`). A push run
  * names no decided head, and the job does nothing.
  */
@@ -228,6 +262,11 @@ async function runBeforeMergeDone(ctx: CommandContext): Promise<number> {
     return 1;
   };
   if (args.merge !== "auto" && args.merge !== "manual") return fail("--merge is auto or manual: auto merges the pull request once every wave applied its decided head, manual says it is ready");
+  const { PR_MERGE_METHODS } = await import("../../pr-merge");
+  if (args.mergeMethod !== undefined) {
+    if (args.merge !== "auto") return fail("--merge manual leaves the merge to a person, so it takes no --merge-method");
+    if (!(PR_MERGE_METHODS as readonly string[]).includes(args.mergeMethod)) return fail(`--merge-method takes ${PR_MERGE_METHODS.join(", ")}, not ${args.mergeMethod}`);
+  }
   const op = args.op;
   if (!op || args.wave === undefined) return fail("--merge closes a before-merge run: --op <name> --wave <last wave> --merge auto|manual --forge <kind>");
   const { FORGE_KINDS } = await import("../../pr-forge");
@@ -271,6 +310,7 @@ async function runBeforeMergeDone(ctx: CommandContext): Promise<number> {
       outcome,
       ...(note?.next !== undefined ? { followOn: { wave: note.wave, next: note.next, found: note.found } } : {}),
       merge: args.merge,
+      ...(args.mergeMethod !== undefined ? { method: args.mergeMethod as (typeof PR_MERGE_METHODS)[number] } : {}),
       forge: forgeFromJobEnv(kind),
       ...(merger ? { merger } : {}),
       release: async (pr) => (await releaseTargetLocks(gate, pr)).released,
@@ -360,6 +400,49 @@ async function respondWave(spec: OpWavesSpec, k: number, outcome: import("../../
 }
 
 /**
+ * `chant run wave --op <name> --record-plans --from <dir>`: record the plans
+ * a `--record-plans --output <dir>` job made. This job runs at the base
+ * commit with the write token, and reads the files as data.
+ */
+async function runKeepPlans(ctx: CommandContext, dir: string): Promise<number> {
+  const { args } = ctx;
+  if (!args.op) {
+    console.error(formatError({ message: "--record-plans --from <dir> needs the spec's name: --op <name>" }));
+    return 1;
+  }
+  try {
+    const { plans, warnings } = await keepOpWaveHeadPlans({ name: args.op, dir: resolve(dir), ...(args.head ? { head: args.head } : {}) });
+    for (const w of warnings) console.error(formatWarning({ message: w }));
+    if (args.json) console.log(JSON.stringify(plans, null, 2));
+    else for (const w of plans.waves) console.error(`recorded wave ${w.wave} (${w.name}) at ${plans.head.slice(0, 12)}: ${w.digest}`);
+    return 0;
+  } catch (err) {
+    console.error(formatError({ message: err instanceof Error ? err.message : String(err) }));
+    return 1;
+  }
+}
+
+/**
+ * The spec's text at the pull request's head, read with git: the approval
+ * status job checks out the base commit, whose spec may lack a wave the
+ * change adds. Undefined when this checkout cannot get the head.
+ */
+function specAtHead(head: string, file: string): string | undefined {
+  const cwd = process.cwd();
+  const path = file.split("\\").join("/");
+  try {
+    return gitShowAtBase(head, path, cwd).text ?? undefined;
+  } catch {
+    try {
+      execFileSync("git", ["fetch", "-q", "--no-tags", "origin", head], { cwd, stdio: "ignore" });
+      return gitShowAtBase(head, path, cwd).text ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/**
  * `chant run wave --spec <file> --approval-status` (#4630): post
  * `<product>/approval` on an open pull request's head, from its recorded
  * plans and its reviews, or for a `pull-request` wave the pull request's
@@ -378,14 +461,16 @@ async function runApprovalStatus(ctx: CommandContext, specFile: string): Promise
   if (!args.forge || !(FORGE_KINDS as readonly string[]).includes(args.forge)) return fail(`--approval-status posts on a forge: --forge ${FORGE_KINDS.join("|")}`);
   let spec: OpWavesSpec;
   let forge;
+  const file = relative(process.cwd(), resolve(specFile));
+  // A full commit id only: the head reaches git as an argument.
+  const atHead = !args.open && args.head && /^[0-9a-f]{40,64}$/.test(args.head) ? specAtHead(args.head, file) : undefined;
   try {
-    spec = parseOpWavesSpec(readFileSync(resolve(specFile), "utf-8"), `--spec ${specFile}`);
+    spec = parseOpWavesSpec(atHead ?? readFileSync(resolve(specFile), "utf-8"), `--spec ${specFile}`);
     forge = forgeFromEnv(args.forge as (typeof FORGE_KINDS)[number]);
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));
   }
   const { postApprovalStatus, postOpenApprovalStatuses } = await import("../../op/approval-status");
-  const file = relative(process.cwd(), resolve(specFile));
   try {
     if (args.open) {
       const branch = args.branch ?? process.env.CI_COMMIT_BRANCH;

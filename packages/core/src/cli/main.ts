@@ -578,6 +578,11 @@ Ops:
                         pipeline runs. --decide plans and decides only;
                         --share <i> applies one share of a decided wave;
                         --group <name> applies one job group's runs.
+                        --on <lexicon> [--profile <name>] with either starts
+                        the apply on that lexicon's op runtime and waits for
+                        it; the machine applies the decided plans.
+                        --promotion <file> runs the wave of a promoted stage
+                        under the file components promote --decide wrote.
                         --policy-only plans the wave and runs its policy
                         hold, applying nothing, and exits 0 only when the
                         policy ran and denied nothing: the wave job's
@@ -608,7 +613,10 @@ Ops:
                         last wave's success, failed for a failed run (#4987).
                         --record-plans (no --wave), in a pull request's
                         pipeline: plan every wave at its head and record the
-                        digests a pr-review approval mode compares.
+                        digests a pr-review approval mode compares. With
+                        --output <dir> it writes them to files, and
+                        --op <name> --record-plans --from <dir>, in a job
+                        at the base commit, records those files.
                         --approval-status (no --wave) --forge <kind>
                         --pr <n> --head <sha> --base <sha>, or --open
                         [--branch <b>]: post <product>/approval on an open
@@ -1409,14 +1417,23 @@ Component release ledger + status:
                             description=check --decide-backend <name>
                             --decide-model <id> asks whether the
                             description leaves out a destroy or a
-                            replacement and posts the finding (#4629)
+                            replacement and posts the finding (#4629);
+                            --unit-statuses posts a status per member
+                            beside the plan's own (#5709);
+                            --refused --pr <n> --env <env> --forge <kind>
+                            writes a refused apply's note with the
+                            summary the apply-model job handed on
   components pr-notes      GitLab (#4785): read the merge requests' notes,
                             and for each new comment command from a
                             Developer or above start the job that answers
                             it (--forge gitlab [--branch <b>]
                             [--preview-comment] [--apply-before-merge]
-                            [--apply-on-merge] [--locks]); each answered
-                            note is recorded on chant/lifecycle. Azure
+                            [--apply-on-merge] [--locks] [--action-job]
+                            [--agent-job] [--commit-job <word>[=<pattern>]
+                            for each commit job]); each answered note is
+                            recorded on chant/lifecycle.
+                            --requester prints who asked for the action a
+                            GitLab action job runs, the note's author. Azure
                             DevOps (#5350): --forge azure-devops reads the
                             pull requests' threads, and a plan comment
                             from an identity with Contribute runs the
@@ -1453,7 +1470,11 @@ Component release ledger + status:
                             --base <ref> --pr <n> applies the change to pr-<n>,
                             derived from ci.prEnvironment.template, once an
                             approval of its plan stands (chant approve pr-<n>
-                            pr-env --plan <digest>); post --pr <n> --head
+                            pr-env --plan <digest>), --approve-head <sha>
+                            makes the approval name the head commit too and
+                            --plan-only stops after the plan; check --pr <n>
+                            --head <sha> exits 3 until that plan is approved
+                            at that head; post --pr <n> --head
                             <sha> keeps the record up --no-push handed on and
                             posts the note; down --pr <n> tears down
                             only what carries pr-<n>'s ownership marker; sweep
@@ -1488,6 +1509,13 @@ Component release ledger + status:
                             pull request once every member applied and the
                             records are pushed, with that token alone and
                             the applied head checked again (#4636);
+                            --phase check|plan|gate|apply|record runs one
+                            job of it, as a rendered pipeline does: only
+                            plan and apply run the pull request's code,
+                            and neither takes a forge token; the jobs at
+                            the target branch's commit take --head <sha>;
+                            --on <lexicon> [--profile <name>] with
+                            --phase apply starts a machine that applies;
                             --respond <list> turns the failed apply's
                             triage and the refused apply's diff on or off
                             (wave-refused=diff|summary|off,
@@ -1523,7 +1551,10 @@ Component release ledger + status:
                             ledger records to another, without a build
                             (--to <env> [--from <env>] [--allow-skip]
                              [--pending]
+                             [--checkout-release [--after-checkout <command>
+                             [--after-checkout-shell <sh|bash>]]]
                              [--release <label|digest> [--plan-only]]
+                             [--decide | --finish]
                              [--component <name> [--digest <sha256:...>]];
                              --from defaults to the environment before --to
                              in the config's environments; --dry-run prints

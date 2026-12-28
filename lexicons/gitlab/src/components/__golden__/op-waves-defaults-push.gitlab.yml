@@ -642,7 +642,7 @@ tf-apply-resume:
   stage: resume
   image: node:22
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CHANT_NOTE_COMMANDS != "1" && $CHANT_PLAN_NOTES != "1" && $CHANT_APPROVAL_STATUS != "1" && $CHANT_REVIEW_NOTES != "1" && $CHANT_SCHEDULED_OP == null'
   script:
     - unset CHANT_CONTROL_TOKEN CHANT_CONTROL_READ_TOKEN TG_CONTROL_TOKEN
     - terragucci run resume --op tf-apply

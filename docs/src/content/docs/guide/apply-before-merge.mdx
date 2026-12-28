@@ -1,6 +1,6 @@
 ---
 title: Apply a Pull Request Before It Merges
-description: Opt into ci.workflow apply-before-merge, generate the job a /chant apply comment starts, and read why an apply before merge refused
+description: Opt into ci.workflow apply-before-merge, generate the jobs a /chant apply comment starts, apply on a runtime, and read why an apply before merge refused
 diataxis: how-to
 prompt: |
   Read https://intentius.io/chant/guide/apply-before-merge/.
@@ -28,7 +28,7 @@ Set `ci.workflow` in `chant.workspace.json`, at the top level or on one member:
 
 A merge still records and deploys nothing, as under `trunk-curated`. Releases are cut and promoted the same way.
 
-## Generate the job
+## Generate the jobs
 
 ```sh
 npx chant build --components --generate github --pr-loop --apply-before-merge --env prod
@@ -36,9 +36,37 @@ npx chant build --components --generate github --pr-loop --apply-before-merge --
 
 The same flag works with `--generate forgejo` and `--generate gitlab`. `chant ci init --workflow apply-before-merge` passes it for you. The flag takes no `--apply-on-merge`, `--wave-gate` or `--pr-build` ([source](https://github.com/INTENTIUS/chant/blob/main/packages/core/src/components/pr-pipeline.ts#L273)).
 
-On GitHub and Forgejo the apply job runs on a new `issue_comment` that starts with `/chant apply` ([source](https://github.com/INTENTIUS/chant/blob/main/lexicons/github/src/components/generate-pipeline.ts#L324)). On GitHub the commenter must be an owner, member or collaborator. A comment's workflow file is the default branch's, so the pull request cannot change the job that applies it. The job checks out the pull request's head with `refs/pull/<n>/head` after its setup ran at the default branch's commit ([source](https://github.com/INTENTIUS/chant/blob/main/packages/core/src/components/pr-pipeline.ts#L506)). The base it measures from is the default branch's commit, so the workflow assumes pull requests into the default branch.
+On GitHub and Forgejo the jobs run on a new `issue_comment` that starts with `/chant apply` ([source](https://github.com/INTENTIUS/chant/blob/main/lexicons/github/src/components/generate-pipeline.ts#L324)). On GitHub the commenter must be an owner, member or collaborator. A comment's workflow file is the default branch's, so the pull request cannot change the jobs that apply it. The jobs that plan and apply fetch the pull request's head from `refs/pull/<n>/head`. The base it measures from is the default branch's commit, so the workflow assumes pull requests into the default branch.
 
-GitLab builds a merge request's pipeline from the merge request's own files, so the job runs in a pipeline of the target branch instead. Start one from **Build > Pipelines > Run pipeline** on the target branch, with the variable `CHANT_APPLY_PR` set to the merge request's iid. The job runs only for a pipeline started from the UI, the API or a trigger, with a number in the variable ([source](https://github.com/INTENTIUS/chant/blob/main/lexicons/gitlab/src/components/generate-pipeline.ts#L341)). Who may run a pipeline on a protected branch is GitLab's setting.
+GitLab builds a merge request's pipeline from the merge request's own files, so the jobs run in a pipeline of the target branch instead. Start one from **Build > Pipelines > Run pipeline** on the target branch, with the variable `CHANT_APPLY_PR` set to the merge request's iid. The jobs run only for a pipeline started from the UI, the API or a trigger, with a number in the variable ([source](https://github.com/INTENTIUS/chant/blob/main/lexicons/gitlab/src/components/generate-pipeline.ts#L341)). Who may run a pipeline on a protected branch is GitLab's setting.
+
+### The five jobs
+
+| Job | Code | Forge token | Cloud identity | Its work |
+|---|---|---|---|---|
+| `apply-check` | the target branch's | writes statuses and notes | none | Asks the forge the four checks below and names the head |
+| `apply-plan` | the pull request's | none | plan | Plans the head and hands its change set on |
+| `apply-gate` | the target branch's | writes | none | Asks the checks again, then judges the policy, the locks and the approval |
+| `apply` | the pull request's | none | apply | Plans the head again and applies the approved digest |
+| `apply-record` | the target branch's | writes | none | Writes the ledger, the note and the status, and merges with `--merge auto` |
+
+`apply` starts only after `apply-gate` approved that commit and that plan. A plan that waits for approval ends `apply-gate` with exit 3. A plan that moved after the approval ends `apply` with exit 4, and nothing applies.
+
+The jobs that run the pull request's code get the forge token in their checkout step alone. Their results reach the gate and the record job as data: the gate refuses a plan whose digest does not match its contents, and the record job refuses an outcome for another commit or plan.
+
+With `--report-url` and a cloud identity, `apply-gate` and `apply-record` take the plan identity to store the report.
+
+Give the plan identity every permission the plan reads with. Its role is `ci.identity.cloud`'s plan role.
+
+### Apply on a runtime
+
+A product that passes `applyRuntime` to the pull request loop applies on a machine of its own ([Apply on an op runtime](/chant/guide/op-waves/#apply-on-an-op-runtime)). terragucci and plywood read it from `apply.runtime`.
+
+`apply` then runs the target branch's code. It starts a machine with `--on <lexicon> --profile <name>`, hands it the gate's decision and waits for its record. The machine checks out the approved head, plans it with the identity its profile gives it, and applies the approved digest. The exit codes are the same.
+
+The machine gets no forge token that writes. `CHANT_GIT_READ_TOKEN` is for a private repository's clone, and it is gone before the pull request's code runs. On GitHub the job passes its own token, held to `contents: read`. On GitLab and Forgejo, name a token that can only read the repository in the runtime's `variables`.
+
+An apply on a machine starts from the whole plan. An apply in the forge's job continues an earlier attempt that stopped partway. The project sits at the root of its repository; a member in a directory applies in the forge's job.
 
 ## What it checks first
 
@@ -67,16 +95,16 @@ Once the four pass, the apply is the one a merge would run, at the head. The pul
 
 [`ci.policy`](/chant/guide/gate-policy/) at base judges the change set as it does on merge. Under [`ci.locks`](/chant/guide/target-locks/), another open pull request's lock refuses the apply with `locked`. When no lock stops it, the apply takes `apply` locks on what it reaches and holds them until the pull request merges or closes ([source](https://github.com/INTENTIUS/chant/blob/main/packages/core/src/cli/handlers/pr.ts#L894)).
 
-With [`ci.identity.cloud`](/chant/guide/security-cloud-identities/) the job takes the apply identity. It runs the head's code with it, which is why `approved` asks for an approval of that exact head.
+With [`ci.identity.cloud`](/chant/guide/security-cloud-identities/) the `apply` job takes the apply identity. It runs the head's code with it, which is why `approved` asks for an approval of that exact head.
 
 The apply writes deploy records with no release, so `chant workspace status` shows the environment running something no release names. The merge then records its plan as usual.
 
 ## Run it by hand
 
-`chant ci run apply --apply-before-merge` runs the same job outside a forge:
+`chant ci run apply --apply-before-merge` does the work of the five jobs in one process, outside a forge:
 
 ```sh
 npx chant ci run apply --apply-before-merge --env prod --forge github --base "$(git rev-parse origin/main)" --pr 12
 ```
 
-Run it from a checkout of the pull request's head, with the forge's token in the environment.
+Run it from a checkout of the pull request's head, with the forge's token in the environment. The pull request's code runs beside that token and your cloud credentials, so read the change first.
