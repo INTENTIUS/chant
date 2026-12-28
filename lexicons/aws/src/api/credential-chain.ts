@@ -22,14 +22,16 @@
  *     SDK v3 skips the environment when `AWS_PROFILE` is set; the CLI does
  *     not, and the CLI is what an operator checks whoami against.) When both
  *     are set, the label says the profile was not used.
- *  2. The profile `AWS_PROFILE` names, else `default` when one exists, read
+ *  2. `AWS_WEB_IDENTITY_TOKEN_FILE` with `AWS_ROLE_ARN`, when `AWS_PROFILE`
+ *     is unset: how a Fly Machine, an EKS pod and many CI jobs hold a role.
+ *  3. The profile `AWS_PROFILE` names, else `default` when one exists, read
  *     from `AWS_CONFIG_FILE` (`~/.aws/config`) and
  *     `AWS_SHARED_CREDENTIALS_FILE` (`~/.aws/credentials`). Within a profile:
  *     `role_arn` (with `source_profile` or `credential_source = Environment`),
  *     then static keys, then SSO (`sso_session` or the legacy
  *     `sso_start_url`), then `credential_process`.
  *
- * Not resolved, and said so rather than skipped: `web_identity_token_file`,
+ * Not resolved, and said so rather than skipped: a profile's `web_identity_token_file`,
  * `mfa_serial`, `credential_source` other than `Environment`, and the
  * instance-metadata and container endpoints.
  *
@@ -54,7 +56,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { AwsReadError, assumeRole, type AwsReadClientOptions } from "./read-client";
+import { AwsReadError, assumeRole, assumeRoleWithWebIdentity, type AwsReadClientOptions } from "./read-client";
 import type { AwsCredentials } from "./signing";
 
 /** One HTTP exchange for the SSO portal and OIDC calls. Injected by tests. */
@@ -255,6 +257,14 @@ export async function resolveCredentialChain(options: CredentialChainOptions = {
   };
 
   const named = env.AWS_PROFILE;
+  if (!named && env.AWS_WEB_IDENTITY_TOKEN_FILE && env.AWS_ROLE_ARN) {
+    try {
+      return { resolved: await resolveWebIdentity(ctx, env.AWS_WEB_IDENTITY_TOKEN_FILE, env.AWS_ROLE_ARN) };
+    } catch (err) {
+      if (err instanceof ChainRefusal) return { unresolved: { reason: err.reason, detail: err.message } };
+      throw err;
+    }
+  }
   const name = named ?? "default";
   if (!profileSettings(ctx.files, name)) {
     return {
@@ -273,6 +283,27 @@ export async function resolveCredentialChain(options: CredentialChainOptions = {
   } catch (err) {
     if (err instanceof ChainRefusal) return { unresolved: { reason: err.reason, detail: err.message } };
     throw err;
+  }
+}
+
+/** The role a machine's OIDC token stands for, as a Fly Machine, an EKS pod or a CI job has it in its environment. */
+async function resolveWebIdentity(ctx: Context, tokenFile: string, roleArn: string): Promise<Resolved> {
+  const token = ctx.read(tokenFile)?.trim();
+  if (!token) throw new ChainRefusal("no-credentials", `AWS_WEB_IDENTITY_TOKEN_FILE=${tokenFile} cannot be read or is empty`);
+  try {
+    const assumed = await assumeRoleWithWebIdentity(
+      { roleArn, sessionName: ctx.env.AWS_ROLE_SESSION_NAME || `chant-${ctx.now().getTime()}`, token },
+      { ...ctx.sts, region: ctx.sts.region ?? (ctx.env.AWS_REGION || ctx.env.AWS_DEFAULT_REGION || "us-east-1") },
+    );
+    return {
+      credentials: { accessKeyId: assumed.accessKeyId, secretAccessKey: assumed.secretAccessKey, sessionToken: assumed.sessionToken },
+      source: `env AWS_WEB_IDENTITY_TOKEN_FILE (role ${roleArn})`,
+      ...withExpiry(expiryOf(assumed.expiration)),
+    };
+  } catch (err) {
+    const what = err instanceof AwsReadError ? `${err.code ? `${err.code}: ` : ""}${err.message}` : String(err);
+    const refused = err instanceof AwsReadError && err.status >= 400 && err.status < 500;
+    throw new ChainRefusal(refused ? "no-credentials" : "read-failed", `sts:AssumeRoleWithWebIdentity ${roleArn} failed: ${what}`);
   }
 }
 
@@ -629,7 +660,7 @@ export async function transportCredentials(options: CredentialChainOptions = {})
   if (fromEnv) return fromEnv;
   const now = options.now ?? (() => new Date());
   const home = options.home ?? (env.HOME || env.USERPROFILE || homedir());
-  const key = JSON.stringify([env.AWS_PROFILE ?? "", env.AWS_CONFIG_FILE ?? "", env.AWS_SHARED_CREDENTIALS_FILE ?? "", home]);
+  const key = JSON.stringify([env.AWS_PROFILE ?? "", env.AWS_CONFIG_FILE ?? "", env.AWS_SHARED_CREDENTIALS_FILE ?? "", home, env.AWS_WEB_IDENTITY_TOKEN_FILE ?? "", env.AWS_ROLE_ARN ?? ""]);
 
   const cached = transportCache.get(key);
   if (cached) {

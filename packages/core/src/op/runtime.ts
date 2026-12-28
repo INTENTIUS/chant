@@ -346,8 +346,8 @@ export function opRunWaveOf(value: unknown): OpRunWave | undefined {
 export const MACHINE_LOST = "machine-lost";
 
 /**
- * The {@link OpRunFailureReason} code of a hosted run that was stopped on
- * request before it recorded itself. The ledger has no status for it, so the
+ * The {@link OpRunFailureReason} code of a run that was stopped on request,
+ * whether it recorded itself or not. The ledger has no status for it, so the
  * record is a failed one with this code and a hosted runtime reports it as
  * `cancelled`.
  */
