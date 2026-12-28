@@ -465,6 +465,8 @@ export interface ParsedArgs {
    * which is the default.
    */
   requireReview?: boolean;
+  /** `chant components pr-apply --count-author-approvals`: count an approval by someone who wrote or pushed the change. Left out by default; the `review-rules` group and `--require-review` override it. */
+  countAuthorApprovals?: boolean;
   /**
    * `chant components pr-plan|pr-apply --report-url <url>` (#4007) — copy
    * the stage's report, change set and run events to `<url>/<pr>/<commit>/`,

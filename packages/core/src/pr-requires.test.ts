@@ -6,7 +6,8 @@
 
 import { describe, expect, test } from "vitest";
 import { forgejoForge, githubForge, gitlabForge, type ForgeFetch, type PrForge } from "./pr-forge";
-import { checkPrRequires, parseRequiresList, PR_APPLY_REQUIRES, unmetRequires } from "./pr-requires";
+import { pullRequestInvolved } from "./pr-involved";
+import { approvedByOthers, checkPrRequires, parseRequiresList, PR_APPLY_REQUIRES, unmetRequires } from "./pr-requires";
 import { parseArgs } from "./cli/parse-args";
 
 /** A fake forge: `routes` maps `METHOD path-without-query` to a body, a status, or a function of the query. */
@@ -145,6 +146,48 @@ describe("github", () => {
   });
 });
 
+describe("the people behind the change", () => {
+  const PUSH = { actor: { login: "mallory" }, before: TIP, after: HEAD };
+  const github = (routes: Record<string, unknown>) => {
+    const repo = "/repos/acme/infra";
+    return githubForge({
+      apiBase: "https://api.github.com",
+      repo: "acme/infra",
+      token: "t",
+      fetch: fakeFetch({
+        [`GET ${repo}/pulls/7`]: { number: 7, user: { login: "alice" }, head: { ref: "f", sha: HEAD, repo: { full_name: "acme/infra" } } },
+        [`GET ${repo}/pulls/7/commits`]: [{ sha: HEAD, author: { login: "alice" }, committer: { login: "alice" } }],
+        [`GET ${repo}/pulls/7/reviews`]: [{ user: { login: "mallory" }, state: "APPROVED", commit_id: HEAD }],
+        [`GET ${repo}/collaborators/mallory/permission`]: { permission: "write" },
+        ...routes,
+      }),
+    });
+  };
+  const approved = async (f: PrForge) => (await checkPrRequires(f, 7, HEAD, { only: ["approved"] }))[0]!;
+
+  test("github: a pusher who put another account's email on the commit cannot approve it", async () => {
+    const f = github({ "GET /repos/acme/infra/activity": (q: URLSearchParams) => (q.get("ref") === "refs/heads/f" ? [PUSH] : []) });
+    expect(await pullRequestInvolved(f, 7)).toEqual({ logins: ["alice", "mallory"] });
+    expect(await approved(f)).toMatchObject({ passed: false, excluded: [{ login: "mallory", reason: "mallory is one of its authors" }] });
+  });
+
+  test("github: a commit on no account blocks every approval while the pusher is unknown, and counts once it is known", async () => {
+    const commits = { "GET /repos/acme/infra/pulls/7/commits": [{ sha: HEAD, author: null, committer: null }] };
+    const unknown = github(commits);
+    expect((await pullRequestInvolved(unknown, 7)).blocked).toContain("aaaaaaaa to no account");
+    expect(await approved(unknown)).toMatchObject({ passed: false, approvers: [] });
+    const known = github({ ...commits, "GET /repos/acme/infra/activity": [{ ...PUSH, actor: { login: "zoe" } }] });
+    expect(await approved(known)).toMatchObject({ passed: true, approvers: ["mallory"] });
+  });
+
+  test("github: pushes are followed back to the first one, and a missing link leaves the pusher unknown", async () => {
+    const commits = { "GET /repos/acme/infra/pulls/7/commits": [{ sha: OTHER, author: null, committer: null }, { sha: HEAD, author: { login: "alice" }, committer: { login: "alice" } }] };
+    const last = { actor: { login: "alice" }, before: OTHER, after: HEAD };
+    expect((await pullRequestInvolved(github({ ...commits, "GET /repos/acme/infra/activity": [last] }), 7)).blocked).toBeDefined();
+    expect(await pullRequestInvolved(github({ ...commits, "GET /repos/acme/infra/activity": [last, { actor: { login: "mallory" }, before: TIP, after: OTHER }] }), 7)).toEqual({ logins: ["alice", "mallory"] });
+  });
+});
+
 describe("forgejo", () => {
   const repo = "/api/v1/repos/acme/infra";
   const pull = (over: Record<string, unknown> = {}) => ({ number: 4, user: { login: "alice" }, head: { ref: "f", sha: HEAD }, base: { ref: "main" }, mergeable: true, merge_base: TIP, ...over });
@@ -168,6 +211,20 @@ describe("forgejo", () => {
         { login: "erin", reason: "erin is excluded" },
       ],
     });
+  });
+
+  test("approved: the write-access rule is the default, and a review with no official mark does not count", async () => {
+    const f = forge({ [`GET ${repo}/pulls/4/reviews`]: [{ user: { login: "bob" }, state: "APPROVED", commit_id: HEAD, official: false }, { user: { login: "erin" }, state: "APPROVED", commit_id: HEAD }] });
+    const [approved] = await checkPrRequires(f, 4, HEAD, { only: ["approved"] });
+    expect(approved).toMatchObject({ passed: false, excluded: [{ login: "bob" }, { login: "erin" }] });
+  });
+
+  test("approved: the feed's pusher of the head is one of the people behind it", async () => {
+    const f = forge({
+      [`GET ${repo}/pulls/4/reviews`]: [{ user: { login: "mallory" }, state: "APPROVED", commit_id: HEAD, official: true }],
+      [`GET ${repo}/activities/feeds`]: [{ op_type: "commit_repo", act_user: { login: "mallory" }, ref_name: "refs/heads/f", content: JSON.stringify({ HeadCommit: { Sha1: HEAD }, CompareURL: `acme/infra/compare/${TIP}...${HEAD}` }) }],
+    });
+    expect((await approvedByOthers(f, 4, HEAD)).reason).toContain("mallory is one of its authors");
   });
 
   test("undiverged: the pull request's merge base is the base branch's tip", async () => {
@@ -223,6 +280,19 @@ describe("gitlab", () => {
     expect(await g.prApproved!(3, HEAD)).toEqual({ passed: true, reason: "approved after aaaaaaaa by bob", approvers: ["bob"], excluded: [] });
     const h = forge({ [`GET ${project}/merge_requests/3/notes`]: [note("bob", "approved this merge request", "2026-10-01T11:00:00Z"), note("carol", "requested changes", "2026-10-01T12:00:00Z")] });
     expect((await h.prApproved!(3, HEAD)).reason).toBe("carol requested changes");
+  });
+
+  test("approved: the push event's author is one of the people behind the change", async () => {
+    const f = forge({
+      [`GET ${project}/merge_requests/3`]: mr({ source_branch: "f", source_project_id: 9 }),
+      [`GET ${project}/merge_requests/3/commits`]: [{ id: HEAD, author_email: "alice@example.com", committer_email: "alice@example.com" }],
+      [`GET ${project}/merge_requests/3/notes`]: [note("mallory", "approved this merge request", "2026-10-01T11:00:00Z")],
+      "GET /api/v4/users": [{ username: "alice" }],
+      [`GET ${project}/events`]: [{ author_username: "mallory", push_data: { ref: "f", commit_from: TIP, commit_to: HEAD } }],
+    });
+    expect((await approvedByOthers(f, 3, HEAD)).reason).toContain("mallory is one of its authors");
+    const unknown = forge({ [`GET ${project}/merge_requests/3/commits`]: [{ id: HEAD, author_email: "ghost@example.com", committer_email: "ghost@example.com" }], "GET /api/v4/users": [] });
+    expect((await approvedByOthers(unknown, 3, HEAD)).reason).toContain("did not say who pushed it");
   });
 
   test("approved: forgeRule reads each approver's access level, Developer by default (#4337)", async () => {

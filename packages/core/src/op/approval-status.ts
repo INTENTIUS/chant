@@ -42,6 +42,7 @@ import type { ChangeSetDocument } from "../change-set";
 import type { GateResolutionRecord } from "../lifecycle/gate-ledger";
 import type { HeadPlans } from "../lifecycle/wave-plans";
 import type { PrApproverFilter, PrForge } from "../pr-forge";
+import { approvedByOthers, pullRequestInvolved } from "../pr-requires";
 import type { OpWaveGatePolicy, OpWavesSpec } from "./op-waves";
 import type { TrustPolicy } from "../workspace/trust/policy";
 import type { OpWaveBaseRules, OpWaveShowAtBase } from "./op-waves-run";
@@ -60,7 +61,7 @@ export interface ApprovalStatusInput {
   spec: OpWavesSpec;
   /** The spec's path, which the policy is read from at `base`. */
   specFile: string;
-  forge: Pick<PrForge, "prApproved" | "kind"> & Partial<Pick<PrForge, "authors">>;
+  forge: Pick<PrForge, "prApproved" | "kind"> & Partial<Pick<PrForge, "authors" | "api" | "repo">>;
   pr: number;
   /** The pull request's head commit. */
   head: string;
@@ -120,7 +121,7 @@ export async function approvalStatusOf(input: ApprovalStatusInput): Promise<Appr
     const which = wavesLabel(byReview);
     if (!input.forge.prApproved) unmet.push(`${which}: ${input.forge.kind} cannot say who approved the head`);
     else {
-      const approved = await input.forge.prApproved(input.pr, input.head, input.approvers);
+      const approved = await approvedByOthers(input.forge, input.pr, input.head, input.approvers);
       if (approved.passed && approved.approvers.length > 0) for (const a of approved.approvers) approvers.add(a);
       else unmet.push(`${which}: ${approved.reason}`);
     }
@@ -161,7 +162,7 @@ async function approvalJudge(input: ApprovalStatusInput, cwd: string, all: reado
   const { gitCommitsBetween } = await import("./op-waves-run");
   const principal = input.principal ?? review.forgePrincipalFromEnv();
   const trust = (input.trust ?? ((base) => review.trustPolicyAt(cwd, base)))(input.base);
-  const logins = (await input.forge.authors?.(input.pr).catch(() => undefined)) ?? [];
+  const logins = (await pullRequestInvolved(input.forge, input.pr).catch(() => undefined))?.logins ?? [];
   const authors = logins.length > 0 ? logins.map(principal) : undefined;
   const commits = (input.commits ?? gitCommitsBetween(cwd))(input.base, input.head);
   return (rules, records, members) => {

@@ -391,6 +391,7 @@ CI:
               [--pr-build-command <line>] [--chant <command>]
               [--pass-env <NAME>]... [--secrets <file>] [--key <runner key.pem>]
               [-o <dir>] [--wave <k>] [--require-review]
+              [--count-author-approvals]
               [--no-status] [--status-url <url template>]
               [--in-place | --local] [--no-push] [--require-runner-start] [--verbose]
                         Run the pull-request pipeline's plan, record or apply job as
@@ -1486,6 +1487,8 @@ Component release ledger + status:
                             a moved plan refuses with exit 4
                             (--require-review: the approver must have
                             approved the pull request on the forge;
+                            --count-author-approvals: an approval by someone who
+                            wrote or pushed the change counts;
                             --member <name>, both commands: a workspace
                             member's loop, gate op pr-<n>-<member>;
                             --resume <file> finishes an apply that failed

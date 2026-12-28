@@ -87,6 +87,7 @@ export function prLoopOption(args: CommandContext["args"], reportUrl: string | u
     ...(args.prBuild ? { build: true } : {}),
     ...(args.prBuildCommand ? { buildCommand: args.prBuildCommand } : {}),
     ...(args.requireReview === true || requireReview ? { requireReview: true } : {}),
+    ...(args.countAuthorApprovals ? { countAuthorApprovals: true } : {}),
     ...(args.requireRunnerStart === true || requireRunnerStart ? { requireRunnerStart: true } : {}),
     ...(args.applyOnMerge ? { applyOnMerge: true } : {}),
     ...(args.prEnv ? { prEnvironment: true } : {}),

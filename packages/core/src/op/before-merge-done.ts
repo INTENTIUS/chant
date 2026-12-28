@@ -22,6 +22,7 @@ import { CHANT_EXIT } from "../exit-codes";
 import type { CiProductWords } from "../ci-product-words";
 import type { ApplyOutcomeSummary } from "../control/applied";
 import type { PrForge } from "../pr-forge";
+import { approvedByOthers } from "../pr-requires";
 import { mergeAfterApply, type PrMergeMethod } from "../pr-merge";
 import { beforeMergeProblems, type BeforeMergeRecord, type BeforeMergeRun } from "./before-merge";
 
@@ -40,7 +41,7 @@ export interface BeforeMergeDoneInput {
   /** How `auto` merges; default the forge's own. */
   method?: PrMergeMethod;
   /** The job's client: it replies and reads the approval. */
-  forge: Pick<PrForge, "kind" | "addComment"> & Partial<Pick<PrForge, "prApproved">>;
+  forge: Pick<PrForge, "kind" | "addComment"> & Partial<Pick<PrForge, "prApproved" | "authors" | "api" | "repo">>;
   /** The client holding the merge token (`auto`); default `forge`. */
   merger?: Pick<PrForge, "kind" | "mergePullRequest" | "pullRequestHead" | "upsertComment">;
   /** Release every lock the pull request holds; the targets released. */
@@ -83,7 +84,7 @@ export async function beforeMergeDone(i: BeforeMergeDoneInput): Promise<BeforeMe
   }
   // The approval is read again for the head that applied: one taken back since does not merge.
   if (i.forge.prApproved) {
-    const approval = await i.forge.prApproved(r.pr, r.head);
+    const approval = await approvedByOthers(i.forge, r.pr, r.head);
     if (!approval.passed) return say(`every wave of ${i.op} ${verb[1]} ${at}'s head ${short(r.head)}, and it was not merged: it is not approved at that head (${approval.reason}). Merge it by hand once it is`, CHANT_EXIT.waiting, false);
   }
   const merger = i.merger ?? (i.forge as unknown as NonNullable<BeforeMergeDoneInput["merger"]>);

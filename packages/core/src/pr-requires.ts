@@ -11,10 +11,13 @@
  * forge has not settled, such as GitHub working out whether a pull request
  * can merge, is asked again a few times before it counts as unmet.
  *
- * Like ./pr-forge.ts this imports nothing beyond it, so a product bundles it
+ * Like ./pr-forge.ts this imports nothing beyond it and ./pr-involved.ts, so a product bundles it
  * without the TypeScript toolchain.
  */
-import type { PrApproverFilter, PrExcludedApprover, PrForge, PrRequireResult } from "./pr-forge";
+import { pullRequestInvolved } from "./pr-involved";
+import type { PrApprovalResult, PrApproverFilter, PrExcludedApprover, PrForge, PrRequireResult } from "./pr-forge";
+
+export { pullRequestInvolved, type PrInvolved } from "./pr-involved";
 
 /** `require` in {@link PrRequiresOptions} (#4913). */
 export { REF_GATE_PIECES_FLOOR } from "./release-floors";
@@ -39,7 +42,11 @@ export interface PrRequiresOptions {
    * required" and makes no forge call. Default: all four.
    */
   only?: readonly PrApplyRequire[];
-  /** Who counts as an approver for `approved` (#4337). Default: anyone other than the authors. */
+  /**
+   * Who counts as an approver for `approved` (#4337). `forgeRule` is on unless
+   * this sets it false: only someone the forge lets write to the repository,
+   * other than the people behind the change.
+   */
   approvers?: PrApproverFilter;
   /** Status names the `checks` require leaves out: the apply's own. */
   ignore?: readonly string[];
@@ -59,6 +66,19 @@ const READS = 5;
 const WAIT_MS = 3000;
 
 /**
+ * {@link PrForge.prApproved} with the write-access rule on, and with whoever
+ * wrote or pushed the change left out (./pr-involved.ts). Nobody's approval
+ * counts while someone behind the change is unknown.
+ */
+export async function approvedByOthers(forge: Pick<PrForge, "kind" | "prApproved"> & Partial<Pick<PrForge, "authors" | "api" | "repo">>, pr: number, head: string, approvers?: PrApproverFilter): Promise<PrApprovalResult> {
+  const involved = await pullRequestInvolved(forge, pr);
+  if (involved.blocked) return { passed: false, reason: involved.blocked, approvers: [], excluded: [] };
+  const own = involved.logins.map((login) => ({ login, reason: `${login} is one of its authors` }));
+  const exclude = [...own, ...(approvers?.exclude ?? [])];
+  return forge.prApproved!(pr, head, { forgeRule: true, ...approvers, ...(exclude.length > 0 ? { exclude } : {}) });
+}
+
+/**
  * Ask `forge` each of the four checks for pull request `pr` at `head`. A
  * forge client without a method, or a call that throws, gives an unmet
  * check with the reason, so nothing applies on a check nobody made.
@@ -67,7 +87,7 @@ export async function checkPrRequires(forge: PrForge, pr: number, head: string, 
   const wait = opts.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const reads = Math.max(1, opts.reads ?? READS);
   const ask: Record<PrApplyRequire, (() => Promise<PrRequireResult>) | undefined> = {
-    approved: forge.prApproved ? () => forge.prApproved!(pr, head, opts.approvers) : undefined,
+    approved: forge.prApproved ? () => approvedByOthers(forge, pr, head, opts.approvers) : undefined,
     mergeable: forge.prMergeable ? () => forge.prMergeable!(pr, head) : undefined,
     undiverged: forge.prUndiverged ? () => forge.prUndiverged!(pr, head) : undefined,
     checks: forge.prChecksPassed ? () => forge.prChecksPassed!(pr, head, opts.ignore ?? [], opts.require ?? []) : undefined,

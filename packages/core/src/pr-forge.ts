@@ -422,6 +422,10 @@ export interface PrForge {
    * Sorted, without repeats.
    */
   authors(pr: number): Promise<string[]>;
+  /** GitHub, Forgejo and GitLab: a call to the forge's API by path, for `./pr-involved.ts`, which reads. */
+  api?: { call(method: string, path: string): Promise<unknown> };
+  /** The path of this repository in {@link PrForge.api}. */
+  repo?: string;
   /** The merged pull request that produced `sha`, or null. */
   pullRequestFor(sha: string): Promise<number | null>;
   /**
@@ -1030,14 +1034,12 @@ function githubShaped(kind: "github" | "forgejo", opts: GithubForgeOptions): Git
   const authorsOf = async (pr: number): Promise<string[]> => {
     const logins = new Set<string>();
     const add = (v: unknown) => {
-      if (isObject(v) && typeof v.login === "string" && v.login !== "") logins.add(v.login);
+      if (isObject(v) && str(v.login)) logins.add(v.login as string);
     };
     const opened = await api.call("GET", `${repo}/pulls/${pr}`);
     if (isObject(opened)) add(opened.user);
     for (const c of await api.list(`${repo}/pulls/${pr}/commits`, pageParams, pageSize)) {
-      if (!isObject(c)) continue;
-      add(c.author);
-      add(c.committer);
+      if (isObject(c)) [c.author, c.committer].forEach(add);
     }
     return [...logins].sort();
   };
@@ -1082,6 +1084,8 @@ function githubShaped(kind: "github" | "forgejo", opts: GithubForgeOptions): Git
       return [...standing].filter(([, state]) => state === "APPROVED").map(([login]) => login).sort();
     },
     authors: authorsOf,
+    api,
+    repo,
     async prApproved(pr, head, approvers) {
       const got = await api.call("GET", `${repo}/pulls/${pr}`);
       const at = headOf(got);
@@ -1101,8 +1105,8 @@ function githubShaped(kind: "github" | "forgejo", opts: GithubForgeOptions): Git
       const authors = new Set(await authorsOf(pr));
       const approved = [...standing].filter(([, r]) => r.state === "APPROVED" && r.commit === head).map(([l]) => l).sort();
       const rule = async (login: string): Promise<string | undefined> => {
-        // Forgejo marks a review official when its author may write; terragucci read a missing flag as official too.
-        if (kind === "forgejo") return standing.get(login)?.official === false ? `${login}'s review is not official` : undefined;
+        // Forgejo marks a review official when its author may write. A review with no mark says nothing about access, so it does not count.
+        if (kind === "forgejo") return standing.get(login)?.official === true ? undefined : `${login}'s review is not official`;
         let got: unknown;
         try {
           got = await api.call("GET", `${repo}/collaborators/${encodeURIComponent(login)}/permission`);
@@ -1531,6 +1535,8 @@ export function gitlabForge(opts: GitlabForgeOptions): PrForge {
       return [...new Set(logins)].sort();
     },
     authors: authorsOf,
+    api,
+    repo: project,
     async prApproved(mr, head, approvers) {
       const got = await api.call("GET", `${notes}/${mr}`);
       const at = isObject(got) ? str(got.sha) : undefined;
