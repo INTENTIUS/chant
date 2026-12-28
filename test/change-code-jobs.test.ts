@@ -1,7 +1,7 @@
 /**
  * One rule for every generated job that runs a pull request's code, on
  * GitHub, Forgejo and GitLab: the checkout keeps no token, the job asks for
- * no `contents: write`, and no step after the checkout starts with a forge
+ * no scope that writes, and no step after the checkout starts with a forge
  * token, an OIDC request or an id token it did not ask for.
  *
  * `RUNS_CHANGE` names the jobs, so the file reads as the list of them. A
@@ -53,6 +53,9 @@ const UP = { aws: { ...CLOUD.aws, role: "arn:aws:iam::111111111111:role/up" } };
 const ESTATE: DriverComponent[] = [{ name: "net", dependsOn: [], deploy: [{ phase: "Apply", steps: [{ kind: "terraform-apply", root: "net" }] }] }];
 const LINES = { beforeScript: ["npm ci"] };
 const LOOP = { env: "prod", ...LINES, prLoop: { identity: { plan: CLOUD, apply: UP }, prEnvironment: true, prEnvPlanIdentity: CLOUD, prEnvIdentity: UP, applyBeforeMerge: true, checkJob: true } };
+const PRODUCT_WORDS = { product: "product", bin: "product", commands: { plan: "plan" as const, apply: "apply" as const } };
+/** The pull request loop, whose plan a comment runs again. */
+const PREVIEWED = { ...LOOP, prLoop: { ...LOOP.prLoop, words: PRODUCT_WORDS, previewComment: true } };
 /** The identity that starts a machine, and the runtime both products apply on with it. */
 const STARTER = { aws: { ...CLOUD.aws, role: "arn:aws:iam::111111111111:role/starter" } };
 const RUNTIME = { name: "fly", profile: "prod", cloud: STARTER };
@@ -78,9 +81,9 @@ const earlyProduct = (forge: Forge, more: Record<string, unknown> = {}): string 
 
 /** Each shape's generated files, by forge. */
 const SHAPES: Record<string, (forge: Forge) => string[]> = {
-  "the pull request loop": (f) => [G[f].loop(ESTATE, LOOP).yaml],
+  "the pull request loop": (f) => [G[f].loop(ESTATE, PREVIEWED).yaml],
   "waves that record a head's plans": (f) => G[f].waves(waves("pr-review"), RECORD).files.map((x) => x.yaml),
-  "the pull request loop on a runtime": (f) => [G[f].loop(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, applyRuntime: RUNTIME } }).yaml],
+  "the pull request loop on a runtime": (f) => [G[f].loop(ESTATE, { ...PREVIEWED, prLoop: { ...PREVIEWED.prLoop, applyRuntime: RUNTIME } }).yaml],
   "a product plan with an apply before merge": (f) => [earlyProduct(f)],
   "a product plan with an apply before merge on a runtime": (f) => [earlyProduct(f, { applyRuntime: RUNTIME })],
   "waves before merge": (f) => G[f].waves(waves(), EARLY).files.map((x) => x.yaml),
@@ -93,8 +96,8 @@ const SHAPES: Record<string, (forge: Forge) => string[]> = {
 
 /** The jobs of each shape that run the change's code. */
 const RUNS_CHANGE: Record<string, readonly string[]> = {
-  "the pull request loop": ["plan", "check", "env-plan", "env-up", "apply-plan", "apply"],
-  "the pull request loop on a runtime": ["plan", "check", "env-plan", "env-up", "apply-plan"],
+  "the pull request loop": ["plan", "comment-preview", "check", "env-plan", "env-up", "apply-plan", "apply"],
+  "the pull request loop on a runtime": ["plan", "comment-preview", "check", "env-plan", "env-up", "apply-plan"],
   "a product plan with an apply before merge": ["plan", "replan", "check", "env-plan", "env-up", "apply-plan", "apply"],
   "a product plan with an apply before merge on a runtime": ["plan", "replan", "check", "env-plan", "env-up", "apply-plan"],
   "waves that record a head's plans": ["record-plans"],
@@ -125,7 +128,7 @@ function actionsProblems(forge: Forge, { job, doc }: Found): string[] {
   const out: string[] = [];
   const permissions = job.permissions ?? (doc.permissions as Record<string, string> | undefined);
   // Forgejo ignores `permissions:`, so its token is held off by the steps alone.
-  if (forge === "github") for (const scope of ["contents", "pull-requests", "issues", "actions", "packages"]) if (permissions?.[scope] === "write" || permissions === undefined) out.push(`asks for ${scope}: write`);
+  if (forge === "github") for (const scope of ["contents", "pull-requests", "issues", "actions", "packages", "statuses", "checks", "deployments"]) if (permissions?.[scope] === "write" || permissions === undefined) out.push(`asks for ${scope}: write`);
   out.push(...holds(job.env).map((v) => `the job's environment holds ${v}`), ...holds(doc.env as Record<string, unknown>).map((v) => `the workflow's environment holds ${v}`));
   const checkout = job.steps.findIndex((s) => /actions\/checkout@/.test(s.uses ?? "") || s.env?.CHANT_CHECKOUT_TOKEN !== undefined);
   if (checkout < 0) out.push("has no checkout");
@@ -154,8 +157,7 @@ function gitlabProblems({ job }: Found): string[] {
 
 /** The CI/CD variables a product's config names for its models: the review's, the agent's, and the drift agent's. */
 const KEYS = ["REVIEW_KEY", "AGENT_KEY", "DRIFT_KEY"];
-const PRODUCT_WORDS = { product: "product", bin: "product", commands: { plan: "plan" as const, apply: "apply" as const } };
-const PLAN_VERB = { command: "product plan --out {output}", replan: true, recordOnMerge: true };
+const PLAN_VERB = { command: "product plan --out {output}", replan: { reply: true }, pending: true, recordOnMerge: true };
 const KEYED_WAVES = { ...EARLY, modelKeys: KEYS, waveJobs: { prod: { report: { name: "Report", run: ["product report"] } } } };
 const productPlan = (options: Record<string, unknown>): string[] => [
   generateGitlabProductPlanPipeline("prod", { words: PRODUCT_WORDS, ...LINES, noteCommands: true, productPlan: PLAN_VERB, modelKeys: KEYS, ...options } as never).yaml,
@@ -305,7 +307,7 @@ describe.each(FORGES)("%s: a job that runs a pull request's code holds no token 
     const split = jobsOf("gitlab", generateGitlabOpWavesPipeline({ ...waves(), ...summary }, EARLY).files.map((x) => x.yaml));
     const drops = (jobs: Found[], name: string): boolean => jobs.find((j) => j.name === name)!.job.script.some((l) => dropsKeys(l, ["SUMMARY_KEY"]));
     expect(["wave-1-prod-plan", "wave-1-prod", "wave-1-prod-gate", "wave-1-prod-record"].map((n) => drops(split, n))).toEqual([true, true, false, false]);
-    const loop = jobsOf("gitlab", [generateGitlabPipeline(ESTATE, { ...LOOP, prLoop: { ...LOOP.prLoop, ...summary } }).yaml]);
+    const loop = jobsOf("gitlab", [generateGitlabPipeline(ESTATE, { ...PREVIEWED, prLoop: { ...PREVIEWED.prLoop, ...summary } }).yaml]);
     expect(RUNS_CHANGE["the pull request loop"]!.filter((n) => !drops(loop, n))).toEqual([]);
   });
 

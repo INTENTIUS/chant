@@ -121,22 +121,25 @@ describe("the product plan's steps beside the plan verb on GitHub (#4899, #4931)
     expect(plain.yaml).not.toMatch(/pending|replan|id-token|Cloud login|CHANT_PLAN_NOTE_NOTICES/);
   });
 
-  test("the pending status is the first step, before the checkout, and the one that holds the token for it", () => {
+  test("the pending status is a job of its own, which checks nothing out, and the plan job asks for no scope that writes", () => {
+    const start = job("plan-staging-start");
+    expect(start.steps.map((s) => s.name)).toEqual(["Say on the head that the plan started"]);
+    expect(start.permissions).toEqual({ statuses: "write" });
+    expect(job("plan-note-staging").needs).toEqual(["plan-staging", "plan-staging-start"]);
     const staging = job("plan-staging");
-    expect(staging.steps[0]!.name).toBe("Say on the head that the plan started");
-    expect(staging.steps[0]!.env).toMatchObject({ CHANT_PENDING_TOKEN: "${{ github.token }}", CHANT_PENDING_SHA: "${{ github.event.pull_request.head.sha }}", CHANT_PENDING_CONTEXT: "yodel/plan/staging" });
-    expect(staging.steps[1]!.name).toBe("Check out the change");
-    expect(staging.permissions).toEqual({ contents: "read", statuses: "write", "id-token": "write" });
-    expect(job("plan-prod").permissions).toEqual({ contents: "read", statuses: "write" });
+    expect(start.steps[0]!.env).toMatchObject({ CHANT_PENDING_TOKEN: "${{ github.token }}", CHANT_PENDING_SHA: "${{ github.event.pull_request.head.sha }}", CHANT_PENDING_CONTEXT: "yodel/plan/staging" });
+    expect(staging.steps[0]!.name).toBe("Check out the change");
+    expect(staging.permissions).toEqual({ contents: "read", "id-token": "write" });
+    expect(job("plan-prod").permissions).toEqual({ contents: "read" });
     expect(staging.env).toEqual({ YODEL_LOG: "info" });
   });
 
   test("the setup steps come after the checkout, the login after the setup lines and before the probe, and the plan step stays last", () => {
     const names = job("plan-staging").steps.map((s) => s.name ?? s.uses ?? s.run!.split("\n").pop());
-    expect(names).toEqual(["Say on the head that the plan started", "Check out the change", "Restore the cache", "Warm up", "yodel ci --fetch-ledger", "Cloud login (chant ci-login: aws)", "This job cannot write", "Plan staging"]);
+    expect(names).toEqual(["Check out the change", "Restore the cache", "Warm up", "yodel ci --fetch-ledger", "Cloud login (chant ci-login: aws)", "This job cannot write", "Plan staging"]);
     const steps = job("plan-staging").steps;
-    expect(steps[2]!.uses).toBe("actions/cache/restore@v4");
-    expect(steps[3]!.run!.split("\n")[0]).toContain("CHANT_NO_FORGE_TOKEN");
+    expect(steps[1]!.uses).toBe("actions/cache/restore@v4");
+    expect(steps[2]!.run!.split("\n")[0]).toContain("CHANT_NO_FORGE_TOKEN");
     expect(job("plan-prod").steps.some((s) => s.name?.startsWith("Cloud login"))).toBe(false);
   });
 
@@ -168,21 +171,26 @@ describe("the product plan's steps beside the plan verb on GitHub (#4899, #4931)
 
   test("a comment re-plans: a job per target that decides from the event file before the checkout, and a note job", () => {
     expect(doc.on).toMatchObject({ issue_comment: { types: ["created"] } });
-    expect(Object.keys(doc.jobsDoc)).toEqual(["plan-staging", "plan-note-staging", "plan-prod", "plan-note-prod", "replan-staging", "replan-note-staging", "replan-prod", "replan-note-prod"]);
+    expect(Object.keys(doc.jobsDoc)).toEqual(["plan-staging-start", "plan-staging", "plan-note-staging", "plan-prod-start", "plan-prod", "plan-note-prod", "replan-staging-start", "replan-staging", "replan-note-staging", "replan-prod-start", "replan-prod", "replan-note-prod"]);
+    const start = job("replan-staging-start");
     const r = job("replan-staging");
-    expect(r.if).toContain("startsWith(github.event.comment.body, '/yodel plan')");
-    expect(r.if).toContain("github.event.comment.author_association");
-    const decide = r.steps[0]!;
+    expect(start.if).toContain("startsWith(github.event.comment.body, '/yodel plan')");
+    expect(start.if).toContain("github.event.comment.author_association");
+    expect(start.permissions).toEqual({ contents: "read", "pull-requests": "read", statuses: "write" });
+    expect(start.steps.map((s) => s.name)).toEqual(["Read the comment and decide whether it plans again", "Say on the head that the plan started"]);
+    expect((start.steps[1] as { if?: string }).if).toBe("steps.decide.outputs.go == '1'");
+    expect(r.if).toBe("needs.replan-staging-start.outputs.go == '1'");
+    expect(r.permissions).toEqual({ contents: "read", "id-token": "write" });
+    const decide = start.steps[0]!;
     expect(decide.id).toBe("decide");
-    expect(decide.env).toMatchObject({ CHANT_REPLAN_TOKEN: "${{ github.token }}", CHANT_REPLAN_COMMANDS: '["/yodel plan"]', CHANT_REPLAN_TARGET: "staging", CHANT_REPLAN_TARGETS: '["staging","prod"]', CHANT_REPLAN_FORKS: "skip" });
+    expect(decide.env).toMatchObject({ CHANT_REPLAN_TOKEN: "${{ github.token }}", CHANT_REPLAN_COMMANDS: '["/yodel plan"]', CHANT_REPLAN_TARGET: "staging", CHANT_REPLAN_TARGETS: '["staging","prod"]' });
     expect(decide.env).not.toHaveProperty("CHANT_REPLAN_PERMISSION");
     // Nothing in a script reads the comment as an expression.
-    for (const s of r.steps) expect(JSON.stringify(s)).not.toContain("github.event.comment");
-    for (const s of r.steps.slice(1)) expect((s as { if?: string }).if).toBe("steps.decide.outputs.go == '1'");
+    for (const s of [...start.steps, ...r.steps]) expect(JSON.stringify(s)).not.toContain("github.event.comment");
     const checkout = r.steps.find((s) => s.name === "Check out the pull request's head")!;
-    expect(checkout.env).toMatchObject({ CHANT_REPLAN_REF: "refs/pull/${{ steps.decide.outputs.pr }}/head" });
+    expect(checkout.env).toMatchObject({ CHANT_REPLAN_REF: "${{ needs.replan-staging-start.outputs.head }}" });
     const plan = r.steps.at(-1)!;
-    expect(plan.env).toMatchObject({ BASE_SHA: "${{ steps.decide.outputs.base }}", PR_NUMBER: "${{ steps.decide.outputs.pr }}", CHANT_PLAN_ARGUMENT: "${{ steps.decide.outputs.argument }}" });
+    expect(plan.env).toMatchObject({ BASE_SHA: "${{ needs.replan-staging-start.outputs.base }}", PR_NUMBER: "${{ needs.replan-staging-start.outputs.pr }}", CHANT_PLAN_ARGUMENT: "${{ needs.replan-staging-start.outputs.argument }}" });
     const note = job("replan-note-staging");
     expect(note.if).toContain("needs.replan-staging.outputs.go == '1'");
     const post = note.steps.find((s) => s.name?.startsWith("Post the plan note"))!;
@@ -195,7 +203,7 @@ describe("the product plan's steps beside the plan verb on GitHub (#4899, #4931)
       words: { ...words, product: "terragucci", bin: "terragucci chant", commands: { plan: "plan" as const }, aliases: [{ from: "atlantis plan", command: "plan" as const, when: "TG_ATLANTIS_COMMENTS" }] },
       productPlan: { command: "terragucci plan --pr-note {output}", replan: true, env: { TG_ATLANTIS_COMMENTS: "1" } },
     });
-    const r = tg.doc.jobsDoc["replan"] as Job;
+    const r = tg.doc.jobsDoc["replan-start"] as Job;
     expect(r.if).toContain("(startsWith(github.event.comment.body, '/terragucci plan') || startsWith(github.event.comment.body, 'atlantis plan'))");
     expect(r.steps[0]!.env).toMatchObject({ CHANT_REPLAN_COMMANDS: '["/terragucci plan"]', CHANT_REPLAN_GATED: '[{"comment":"atlantis plan","when":"TG_ATLANTIS_COMMENTS"}]' });
     expect(r.steps[0]!.env).not.toHaveProperty("CHANT_REPLAN_TARGET");
@@ -249,8 +257,7 @@ describe("the re-plan decision script (#4899)", () => {
       // Forgejo: the commenter must be able to write.
       expect(await run("/yodel plan", { CHANT_REPLAN_PERMISSION: "1" })).toEqual({});
       pull = { ...pull, head: { sha: head, repo: { full_name: "fork/r" } } };
-      expect(await run("/yodel plan", { CHANT_REPLAN_FORKS: "skip" })).toEqual({});
-      expect(await run("/yodel plan")).toMatchObject({ go: "1" });
+      expect(await run("/yodel plan")).toEqual({});
       pull = { ...pull, state: "closed" };
       expect(await run("/yodel plan")).toEqual({});
     } finally {
@@ -278,10 +285,10 @@ describe("what terragucci's and sql-yodeler's plan jobs need of the product plan
   const names = (j: Job) => j.steps.map((s) => s.name ?? s.uses ?? "");
 
   test("the trade runs before the checkout, in the plan job and in the re-plan, and the later steps drop the token request variables", () => {
-    expect(names(job("plan")).slice(0, 3)).toEqual(["Say on the head that the plan started", "Trade the job's OIDC token for the plan identities", "Check out the change"]);
+    expect(names(job("plan")).slice(0, 2)).toEqual(["Trade the job's OIDC token for the plan identities", "Check out the change"]);
     const r = names(job("replan"));
     expect(r.indexOf("Trade the job's OIDC token for the plan identities")).toBeLessThan(r.indexOf("Check out the pull request's head"));
-    const traded = job("plan").steps[1]!;
+    const traded = job("plan").steps[0]!;
     expect(traded.env).toEqual({ CHANT_CLOUD_TRADE: JSON.stringify(trade) });
     expect(traded.run).toContain('"$GITHUB_ENV" github-env');
     expect(job("plan").permissions).toMatchObject({ "id-token": "write" });
@@ -290,21 +297,22 @@ describe("what terragucci's and sql-yodeler's plan jobs need of the product plan
 
   test("a dispatch with a pr input re-plans, with the argument from the input the re-plan names", () => {
     expect(tg.doc.on).toMatchObject({ workflow_dispatch: { inputs: { pr: { type: "string", required: false }, root: { type: "string", required: false } } } });
-    expect(job("replan").if).toMatch(/\|\| \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.pr != ''\)$/);
+    expect(job("replan-start").if).toMatch(/\|\| \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.pr != ''\)$/);
     expect(job("replan-note").if).toContain("(github.event_name == 'issue_comment' || github.event_name == 'workflow_dispatch')");
-    expect(job("replan").steps[0]!.env).toMatchObject({ CHANT_REPLAN_DISPATCH_ARGUMENT: "root" });
+    expect(job("replan-start").steps[0]!.env).toMatchObject({ CHANT_REPLAN_DISPATCH_ARGUMENT: "root" });
     expect(tg.doc.concurrency!.group).toContain("format('dispatch-{0}', github.run_id)");
   });
 
-  test("the re-plan job also takes the /terragucci comments no other job takes, and may reply", () => {
-    const r = job("replan");
+  test("the re-plan's start job also takes the /terragucci comments no other job takes, and may reply", () => {
+    const r = job("replan-start");
+    expect(job("replan").permissions).not.toHaveProperty("pull-requests", "write");
     expect(r.if).toContain("(startsWith(github.event.comment.body, '/terragucci') && !startsWith(github.event.comment.body, '/terragucci apply'))");
     expect(r.permissions["pull-requests"]).toBe("write");
     expect(r.steps[0]!.env).toMatchObject({ CHANT_REPLAN_PRODUCT: "/terragucci", CHANT_REPLAN_OTHERS: '["/terragucci apply"]' });
   });
 
   test("the re-plan's note job answers not affected for the argument, and the note's lines read the pull request and head", () => {
-    expect(job("replan").outputs).toMatchObject({ argument: "${{ steps.decide.outputs.argument }}" });
+    expect(job("replan").outputs).toMatchObject({ argument: "${{ needs.replan-start.outputs.argument }}" });
     const post = job("replan-note").steps.find((s) => s.name?.startsWith("Post the plan note"))!;
     expect(post.run).toContain('--not-affected "$CHANT_PLAN_ARGUMENT"');
     expect(post.env).toMatchObject({ CHANT_PLAN_ARGUMENT: "${{ needs.replan.outputs.argument }}" });
@@ -315,8 +323,8 @@ describe("what terragucci's and sql-yodeler's plan jobs need of the product plan
 
   test("with targets, the first target's re-plan job replies", () => {
     const y = generateProductPlanPipeline("default", { ...options, words: { ...words, commands: { plan: "plan" as const } }, productPlan: { ...options.productPlan, replan: { reply: true } } });
-    expect((y.doc.jobsDoc["replan-staging"] as Job).steps[0]!.env).toHaveProperty("CHANT_REPLAN_PRODUCT", "/yodel");
-    expect((y.doc.jobsDoc["replan-prod"] as Job).steps[0]!.env).not.toHaveProperty("CHANT_REPLAN_PRODUCT");
+    expect((y.doc.jobsDoc["replan-staging-start"] as Job).steps[0]!.env).toHaveProperty("CHANT_REPLAN_PRODUCT", "/yodel");
+    expect((y.doc.jobsDoc["replan-prod-start"] as Job).steps[0]!.env).not.toHaveProperty("CHANT_REPLAN_PRODUCT");
   });
 
   test("sql-yodeler's plan step reads the previous note's marker, from a step before the checkout", () => {
@@ -414,9 +422,9 @@ describe("the re-plan decision with dispatch and reply (#4963)", () => {
       // A target that is none of the plan's.
       expect((await run(comment("/terragucci plan nowhere"), { CHANT_REPLAN_TARGET: "prod", CHANT_REPLAN_TARGETS: '["staging","prod"]' })).out).toEqual({});
       expect(replies.at(-1)).toBe("terragucci: nowhere is none of staging, prod, so nothing is planned again");
-      // A fork's pull request, with forks: skip.
+      // A fork's pull request.
       pull = { ...pull, head: { sha: head, repo: { full_name: "fork/r" } } };
-      expect((await run(comment("/terragucci plan"), { CHANT_REPLAN_FORKS: "skip" })).out).toEqual({});
+      expect((await run(comment("/terragucci plan"))).out).toEqual({});
       expect(replies.at(-1)).toMatch(/^terragucci: pull request 7 is from a fork/);
       expect(replies).toHaveLength(3);
       // #4984: a flag after the plan command gets a reply that says the re-plan takes none, and nothing plans.

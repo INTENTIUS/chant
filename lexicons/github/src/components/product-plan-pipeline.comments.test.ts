@@ -44,7 +44,7 @@ describe("the comment job (#4946)", () => {
     const answer = c.steps[2]!;
     expect(answer.run).toBe("npx --no-install terragucci components pr-comment --forge github");
     // #4979: the waves' op and count, for a wave stop on a re-run, and the re-plan's want of flags.
-    expect(JSON.parse(answer.env!.CHANT_COMMENT_JOBS!)).toEqual({ preview: true, applyOnMerge: true, waves: { op: "tf-apply", count: 1 }, noPlanFlags: true });
+    expect(JSON.parse(answer.env!.CHANT_COMMENT_JOBS!)).toEqual({ preview: true, skipForks: true, applyOnMerge: true, waves: { op: "tf-apply", count: 1 }, noPlanFlags: true });
     expect(answer.env!.GITHUB_TOKEN).toBe("${{ github.token }}");
     // With waves on merge it may start their run again, after it wrote the wave stop on chant/lifecycle (#4979).
     expect(c.permissions).toEqual({ actions: "write", contents: "write", "pull-requests": "write", statuses: "read" });
@@ -80,7 +80,7 @@ describe("the comment job (#4946)", () => {
   test("leaves the workflow as it was without commentJob, where words naming a command with no job are still refused", () => {
     const { doc } = generateProductPlanPipeline("default", { ...base, words: { ...words, commands: { plan: "plan" as const } } });
     expect(doc.jobsDoc.comment).toBeUndefined();
-    expect(Object.keys(doc.jobsDoc)).toEqual(["plan", "plan-note", "replan", "replan-note"]);
+    expect(Object.keys(doc.jobsDoc)).toEqual(["plan", "plan-note", "replan-start", "replan", "replan-note"]);
     expect(() => generateProductPlanPipeline("default", base)).toThrow(/commands\.apply needs a apply job/);
   });
 });
@@ -127,7 +127,7 @@ describe("the product plan's locks (#4946)", () => {
     expect(job("comment-lock").steps[2]!.run).toBe('npx --no-install terragucci lock --keep --pr "$PR_NUMBER" --forge github');
     expect(job("comment-unlock").steps[2]!.run).toBe('npx --no-install terragucci unlock --pr "$PR_NUMBER"');
     // The comment job leaves lock and unlock to them.
-    expect(JSON.parse(job("comment").steps[2]!.env!.CHANT_COMMENT_JOBS!)).toEqual({ preview: true, locks: true, noPlanFlags: true });
+    expect(JSON.parse(job("comment").steps[2]!.env!.CHANT_COMMENT_JOBS!)).toEqual({ preview: true, skipForks: true, locks: true, noPlanFlags: true });
   });
 });
 
@@ -142,7 +142,7 @@ describe("comment limits (INTENTIUS/terragucci#1461)", () => {
       const answer = (doc.jobsDoc.comment as Job).steps[2]!;
       expect(JSON.parse(answer.env!.CHANT_COMMENT_ALLOW!)).toEqual(commentAllow.allow);
       expect(answer.env!.CHANT_COMMENT_ALLOW_TOKEN).toBe("${{ secrets.TG_TEAM_TOKEN }}");
-      const decide = (doc.jobsDoc.replan as Job).steps.find((s: Step) => s.id === "decide")! as Step;
+      const decide = (doc.jobsDoc["replan-start"] as Job).steps.find((s: Step) => s.id === "decide")! as Step;
       expect(JSON.parse(decide.env!.CHANT_COMMENT_ALLOW!)).toEqual(commentAllow.allow);
       expect(decide.env!.CHANT_COMMENT_ALLOW_FORGE).toBe(forge);
       expect(decide.env!.CHANT_COMMENT_ALLOW_TOKEN).toBe("${{ secrets.TG_TEAM_TOKEN }}");
@@ -154,11 +154,11 @@ describe("comment limits (INTENTIUS/terragucci#1461)", () => {
 
   test("without a list the decision step is the one chant wrote before, and a token secret is optional", () => {
     const { doc } = generateProductPlanPipeline("default", { ...base, commentJob: true, waves: wavesSpec });
-    const decide = (doc.jobsDoc.replan as Job).steps.find((s: Step) => s.id === "decide")! as Step;
+    const decide = (doc.jobsDoc["replan-start"] as Job).steps.find((s: Step) => s.id === "decide")! as Step;
     expect(decide.env).not.toHaveProperty("CHANT_COMMENT_ALLOW");
     expect(decide.run).not.toContain("commentAllowRefusal");
     const bare = generateProductPlanPipeline("default", { ...base, commentJob: true, waves: wavesSpec, commentAllow: { allow: { plan: ["alice"] } } });
-    expect(((bare.doc.jobsDoc.replan as Job).steps.find((s: Step) => s.id === "decide")! as Step).env).not.toHaveProperty("CHANT_COMMENT_ALLOW_TOKEN");
+    expect(((bare.doc.jobsDoc["replan-start"] as Job).steps.find((s: Step) => s.id === "decide")! as Step).env).not.toHaveProperty("CHANT_COMMENT_ALLOW_TOKEN");
   });
 
   test("the agent's prepare step reads teams with the team secret, and its job carries the list", async () => {

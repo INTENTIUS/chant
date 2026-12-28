@@ -164,7 +164,7 @@ describe("a member at the repository's root (#5709)", () => {
       expect(lines(jobs[`${prefix}replan-note`]!), forge).toMatch(/pr-post .*--member shop/);
       expect(lines(jobs[forge === "github" ? "plan-note" : "shop-plan-evidence"]!), forge).toMatch(/ci evidence sign .*--member shop/);
     }
-    const pending = github({ ...all, member, productPlan: { ...productPlan, pending: true } }).jobs.plan!;
+    const pending = github({ ...all, member, productPlan: { ...productPlan, pending: true } }).jobs["plan-start"]!;
     expect(pending.steps.find((s) => s.env?.CHANT_PENDING_CONTEXT)!.env!.CHANT_PENDING_CONTEXT).toBe("plywood/plan/shop");
   });
 

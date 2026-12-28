@@ -109,8 +109,8 @@ describe("a re-plan comment's flags (#5709)", () => {
   });
 
   test("the comment job leaves a flagged plan comment to the re-plan", () => {
-    expect(productPipelineJobs("github", "default", { ...base, commentJob: true }).comment!.jobs).toEqual({ preview: true });
-    expect(productPipelineJobs("github", "default", { words, productPlan: { command, replan: true }, commentJob: true }).comment!.jobs).toEqual({ preview: true, noPlanFlags: true });
+    expect(productPipelineJobs("github", "default", { ...base, commentJob: true }).comment!.jobs).toEqual({ preview: true, skipForks: true });
+    expect(productPipelineJobs("github", "default", { words, productPlan: { command, replan: true }, commentJob: true }).comment!.jobs).toEqual({ preview: true, skipForks: true, noPlanFlags: true });
   });
 
   const cases: Array<[string, string | undefined]> = [
