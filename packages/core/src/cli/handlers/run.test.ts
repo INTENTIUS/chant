@@ -1991,6 +1991,34 @@ describe("runOp: --fail-on-drift (#3675)", () => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     expect(await runOp({ args: makeArgs({ path: "watch" }), plugins: [], serializers: [] })).toBe(2);
   });
+
+  /** `watch` on a runtime that starts a machine per run, whose machine left a record. */
+  async function onMachine(drifted: boolean, args: Record<string, unknown>, extra: Record<string, unknown> = {}): Promise<number> {
+    const { createMachinePerRunRuntime } = await import("../../op/host/machine-runtime");
+    const { fakeRunMachineHost, memoryRunLedger } = await import("../../op/host/fake");
+    const host = fakeRunMachineHost({
+      onStart: (m) => {
+        m.print(`${JSON.stringify({
+          version: 1, id: m.spec.run.runId, op: "watch", env: "local", started: "2026-12-01T10:00:00.000Z", ended: "2026-12-01T10:01:00.000Z", status: "ok", labels: {},
+          outcomes: { Drift: drifted }, phases: [{ name: "Watch", status: "ok", steps: [{ fn: "lifecycleDiff", status: "ok", durationMs: 1, outcome: { name: "Drift", value: drifted } }] }],
+        })}\n`);
+        m.end({ kind: "exited", exitCode: 0 });
+      },
+    });
+    const git: Record<string, string> = { "remote get-url origin": "https://github.com/acme/infra.git", "rev-parse HEAD": "0".repeat(40) };
+    const opRuntime = createMachinePerRunRuntime({ name: "box", config: {}, env: {}, ledger: memoryRunLedger(), stderr: () => {}, git: async (a) => git[a.join(" ")] ?? "", resolve: () => ({ host }) });
+    discoverOpsMock.mockResolvedValue({ ops: new Map([driftOp("watch", drifted, extra)]), errors: [] });
+    makeStdoutSpy();
+    makeStderrSpy();
+    return runOp({ args: makeArgs({ path: "watch", on: "box", ...args }), plugins: [{ name: "box", opRuntime } as never], serializers: [] });
+  }
+
+  test("both ask for exit 2 on a hosted runtime too, and only for drift", async () => {
+    expect(await onMachine(true, { failOnDrift: true })).toBe(2);
+    expect(await onMachine(true, {}, { failOn: "drift" })).toBe(2);
+    expect(await onMachine(true, {})).toBe(0);
+    expect(await onMachine(false, { failOnDrift: true })).toBe(0);
+  });
 });
 
 /**

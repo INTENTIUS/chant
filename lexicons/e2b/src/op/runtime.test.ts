@@ -190,6 +190,12 @@ describe("start", () => {
     expect(fake.calls).toEqual([]);
   });
 
+  it("says that a completed run found drift", async () => {
+    const found = record({ outcomes: { Drift: true }, phases: [{ name: "Watch", status: "ok", steps: [{ fn: "lifecycleDiff", status: "ok", durationMs: 5, outcome: { name: "Drift", value: true } }] }] });
+    const { provider } = runtime(fakeSandboxes({ answers: { run: { exitCode: 2, chunks: [`${JSON.stringify(found)}\n`] } } }));
+    expect(await (await provider.start(OP, {})).result()).toMatchObject({ state: "completed", drift: true });
+  });
+
   it("reports a gated run with its gate", async () => {
     const gate = { name: "approve", since: "2026-10-15T10:00:30.000Z" };
     const fake = fakeSandboxes({ answers: { run: { exitCode: 3, chunks: [`${JSON.stringify(record({ status: "gated", gate }))}\n`] } } });

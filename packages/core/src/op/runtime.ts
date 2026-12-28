@@ -44,6 +44,11 @@ export function runStateOf(status: OpRunRecord["status"]): OpRunState {
   return status === "ok" ? "completed" : status === "gated" ? "gated" : status === "waiting" ? "waiting" : "failed";
 }
 
+/** Whether a settled run's record carries a true `Drift` outcome, from any of its steps. */
+export function recordFoundDrift(record: Pick<OpRunRecord, "outcomes" | "phases">): boolean {
+  return record.outcomes?.Drift === true || record.phases.some((p) => p.steps.some((s) => s.outcome?.name === "Drift" && s.outcome.value === true));
+}
+
 /** One step's outcome as the run ledger keeps it — `StepRecord` minus the fields only a live renderer needs. */
 export interface OpRunStepRecord {
   /** The activity function name, or `gate:<signal>` for a gate step. */
@@ -102,6 +107,8 @@ export interface OpRunStatus {
   gate?: { name: string; since: string; op?: string };
   /** The open decision point this run is waiting on, when `state` is `waiting` (#2749). */
   point?: WaitingPoint & { since: string };
+  /** Set when the run found drift (a true `Drift` outcome), by a runtime that has no `records` or `result` to read it from. */
+  drift?: true;
   /** Free-text detail for a failed run. */
   error?: string;
   /**

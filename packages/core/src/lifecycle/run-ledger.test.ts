@@ -73,6 +73,12 @@ describe("runEnvOf", () => {
 });
 
 describe("buildRunRecord", () => {
+  test("folds every outcome of a step that captured several", () => {
+    const outcomes = [{ name: "Unowned", value: 0 }, { name: "Drift", value: true }];
+    const input = buildRunRecord({ name: "watch", labels: {} }, [{ phase: "Plan", fn: "plan", status: "ok", durationMs: 7, outcome: outcomes[0], outcomes }], { started: "2026-08-01T00:00:00.000Z", ended: "2026-08-01T00:00:01.000Z", status: "ok" });
+    expect(input.outcomes).toEqual({ Unowned: 0, Drift: true });
+  });
+
   test("groups step records into phases in execution order and folds outcomes", () => {
     const input = buildRunRecord(
       { name: "watch", labels: { Watch: "true", Env: "prod" } },

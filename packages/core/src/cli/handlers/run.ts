@@ -104,9 +104,11 @@ export function completedRunExitCode(
   config: Pick<OpConfig, "failOn">,
   failOnDriftFlag: boolean | undefined,
   records: readonly StepRecord[] | undefined,
+  /** What a hosted runtime says of the run (`OpRunStatus.drift`), which has no step records here. */
+  drift = false,
 ): number {
   if (!(failOnDriftFlag || config.failOn === "drift")) return 0;
-  if (!runFoundDrift(records)) return 0;
+  if (!drift && !runFoundDrift(records)) return 0;
   const why = failOnDriftFlag ? "--fail-on-drift" : `the Op declares failOn: "drift"`;
   console.error(formatWarning({
     message: `Op "${opName}" found drift; exiting ${DRIFT_EXIT_CODE} because ${why}`,
@@ -1746,7 +1748,7 @@ async function runOpOnResolvedRuntime(ctx: CommandContext): Promise<number> {
     if (status.state !== "completed") return 1;
     // A completed run that found drift exits 2 when asked to (#3675), so a
     // scheduled drift job turns red without a script that reads the ledger.
-    return completedRunExitCode(opName, config, ctx.args.failOnDrift, status.result?.records ?? status.records);
+    return completedRunExitCode(opName, config, ctx.args.failOnDrift, status.result?.records ?? status.records, status.drift);
   } catch (err) {
     if (err instanceof OpRunFailure) {
       const sealed = err.result.gate ? await gateIsSealed(err.result.gate.gate) : false;

@@ -142,6 +142,25 @@ describe("start", () => {
     expect(steps).toEqual([STEP]);
   });
 
+  it("says a completed run found drift, from its output, from its record and from the ledger", async () => {
+    const outcome = { name: "Drift", value: true };
+    const found = (id: string) => record(id, { outcomes: { Drift: true }, phases: [{ name: "Watch", status: "ok", steps: [{ fn: "lifecycleDiff", status: "ok", durationMs: 5, outcome }] }] });
+    for (const output of [true, false]) {
+      const { provider, client, ledger } = setup({
+        output,
+        onStart: (m) => {
+          if (output) m.print(`${JSON.stringify(found(m.spec.run.runId))}\n`);
+          else ledger.records.push(found(m.spec.run.runId));
+          m.end({ kind: "exited", exitCode: 2 });
+        },
+      });
+      expect(await (await provider.start(OP, {})).result()).toMatchObject({ state: "completed", drift: true });
+      expect(await client().status("deploy")).toMatchObject({ state: "completed", drift: true });
+    }
+    const { provider } = setup({ onStart: (m) => { m.print(`${JSON.stringify(record(m.spec.run.runId))}\n`); m.end({ kind: "exited", exitCode: 0 }); } });
+    expect((await (await provider.start(OP, {})).result()).drift).toBeUndefined();
+  });
+
   it("pushes the record itself when the machine could not", async () => {
     const { provider, ledger } = setup({
       onStart: (m) => { m.print(`${JSON.stringify(record(m.spec.run.runId))}\n`); m.end({ kind: "exited", exitCode: 0 }); },

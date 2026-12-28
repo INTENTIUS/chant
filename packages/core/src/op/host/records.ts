@@ -4,7 +4,7 @@
  * add up to.
  */
 
-import { runStateOf, type OpRunRecord, type OpRunStatus } from "../runtime";
+import { recordFoundDrift, runStateOf, type OpRunRecord, type OpRunStatus } from "../runtime";
 import type { StepRecord } from "../local-executor";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -94,6 +94,7 @@ export function statusFromRecord(record: OpRunRecord): OpRunStatus {
     endedAt: record.ended,
     ...(record.gate ? { gate: record.gate } : {}),
     ...(record.point ? { point: record.point } : {}),
+    ...(recordFoundDrift(record) ? { drift: true as const } : {}),
     ...(record.status === "fail" ? { error: failureOf(record) } : {}),
     ...(record.failure ? { failure: record.failure } : {}),
   };

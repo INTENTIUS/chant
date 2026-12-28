@@ -447,6 +447,7 @@ function statusFromRecord(record: OpRunRecord): OpRunStatus {
     startedAt: record.started,
     endedAt: record.ended,
     ...(record.gate ? { gate: record.gate } : {}),
+    ...(record.outcomes?.Drift === true ? { drift: true as const } : {}),
   };
 }
 
