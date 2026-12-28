@@ -19,7 +19,7 @@ import type { ChantConfig } from "../../config";
 import { CHANT_EXIT } from "../../exit-codes";
 import { fakeRunMachineHost, memoryRunLedger } from "../../op/host/fake";
 import { createMachinePerRunRuntime } from "../../op/host/machine-runtime";
-import { HOSTED_CHECK_ENV, HOSTED_RUN_ID_ENV } from "../../op/host/scripts";
+import { HOSTED_CHECK_ANSWER_ENV, HOSTED_CHECK_ENV, HOSTED_RUN_ID_ENV } from "../../op/host/scripts";
 import { parseArgs } from "../parse-args";
 import type { ParsedArgs } from "../registry";
 
@@ -304,7 +304,12 @@ describe("on a runtime", () => {
         };
         const id = m.spec.env[HOSTED_RUN_ID_ENV]!;
         const checks = script.includes(`${HOSTED_CHECK_ENV}="$${HOSTED_RUN_ID_ENV}:${HEAD}"`);
+        const answer = join(mkdtempSync(join(tmpdir(), "pr-apply-answer-")), "answer");
+        process.env[HOSTED_CHECK_ANSWER_ENV] = answer;
         const checked = checks ? await run(HOSTED_CHECK_ENV, `${id}:${HEAD}`) : 0;
+        delete process.env[HOSTED_CHECK_ANSWER_ENV];
+        // The entrypoint lets the apply through on chant's answer alone.
+        expect(existsSync(answer) ? readFileSync(answer, "utf-8") : undefined).toBe(checks && checked === 0 ? `${id}:${HEAD}\n` : undefined);
         m.end({ kind: "exited", exitCode: checked === 0 ? await run(HOSTED_RUN_ID_ENV, id) : checked });
       },
     });

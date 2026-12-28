@@ -99,7 +99,7 @@ import { appendRunRecord, DEFAULT_RUN_ENV } from "../lifecycle/run-ledger";
 import { LifecyclePushLostError, pushLifecycleRebasing } from "../lifecycle/git";
 import { HOSTED_RUN_ID_ENV } from "./host/scripts";
 import { runHostedOpWave, type HostedOpWaveEnd, type OpWaveHost } from "./op-waves-host";
-import { checkOpWaveDecision, HOSTED_CHECK_ENV, hostedOpWaveCheckFromEnv, opWaveDecisionDigest, opWaveDecisionRecorded, type OpWaveCheckRefusal } from "./op-waves-machine-check";
+import { answerHostedCheck, checkOpWaveDecision, hostedOpWaveCheckFromEnv, type HostedCheck, opWaveDecisionDigest, opWaveDecisionRecorded, type OpWaveCheckRefusal } from "./op-waves-machine-check";
 import { beforeMergeHeadRef, beforeMergeRunFromEnv } from "./before-merge";
 import { opWaveEvidenceRefusal, signOpWaveChecks } from "./op-waves-evidence";
 import { writeCheckClaimFile } from "../ci-evidence-claims";
@@ -2714,7 +2714,6 @@ export async function runOpWave(options: RunOpWaveOptions): Promise<RunOpWaveRes
   const applying = options.share !== undefined || options.group !== undefined;
   const check = hostedOpWaveCheckFromEnv();
   if (check) {
-    delete process.env[HOSTED_CHECK_ENV];
     if (!applying) throw new Error(`Op waves "${options.spec.name}": a machine checks the decision of a share's or a job group's job, and this is wave ${options.wave}'s own`);
     return checkHostedOpWave(options, check);
   }
@@ -2770,7 +2769,7 @@ function printHostedRecord(options: RunOpWaveOptions, record: OpRunRecordInput, 
  * checkout here is the target branch's. A refusal is printed as the job's
  * record, with exit 3 or 4, for the forge job waiting for the run.
  */
-async function checkHostedOpWave(options: RunOpWaveOptions, at: { runId: string; commit: string }): Promise<RunOpWaveResult> {
+async function checkHostedOpWave(options: RunOpWaveOptions, at: HostedCheck): Promise<RunOpWaveResult> {
   const { spec, wave: k } = options;
   const cwd = options.cwd ?? process.cwd();
   const log = options.log ?? ((line: string) => console.error(line));
@@ -2781,6 +2780,7 @@ async function checkHostedOpWave(options: RunOpWaveOptions, at: { runId: string;
   const refused = await refusalOnMachine(options, decision, at.commit, cwd);
   if (!refused) {
     log(`wave ${k}: the decision for ${decision.digest} is the one recorded for ${at.commit.slice(0, 12)}${decision.status === "approved" ? `, approved by ${decision.approvedBy}` : ""}`);
+    answerHostedCheck(at);
     return result;
   }
   log(`wave ${k}: this machine applies nothing: ${refused.reason}`);

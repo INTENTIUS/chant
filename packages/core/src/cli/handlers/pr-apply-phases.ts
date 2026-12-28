@@ -56,7 +56,7 @@ import { leaseRowsOf as leaseRowsOfLocks, queueRowsOfLocks } from "../../lifecyc
 import { evaluateGate, gitGateLedgerPort, type GateCheck, type GateLedgerPort } from "../../op/gate";
 import { HOSTED_RUN_ID_ENV, shellQuote } from "../../op/host/scripts";
 import { machineBinArgv, machineBins, type OpWaveHost } from "../../op/op-waves-host";
-import { HOSTED_CHECK_ENV, hostedOpWaveCheckFromEnv } from "../../op/op-waves-machine-check";
+import { answerHostedCheck, hostedOpWaveCheckFromEnv, type HostedCheck } from "../../op/op-waves-machine-check";
 import type { OpRunRecord } from "../../op/runtime";
 import { forgeFromJobEnv } from "../../pr-forge-job";
 import type { ForgeKind, PrForge } from "../../pr-forge";
@@ -209,7 +209,6 @@ export async function runPrApplyPhase(ctx: CommandContext, stage: StageEvents, s
   if (args.on !== undefined && phase !== "apply") return fail(`--on starts the apply job on a runtime; the ${phase} job runs here`);
   const check = hostedOpWaveCheckFromEnv();
   if (check) {
-    delete process.env[HOSTED_CHECK_ENV];
     if (phase !== "apply" || args.on !== undefined) return fail(`a machine checks the decision of an apply job, and this is ${args.on !== undefined ? "the job that starts one" : `the ${phase} job`}`);
     return checkOnMachine(ctx, check);
   }
@@ -511,7 +510,7 @@ const notDecided = (ctx: CommandContext): number => {
  * any of the pull request's code: check the decision it was handed. A refusal
  * is printed as the run's record, with exit 3 or 4, for the job waiting for it.
  */
-async function checkOnMachine(ctx: CommandContext, at: { runId: string; commit: string }): Promise<number> {
+async function checkOnMachine(ctx: CommandContext, at: HostedCheck): Promise<number> {
   const { args } = ctx;
   const started = new Date().toISOString();
   const d = decisionFor(ctx);
@@ -520,6 +519,7 @@ async function checkOnMachine(ctx: CommandContext, at: { runId: string; commit: 
   const refused = await prApplyDecisionProblem(d, { commit: at.commit, op: prOp(args.pr!, args.members?.[0]), cwd, ledgerFor: (gate) => roundLedger({ gate: d.gate }, gate) });
   if (!refused) {
     console.error(formatInfo(`the decision for ${d.digest} at ${d.head.slice(0, 12)} is the one the gate job recorded, approved by ${(d.approval.approvedBy ?? []).join(", ")}`));
+    answerHostedCheck(at);
     return CHANT_EXIT.done;
   }
   const { exitCode: exit, reason } = refused;

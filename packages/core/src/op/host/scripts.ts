@@ -364,6 +364,13 @@ export const HOSTED_RUN_ID_ENV = "CHANT_HOSTED_RUN_ID";
 /** The variable a command's check runs with: `<run id>:<commit>`. The command then checks and does nothing else. */
 export const HOSTED_CHECK_ENV = "CHANT_HOSTED_CHECK";
 
+/**
+ * The file chant's check writes `<run id>:<commit>` to when it passes. The
+ * machine applies nothing without it, so a product's own command that ends
+ * with 0 before chant checked anything lets no apply through.
+ */
+export const HOSTED_CHECK_ANSWER_ENV = "CHANT_HOSTED_CHECK_ANSWER";
+
 /** The environment variable the git credential helper reads the token from. */
 export const GIT_TOKEN_ENV = "CHANT_GIT_TOKEN";
 
@@ -499,7 +506,8 @@ export function machineScriptNames(runtime: string, dir: string = MACHINE_CLONE_
  *
  * With `command.check` the line runs first as a check, from the target
  * branch's checkout, before anything of a commit off that branch is checked
- * out or installed. Its exit 3 or 4 is the machine's. A pull request's ref
+ * out or installed. Its exit 3 or 4 is the machine's, and its 0 counts with
+ * chant's answer in {@link HOSTED_CHECK_ANSWER_ENV} alone. A pull request's ref
  * that no longer has the commit is a head that moved, so that exits 4 too.
  */
 export function machineEntrypointScript(o: MachineEntrypointOptions): string {
@@ -561,10 +569,12 @@ export function machineEntrypointScript(o: MachineEntrypointOptions): string {
       ? [
           ...setUp(`if [ -d ${targetDir(o.names)} ]; then cd ${targetDir(o.names)}; else cd ${dir}; fi`, ...INSTALL_LINES(o.names), "write_files"),
           `checked=${dir}; if [ -d ${targetDir(o.names)} ]; then checked=${targetDir(o.names)}; fi`,
-          `( cd "$checked"; ${BIN_ON_PATH}; exec env -u ${HOSTED_RUN_ID_ENV} ${HOSTED_CHECK_ENV}="$${HOSTED_RUN_ID_ENV}:${commit}" GIT_TERMINAL_PROMPT=0 ${o.command!.line} ) & child=$!`,
+          "check_answer=$(mktemp)",
+          `( cd "$checked"; ${BIN_ON_PATH}; exec env -u ${HOSTED_RUN_ID_ENV} ${HOSTED_CHECK_ENV}="$${HOSTED_RUN_ID_ENV}:${commit}" ${HOSTED_CHECK_ANSWER_ENV}="$check_answer" GIT_TERMINAL_PROMPT=0 ${o.command!.line} ) & child=$!`,
           "await_child",
           '[ -z "$stopped" ] || exit 1',
           'case "$child_code" in 0) ;; 3|4) setup=; exit "$child_code";; *) exit 1;; esac',
+          `if [ "$(cat "$check_answer")" != "$${HOSTED_RUN_ID_ENV}:${commit}" ]; then echo '${o.names.runtime}: the check ended with 0 and chant did not make it, so this machine applies nothing; the command has to pass its line to chant while ${HOSTED_CHECK_ENV} is set' >&2; exit 1; fi`,
           ...setUp("set -euo pipefail", changeAfterCheckScript(o.names, commit, check.bins ?? ["chant"])),
         ]
       : setUp(`cd ${dir}`, ...INSTALL_LINES(o.names), ...(o.command ? [] : [chantInstalled(o.names)]), "write_files")),

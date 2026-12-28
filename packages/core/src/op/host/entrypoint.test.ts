@@ -229,7 +229,7 @@ describe("machineEntrypointScript", () => {
 
   describe("a command with a check", () => {
     /** A chant that answers the check with `CHECK` (0), and else says which branch it came from. */
-    const chant = (from: string) => `#!/usr/bin/env bash\nif [ -n "\${CHANT_HOSTED_CHECK:-}" ]; then echo "check by ${from} of $CHANT_HOSTED_CHECK in $(basename "$PWD"), run id \${CHANT_HOSTED_RUN_ID:-none}, $(cat handed), role \${ROLE:-none}" >&2; exit "\${CHECK:-0}"; fi\necho "run by ${from} on $(cat side), $(cat handed), with $(helper)" >&2\n`;
+    const chant = (from: string) => `#!/usr/bin/env bash\nif [ -n "\${CHANT_HOSTED_CHECK:-}" ]; then echo "check by ${from} of $CHANT_HOSTED_CHECK in $(basename "$PWD"), run id \${CHANT_HOSTED_RUN_ID:-none}, $(cat handed), role \${ROLE:-none}" >&2; [ -n "\${SILENT:-}" ] || echo "$CHANT_HOSTED_CHECK" > "$CHANT_HOSTED_CHECK_ANSWER"; exit "\${CHECK:-0}"; fi\necho "run by ${from} on $(cat side), $(cat handed), with $(helper)" >&2\n`;
     const files = { handed: "the decision" };
     let head: string;
     const put = (path: string, text: string) => {
@@ -251,7 +251,7 @@ describe("machineEntrypointScript", () => {
       head = git(laptop(), "rev-parse", "HEAD");
       git(laptop(), "push", "--quiet", "origin", `${head}:refs/pull/7/head`);
     });
-    const ofChange = (check: { target?: string } = {}) => entrypoint({ commit: head, command: { line: "chant run deploy", files, check, change: { commit: head, ref: "refs/pull/7/head" } }, openEnv: ["CHECK"] });
+    const ofChange = (check: { target?: string } = {}) => entrypoint({ commit: head, command: { line: "chant run deploy", files, check, change: { commit: head, ref: "refs/pull/7/head" } }, openEnv: ["CHECK", "SILENT"] });
 
     it("runs both from a commit on the target branch", async () => {
       const m = boot(entrypoint({ command: { line: "chant run deploy", files, check: { target: "main" } } }));
@@ -266,6 +266,14 @@ describe("machineEntrypointScript", () => {
       expect(m.out.stderr).toContain(`check by main of r-1:${head} in chant-run-target, run id none, the decision`);
       expect(m.out.stderr).toContain("run by main on the change, the decision, with change helper");
       expect(m.out.stderr).not.toContain("by the change");
+    });
+
+    it("applies nothing when a product's command ends the check with 0 and chant answered nothing", async () => {
+      const m = boot(ofChange(), { SILENT: "1" });
+      expect(await m.exit, m.out.stderr).toBe(SETUP_FAILED_EXIT);
+      expect(m.out.stderr).toContain("the check ended with 0 and chant did not make it");
+      expect(m.out.stderr).not.toContain("run by");
+      expect(existsSync(join(m.home, MACHINE_CLONE_DIR, "side"))).toBe(false);
     });
 
     it("exits 4 when the pull request's ref no longer has the commit", async () => {

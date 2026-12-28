@@ -24,22 +24,42 @@
  */
 
 import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { CHANT_EXIT } from "../exit-codes";
 import { samePlanDigest } from "../lifecycle/plan-digest";
 import { sortedJsonReplacer } from "../sorted-json";
-import { HOSTED_CHECK_ENV } from "./host/scripts";
+import { HOSTED_CHECK_ANSWER_ENV, HOSTED_CHECK_ENV } from "./host/scripts";
 import type { OpWaveDecision } from "./op-waves-run";
 import type { OpRunRecord } from "./runtime";
 
 export { HOSTED_CHECK_ENV };
 
-/** The check the environment asks for, or undefined. Throws on a value that is not one, so a broken entrypoint never reads as "no check". */
-export function hostedOpWaveCheckFromEnv(env: NodeJS.ProcessEnv = process.env): { runId: string; commit: string } | undefined {
+/** A check a machine asks for, and the file it reads the answer from. */
+export interface HostedCheck {
+  runId: string;
+  commit: string;
+  answer?: string;
+}
+
+/**
+ * The check the environment asks for, or undefined. Its variables leave the
+ * environment, so a command of the check does not inherit them. Throws on a
+ * value that is not one, so a broken entrypoint never reads as "no check".
+ */
+export function hostedOpWaveCheckFromEnv(env: NodeJS.ProcessEnv = process.env): HostedCheck | undefined {
   const value = env[HOSTED_CHECK_ENV];
+  const answer = env[HOSTED_CHECK_ANSWER_ENV];
   if (value === undefined) return undefined;
   const parts = /^([^:]+):([0-9a-f]{40,64})$/.exec(value);
   if (!parts) throw new Error(`${HOSTED_CHECK_ENV} is <run id>:<commit>, not ${JSON.stringify(value)}`);
-  return { runId: parts[1]!, commit: parts[2]! };
+  delete env[HOSTED_CHECK_ENV];
+  delete env[HOSTED_CHECK_ANSWER_ENV];
+  return { runId: parts[1]!, commit: parts[2]!, ...(answer ? { answer } : {}) };
+}
+
+/** Tell the machine the check passed. Without it the machine applies nothing, whatever the command exits with. */
+export function answerHostedCheck(check: HostedCheck): void {
+  if (check.answer !== undefined) writeFileSync(check.answer, `${check.runId}:${check.commit}\n`);
 }
 
 /** The digest of a whole decision record, whatever the order of its keys. The deciding job's run record carries it as `wave.decision`. */
