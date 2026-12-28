@@ -18,6 +18,7 @@ export const SUPPORTED_PRODUCT_SUBPATHS: readonly string[] = Object.freeze([
   "@intentius/chant/change-set",
   "@intentius/chant/chant-install",
   "@intentius/chant/ci-agent",
+  "@intentius/chant/ci-apply-stage",
   "@intentius/chant/ci-audit",
   "@intentius/chant/ci-base",
   "@intentius/chant/ci-comment-reject",

@@ -260,6 +260,12 @@
       "import": "./dist/ci-agent.js",
       "default": "./dist/ci-agent.js"
     },
+    "./ci-apply-stage": {
+      "@intentius/chant-source": "./src/ci-apply-stage.ts",
+      "types": "./dist/ci-apply-stage.d.ts",
+      "import": "./dist/ci-apply-stage.js",
+      "default": "./dist/ci-apply-stage.js"
+    },
     "./ci-audit": {
       "@intentius/chant-source": "./src/ci-audit.ts",
       "types": "./dist/ci-audit.d.ts",
