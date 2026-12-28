@@ -68,7 +68,8 @@ promote-prod-wave-1-eu-share-1:
   image: node:22
   timeout: '180 minutes'
   environment:
-    name: production
+    name: production-apply
+    action: access
   id_tokens:
     CHANT_ID_TOKEN_AWS:
       aud: sts.amazonaws.com/apply

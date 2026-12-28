@@ -243,7 +243,7 @@ function githubPromoteChain(input: PipelinePromoteInput, stage: PipelinePromoteI
     const earlier = chain.jobs.slice(0, i).filter((j) => j.kind !== "decide" && j.wave < job.wave);
     const env = { ...(job.reads.length > 0 ? jobTokenEnv() : {}), ...job.variables, ...reviewReadEnv(job.reviewRead, "github"), ...idTokenAudienceEnv(job.idTokens) };
     if (job.environment) assertEnvironment(`${input.pipeline}/${stage.name}`, job.environment);
-    const { cloud: jobCloud, environment: jobEnvironment } = job.kind === "decide" ? job : applyStage(common.forge, job.cloud, { product: pipelineProduct(input), ...(job.environment ? { environment: job.environment } : {}) });
+    const { cloud: jobCloud, environment: jobEnvironment } = job.kind === "decide" ? job : applyStage(common.forge, job.cloud, { product: pipelineProduct(input), starts: job.onRuntime, ...(job.environment ? { environment: job.environment } : {}) });
     return [
       job.name,
       {

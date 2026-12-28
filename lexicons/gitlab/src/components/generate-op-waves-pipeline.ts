@@ -18,6 +18,12 @@
  * A wave's `environment` is the job's own `environment:`; protect it in the
  * project settings to put a reviewer in front of the job as well.
  *
+ * With a `runtime` that environment, by default `<product>-apply`, is the
+ * applying job's alone and holds what starts the machine. The deciding job
+ * names the wave's `planEnvironment`, else `<product>-forge`, and every other
+ * job ends with exit 9 when a variable that starts the machine reaches it
+ * (`withGitlabStartCredentials`, `@intentius/chant/ci-gitlab-secrets`).
+ *
  * The wave jobs carry no `resource_group` (ruling for ci-products
  * 2026-10-28, "Ledger lock"), the same as the GitHub and Forgejo waves files
  * carry no concurrency group: a per-wave resource group would keep two
@@ -173,13 +179,14 @@ import {
   type OpWavesSpec,
 } from "@intentius/chant/op/op-waves";
 import { CONTROL_DISPATCH_JOB, CONTROL_OUTCOME_VAR, CONTROL_TOKEN_VARS, controlDispatchJob } from "@intentius/chant/control/dispatch";
-import type { OpWaveJobInputs, OpWavesPipelineOptions, OpWavesPipelineResult } from "@intentius/chant/lexicon";
+import type { OpEnvironment, OpWaveJobInputs, OpWavesPipelineOptions, OpWavesPipelineResult } from "@intentius/chant/lexicon";
 import { opWaveSavedPlanDir, opWaveSplitJobLabel, opWaveSplitJobs, type OpWaveSplitJob } from "@intentius/chant/op/op-waves-split";
 import { opWaveJobStage } from "@intentius/chant/op/op-waves-stage";
 import { opWaveSplitResumeEnv } from "@intentius/chant/op/op-waves-split-resume";
 import { assertFirstWaveNeedsOutside, opWavesCommandToken, opWavesControlGroup, opWavesFirstWaveNeeds, opWavesGitlabCache, opWavesNamer, opWavesResumeGroup, type OpWavesStageRef } from "@intentius/chant/op/op-waves-names";
 import type { OpWaveEvidencePlan } from "@intentius/chant/op/op-waves-evidence-jobs";
-import { gitlabForgeEnvironment, gitlabRefuseSecrets, withGitlabForgeEnvironment } from "@intentius/chant/ci-gitlab-secrets";
+import { startCredentialNames } from "@intentius/chant/ci-apply-stage";
+import { gitlabAccess, gitlabForgeEnvironment, gitlabRefuseSecrets, withGitlabForgeEnvironment, withGitlabStartCredentials } from "@intentius/chant/ci-gitlab-secrets";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_FORGE_TOKENS, GITLAB_DROP_JOB_TOKENS, gitlabHeldIdTokens } from "@intentius/chant/ci-handover";
 import { MERGE_REQUEST_JOB_ENV, mergeRequestDirLines, mergeRequestExitFile, mergeRequestExitLine, mergeRequestJobName, type MergeRequestJobSpec } from "@intentius/chant/ci-merge-request-job";
 import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
@@ -432,6 +439,13 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
     const { cloud, environment } = opWaveJobStage("gitlab", spec, job, product);
     // An applying job on a runtime starts a machine: the wave's own tokens are for its deciding job.
     const runtime = opWaveJobRuntime(spec, job);
+    // GitLab hands an environment's variables to every job that names it, so the wave's environment is the starting job's
+    // alone, and the deciding job, which deploys nothing, is in another.
+    const inEnvironment = !environment
+      ? {}
+      : job.kind === "decide" && wave.runtime
+        ? { environment: { ...environmentDoc(environment), action: "prepare" } }
+        : startEnvironmentDoc(runtime !== undefined, group?.environment ?? wave.environment, environment);
     const declared = gitlabIdTokensDoc(runtime ? undefined : (group?.idTokens ?? wave.idTokens));
     // #4870: the deciding job signs the wave's checks; #4869: signing keyless, it requests the signing token too.
     // #4926: a keyless wave that trades cloud credentials signs in its evidence job, as on GitHub and Forgejo, and a
@@ -489,7 +503,7 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
         image,
         ...(tags ? { tags } : {}),
         timeout: `${timeout.minutes} minutes`,
-        ...(environment ? { environment: environmentDoc(environment) } : {}),
+        ...inEnvironment,
         ...(idTokens ? { id_tokens: idTokens } : {}),
         ...cached,
         // #4870: the deciding job signs the wave's checks with the runner key from the named variable, or (#4869) keyless.
@@ -732,7 +746,17 @@ export function generateGitlabOpWavesPipeline(spec: OpWavesSpec, options: OpWave
   const name = options.opsFileName ?? `${spec.name}.gitlab-ci.yml`;
   // #5022: in a product's pipeline every rule of every job also needs the product's condition; a rule that leaves a job out stays as it is.
   const placed = runIf === undefined ? entries : entries.map(([key, job]) => [key, key === "stages" || key === "variables" || key === controlKey || onMergeRequest.has(key) ? job : withRunIf(job as Record<string, unknown>, runIf)] as const);
-  return { files: [{ name, yaml: emitGitlabFile(withGitlabForgeEnvironment(placed, product), header) }], jobs: split ?? jobs };
+  // What starts a machine reaches the job that starts it alone.
+  const starting = new Map((split ?? jobs).flatMap((job) => {
+    const runtime = opWaveJobRuntime(spec, job);
+    return runtime ? [[job.jobName, startCredentialNames(runtime.variables)] as const] : [];
+  }));
+  return { files: [{ name, yaml: emitGitlabFile(withGitlabStartCredentials(withGitlabForgeEnvironment(placed, product), product, starting), header) }], jobs: split ?? jobs };
+}
+
+/** An applying job's `environment:`. The one chant names for a job that starts a machine, when the spec names none, holds its variables and records no deployment. */
+function startEnvironmentDoc(starts: boolean, named: OpEnvironment | undefined, environment: OpEnvironment): Record<string, unknown> {
+  return starts && !named ? gitlabAccess(environment.name) : { environment: environmentDoc(environment) };
 }
 
 /** The exits of a split wave's applying job that let its record job run (#4987): a failed run, a moved plan, a held or stood-down apply. The record job ends with them. */
@@ -898,8 +922,9 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
     // #4992: the plan job names the wave's planEnvironment when it has one, with `action: prepare` below: it deploys nothing.
     // Before a merge it starts its `-run` job with the forge token, which the wave's own environment may not hold: the
     // applying job names that one beside the change's code. So with no planEnvironment it names the forge token's.
-    const environment = job.phase === "plan" ? (wave.planEnvironment ?? { name: gitlabForgeEnvironment(product) }) : (group?.environment ?? wave.environment);
-    const cloud = job.phase === "plan" ? opWavePlanCloud(spec, wave) : opWaveJobStage("gitlab", spec, job, product).cloud;
+    const applies = job.phase === "plan" ? undefined : opWaveJobStage("gitlab", spec, job, product);
+    const environment = applies ? applies.environment : (wave.planEnvironment ?? { name: gitlabForgeEnvironment(product) });
+    const cloud = applies ? applies.cloud : opWavePlanCloud(spec, wave);
     const declared = gitlabIdTokensDoc(runtime ? undefined : job.phase === "plan" ? (wave.planIdTokens ?? wave.idTokens) : (group?.idTokens ?? wave.idTokens));
     const idTokens = cloud ? { ...declared, ...gitlabTradeIdTokens(cloud) } : declared;
     const runner = group?.runner ?? wave.runner ?? spec.runner;
@@ -1015,7 +1040,7 @@ function gitlabSplitEntries(input: GitlabSplitInput): Array<readonly [string, un
       ...(tags ? { tags } : {}),
       timeout: start?.timeout ?? `${timeout.minutes} minutes`,
       // The plan job deploys nothing; the applying job is the deployment.
-      ...(environment ? { environment: plan ? { ...environmentDoc(environment), action: "prepare" } : environmentDoc(environment) } : {}),
+      ...(!environment ? {} : plan ? { environment: { ...environmentDoc(environment), action: "prepare" } } : startEnvironmentDoc(runtime !== undefined, group?.environment ?? wave.environment, environment)),
       ...(idTokens && Object.keys(idTokens).length > 0 ? { id_tokens: idTokens } : {}),
       ...cached,
       variables: { ...variables, ...evidenceEnv, ...(start?.variables ?? {}) },

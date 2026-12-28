@@ -5,6 +5,8 @@
  */
 
 import { applyStage, type ApplyStage } from "../ci-apply-stage";
+import { gitlabForgeEnvironment } from "../ci-gitlab-secrets";
+import { activeProductWords } from "../ci-product-words";
 import { opWaveAt, opWaveGroupOf, opWaveJobCloud, type OpWaveJob, type OpWavesSpec } from "./op-waves";
 
 /**
@@ -13,12 +15,21 @@ import { opWaveAt, opWaveGroupOf, opWaveJobCloud, type OpWaveJob, type OpWavesSp
  * stage (../ci-apply-stage.ts), so a cloud can tell its token from every plan
  * job's. The deciding job of a wave with `jobs` or a `runtime` holds the plan
  * identity, and keeps the wave's own environment and audience.
+ *
+ * GitLab hands an environment's variables to every job that names it. With a
+ * `runtime` the wave's environment holds what starts the machine, so there
+ * the deciding job names `planEnvironment`, else `<product>-forge`, as a
+ * split wave's plan job does.
  */
 export function opWaveJobStage(forge: string, spec: OpWavesSpec, job: Pick<OpWaveJob, "wave" | "group"> & { kind?: OpWaveJob["kind"] }, product?: string): ApplyStage {
   const wave = opWaveAt(spec, job.wave);
   const cloud = opWaveJobCloud(spec, job);
   const environment = opWaveGroupOf(spec, job)?.environment ?? wave?.environment;
   const plans = job.kind === "decide" && (wave?.jobs !== undefined || wave?.runtime !== undefined);
+  if (plans && forge === "gitlab" && wave?.runtime !== undefined) {
+    return { ...(cloud ? { cloud } : {}), environment: wave.planEnvironment ?? { name: gitlabForgeEnvironment(product ?? activeProductWords().product) } };
+  }
   if (plans) return { ...(cloud ? { cloud } : {}), ...(environment ? { environment } : {}) };
-  return applyStage(forge, cloud, { ...(product !== undefined ? { product } : {}), ...(environment ? { environment } : {}) });
+  const starts = job.kind === "share" && wave?.runtime !== undefined;
+  return applyStage(forge, cloud, { ...(product !== undefined ? { product } : {}), ...(environment ? { environment } : {}), ...(starts ? { starts } : {}) });
 }

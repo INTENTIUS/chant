@@ -22,7 +22,9 @@ test("the applying job starts the run in the wave's environment, with the runtim
   const jobs = jobsOf({ name: "fly", variables: { CHANT_GIT_TOKEN: "$LEDGER_TOKEN" } });
   const decide = jobs["wave-1-prod-decide"]!;
   const apply = jobs["wave-1-prod-share-1"]!;
-  expect(apply.environment).toEqual(decide.environment);
+  // GitLab hands an environment's variables to each job that names it, so the deciding job names another.
+  expect(apply.environment).toEqual({ name: "production" });
+  expect(decide.environment).toEqual({ name: "chant-forge", action: "prepare" });
   expect(apply.variables.CHANT_GIT_TOKEN).toBe("$LEDGER_TOKEN");
   expect(apply.id_tokens).toBeUndefined();
   expect(apply.script.join("\n")).toContain("run wave --spec w.json --wave 1 --on fly --share 1");

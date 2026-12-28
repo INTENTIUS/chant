@@ -136,6 +136,8 @@ export const UNIT_INCLUDE = [
   // or the runner key, over the github, forgejo and gitlab generators at once.
   // Generates YAML in memory only.
   "test/pr-pipeline-secrets.test.ts",
+  // Only the applying job of a generated pipeline can read what starts an op runtime's machine, on each forge and delivery.
+  "test/start-credential-jobs.test.ts",
   // chant #5118 — the pull request preset's bar, scored over the labelled
   // findings in test/pr-preset-replay/corpus.json. Reads that file only; the
   // replay that reruns chant over the saved corpus is its e2e sibling.

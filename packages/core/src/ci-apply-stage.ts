@@ -20,6 +20,7 @@
 
 import { CLOUDS, type CloudTradeSpec } from "./ci-identity";
 import { activeProductWords } from "./ci-product-words";
+import { FORGE_TOKEN_VARS } from "./forge-token-vars";
 import type { OpEnvironment } from "./lexicon";
 
 /** Added to a cloud's audience for an apply job's token on GitLab and Forgejo. */
@@ -72,9 +73,36 @@ export interface ApplyStage {
  * identity `cloud`. A named `environment` stays. Without a `cloud` there is
  * nothing to tell apart, and the job is as it was. `review` is for the jobs
  * of a pull request's environment.
+ *
+ * `starts` is for a job that starts a machine on an op runtime. What starts
+ * it may be a token and no cloud identity, so the job names an environment on
+ * GitHub and GitLab either way, `<product>-apply` when none is given, and the
+ * token is kept there. Forgejo has no environments.
  */
-export function applyStage(forge: string, cloud: CloudTradeSpec | undefined, o: { product?: string; environment?: OpEnvironment; review?: boolean } = {}): ApplyStage {
-  if (!cloud) return o.environment ? { environment: o.environment } : {};
-  const environment = o.environment ?? (appliesInEnvironment(forge) ? { name: (o.review ? reviewEnvironmentName : applyEnvironmentName)(o.product) } : undefined);
-  return { cloud: applyTrade(forge, cloud, o.review === true), ...(environment ? { environment } : {}) };
+export function applyStage(forge: string, cloud: CloudTradeSpec | undefined, o: { product?: string; environment?: OpEnvironment; review?: boolean; starts?: boolean } = {}): ApplyStage {
+  const placed = o.starts === true ? forge !== "forgejo" : cloud !== undefined && appliesInEnvironment(forge);
+  const environment = o.environment ?? (placed ? { name: (o.review ? reviewEnvironmentName : applyEnvironmentName)(o.product) } : undefined);
+  return { ...(cloud ? { cloud: applyTrade(forge, cloud, o.review === true) } : {}), ...(environment ? { environment } : {}) };
+}
+
+/** The runtime variables that hold a git token for the machine and start nothing. */
+const GIT_TOKENS: readonly string[] = ["CHANT_GIT_TOKEN", "CHANT_GIT_READ_TOKEN"];
+
+/**
+ * The names of the forge's secrets a runtime's `variables` read, which start
+ * its machines: `$NAME` on GitLab, `${{ secrets.NAME }}` on GitHub and
+ * Forgejo. The machine's git token, a forge token and the forge's own
+ * variables are left out.
+ */
+export function startCredentialNames(variables: Readonly<Record<string, string>> | undefined): string[] {
+  const out = new Set<string>();
+  for (const [key, value] of Object.entries(variables ?? {})) {
+    if (GIT_TOKENS.includes(key)) continue;
+    const refs = value.includes("${{") ? value.matchAll(/\bsecrets\.([A-Za-z_]\w*)/g) : value.matchAll(/(?<!\$)\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g);
+    for (const m of refs) {
+      const name = (m[1] ?? m[2])!;
+      if (!/^(CI|GITLAB)_/.test(name) && !(FORGE_TOKEN_VARS as readonly string[]).includes(name)) out.add(name);
+    }
+  }
+  return [...out];
 }

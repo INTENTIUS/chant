@@ -253,7 +253,9 @@ function beforeMergeGithubJobs(o: {
         }
       : { name: "Check out the target branch's commit", uses: CHECKOUT, with: { "fetch-depth": 0, ...(p.phase === "apply" ? { "persist-credentials": false } : {}) } };
     const refusal = p.phase === "gate" || p.phase === "record" ? refused : undefined;
-    const stage = p.identity?.which === "apply" ? applyStage(forge, p.identity.spec, { product: productOf(loop) }) : { cloud: p.identity?.spec };
+    // With a runtime the apply job starts a machine, with a token or a cloud identity, so it is in the apply environment either way.
+    const machine = p.phase === "apply" && loop.applyRuntime !== undefined;
+    const stage: ApplyStage = p.identity?.which === "apply" || machine ? applyStage(forge, p.identity?.spec, { product: productOf(loop), starts: machine }) : { ...(p.identity ? { cloud: p.identity.spec } : {}) };
     return {
       ...(needs[p.phase].length > 0 ? { needs: needs[p.phase].map((n) => names[n]) } : {}),
       ...(starts[p.phase] ? { if: starts[p.phase] } : {}),

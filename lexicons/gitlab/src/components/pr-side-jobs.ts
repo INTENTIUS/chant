@@ -10,11 +10,11 @@ import { REPO_APPLY_GROUP }from "@intentius/chant/components/repo-lock";
 import { memberRepoPath } from "@intentius/chant/lexicon";
 import { FORGE_TOKEN_VARS, GITLAB_DROP_JOB_TOKENS } from "@intentius/chant/ci-handover";
 import { EVIDENCE_KEY_ENV } from "@intentius/chant/ci-evidence-jobs";
-import { applyStage } from "@intentius/chant/ci-apply-stage";
+import { applyEnvironmentName, applyStage, startCredentialNames } from "@intentius/chant/ci-apply-stage";
 import { gitlabTradeIdTokens, gitlabTradeLines, TRADE_SPEC_ENV, type CloudTradeSpec } from "@intentius/chant/ci-identity";
 import { MERGE_REQUEST_JOB_ENV, mergeRequestFileLines, mergeRequestJobName, type MergeRequestJobSpec } from "@intentius/chant/ci-merge-request-job";
 import { gitlabDropModelKeys, pipelineModelKeys } from "@intentius/chant/ci-model-keys";
-import { gitlabRefuseSecrets } from "@intentius/chant/ci-gitlab-secrets";
+import { gitlabAccess, gitlabRefuseSecrets, withGitlabForgeEnvironment, withGitlabStartCredentials } from "@intentius/chant/ci-gitlab-secrets";
 import type { ComponentPipelineJob as GeneratedJob, ComponentPipelineOptions as GenerateGitlabOptions } from "@intentius/chant/lexicon";
 import { pipelineProduct, PRODUCT_ACTION_ENV } from "@intentius/chant/ci-product-words";
 import { gitlabNotNotePoll } from "./workflow-rules";
@@ -83,7 +83,8 @@ const LEDGER_FETCH = "git fetch -q --no-tags origin '+refs/heads/chant/lifecycle
  * the approved commit, names no environment and ends before that code when a
  * forge token, a model key or another secret chant knows of reaches it
  * (`@intentius/chant/ci-gitlab-secrets`). With a runtime no job here runs
- * the merge request's code beside the identity that applies.
+ * the merge request's code beside the identity that applies, and `apply`
+ * names `<product>-apply`, where what starts the machine is scoped.
  */
 export function beforeMergeGitlabJobs(
   phases: readonly PrApplyPhaseJob[],
@@ -163,6 +164,8 @@ export function beforeMergeGitlabJobs(
   return phases.flatMap((p) => {
     if (p.phase === "plan") return planRun(p);
     const spec = p.identity?.which === "apply" ? applyStage("gitlab", p.identity.spec).cloud : p.identity?.spec;
+    // The job that starts a machine is in the environment what starts it is scoped to.
+    const environment = p.phase === "apply" && loop.applyRuntime ? gitlabAccess(applyEnvironmentName(pipelineProduct({ words: loop.words }))) : {};
     const trade = p.identity ? gitlabTradeLines(p.runsChange ? FORGE_TOKEN_VARS : []) : [];
     const script = p.runsChange
       ? [
@@ -206,6 +209,7 @@ export function beforeMergeGitlabJobs(
         ...(p.phase === "apply" ? { resource_group: loop.lockGrain === "repo" ? REPO_APPLY_GROUP : prApplyGroup(env, member?.name) } : {}),
         // The gate reports a plan job that failed, and the record an apply that did.
         rules: [{ if: o.rule, ...(p.phase === "gate" || p.phase === "record" ? { when: "always" } : {}) }],
+        ...environment,
         ...idTokens(spec),
         variables: { ...p.env, ...tradeVars(spec) },
         script,
@@ -214,6 +218,13 @@ export function beforeMergeGitlabJobs(
       },
     }];
   });
+}
+
+/** A loop's jobs as its file holds them: each of the target branch in an environment, and what starts the apply's machine in the apply job alone. */
+export function placedGitlabJobs(entries: ReadonlyArray<readonly [string, unknown]>, loop: Pick<PrLoop, "words" | "applyBeforeMerge" | "applyRuntime">, named: (job: string) => string): Array<readonly [string, unknown]> {
+  const product = pipelineProduct({ words: loop.words });
+  const starting = new Map(loop.applyBeforeMerge && loop.applyRuntime ? [[named(PR_APPLY_PHASE_JOBS.apply), startCredentialNames(loop.applyRuntime.variables)] as const] : []);
+  return withGitlabStartCredentials(withGitlabForgeEnvironment(entries, product), product, starting);
 }
 
 /** The rule of the action job (#5709): a pipeline of `branch` started with a member and an action, by the note poll or a person. */
