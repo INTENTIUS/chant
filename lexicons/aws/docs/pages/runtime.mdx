@@ -148,7 +148,7 @@ For Google Cloud and Azure, AWS can sign a web identity token for the role with 
 
 ## Output
 
-The runtime follows the build's log in CloudWatch. When the project does not log there, or `followLog` is `false`, the run's steps come from its record after it ends.
+The runtime follows the build's log in CloudWatch. When the project does not log there, or `followLog` is `false`, the run's steps come from its record after it ends. When the build could not push the record either, the run's state comes from chant's exit code.
 
 ## Limits
 

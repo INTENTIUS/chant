@@ -2019,6 +2019,18 @@ describe("runOp: --fail-on-drift (#3675)", () => {
     expect(await onMachine(true, {})).toBe(0);
     expect(await onMachine(false, { failOnDrift: true })).toBe(0);
   });
+
+  test("the hosted runtime is told, so the machine's exit code says it when the record does not arrive", async () => {
+    discoverOpsMock.mockResolvedValue({ ops: new Map([driftOp("watch", true)]), errors: [] });
+    makeStdoutSpy();
+    makeStderrSpy();
+    const start = vi.fn(async (_op: unknown, _opts: Record<string, unknown>) => ({ op: "watch", runId: "r", result: async () => ({ op: "watch", runId: "r", state: "completed" as const, startedAt: "2026-01-01T00:00:00.000Z", drift: true as const }) }));
+    const plugins = [{ name: "stub", opRuntime: { name: "stub", start } } as never];
+    expect(await runOp({ args: makeArgs({ path: "watch", on: "stub", failOnDrift: true }), plugins, serializers: [] })).toBe(2);
+    expect(start.mock.calls[0][1]).toMatchObject({ failOnDrift: true });
+    expect(await runOp({ args: makeArgs({ path: "watch", on: "stub" }), plugins, serializers: [] })).toBe(0);
+    expect(start.mock.calls[1][1]).not.toHaveProperty("failOnDrift");
+  });
 });
 
 /**

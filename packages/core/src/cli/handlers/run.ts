@@ -1683,6 +1683,7 @@ async function runOpOnResolvedRuntime(ctx: CommandContext): Promise<number> {
       // since it is the one that knows the run's id and where it ran.
       ...(ctx.args.eventsJson ? { runEvents: stdoutLine } : {}),
       ...(signRecord ? { signRecord } : {}),
+      ...(ctx.args.failOnDrift ? { failOnDrift: true } : {}),
       signal: controller.signal,
       ...(work ? { work } : {}),
     });

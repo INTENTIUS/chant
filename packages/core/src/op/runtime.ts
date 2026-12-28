@@ -436,6 +436,12 @@ export interface OpRunStartOptions {
    * ignores it.
    */
   signRecord?: (record: OpRunRecord) => NonNullable<OpRunRecord["statement"]>;
+  /**
+   * `--fail-on-drift`: a hosted runtime passes it on, so chant's exit code
+   * where the run executes says that it found drift. The caller still turns
+   * {@link OpRunStatus.drift} into its own exit code.
+   */
+  failOnDrift?: boolean;
   /** Run this in place of the op's own `chant run`. Only for a runtime that declares {@link OpRuntimeProvider.runsCommands}. */
   command?: OpRunCommand;
 }

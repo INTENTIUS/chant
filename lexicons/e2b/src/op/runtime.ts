@@ -131,7 +131,7 @@ export const prepareScript = (repo: string, commit: string): string => hostPrepa
 export const finishScript = (): string => hostFinishScript(SCRIPT_NAMES);
 
 /** The command line one run is, in the clone. */
-export const runScript = (op: string, opts: Pick<OpRunStartOptions, "env" | "params" | "work">): string => hostRunScript(SCRIPT_NAMES, op, opts);
+export const runScript = (op: string, opts: Pick<OpRunStartOptions, "env" | "params" | "work" | "failOnDrift">): string => hostRunScript(SCRIPT_NAMES, op, opts);
 
 /** The script that prints the run records of `ops` (all of them when empty) from the steward's clone. */
 export const ledgerScript = (ops: string[]): string => hostLedgerScript(SCRIPT_NAMES, ops);

@@ -143,6 +143,35 @@ describe("start", () => {
     }
   });
 
+  it("goes by chant's exit code when the run passed, found drift or waits and its record reached nobody", async () => {
+    for (const [exitCode, state, status, drift] of [[0, "completed", "ok", undefined], [2, "completed", "ok", true], [3, "gated", "gated", undefined]] as const) {
+      const { provider, client, ledger, stderr } = setup({ output: false, onStart: (m) => m.end({ kind: "exited", exitCode }) });
+      const handle = await provider.start(OP, {});
+      const ended = await handle.result();
+      expect(ended).toMatchObject({ runId: handle.runId, state });
+      expect(ended.drift).toBe(drift);
+      expect(ended.error).toBeUndefined();
+      expect(ended.failure).toBeUndefined();
+      expect(stderr.join("")).toContain(`chant exited ${exitCode} on machine m-1 and its run record did not arrive`);
+      expect(ledger.records).toMatchObject([{ id: handle.runId, status }]);
+      expect(ledger.records[0].failure).toBeUndefined();
+      const later = await client().status("deploy");
+      expect(later).toMatchObject({ state });
+      expect(later?.drift).toBe(drift);
+    }
+    // A machine whose client died answers the same.
+    const { host, client } = setup();
+    await host.start({ run: { repo: REPO, op: "deploy", runId: "left", startedAt: "2026-12-01T09:00:00.000Z" }, name: "left", command: [], env: {}, secretEnv: {} });
+    host.started[0].end({ kind: "exited", exitCode: 0 });
+    expect(await client().status("deploy")).toMatchObject({ runId: "left", state: "completed" });
+  });
+
+  it("asks chant on the machine to fail on drift when the caller does", async () => {
+    const { provider, host } = setup();
+    await provider.start(OP, { failOnDrift: true });
+    expect(host.started[0].spec.command[2]).toContain("chant run deploy --fail-on-drift --on local");
+  });
+
   it("lets a run's own record win over the one its client wrote for it, whichever came first", async () => {
     for (const ownFirst of [true, false]) {
       const { provider, client, ledger } = setup({ onStart: (m) => m.end({ kind: "exited", exitCode: 1 }) });
@@ -374,6 +403,12 @@ describe("a command in place of the op's own run", () => {
     const { provider, ledger } = setup({ onStart: (m) => m.end({ kind: "lost", reason: "host failure" }) });
     const handle = await provider.start(OP, { command: command("share-1") });
     expect(await handle.result()).toMatchObject({ state: "failed", failure: { code: "machine-lost" } });
+    expect(ledger.records).toEqual([]);
+  });
+
+  it("does not take a command's exit 0 for a result without its record", async () => {
+    const { provider, ledger } = setup({ onStart: (m) => m.end({ kind: "exited", exitCode: 0 }) });
+    expect(await (await provider.start(OP, { command: command("share-1") })).result()).toMatchObject({ state: "failed", failure: { code: "command-failed", exitCode: 0 } });
     expect(ledger.records).toEqual([]);
   });
 

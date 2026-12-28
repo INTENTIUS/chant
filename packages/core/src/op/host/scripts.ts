@@ -229,7 +229,7 @@ export function finishScript(names: HostScriptNames): string {
 }
 
 /** What a run's command line is made from. */
-export type RunCommandInput = Pick<OpRunStartOptions, "env" | "params" | "work">;
+export type RunCommandInput = Pick<OpRunStartOptions, "env" | "params" | "work" | "failOnDrift">;
 
 /** The command line one run is, relative to the clone: chant running the op on the machine itself, with JSON on stdout. */
 export function runCommand(op: string, opts: RunCommandInput): string {
@@ -240,6 +240,7 @@ export function runCommand(op: string, opts: RunCommandInput): string {
   }
   if (opts.work?.item) words.push("--work", opts.work.item);
   if (opts.work?.holder) words.push("--holder", opts.work.holder);
+  if (opts.failOnDrift) words.push("--fail-on-drift");
   words.push("--on", "local", "--json", "--progress-json");
   return `node_modules/.bin/${words.map(shellQuote).join(" ")}`;
 }

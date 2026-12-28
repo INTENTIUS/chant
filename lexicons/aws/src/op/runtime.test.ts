@@ -154,6 +154,16 @@ describe("a run", () => {
     }
   });
 
+  it("goes by the build's exit code when it could not push and nobody read its log", async () => {
+    for (const [code, state] of [["0", "completed"], ["3", "gated"]] as const) {
+      const aws = fakeAws();
+      const { runtime } = setup(aws, { followLog: false });
+      const handle = await runtime.start(OP, {});
+      aws.end(aws.builds[0], code === "0" ? "SUCCEEDED" : "FAILED", exported(code));
+      expect(await handle.result()).toMatchObject({ state });
+    }
+  });
+
   it("is running, busy and cancelled as CodeBuild has it", async () => {
     const aws = fakeAws();
     const { runtime } = setup(aws);
