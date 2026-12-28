@@ -1302,7 +1302,7 @@ The machine takes the same locks as any wave, under its own run. After a merge, 
 
 The machine gets its environment from the runtime's profile. The wave's `variables` and `setup` stay on the forge's jobs. Put the tool in the profile's image, and set in the profile each variable that changes a plan.
 
-Hooks around the apply run on the machine. An `after.apply` hook with `"runsOn": "forge"` runs on the applying job instead, with that job's token, once the machine exits 0. The release cut of a pipeline's first stage is one, since it reads the commit's checks. If the hook fails, the job fails and the runs stay applied.
+Hooks around the apply run on the machine. An `after.apply` hook with `"runsOn": "forge"` runs on the applying job instead, with that job's token, once the machine exits 0. On GitLab, a hook that reads the forge needs `CHANT_FORGE_TOKEN` scoped to the applying job's environment. The release cut of a pipeline's first stage is one, since it reads the commit's checks. If the hook fails, the job fails and the runs stay applied.
 
 ### A promoted stage
 
@@ -1315,7 +1315,7 @@ A stage a [promotion](/chant/reference/pipeline/#promote) reaches takes `runtime
 | `promote-<stage>-wave-<k>-<name>-share-<i>` | Starts the machine and waits for it | The runtime's `variables` and `cloud` |
 | `promote-<stage>-finish` | Writes the stage log, publishes the stage's artifacts and gives the promotion its result | The job token. The plan identity as well when the stage has `publish` |
 
-Every job can push `chant/lifecycle`. A wave with no `runtime` in the same stage applies in the forge's job, with the stage's apply identity. The stage's `forgeEnvironment` is on each job that plans or applies, so a protection rule asks for each of them.
+Every job can push `chant/lifecycle`. A wave with no `runtime` in the same stage applies in the forge's job, with the stage's apply identity. The stage's `forgeEnvironment` is on each job that plans or applies, so a protection rule asks for each of them. On GitLab the `share` job names `<forgeEnvironment>-apply` in its place, or `<product>-apply` for a stage without one, and the credential that starts the machine is scoped there.
 
 The promotion file names the release, its commit, the commit the pipeline is read at and the stage's approval. With `promote.approval: "promotion"` it also holds the digest approved for each wave. A wave's decision records the file it was made for, and the machine gets both. An apply under another promotion's decision starts no machine and exits 4.
 
@@ -1347,7 +1347,11 @@ The machine writes nothing to `chant/lifecycle`. It prints its run record, the a
 
 ### Who can apply
 
-A person or job that can start a machine can run any command with its identity. Protect the wave's `environment`, and give the start token to that environment alone. A `planEnvironment` with the same name is refused, since the plan runs before the approval. [The reach of a stolen start credential](/chant/reference/security-apply-locations/#a-stolen-start-credential) is listed per runtime. Keep an app, a namespace or a CodeBuild project for these runs.
+A person or job that can start a machine can run any command with its identity. The applying job runs in the wave's `environment` on GitHub and GitLab, or in `<product>-apply` when the wave names none. Protect that environment, and give the start token to it alone. A `planEnvironment` with the same name is refused, since the plan runs before the approval.
+
+GitLab gives an environment's variables to every job that names it. So on GitLab the deciding job of a wave with `runtime` names `planEnvironment`, else `<product>-forge`, and the variables it plans with need that scope. A plan identity that trusts GitLab's `environment` claim has to name it too. Every other generated job that gets a variable from the runtime's `variables` exits 9 and names the environment to scope it to. Write plain settings in `variables` as literal values.
+
+On Forgejo the token is a repository secret, which any branch's workflow can read. [The reach of a stolen start credential](/chant/reference/security-apply-locations/#a-stolen-start-credential) is listed per runtime. Keep an app, a namespace or a CodeBuild project for these runs.
 
 Each runtime presents its own identity to the cloud:
 

@@ -22,7 +22,7 @@ fly apps create acme-ops
 fly tokens create deploy -a acme-ops --expiry 720h     # FLY_API_TOKEN
 ```
 
-A deploy token reaches this one app, and it is the narrowest token that starts a machine. Without `--expiry` it is valid for 20 years. Its holder can start any image with any command in the app, run commands in a machine that is up, read each machine's config, and so take every cloud role the app's machines can take. Keep it where one protected job reads it. For an [op wave](/chant/guide/op-waves/#apply-on-an-op-runtime) that is a secret of the wave's forge environment.
+A deploy token reaches this one app, and it is the narrowest token that starts a machine. Without `--expiry` it is valid for 20 years. Its holder can start any image with any command in the app, run commands in a machine that is up, read each machine's config, and so take every cloud role the app's machines can take. Keep it where one protected job reads it. For an [op wave](/chant/guide/op-waves/#apply-on-an-op-runtime) that is a secret of the applying job's environment on GitHub, or a variable scoped to it on GitLab: the wave's own, or `<product>-apply` when it names none. Forgejo has no environments, so there it is a repository secret, which any branch's workflow can read.
 
 Declare a profile in `chant.config.ts`. Secrets are named by environment variable, never written in the file:
 

@@ -456,7 +456,8 @@ export interface OpWave {
    * deploys nothing). Name one here, with no required reviewers, when the
    * plan needs an environment's secrets or its OIDC claim. Forgejo has none.
    * With `runtime` it is another environment than the applying job's, whose
-   * secrets start the machine.
+   * secrets start the machine, and on GitLab the deciding job after a merge
+   * names it too, else `<product>-forge`.
    */
   planEnvironment?: OpEnvironment;
   /** Variables for this wave's jobs alone. */

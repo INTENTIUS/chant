@@ -35,7 +35,7 @@ These stay open in every location:
 
 ### The order on a machine
 
-A machine takes these steps for a wave:
+A machine takes these steps for a wave, after a merge or before it, and for a pull request's apply before merge:
 
 1. It clones the repository and fetches `chant/lifecycle` itself.
 2. It installs the target branch's dependencies. The git token, the secrets and the variables that lead to the cloud identity are out of the environment.
@@ -70,7 +70,7 @@ This table covers code of a pull request nobody has approved, in the jobs [terra
 | Review environment's identity | Only a job in the `<product>-review` environment gets it. Limit that environment's deployment branches. | Anyone who can push a branch can take it without an approval, because the job runs from the merge request's own pipeline file. | The job starts from the default branch's workflow, and plywood's login is in `env-up-identity`. |
 | Apply after the gate | The approved code holds the apply identity. | The same. | The same, and it can ask for a token with any audience. |
 | Forge token that writes | The job's token only reads. Jobs that upload a file after the change's code ran (a wave's plan and apply, and plywood's `record-plans`) expose the upload's token, which writes the run's artifacts and cache, and the variables that request an OIDC token. The apply identity's trust refuses such a token. | `CI_JOB_TOKEN` is in every job. A forge token left unprotected or unscoped reaches the job. An apply before merge and the agent exit 9 when they find one. | Every job's token can write. The scripts drop it before the change's code starts. |
-| Protected variables | Anyone who can push a branch can edit the workflow and read the repository's secrets. | chant checks the variables it has a name for. Scope the others yourself. | As on GitHub. |
+| Protected variables | Anyone who can push a branch can edit the workflow and read the repository's secrets. An environment's secrets go to the branches its deployment rule names. | chant checks the variables it has a name for. Scope the others yourself. | Anyone who can push a branch can edit the workflow and read the repository's secrets. |
 | Model key | The agent holds its model's key beside the change's files. It has file tools, no shell and no access to `/proc`. | The same. Other keys scoped to `<product>-model` are readable in the job's first process. plywood's `plywood-review-model` needs an unprotected key. | As on GitHub. |
 | Runner | A runner that shares a machine between jobs shares its processes and files. | The same. | The same. |
 
@@ -109,23 +109,53 @@ The runtime sends the machine its script, so the credential that starts a machin
 
 IAM can refuse a build that brings its own buildspec. chant's runs bring one, so that condition would refuse them too.
 
-In a rendered pipeline, the start credential is in the applying jobs alone. They run after the gate, with the target branch's code, in the wave's `environment` on GitHub and GitLab. Protect that environment, and give it the credential. A spec that sets `planEnvironment` to the same environment is refused, since a plan runs before the approval. Forgejo has no environments, so there the credential is a repository secret, and anyone who can push a branch with a workflow can read it.
+The delivery changes the git token such a holder can find on a machine that is up. On Fly they reach it by running a command in the machine, and on Kubernetes through the run's Secret.
+
+| | After a merge | Before a merge |
+|---|---|---|
+| Fly, Kubernetes | A token that writes. It can push `chant/lifecycle`, and with it records and unsigned approvals | A token that reads the repository |
+| CodeBuild | Every secret the service role can read, the git token included | The same |
+| Through chant's own script, on each runtime | Run an approved wave again | Run an approved apply again, while the pull request's head is the approved one |
+
+### Where a pipeline keeps the start credential
+
+In a rendered pipeline, only the applying jobs refer to the start credential. They run after the gate, with the target branch's code.
+
+| Forge | Environment of the applying job | Keep the credential |
+|---|---|---|
+| GitHub | The wave's `environment`, else `<product>-apply`. Before merge in the pull request loop, `<product>-apply` | As a secret of that environment. Limit its deployment branches to the target branch, and delete the repository secret of the same name |
+| GitLab | The same. A promoted stage's job names `<environment>-apply`, or `<product>-apply` for a stage without one | As a protected, masked variable scoped to that environment. Every other generated job that gets the variable exits 9 and names the environment |
+| Forgejo | None, since Forgejo Actions has no environments | As a repository secret. Anyone who can push a branch with a workflow can read it, so leave push access to the people who may start an apply |
+
+A repository secret on GitHub is open to the workflow of any branch, whichever job refers to it. On CodeBuild, `runtime.cloud` names a role and there is no secret to keep. Let its trust accept the applying job's environment alone on GitHub, and the audience `<audience>/apply` on GitLab and Forgejo.
+
+A spec that sets `planEnvironment` to the applying job's environment is refused, since a plan runs before the approval.
 
 ### The check on the machine
 
-When the machine is started through chant's own script, the target branch's chant checks these before anything has the cloud identity, against the `chant/lifecycle` branch the machine fetched:
+When the machine is started through chant's own script, the target branch's chant checks these before anything has the cloud identity, against the `chant/lifecycle` branch the machine fetched.
+
+For a wave, after a merge or before it:
 
 - A deciding job recorded this exact decision, for this wave and this commit.
 - The decision's rules are the ones on the target branch.
 - An approval of the plan's digest stands under the wave's approval mode, with its signature, approvers and quorum judged again.
 
-A missing decision or approval exits 3. A decision that differs from the recorded one exits 4.
+For a pull request's apply before merge:
 
-So the credential does not get an unapproved plan applied through chant's script. It can run an approved wave again while the plan still has the approved digest. It can also replace the script, and then none of these checks run.
+- The gate job recorded this exact decision, for this pull request and this head.
+- The pull request's head is still that commit.
+- The change is measured from the target branch.
+- An approval of the plan's digest stands under the target branch's rules.
+
+A missing decision or approval exits 3. A decision that differs from the recorded one, or a head that moved, exits 4. The machine goes on only after chant itself has answered the check, so a product command that ends with 0 and never runs it fails the run.
+
+So the credential does not get an unapproved plan applied through chant's script. It can run an approved apply again while the plan still has the approved digest. It can also replace the script, and then none of these checks run.
 
 The check has limits of its own:
 
 - Under `pr-review`, the machine judges the review facts in the decision and does not ask the forge again.
+- Before a merge, the forge's checks, the policy and the pull request's reviews stand by the gate job's record, since the machine has no forge token.
 - For a decision point, a promotion or an apply resumed from a pull request's approval, the deciding job's record is the proof.
 - Someone who can push `chant/lifecycle` can write that record.
 - A product command named by a relative path comes from the change itself. A plain command name comes from the target branch.
@@ -184,7 +214,7 @@ A machine started with a stolen credential also shows in the provider's own reco
 | Evidence | Where | Who can alter it |
 |---|---|---|
 | Approvals and applied lines | `_gates/` on `chant/lifecycle` | Anyone who can push the branch can add, change or remove lines. The branch's git history keeps the earlier version. A signed approval that was changed fails its check |
-| Run records: the job, commit, digest, exit code and targets of each wave job | `<env>/runs__<name>.jsonl` on `chant/lifecycle` | The same |
+| Run records: the job, commit, digest, exit code and targets of each wave job, and each decision a machine checks | `<env>/runs__<name>.jsonl` on `chant/lifecycle` | The same |
 | Signed check results | [`chant ci evidence`](/chant/cli/ci/#ci-evidence) | A change breaks the signature. The key's holder can sign another |
 | The plan, change and rules | Git history of the repository | Whoever can force push the branch |
 | The forge's job log | The forge, for its retention time | The repository's administrators |

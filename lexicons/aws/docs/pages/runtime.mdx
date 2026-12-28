@@ -111,7 +111,7 @@ Builds of other kinds can share the project. The runtime leaves them alone.
 
 ### Start builds from CI
 
-Give the forge job that starts builds a role of its own, taken through the forge's OIDC token. No AWS key is stored then. For an [op wave](/chant/guide/op-waves/#apply-on-an-op-runtime), name that role in `runtime.cloud`, and let its trust policy accept the wave's protected environment alone. On GitHub that is the subject `repo:acme/infra:environment:production`.
+Give the forge job that starts builds a role of its own, taken through the forge's OIDC token. No AWS key is stored then. For an [op wave](/chant/guide/op-waves/#apply-on-an-op-runtime), name that role in `runtime.cloud`, and let its trust policy accept the applying job alone. On GitHub that is the subject `repo:acme/infra:environment:production` for a wave in the environment `production`, or `environment:<product>-apply` for a wave that names none. On GitLab and Forgejo it is the audience `sts.amazonaws.com/apply`.
 
 This policy starts builds in one project, and lets chant wait for them, stop them and read their log:
 

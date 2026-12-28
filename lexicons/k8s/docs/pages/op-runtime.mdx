@@ -84,7 +84,7 @@ rules:
   - { apiGroups: [""], resources: [secrets], verbs: [create] }
 ```
 
-Anyone who can create a Job in the namespace can run any image and any command there, use any of the namespace's service accounts, and mount any of its Secrets and ConfigMaps. Keep a namespace for runs, with nothing else in it, and limit who may write to it.
+Anyone who can create a Job in the namespace can run any image and any command there, use any of the namespace's service accounts, and mount any of its Secrets and ConfigMaps. Keep a namespace for runs, with nothing else in it, and limit who may write to it. For an [op wave](/chant/guide/op-waves/#who-can-apply) in CI, keep the kubeconfig in the applying job's environment.
 
 ### An admission rule for the starter
 
