@@ -13,6 +13,7 @@ import { flyProfileName, resolveFlyProfile, type FlyProfile } from "../config";
 import { DEFAULT_FLAPS_BASE_URL, defaultFlyHttp, resolveEndpoint, type FlyHttp } from "./activities/fly-apply";
 import { identityPreamble } from "./identity";
 import { flyRunMachines, OUTPUT_FILE, VOLUME_PATH, type FlyRunMachinesOptions } from "./run-machines";
+import { flyPoolMachineNames } from "./run-pool";
 
 /** Has bash, git and Node, and runs as root. */
 export const DEFAULT_RUN_IMAGE = "node:22-bookworm";
@@ -64,9 +65,15 @@ export function flyRunTarget(profile: FlyProfile, env: NodeJS.ProcessEnv, { http
 export function createFlyOpRuntime(opts: Partial<Omit<MachinePerRunRuntimeOptions, "name" | "resolve">> & { tuning?: FlyRunTuning } = {}): OpRuntimeProvider {
   const { tuning, ...rest } = opts;
   const note = (line: string) => (opts.stderr ?? ((chunk: string) => void process.stderr.write(chunk)))(`fly: ${line}\n`);
-  return createMachinePerRunRuntime({
-    ...rest,
-    name: "fly",
-    resolve: ({ profile, config, env }) => flyRunTarget(resolveFlyProfile(config, profile), env, tuning, flyProfileName(config, profile), note),
-  });
+  return {
+    ...createMachinePerRunRuntime({
+      ...rest,
+      name: "fly",
+      resolve: ({ profile, config, env }) => flyRunTarget(resolveFlyProfile(config, profile), env, tuning, flyProfileName(config, profile), note),
+    }),
+    machineNames: ({ repo, profile, config }) => {
+      const { pool, repo: own } = resolveFlyProfile(config, profile);
+      return pool && flyPoolMachineNames({ size: pool.size, profile: flyProfileName(config, profile)! }, own ?? repo);
+    },
+  };
 }

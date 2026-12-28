@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import type { ChantConfig } from "@intentius/chant/config";
-import type { OpConfig, StepRecord } from "@intentius/chant/op";
+import { opWaveMachines } from "@intentius/chant/cli/handlers/wave-host";
+import type { OpConfig, OpWavesSpec, StepRecord } from "@intentius/chant/op";
 import { memoryRunLedger } from "@intentius/chant/op/host/fake";
 import { flyConfigSchema, resolveFlyProfile, type FlyProfile } from "../config";
 import { flyPlugin } from "../plugin";
@@ -96,6 +97,20 @@ describe("a run on a pool", () => {
     }
     expect(stderr.join("")).toBe("hi\nhi\n");
     expect(fake.machines.get("acme-ops")!.map((m) => [m.name, m.state])).toEqual([[NAME, "stopped"]]);
+  });
+
+  it("lists the pool's machines for every share of a wave, and none for a profile without a pool", async () => {
+    const repo = "https://github.com/acme/infra.git";
+    const config = { fly: { profiles: { prod: { app: "acme-ops", pool: { size: 2 } }, own: { app: "acme-ops", pool: { size: 1 }, repo: "https://github.com/acme/other" }, plain: { app: "acme-ops" } }, defaultProfile: "prod" } } as ChantConfig;
+    const names = (profile?: string) => createFlyOpRuntime().machineNames!({ repo, config, ...(profile ? { profile } : {}) });
+    const pool = flyPoolMachineNames({ size: 2, profile: "prod" }, repo);
+    expect([names(), names("prod"), names("plain")]).toEqual([pool, pool, undefined]);
+    // The profile's own repository is the one its machines clone.
+    expect(names("own")).toEqual(flyPoolMachineNames({ size: 1, profile: "own" }, "https://github.com/acme/other"));
+
+    const spec = { name: "notes", op: "note", base: "HEAD", plan: ["plan", "{plan}"], apply: ["apply", "{plan}"], waves: [{ name: "live", runs: [{ target: "a" }, { target: "b" }], shares: 2, runtime: { name: "fly", profile: "prod" } }] } as unknown as OpWavesSpec;
+    const listed = opWaveMachines(spec, repo, { kept: (runtime, r) => flyPlugin.opRuntime!.machineNames!({ repo: r, config, profile: runtime.profile }) });
+    expect(listed.map((m) => [m.share, m.machine, m.kept])).toEqual([1, 2].flatMap((share) => pool.map((name) => [share, name, true])));
   });
 
   it("is busy and cancelled like any other", async () => {

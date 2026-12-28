@@ -236,6 +236,5 @@ Every machine in the app gets the app's secrets.
 - Fly holds machine names unique on a best-effort basis. The runtime also compares the machines after it creates one, and the later of two starts is refused.
 - Starting a machine again by hand runs the Op again. A pool Machine that has been given back ends at once instead.
 - A run that ended on a pool Machine without pushing its record, and whose client died, is forgotten when the Machine goes to a run of another Op.
-- `status`, `list` and `cancel` ask the app of the default profile. A run in progress under another profile's app is not shown there and cannot be cancelled from there.
 - `status`, `log` and `list` read the root project's run ledger. A workspace member's runs are not shown.
 - A machine whose host Fly cannot reach for ten minutes is reported as lost.
