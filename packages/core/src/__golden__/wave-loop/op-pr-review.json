@@ -40,6 +40,16 @@
               "github:erin"
             ]
           },
+          "mergedReview": {
+            "pr": 7,
+            "url": "https://example.test/pr/7",
+            "author": "github:dan",
+            "head": "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+            "approvers": [
+              "github:erin"
+            ],
+            "refused": []
+          },
           "via": "pr-review",
           "approvedBy": "github:erin",
           "approvedAt": "2026-10-11T00:00:00.000Z"
