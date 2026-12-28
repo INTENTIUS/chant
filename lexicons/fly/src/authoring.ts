@@ -5,7 +5,8 @@
 //
 // Left out of ./index.ts:
 //   ./plugin: flyPlugin
-//   ./config: flyConfigSchema, flyProfileSchema
+//   ./config: flyConfigSchema, flyProfileSchema, spritesProfileSchema
+//   ./op/run-pool (does not run in a browser): flyPoolMachineNames
 //   ./components/capability-plugin: flyCapabilityPlugin, FLY_VERB_FAMILIES
 //   ./serializer: flySerializer
 
