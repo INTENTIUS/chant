@@ -68,7 +68,7 @@ This table covers code of a pull request nobody has approved, in the jobs [terra
 
 | | GitHub | GitLab | Forgejo |
 |---|---|---|---|
-| Apply identity, before approval | None. | None. | None in chant's and plywood's jobs. terragucci's `replan`, `ephemeral-plan`, `ephemeral`, `ephemeral-down` and `sweep` can ask for a token with the audience `<audience>/apply`. |
+| Apply identity, before approval | None. | None. | None. In terragucci, a job from the default branch that runs the change's code gets its role from an identity job before it, and cannot request a token itself. |
 | Review environment's identity | Only a job in the `<product>-review` environment gets it. Limit that environment's deployment branches. | Anyone who can push a branch can take it without an approval, because the job runs from the merge request's own pipeline file. | The job starts from the default branch's workflow, and plywood's login is in `env-up-identity`. |
 | Apply after the gate | The approved code holds the apply identity. | The same. | The same, and it can ask for a token with any audience. |
 | Forge token that writes | The job's token only reads. Jobs that upload a file after the change's code ran (a wave's plan and apply, and plywood's `record-plans`) expose the upload's token, which writes the run's artifacts and cache, and the variables that request an OIDC token. The apply identity's trust refuses such a token. | `CI_JOB_TOKEN` is in every job. A forge token left unprotected or unscoped reaches the job. An apply before merge and the agent exit 9 when they find one. | Every job's token can write. The scripts drop it before the change's code starts. |
