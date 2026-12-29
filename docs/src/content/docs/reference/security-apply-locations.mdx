@@ -82,12 +82,12 @@ With `runtime`, or `apply.runtime` in the products, the apply identity stays out
 
 ### Start-up times
 
-Seconds from the command to the first line of the apply, measured on 2026-12-28 with a small project. This is one measurement of a few runs each, so expect yours to differ.
+Seconds from the command to the first line of the apply, measured on 2026-12-28 with a small project. Each row is a few runs, so expect yours to differ. The two Fly Machine rows come from two sets of runs each, and the sets differed more than the rows do. Read a pool as a few seconds saved and a steadier start.
 
 | Runtime | First step after |
 |---|---|
-| New Fly Machine, 1 CPU and 2 GB | 50 to 64 s |
-| Stopped Fly Machine from a pool, same size | 19 to 30 s |
+| New Fly Machine, 1 CPU and 2 GB | 17 to 64 s |
+| Stopped Fly Machine from a pool, same size | 18 to 30 s |
 | New Fly Sprite, 8 CPUs and 8 GB, or one restored to a checkpoint | 13 to 18 s |
 | Fly Sprite kept from an earlier run, same size | 3 to 7 s |
 | CodeBuild, small | 45 and 71 s |
